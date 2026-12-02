@@ -14,6 +14,7 @@ import {
   saveFile,
   type ApplyResult,
   type Command,
+  type NewDocument,
 } from '@ekfrase/maker-doc';
 import { DEFAULT_GENERATOR } from '@ekfrase/maker-gen';
 import pkg from '../package.json';
@@ -43,6 +44,17 @@ export function download(data: Uint8Array | string, fileName: string, type: stri
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Um mundo em branco (a semente sorteada, o gerador padrão). */
+export function blankWorld(name: string): NewDocument {
+  return {
+    name,
+    createdWith: APP_ID,
+    seed: randomSeed(),
+    extentKm: { ns: 1200, ew: 1600 },
+    generator: { id: DEFAULT_GENERATOR.id, version: DEFAULT_GENERATOR.version, params: {} },
+  };
+}
+
 export class DocumentSession {
   store: DocStore;
   dirty = false;
@@ -55,13 +67,15 @@ export class DocumentSession {
   }
 
   private static blank(name: string): DocStore {
-    return DocStore.create({
-      name,
-      createdWith: APP_ID,
-      seed: randomSeed(),
-      extentKm: { ns: 1200, ew: 1600 },
-      generator: { id: DEFAULT_GENERATOR.id, version: DEFAULT_GENERATOR.version, params: {} },
-    });
+    return DocStore.create(blankWorld(name));
+  }
+
+  /**
+   * Passa a usar um mundo que mora num documento do núcleo (X6: o `DocStore.attach` ou `create` sobre o `y` do
+   * `Documento`). O store de antes é solto (o Y.Doc do núcleo continua do `Documento`).
+   */
+  use(store: DocStore): void {
+    this.replace(store);
   }
 
   private attach(store: DocStore): void {

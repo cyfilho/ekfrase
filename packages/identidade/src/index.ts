@@ -27,6 +27,7 @@ export {
   conferirCertificado,
   conferirRevogacao,
   CONTEXTO_CERTIFICADO,
+  CONTEXTO_POSSE,
   CONTEXTO_REVOGACAO,
   emitirCertificado,
   NOME_MAXIMO,
@@ -34,6 +35,8 @@ export {
   revogarAparelho,
   type AparelhoConferido,
   type CertificadoDeAparelho,
+  type CertificadoV1,
+  type CertificadoV2,
   type ErroDeCertificado,
   type Revogacao,
 } from './certificado.ts';
@@ -48,6 +51,7 @@ export {
   receberChave,
   type ChaveDeDocumento,
 } from './documento.ts';
+export { chaveDaPessoa, chaveiroDaPessoa, indiceDaPessoa } from './da-pessoa.ts';
 export { idiomaDoKit, lerKit, novoKit, palavrasDaSemente, separarPalavras, type ErroDoKit, type IdiomaDoKit, type Kit, type KitLido } from './kit.ts';
 export {
   abrirCofre,

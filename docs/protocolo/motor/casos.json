@@ -1,0 +1,703 @@
+{
+  "chaveDeTeste": "RWQICAgICAgICOpKbGPinFIKvvVQexMuxfmVR3auvr57kkIe6mkURtIs",
+  "manifestosApp": [
+    {
+      "nome": "aceito",
+      "entrada": {
+        "v": 1,
+        "id": "notas",
+        "nome": "notas.nome",
+        "versao": "0.1.0",
+        "apiVersion": 1,
+        "donoDe": [
+          "nota"
+        ],
+        "oferece": [
+          "notas.abrir"
+        ],
+        "emite": [
+          "notas.nota.criada"
+        ],
+        "pede": [
+          "writer.ideias.criar",
+          "evento:writer.ideia.criada"
+        ],
+        "ekfr": [
+          "notas"
+        ],
+        "castelo": null,
+        "encaixes": [
+          {
+            "id": "temas",
+            "tipo": "dados",
+            "esquema": "tema"
+          }
+        ]
+      },
+      "esperado": {
+        "ok": true
+      }
+    },
+    {
+      "nome": "campo a mais",
+      "entrada": {
+        "v": 1,
+        "id": "notas",
+        "nome": "notas.nome",
+        "versao": "0.1.0",
+        "apiVersion": 1,
+        "donoDe": [
+          "nota"
+        ],
+        "oferece": [
+          "notas.abrir"
+        ],
+        "emite": [
+          "notas.nota.criada"
+        ],
+        "pede": [
+          "writer.ideias.criar",
+          "evento:writer.ideia.criada"
+        ],
+        "ekfr": [
+          "notas"
+        ],
+        "castelo": null,
+        "encaixes": [
+          {
+            "id": "temas",
+            "tipo": "dados",
+            "esquema": "tema"
+          }
+        ],
+        "extra": 1
+      },
+      "esperado": {
+        "ok": false,
+        "erro": "campo-a-mais",
+        "onde": "$.extra"
+      }
+    },
+    {
+      "nome": "campo faltando",
+      "entrada": {
+        "v": 1,
+        "id": "notas",
+        "nome": "notas.nome",
+        "versao": "0.1.0",
+        "apiVersion": 1,
+        "donoDe": [
+          "nota"
+        ],
+        "oferece": [
+          "notas.abrir"
+        ],
+        "emite": [
+          "notas.nota.criada"
+        ],
+        "pede": [
+          "writer.ideias.criar",
+          "evento:writer.ideia.criada"
+        ],
+        "ekfr": [
+          "notas"
+        ],
+        "castelo": null
+      },
+      "esperado": {
+        "ok": false,
+        "erro": "campo-faltando",
+        "onde": "$.encaixes"
+      }
+    },
+    {
+      "nome": "ação de outro app",
+      "entrada": {
+        "v": 1,
+        "id": "notas",
+        "nome": "notas.nome",
+        "versao": "0.1.0",
+        "apiVersion": 1,
+        "donoDe": [
+          "nota"
+        ],
+        "oferece": [
+          "writer.ideias.criar"
+        ],
+        "emite": [
+          "notas.nota.criada"
+        ],
+        "pede": [
+          "writer.ideias.criar",
+          "evento:writer.ideia.criada"
+        ],
+        "ekfr": [
+          "notas"
+        ],
+        "castelo": null,
+        "encaixes": [
+          {
+            "id": "temas",
+            "tipo": "dados",
+            "esquema": "tema"
+          }
+        ]
+      },
+      "esperado": {
+        "ok": false,
+        "erro": "acao-de-outro",
+        "onde": "$.oferece[0]"
+      }
+    },
+    {
+      "nome": "id de serviço do núcleo",
+      "entrada": {
+        "v": 1,
+        "id": "documentos",
+        "nome": "notas.nome",
+        "versao": "0.1.0",
+        "apiVersion": 1,
+        "donoDe": [
+          "nota"
+        ],
+        "oferece": [
+          "notas.abrir"
+        ],
+        "emite": [
+          "notas.nota.criada"
+        ],
+        "pede": [
+          "writer.ideias.criar",
+          "evento:writer.ideia.criada"
+        ],
+        "ekfr": [
+          "notas"
+        ],
+        "castelo": null,
+        "encaixes": [
+          {
+            "id": "temas",
+            "tipo": "dados",
+            "esquema": "tema"
+          }
+        ]
+      },
+      "esperado": {
+        "ok": false,
+        "erro": "valor",
+        "onde": "$.id"
+      }
+    },
+    {
+      "nome": "apiVersion que o Motor não atende",
+      "entrada": {
+        "v": 1,
+        "id": "notas",
+        "nome": "notas.nome",
+        "versao": "0.1.0",
+        "apiVersion": 3,
+        "donoDe": [
+          "nota"
+        ],
+        "oferece": [
+          "notas.abrir"
+        ],
+        "emite": [
+          "notas.nota.criada"
+        ],
+        "pede": [
+          "writer.ideias.criar",
+          "evento:writer.ideia.criada"
+        ],
+        "ekfr": [
+          "notas"
+        ],
+        "castelo": null,
+        "encaixes": [
+          {
+            "id": "temas",
+            "tipo": "dados",
+            "esquema": "tema"
+          }
+        ]
+      },
+      "esperado": {
+        "ok": false,
+        "erro": "api-version",
+        "onde": "$.apiVersion"
+      }
+    },
+    {
+      "nome": "permissão sem tipo",
+      "entrada": {
+        "v": 1,
+        "id": "notas",
+        "nome": "notas.nome",
+        "versao": "0.1.0",
+        "apiVersion": 1,
+        "donoDe": [
+          "nota"
+        ],
+        "oferece": [
+          "notas.abrir"
+        ],
+        "emite": [
+          "notas.nota.criada"
+        ],
+        "pede": [
+          "documentos.ler"
+        ],
+        "ekfr": [
+          "notas"
+        ],
+        "castelo": null,
+        "encaixes": [
+          {
+            "id": "temas",
+            "tipo": "dados",
+            "esquema": "tema"
+          }
+        ]
+      },
+      "esperado": {
+        "ok": false,
+        "erro": "permissao",
+        "onde": "$.pede[0]"
+      }
+    },
+    {
+      "nome": "encaixe de dados sem esquema",
+      "entrada": {
+        "v": 1,
+        "id": "notas",
+        "nome": "notas.nome",
+        "versao": "0.1.0",
+        "apiVersion": 1,
+        "donoDe": [
+          "nota"
+        ],
+        "oferece": [
+          "notas.abrir"
+        ],
+        "emite": [
+          "notas.nota.criada"
+        ],
+        "pede": [
+          "writer.ideias.criar",
+          "evento:writer.ideia.criada"
+        ],
+        "ekfr": [
+          "notas"
+        ],
+        "castelo": null,
+        "encaixes": [
+          {
+            "id": "temas",
+            "tipo": "dados"
+          }
+        ]
+      },
+      "esperado": {
+        "ok": false,
+        "erro": "campo-faltando",
+        "onde": "$.encaixes[0].esquema"
+      }
+    },
+    {
+      "nome": "tipo repetido",
+      "entrada": {
+        "v": 1,
+        "id": "notas",
+        "nome": "notas.nome",
+        "versao": "0.1.0",
+        "apiVersion": 1,
+        "donoDe": [
+          "nota",
+          "nota"
+        ],
+        "oferece": [
+          "notas.abrir"
+        ],
+        "emite": [
+          "notas.nota.criada"
+        ],
+        "pede": [
+          "writer.ideias.criar",
+          "evento:writer.ideia.criada"
+        ],
+        "ekfr": [
+          "notas"
+        ],
+        "castelo": null,
+        "encaixes": [
+          {
+            "id": "temas",
+            "tipo": "dados",
+            "esquema": "tema"
+          }
+        ]
+      },
+      "esperado": {
+        "ok": false,
+        "erro": "repetido",
+        "onde": "$.donoDe"
+      }
+    }
+  ],
+  "manifestosPlugin": [
+    {
+      "nome": "aceito (lógica)",
+      "entrada": {
+        "v": 1,
+        "id": "ekfrase.exportar-odt",
+        "nome": "Exportar em ODT",
+        "descricao": "Grava a história num arquivo do LibreOffice.",
+        "versao": "1.0.0",
+        "apiVersion": 1,
+        "tipo": "logica",
+        "encaixe": "writer.exportadores",
+        "autor": "ekfrase",
+        "permissoes": [
+          "documentos.ler:historia"
+        ],
+        "arquivos": {
+          "exportar.js": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "entrada": "exportar.js"
+      },
+      "esperado": {
+        "ok": true
+      }
+    },
+    {
+      "nome": "aceito (dados)",
+      "entrada": {
+        "v": 1,
+        "id": "ekfrase.exportar-odt",
+        "nome": "Exportar em ODT",
+        "descricao": "Grava a história num arquivo do LibreOffice.",
+        "versao": "1.0.0",
+        "apiVersion": 1,
+        "tipo": "dados",
+        "encaixe": "castelo.falas",
+        "autor": "ekfrase",
+        "permissoes": [],
+        "arquivos": {
+          "dados.json": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        "entrada": null
+      },
+      "esperado": {
+        "ok": true
+      }
+    },
+    {
+      "nome": "entrada fora dos arquivos",
+      "entrada": {
+        "v": 1,
+        "id": "ekfrase.exportar-odt",
+        "nome": "Exportar em ODT",
+        "descricao": "Grava a história num arquivo do LibreOffice.",
+        "versao": "1.0.0",
+        "apiVersion": 1,
+        "tipo": "logica",
+        "encaixe": "writer.exportadores",
+        "autor": "ekfrase",
+        "permissoes": [
+          "documentos.ler:historia"
+        ],
+        "arquivos": {
+          "exportar.js": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "entrada": "outro.js"
+      },
+      "esperado": {
+        "ok": false,
+        "erro": "valor",
+        "onde": "$.entrada"
+      }
+    },
+    {
+      "nome": "caminho com ..",
+      "entrada": {
+        "v": 1,
+        "id": "ekfrase.exportar-odt",
+        "nome": "Exportar em ODT",
+        "descricao": "Grava a história num arquivo do LibreOffice.",
+        "versao": "1.0.0",
+        "apiVersion": 1,
+        "tipo": "logica",
+        "encaixe": "writer.exportadores",
+        "autor": "ekfrase",
+        "permissoes": [
+          "documentos.ler:historia"
+        ],
+        "arquivos": {
+          "../x.js": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "entrada": "exportar.js"
+      },
+      "esperado": {
+        "ok": false,
+        "erro": "valor",
+        "onde": "$.arquivos.../x.js"
+      }
+    },
+    {
+      "nome": "SHA-256 curto",
+      "entrada": {
+        "v": 1,
+        "id": "ekfrase.exportar-odt",
+        "nome": "Exportar em ODT",
+        "descricao": "Grava a história num arquivo do LibreOffice.",
+        "versao": "1.0.0",
+        "apiVersion": 1,
+        "tipo": "logica",
+        "encaixe": "writer.exportadores",
+        "autor": "ekfrase",
+        "permissoes": [
+          "documentos.ler:historia"
+        ],
+        "arquivos": {
+          "exportar.js": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "entrada": "exportar.js"
+      },
+      "esperado": {
+        "ok": false,
+        "erro": "valor",
+        "onde": "$.arquivos.exportar.js"
+      }
+    },
+    {
+      "nome": "autor que não é endereço",
+      "entrada": {
+        "v": 1,
+        "id": "ekfrase.exportar-odt",
+        "nome": "Exportar em ODT",
+        "descricao": "Grava a história num arquivo do LibreOffice.",
+        "versao": "1.0.0",
+        "apiVersion": 1,
+        "tipo": "logica",
+        "encaixe": "writer.exportadores",
+        "autor": "alguem",
+        "permissoes": [
+          "documentos.ler:historia"
+        ],
+        "arquivos": {
+          "exportar.js": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "entrada": "exportar.js"
+      },
+      "esperado": {
+        "ok": false,
+        "erro": "valor",
+        "onde": "$.autor"
+      }
+    },
+    {
+      "nome": "rede pedida",
+      "entrada": {
+        "v": 1,
+        "id": "ekfrase.exportar-odt",
+        "nome": "Exportar em ODT",
+        "descricao": "Grava a história num arquivo do LibreOffice.",
+        "versao": "1.0.0",
+        "apiVersion": 1,
+        "tipo": "logica",
+        "encaixe": "writer.exportadores",
+        "autor": "ekfrase",
+        "permissoes": [
+          "rede:exemplo.org"
+        ],
+        "arquivos": {
+          "exportar.js": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "entrada": "exportar.js"
+      },
+      "esperado": {
+        "ok": true
+      }
+    }
+  ],
+  "mensagens": [
+    {
+      "nome": "pedido aceito",
+      "entrada": {
+        "v": 1,
+        "id": "m-0001",
+        "de": "app:notas",
+        "para": "app:writer",
+        "tipo": "pedido",
+        "acao": "writer.ideias.criar",
+        "dados": {
+          "texto": "Uma ideia"
+        }
+      },
+      "esperado": {
+        "v": 1,
+        "id": "m-0001",
+        "de": "app:notas",
+        "para": "app:writer",
+        "tipo": "pedido",
+        "acao": "writer.ideias.criar",
+        "dados": {
+          "texto": "Uma ideia"
+        }
+      }
+    },
+    {
+      "nome": "evento aceito",
+      "entrada": {
+        "v": 1,
+        "id": "m-0001",
+        "de": "app:notas",
+        "para": "nucleo:eventos",
+        "tipo": "evento",
+        "acao": "notas.nota.criada",
+        "dados": {
+          "texto": "Uma ideia"
+        }
+      },
+      "esperado": {
+        "v": 1,
+        "id": "m-0001",
+        "de": "app:notas",
+        "para": "nucleo:eventos",
+        "tipo": "evento",
+        "acao": "notas.nota.criada",
+        "dados": {
+          "texto": "Uma ideia"
+        }
+      }
+    },
+    {
+      "nome": "versão errada",
+      "entrada": {
+        "v": 2,
+        "id": "m-0001",
+        "de": "app:notas",
+        "para": "app:writer",
+        "tipo": "pedido",
+        "acao": "writer.ideias.criar",
+        "dados": {
+          "texto": "Uma ideia"
+        }
+      },
+      "esperado": null
+    },
+    {
+      "nome": "campo a mais",
+      "entrada": {
+        "v": 1,
+        "id": "m-0001",
+        "de": "app:notas",
+        "para": "app:writer",
+        "tipo": "pedido",
+        "acao": "writer.ideias.criar",
+        "dados": {
+          "texto": "Uma ideia"
+        },
+        "extra": 1
+      },
+      "esperado": null
+    },
+    {
+      "nome": "quem fala sem prefixo",
+      "entrada": {
+        "v": 1,
+        "id": "m-0001",
+        "de": "notas",
+        "para": "app:writer",
+        "tipo": "pedido",
+        "acao": "writer.ideias.criar",
+        "dados": {
+          "texto": "Uma ideia"
+        }
+      },
+      "esperado": null
+    },
+    {
+      "nome": "tipo desconhecido",
+      "entrada": {
+        "v": 1,
+        "id": "m-0001",
+        "de": "app:notas",
+        "para": "app:writer",
+        "tipo": "ordem",
+        "acao": "writer.ideias.criar",
+        "dados": {
+          "texto": "Uma ideia"
+        }
+      },
+      "esperado": null
+    }
+  ],
+  "catalogo": [
+    {
+      "nome": "aceito",
+      "bytes": "eyJ2IjoxLCJlbWl0aWRvIjoiMjAyNi0xMS0yOCIsInBsdWdpbnMiOlt7ImlkIjoiZWtmcmFzZS5leHBvcnRhci1vZHQiLCJ2ZXJzYW8iOiIxLjAuMCIsInRpcG8iOiJsb2dpY2EiLCJlbmNhaXhlIjoid3JpdGVyLmV4cG9ydGFkb3JlcyIsImF1dG9yIjoiZWtmcmFzZSIsInNoYTI1NiI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmIifV19",
+      "minisig": "untrusted comment: chave de teste dos casos do Motor\nRUQICAgICAgICAst3krXm9CNiRy64qsu958NaGJ4BWlGk8o5cczfggS2sNm9NneqLIm97MG10f0V0NFA7nUnSudS9/nVt03t2Qo=\ntrusted comment: timestamp:1764288000\n6o4YaaQlR42X3g2SaJq5lw9B1l/yJjpUivXuKxsO+G6Y9LqCQhA36Pe15nFm6pUHvOLokiILx0Ys+eNCRjEVDQ==\n",
+      "esperado": {
+        "ok": true,
+        "emitido": "2026-11-28",
+        "plugins": 1
+      }
+    },
+    {
+      "nome": "conteúdo mexido depois do lacre",
+      "bytes": "eyJ2IjoxLCJlbWl0aWRvIjoiMjAyNi0xMS0yOSIsInBsdWdpbnMiOlt7ImlkIjoiZWtmcmFzZS5leHBvcnRhci1vZHQiLCJ2ZXJzYW8iOiIxLjAuMCIsInRpcG8iOiJsb2dpY2EiLCJlbmNhaXhlIjoid3JpdGVyLmV4cG9ydGFkb3JlcyIsImF1dG9yIjoiZWtmcmFzZSIsInNoYTI1NiI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmIifV19",
+      "minisig": "untrusted comment: chave de teste dos casos do Motor\nRUQICAgICAgICAst3krXm9CNiRy64qsu958NaGJ4BWlGk8o5cczfggS2sNm9NneqLIm97MG10f0V0NFA7nUnSudS9/nVt03t2Qo=\ntrusted comment: timestamp:1764288000\n6o4YaaQlR42X3g2SaJq5lw9B1l/yJjpUivXuKxsO+G6Y9LqCQhA36Pe15nFm6pUHvOLokiILx0Ys+eNCRjEVDQ==\n",
+      "esperado": {
+        "ok": false,
+        "motivo": "assinatura"
+      }
+    },
+    {
+      "nome": "comentário confiável trocado",
+      "bytes": "eyJ2IjoxLCJlbWl0aWRvIjoiMjAyNi0xMS0yOCIsInBsdWdpbnMiOlt7ImlkIjoiZWtmcmFzZS5leHBvcnRhci1vZHQiLCJ2ZXJzYW8iOiIxLjAuMCIsInRpcG8iOiJsb2dpY2EiLCJlbmNhaXhlIjoid3JpdGVyLmV4cG9ydGFkb3JlcyIsImF1dG9yIjoiZWtmcmFzZSIsInNoYTI1NiI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmIifV19",
+      "minisig": "untrusted comment: chave de teste dos casos do Motor\nRUQICAgICAgICAst3krXm9CNiRy64qsu958NaGJ4BWlGk8o5cczfggS2sNm9NneqLIm97MG10f0V0NFA7nUnSudS9/nVt03t2Qo=\ntrusted comment: timestamp:1\n6o4YaaQlR42X3g2SaJq5lw9B1l/yJjpUivXuKxsO+G6Y9LqCQhA36Pe15nFm6pUHvOLokiILx0Ys+eNCRjEVDQ==\n",
+      "esperado": {
+        "ok": false,
+        "motivo": "assinatura"
+      }
+    },
+    {
+      "nome": "assinado por outra chave",
+      "bytes": "eyJ2IjoxLCJlbWl0aWRvIjoiMjAyNi0xMS0yOCIsInBsdWdpbnMiOlt7ImlkIjoiZWtmcmFzZS5leHBvcnRhci1vZHQiLCJ2ZXJzYW8iOiIxLjAuMCIsInRpcG8iOiJsb2dpY2EiLCJlbmNhaXhlIjoid3JpdGVyLmV4cG9ydGFkb3JlcyIsImF1dG9yIjoiZWtmcmFzZSIsInNoYTI1NiI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmIifV19",
+      "minisig": "untrusted comment: chave de teste dos casos do Motor\nRUQKCgoKCgoKCl8zBQLkNySOtBg/+jR1BsAr1j3mZONlUsedHKGtRpS4l2t4uGjzHuqrMtrNtFqLTlmP9UgGzGBuH2tHkPbh4gc=\ntrusted comment: timestamp:1764288000\nnh5JAd3DyqS8JZMUNel/n6+B084h6nvBDCfkg5FzuDlToL08qbwM5gesEgXBvDXw++ePd9MhjluReBed88rlBA==\n",
+      "esperado": {
+        "ok": false,
+        "motivo": "outra-chave"
+      }
+    },
+    {
+      "nome": "mais velho que o guardado",
+      "bytes": "eyJ2IjoxLCJlbWl0aWRvIjoiMjAyNi0xMS0yOCIsInBsdWdpbnMiOlt7ImlkIjoiZWtmcmFzZS5leHBvcnRhci1vZHQiLCJ2ZXJzYW8iOiIxLjAuMCIsInRpcG8iOiJsb2dpY2EiLCJlbmNhaXhlIjoid3JpdGVyLmV4cG9ydGFkb3JlcyIsImF1dG9yIjoiZWtmcmFzZSIsInNoYTI1NiI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmIifV19",
+      "minisig": "untrusted comment: chave de teste dos casos do Motor\nRUQICAgICAgICAst3krXm9CNiRy64qsu958NaGJ4BWlGk8o5cczfggS2sNm9NneqLIm97MG10f0V0NFA7nUnSudS9/nVt03t2Qo=\ntrusted comment: timestamp:1764288000\n6o4YaaQlR42X3g2SaJq5lw9B1l/yJjpUivXuKxsO+G6Y9LqCQhA36Pe15nFm6pUHvOLokiILx0Ys+eNCRjEVDQ==\n",
+      "jaTenho": "2026-12-01",
+      "esperado": {
+        "ok": false,
+        "motivo": "mais-velho"
+      }
+    },
+    {
+      "nome": "lacre certo, conteúdo fora da regra",
+      "bytes": "eyJ2IjoxLCJlbWl0aWRvIjoiMjAyNi0xMS0yOCIsInBsdWdpbnMiOlt7ImlkIjoiZWtmcmFzZS5leHBvcnRhci1vZHQiLCJ2ZXJzYW8iOiIxLjAuMCIsInRpcG8iOiJsb2dpY2EiLCJlbmNhaXhlIjoid3JpdGVyLmV4cG9ydGFkb3JlcyIsImF1dG9yIjoiZWtmcmFzZSIsInNoYTI1NiI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmIifV0sImV4dHJhIjoxfQ==",
+      "minisig": "untrusted comment: chave de teste dos casos do Motor\nRUQICAgICAgICMJImpg+qbM4yiKr689UchOPsmBYKYT7A2hH6ICPoFkUAGdlCDD7igzSd6YFEptW0UhlPutDui4CT6PZ0RAaog4=\ntrusted comment: timestamp:1764288000\npIYT4ao6KFanYgsOL0s+coWQQrxil47585AXplVzhjKxI9r8HrHCRAA9HY8sKuXekwz02YQTksiPsWSm5X98Bg==\n",
+      "esperado": {
+        "ok": false,
+        "motivo": "conteudo"
+      }
+    },
+    {
+      "nome": "lacre que não é minisign",
+      "bytes": "eyJ2IjoxLCJlbWl0aWRvIjoiMjAyNi0xMS0yOCIsInBsdWdpbnMiOlt7ImlkIjoiZWtmcmFzZS5leHBvcnRhci1vZHQiLCJ2ZXJzYW8iOiIxLjAuMCIsInRpcG8iOiJsb2dpY2EiLCJlbmNhaXhlIjoid3JpdGVyLmV4cG9ydGFkb3JlcyIsImF1dG9yIjoiZWtmcmFzZSIsInNoYTI1NiI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmIifV19",
+      "minisig": "não é um lacre",
+      "esperado": {
+        "ok": false,
+        "motivo": "formato"
+      }
+    }
+  ]
+}

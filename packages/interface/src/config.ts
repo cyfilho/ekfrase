@@ -5,7 +5,7 @@
  * idioma); só links. Vazio = o botão não aparece.
  */
 export const LINKS = {
-  /** Página do Patreon do Ekfrase (DEC-P008). Preencher quando o Alcy criar a página. */
+  /** O botão Apoiar do rodapé. Vazio = não aparece. O Patreon saiu (02/12/2026): o apoio é por Pix, na página inicial. */
   patreon: '',
   /** O código-fonte dos apps (o repositório público, DEC-P054): o "código no GitHub" de cada hall. */
   codigo: 'https://github.com/cyfilho/ekfrase',

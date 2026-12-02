@@ -1,0 +1,658 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/**
+ * O DOCUMENTO (ARQUITETURA §6.2): a camada fina sobre o Yjs, como o `DocStore` do Maker, para todo app. Um `Documento`
+ * é um Y.Doc com id, tipo e versão do esquema, que:
+ *
+ * - se monta do armazém local ao abrir (o original mora no aparelho) e grava cada mudança antes de ela sair;
+ * - agrupa as mudanças seguidas (a cada ~300 ms digitando, ou ao parar) num ENVELOPE cifrado com a chave da época e
+ *   assinado por este aparelho, na cadeia dele (`seq`, `anterior`), e o entrega a quem leva (`aoSair`; o transporte
+ *   é a X4);
+ * - recebe envelopes de fora em qualquer ordem e com repetição, e recusa o que não vale: o aparelho desconhecido ou
+ *   revogado, a assinatura errada, quem não escreve, a época sem chave, a cadeia bifurcada, o cliente de outro;
+ * - passa tudo às outras abas do aparelho pelo canal, faz as BASES, guarda as VERSÕES (o histórico) e avisa da
+ *   MISTURA GRANDE (§6.5), e leva a PRESENÇA (§6.6).
+ *
+ * O app mexe no `y` (o Y.Doc) pelos tipos do Yjs; o `Y` sai daqui (`export { Y }`), porque só a sincronia importa o
+ * `yjs` (§4). Quem não escreve (o leitor) pode abrir e ver; o que ele mudar não é gravado nem sai (`aoRecusarLocal`).
+ */
+import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
+import { paraBase64url, type Chaveiro, type Identidade } from '@ekfrase/identidade';
+import * as Y from 'yjs';
+import type { CanalDeAbas } from './abas.ts';
+import type { Armazem, Lacuna, MotivoDaVersao, Registro, Versao } from './armazem.ts';
+import {
+  abrirConteudo,
+  clienteDe,
+  conferirEnvelope,
+  lerConteudoDeBase,
+  lerConteudoDeMudanca,
+  lerConteudoDePresenca,
+  lerEnvelope,
+  montarConteudoDeBase,
+  montarConteudoDeMudanca,
+  montarConteudoDePresenca,
+  montarEnvelope,
+  SESSAO_BYTES,
+  vinculoDe,
+  type Envelope,
+  type Marco,
+  type TipoDeEnvelope,
+  type Vinculo,
+} from './envelope.ts';
+import { PAPEIS_QUE_ESCREVEM, PAPEIS_QUE_FAZEM_BASE, type Papel, type Porteiro } from './porteiro.ts';
+import { clientesDoAviso, Presenca } from './presenca.ts';
+
+export type MotivoDaRecusa =
+  | 'formato'
+  | 'outro-documento'
+  | 'tipo'
+  | 'desconhecido'
+  | 'revogado'
+  | 'assinatura'
+  | 'sem-permissao'
+  | 'sem-chave'
+  | 'decifrar'
+  | 'conteudo'
+  | 'bifurcacao'
+  | 'cliente-alheio'
+  /**
+   * A base traz de um cliente de outro aparelho mais do que este aparelho já tem (R2e A4): fica guardada na memória e é
+   * tentada de novo quando chega o que falta (os envelopes daquele aparelho).
+   */
+  | 'cedo';
+
+export type Recebido =
+  | { readonly r: 'aceito'; readonly id: string; readonly tipo: TipoDeEnvelope }
+  | { readonly r: 'repetido'; readonly id: string; readonly tipo: TipoDeEnvelope }
+  | { readonly r: 'recusado'; readonly motivo: MotivoDaRecusa };
+
+export class ErroDeSincronia extends Error {
+  /** `sem-sessao`: o estado tem um cliente de que este aparelho não sabe a sessão (a base não pode dizer de quem é). */
+  readonly codigo: 'tipo' | 'sem-chave' | 'sem-permissao' | 'cliente-alheio' | 'sem-sessao' | 'ocupado' | 'fechado';
+  constructor(codigo: ErroDeSincronia['codigo']) {
+    super(`sincronia: ${codigo}`);
+    this.codigo = codigo;
+  }
+}
+
+export interface OpcoesDoDocumento {
+  readonly id: string;
+  /** O tipo do app (`cena`, `nota`, `mundo`…): abrir com outro tipo é erro. */
+  readonly tipo: string;
+  readonly esquema?: number;
+  readonly armazem: Armazem;
+  /** As chaves DESTE aparelho (assinam os envelopes). */
+  readonly identidade: Identidade;
+  /** As chaves do documento, por época (a atual cifra; as outras abrem o que veio antes). */
+  readonly chaveiro: Chaveiro;
+  readonly porteiro: Porteiro;
+  /** O canal entre as abas (`canalDoNavegador`); `null` = esta aba sozinha. */
+  readonly canal?: CanalDeAbas | null;
+  /** Milissegundos para juntar as mudanças seguidas num envelope (300). */
+  readonly agrupar?: number;
+  readonly agora?: () => number;
+  /** Uma versão a cada tanto de escrita (10 min). */
+  readonly versaoACada?: number;
+  /** Quantas versões ficam (50, como as `versoes_cena` do Writer). */
+  readonly maximoDeVersoes?: number;
+  /** A partir de quantos bytes uma mudança de fora, chegando sobre escrita local ainda sem versão, é "mistura grande". */
+  readonly misturaGrande?: number;
+  /** A partir de quantos pedaços o armazém junta tudo num só ao abrir. */
+  readonly pedacosParaJuntar?: number;
+}
+
+const ORIGEM_ARMAZEM = Symbol('ekfrase:armazem');
+const ORIGEM_REMOTA = Symbol('ekfrase:remota');
+
+/** Os `clientID` que uma mudança Yjs traz; `null` se não é uma mudança Yjs. */
+function clientesDaMudanca(u: Uint8Array): number[] | null {
+  try {
+    return [...Y.parseUpdateMeta(u).from.keys()].sort((a, b) => a - b);
+  } catch {
+    return null;
+  }
+}
+
+const semEstado = <T extends { estado: Uint8Array }>({ estado: _e, ...v }: T): Omit<T, 'estado'> => v;
+
+const mesmosClientes = (a: readonly number[], b: readonly number[]): boolean => {
+  const x = [...new Set(a)].sort((p, q) => p - q);
+  const y = [...new Set(b)].sort((p, q) => p - q);
+  return x.length === y.length && x.every((c, i) => c === y[i]) && y.length === b.length;
+};
+
+/** As bases que esperam (`cedo`): no máximo estas, e no máximo estes bytes somados. */
+const ADIADAS_MAXIMAS = 4;
+const BYTES_ADIADOS = 64 * 1024 * 1024;
+
+export class Documento {
+  readonly id: string;
+  readonly tipo: string;
+  readonly esquema: number;
+  /** O Y.Doc do app. */
+  readonly y: Y.Doc;
+  readonly presenca: Presenca;
+
+  readonly #o: OpcoesDoDocumento;
+  readonly #eu: string;
+  /** A sessão desta abertura (16 letras hex): o `clientID` deste Y.Doc sai dela (`clienteDe`). */
+  readonly #sessao: string;
+  readonly #agora: () => number;
+  readonly #vinculos: Map<number, string>;
+  /** As bases `cedo`, por id (tentadas de novo depois de cada leva que chega). */
+  readonly #adiadas = new Map<string, Uint8Array>();
+  /** Os aparelhos que este já marcou sem cobertura no armazém (para não gravar de novo). */
+  readonly #semCobertura = new Set<string>();
+  #fila: Uint8Array[] = [];
+  #relogio: ReturnType<typeof setTimeout> | null = null;
+  #vez: Promise<unknown> = Promise.resolve();
+  #fechado = false;
+  #ultimaVersao: number;
+  #editadoDesdeVersao = false;
+  readonly #aoSair = new Set<(e: Envelope) => void>();
+  readonly #aoMisturar = new Set<(v: Versao) => void>();
+  readonly #aoRecusarLocal = new Set<() => void>();
+  readonly #tirarDoCanal: (() => void) | null;
+
+  private constructor(o: OpcoesDoDocumento, y: Y.Doc, vinculos: Map<number, string>, ultimaVersao: number, sessao: string) {
+    this.#o = o;
+    this.id = o.id;
+    this.tipo = o.tipo;
+    this.esquema = o.esquema ?? 1;
+    this.y = y;
+    this.#eu = o.identidade.endereco;
+    this.#sessao = sessao;
+    this.#agora = o.agora ?? Date.now;
+    this.#vinculos = vinculos;
+    this.#ultimaVersao = ultimaVersao;
+    y.on('update', (u: Uint8Array, origem: unknown) => {
+      if (origem === ORIGEM_ARMAZEM || origem === ORIGEM_REMOTA || this.#fechado) return;
+      if (!this.podeEscrever) {
+        for (const f of this.#aoRecusarLocal) f();
+        return;
+      }
+      this.#fila.push(u);
+      this.#editadoDesdeVersao = true;
+      this.#agendar();
+    });
+    this.presenca = new Presenca(y, {
+      enviar: (c) => this.#enviarPresenca(c),
+      donoDoCliente: (c) => (c === y.clientID ? this.#eu : this.#vinculos.get(c)),
+      vincular: (c, a) => void this.#vinculos.set(c, a),
+    });
+    this.#tirarDoCanal =
+      o.canal?.aoReceber((m) => {
+        if (m.doc === this.id && !this.#fechado) void this.#naVez(() => this.#receberUm(m.envelope, true));
+      }) ?? null;
+  }
+
+  /** Abre (ou cria) o documento a partir do armazém. */
+  static async abrir(o: OpcoesDoDocumento): Promise<Documento> {
+    const agora = o.agora ?? Date.now;
+    const info = await o.armazem.info(o.id);
+    if (info && info.tipo !== o.tipo) throw new ErroDeSincronia('tipo');
+    if (!info) await o.armazem.guardarInfo({ id: o.id, tipo: o.tipo, esquema: o.esquema ?? 1, criado: agora() });
+
+    const y = new Y.Doc();
+    const pedacos = await o.armazem.pedacos(o.id);
+    let juntos: Uint8Array | null = null;
+    try {
+      juntos = pedacos.length > 1 ? Y.mergeUpdates(pedacos.map((p) => p.bytes)) : (pedacos[0]?.bytes ?? null);
+      if (juntos) Y.applyUpdate(y, juntos, ORIGEM_ARMAZEM);
+    } catch {
+      // um pedaço estragado não leva os outros junto
+      juntos = null;
+      for (const p of pedacos) {
+        try {
+          Y.applyUpdate(y, p.bytes, ORIGEM_ARMAZEM);
+        } catch {
+          // fica de fora
+        }
+      }
+    }
+    if (juntos && pedacos.length >= (o.pedacosParaJuntar ?? 64)) await o.armazem.trocarPedacos(o.id, pedacos.map((p) => p.n), juntos);
+
+    const vinculos = new Map((await o.armazem.clientes(o.id)).map((v) => [v.cliente, v.aparelho] as const));
+    // o cliente deste Y.Doc sai do aparelho e de uma sessão nova (R2e M3), e não pode ser um que já existe aqui
+    let sessao = '';
+    do {
+      sessao = bytesToHex(randomBytes(SESSAO_BYTES));
+      y.clientID = clienteDe(o.identidade.endereco, o.id, sessao);
+    } while (vinculos.has(y.clientID));
+
+    const versoes = await o.armazem.versoes(o.id);
+    const d = new Documento(o, y, vinculos, versoes.at(-1)?.quando ?? agora(), sessao);
+    await d.#conferirRevogados();
+    return d;
+  }
+
+  /** A sessão desta abertura (16 letras hex; o `clientID` do `y` sai dela e do aparelho). */
+  get sessao(): string {
+    return this.#sessao;
+  }
+
+  /** O papel deste aparelho (da pessoa dele) no documento; `null` = não é membro ou o aparelho não vale. */
+  get papel(): Papel | null {
+    const a = this.#o.porteiro.aparelho(this.#eu);
+    return a.ok ? this.#o.porteiro.papel(a.pessoa, this.id) : null;
+  }
+
+  get podeEscrever(): boolean {
+    const p = this.papel;
+    return p !== null && PAPEIS_QUE_ESCREVEM.has(p);
+  }
+
+  /** Pode fazer base (o dono e o editor; o escritor manda mudanças, R2e A4)? */
+  get podeFazerBase(): boolean {
+    const p = this.papel;
+    return p !== null && PAPEIS_QUE_FAZEM_BASE.has(p);
+  }
+
+  /** Muda o documento (numa transação do Yjs). Lança `sem-permissao` para quem não escreve. */
+  mudar(f: (y: Y.Doc) => void): void {
+    if (this.#fechado) throw new ErroDeSincronia('fechado');
+    if (!this.podeEscrever) throw new ErroDeSincronia('sem-permissao');
+    this.y.transact(() => f(this.y));
+  }
+
+  /** Cada envelope DESTE aparelho que precisa sair (feito nesta aba ou em outra): o transporte (X4) leva. */
+  aoSair(f: (e: Envelope) => void): () => void {
+    this.#aoSair.add(f);
+    return () => void this.#aoSair.delete(f);
+  }
+
+  /** Uma mistura grande: a versão de antes ficou guardada ("Misturei as duas versões; ver as duas"). */
+  aoMisturar(f: (v: Versao) => void): () => void {
+    this.#aoMisturar.add(f);
+    return () => void this.#aoMisturar.delete(f);
+  }
+
+  /** Quem não escreve mudou o Y.Doc: a mudança não foi gravada nem sai. */
+  aoRecusarLocal(f: () => void): () => void {
+    this.#aoRecusarLocal.add(f);
+    return () => void this.#aoRecusarLocal.delete(f);
+  }
+
+  /** Grava e manda agora o que estava esperando para juntar. */
+  descarregar(): Promise<void> {
+    if (this.#relogio !== null) {
+      clearTimeout(this.#relogio);
+      this.#relogio = null;
+    }
+    return this.#naVez(() => this.#descarregar());
+  }
+
+  /** Envelopes que chegaram de fora (de outro aparelho, do servidor, do pendrive), em qualquer ordem. */
+  receber(envelopes: readonly Uint8Array[]): Promise<Recebido[]> {
+    if (this.#fechado) return Promise.reject(new ErroDeSincronia('fechado'));
+    return this.#naVez(async () => {
+      const saida: Recebido[] = [];
+      for (const b of envelopes) saida.push(await this.#receberUm(b, false));
+      if (this.#adiadas.size > 0 && saida.some((x) => x.r === 'aceito')) {
+        // as bases `cedo` tentam de novo; a que entrar e veio nesta leva aparece como aceita
+        for (const [id, r] of await this.#tentarAdiadas()) {
+          const i = envelopes.findIndex((b, j) => saida[j]?.r === 'recusado' && lerEnvelope(b)?.id === id);
+          if (i >= 0) saida[i] = r;
+        }
+      }
+      return saida;
+    });
+  }
+
+  /**
+   * A revogação que chegou depois (o app passou ao porteiro): as bases dos aparelhos revogados deixam de cobrir, e o que
+   * elas escondiam volta a ser lacuna (R2e A4). O documento confere sozinho ao abrir, ao dar a fronteira e as lacunas e ao
+   * fazer base.
+   */
+  conferirRevogacoes(): Promise<void> {
+    return this.#naVez(() => this.#conferirRevogados());
+  }
+
+  /**
+   * Os envelopes guardados depois da fronteira dada (o que o outro lado ainda não tem). Sem fronteira, todos. A
+   * fronteira é a `fronteira()` do outro lado.
+   */
+  async envelopes(depoisDe: readonly Marco[] = []): Promise<Uint8Array[]> {
+    const ate = new Map(depoisDe.map((m) => [m.aparelho, m.seq]));
+    return (await this.#o.armazem.registros(this.id)).filter((r) => r.seq > (ate.get(r.aparelho) ?? 0)).map((r) => r.bytes);
+  }
+
+  /** Até onde este aparelho tem a cadeia de cada aparelho sem buraco (contando o que as bases cobrem). */
+  async fronteira(): Promise<Marco[]> {
+    await this.#naVez(() => this.#conferirRevogados());
+    return (await this.#o.armazem.retrato(this.id)).fronteira;
+  }
+
+  /** Os buracos: envelopes que outro aparelho fez e que ainda não chegaram (e que nenhuma base que vale cobre). */
+  async lacunas(): Promise<Lacuna[]> {
+    await this.#naVez(() => this.#conferirRevogados());
+    return this.#o.armazem.lacunas(this.id);
+  }
+
+  /**
+   * Faz uma BASE (§6.5): o estado inteiro, cifrado, dizendo até onde cobre a cadeia de cada aparelho, em que bases se
+   * apoia e de que aparelho e sessão é cada cliente. Quem chega novo baixa a base e o que veio depois; o servidor pode
+   * apagar o que ela cobre. Só o dono e o editor fazem base (R2e A4).
+   */
+  async fazerBase(): Promise<Envelope> {
+    if (!this.podeFazerBase) throw new ErroDeSincronia('sem-permissao');
+    await this.descarregar();
+    return this.#naVez(async () => {
+      await this.#conferirRevogados();
+      for (let tentativa = 0; tentativa < 50; tentativa++) {
+        const { pedacos, fronteira, apoios } = await this.#o.armazem.retrato(this.id);
+        const estado = pedacos.length > 0 ? Y.mergeUpdates(pedacos.map((p) => p.bytes)) : Y.encodeStateAsUpdate(new Y.Doc());
+        const deQuem = new Map((await this.#o.armazem.clientes(this.id)).map((v) => [v.cliente, v] as const));
+        const vinculos: Vinculo[] = [];
+        for (const c of clientesDaMudanca(estado) ?? []) {
+          const v = deQuem.get(c);
+          if (!v || !v.sessao) throw new ErroDeSincronia('sem-sessao');
+          vinculos.push(v);
+        }
+        const meu = await this.#o.armazem.ultimo(this.id, this.#eu);
+        const env = this.#montar('base', montarConteudoDeBase({ cobre: fronteira, apoios, vinculos, estado }), meu);
+        const g = await this.#o.armazem.gravar(this.#registro(env, vinculos, fronteira, apoios), null, 'anexar');
+        if (g.r === 'novo') return this.#saiu(env);
+        if (g.r !== 'fora-de-ordem') throw new ErroDeSincronia('cliente-alheio');
+      }
+      throw new ErroDeSincronia('ocupado');
+    });
+  }
+
+  /** Marca uma versão agora (ex.: o botão "Guardar uma versão"). */
+  async marcarVersao(motivo: MotivoDaVersao = 'manual'): Promise<Versao> {
+    await this.descarregar();
+    return this.#naVez(() => this.#marcar(motivo));
+  }
+
+  versoes(): Promise<Versao[]> {
+    return this.#o.armazem.versoes(this.id);
+  }
+
+  /** Uma versão aberta num Y.Doc à parte (para ver, comparar ou copiar de volta). `null` se não existe. */
+  async abrirVersao(id: string): Promise<Y.Doc | null> {
+    const v = await this.#o.armazem.versao(this.id, id);
+    if (!v) return null;
+    const d = new Y.Doc();
+    Y.applyUpdate(d, v.estado);
+    return d;
+  }
+
+  /** Grava o que falta, marca a versão de "ao fechar" (se mudou), avisa que saiu e solta o Y.Doc. */
+  async fechar(): Promise<void> {
+    if (this.#fechado) return;
+    await this.descarregar();
+    if (this.#editadoDesdeVersao) await this.#naVez(() => this.#marcar('fechar'));
+    this.presenca.fechar();
+    this.#fechado = true;
+    this.#tirarDoCanal?.();
+    this.y.destroy();
+  }
+
+  // --- por dentro ----------------------------------------------------------------------------------------------------
+
+  #naVez<T>(f: () => Promise<T>): Promise<T> {
+    const vez = this.#vez.then(f, f);
+    this.#vez = vez.catch(() => undefined);
+    return vez;
+  }
+
+  #agendar(): void {
+    if (this.#relogio !== null) return;
+    this.#relogio = setTimeout(() => {
+      this.#relogio = null;
+      void this.#naVez(() => this.#descarregar()).catch(() => undefined);
+    }, this.#o.agrupar ?? 300);
+  }
+
+  async #descarregar(): Promise<void> {
+    if (this.#fila.length === 0) return;
+    const fila = this.#fila;
+    this.#fila = [];
+    const u = fila.length === 1 ? (fila[0] as Uint8Array) : Y.mergeUpdates(fila);
+    try {
+      await this.#anexar(u);
+    } catch (e) {
+      this.#fila = [...fila, ...this.#fila];
+      throw e;
+    }
+    if (this.#editadoDesdeVersao && this.#agora() - this.#ultimaVersao >= (this.#o.versaoACada ?? 10 * 60_000)) await this.#marcar('tempo');
+  }
+
+  async #anexar(u: Uint8Array): Promise<Envelope> {
+    const clientes = clientesDaMudanca(u) ?? [this.y.clientID];
+    // a mudança local só traz o cliente desta sessão (ou nenhum, quando só apaga)
+    if (clientes.some((c) => c !== this.y.clientID)) throw new ErroDeSincronia('cliente-alheio');
+    const vinculos = clientes.map((): Vinculo => ({ cliente: this.y.clientID, aparelho: this.#eu, sessao: this.#sessao }));
+    const conteudo = montarConteudoDeMudanca(vinculos.length > 0 ? [this.#sessao] : [], u);
+    for (let tentativa = 0; tentativa < 50; tentativa++) {
+      const ultimo = await this.#o.armazem.ultimo(this.id, this.#eu);
+      const env = this.#montar('atualizacao', conteudo, ultimo);
+      const g = await this.#o.armazem.gravar(this.#registro(env, vinculos, [], []), u, 'anexar');
+      if (g.r === 'novo') {
+        for (const c of clientes) this.#vinculos.set(c, this.#eu);
+        return this.#saiu(env);
+      }
+      if (g.r === 'fora-de-ordem') continue; // outra aba gravou antes: vai depois dela
+      throw new ErroDeSincronia('cliente-alheio');
+    }
+    throw new ErroDeSincronia('ocupado');
+  }
+
+  #montar(tipo: 'atualizacao' | 'base', conteudo: Uint8Array, ultimo: Marco | null): Envelope {
+    const chave = this.#o.chaveiro.atual();
+    if (!chave) throw new ErroDeSincronia('sem-chave');
+    return montarEnvelope({
+      tipo,
+      doc: this.id,
+      epoca: chave.epoca,
+      aparelho: this.#eu,
+      seq: (ultimo?.seq ?? 0) + 1,
+      anterior: ultimo?.id ?? '',
+      chave,
+      identidade: this.#o.identidade,
+      conteudo,
+    });
+  }
+
+  #registro(e: Envelope, vinculos: readonly Vinculo[], cobre: readonly Marco[], apoios: readonly string[]): Registro {
+    return {
+      doc: e.doc,
+      aparelho: e.aparelho,
+      seq: e.seq,
+      id: e.id,
+      anterior: e.anterior,
+      tipo: e.tipo as Registro['tipo'],
+      epoca: e.epoca,
+      bytes: e.bytes,
+      vinculos,
+      cobre,
+      apoios,
+      recebido: this.#agora(),
+    };
+  }
+
+  /** Um envelope deste aparelho acabou de ser gravado: vai às outras abas e a quem leva. */
+  #saiu(e: Envelope): Envelope {
+    this.#o.canal?.postar({ doc: this.id, envelope: e.bytes });
+    for (const f of this.#aoSair) f(e);
+    return e;
+  }
+
+  #enviarPresenca(conteudo: Uint8Array): void {
+    const chave = this.#o.chaveiro.atual();
+    if (!chave || this.papel === null) return;
+    const e = montarEnvelope({
+      tipo: 'presenca',
+      doc: this.id,
+      epoca: chave.epoca,
+      aparelho: this.#eu,
+      seq: 0,
+      anterior: '',
+      chave,
+      identidade: this.#o.identidade,
+      conteudo: montarConteudoDePresenca(this.#sessao, conteudo),
+    });
+    this.#saiu(e);
+  }
+
+  async #marcar(motivo: MotivoDaVersao): Promise<Versao> {
+    const estado = Y.encodeStateAsUpdate(this.y);
+    const v = { doc: this.id, id: paraBase64url(randomBytes(16)), quando: this.#agora(), motivo, aparelho: this.#eu, tamanho: estado.length, estado };
+    await this.#o.armazem.guardarVersao(v, this.#o.maximoDeVersoes ?? 50);
+    this.#ultimaVersao = v.quando;
+    this.#editadoDesdeVersao = false;
+    return semEstado(v);
+  }
+
+  async #receberUm(bytes: Uint8Array, daAba: boolean): Promise<Recebido> {
+    const recusa = (motivo: MotivoDaRecusa): Recebido => ({ r: 'recusado', motivo });
+    const e = lerEnvelope(bytes);
+    if (!e) return recusa('formato');
+    if (e.doc !== this.id) return recusa('outro-documento');
+    if (e.tipo === 'membros') return recusa('tipo');
+    const ap = this.#o.porteiro.aparelho(e.aparelho);
+    if (!ap.ok) {
+      if (ap.erro === 'revogado') await this.#marcarSemCobertura(e.aparelho);
+      return recusa(ap.erro);
+    }
+    if (!conferirEnvelope(e, ap.publicas.assinar)) return recusa('assinatura');
+    const papel = this.#o.porteiro.papel(ap.pessoa, this.id);
+    const papeis = e.tipo === 'base' ? PAPEIS_QUE_FAZEM_BASE : e.tipo === 'atualizacao' ? PAPEIS_QUE_ESCREVEM : null;
+    if (papel === null || (papeis && !papeis.has(papel))) return recusa('sem-permissao');
+    const chave = this.#o.chaveiro.daEpoca(e.epoca);
+    if (!chave) return recusa('sem-chave');
+    const conteudo = abrirConteudo(e, chave);
+    if (!conteudo) return recusa('decifrar');
+    const meu = e.aparelho === this.#eu;
+
+    if (e.tipo === 'presenca') {
+      // o cliente do aviso é o que a sessão calcula, e fica guardado como deste aparelho (R2e M3)
+      const p = lerConteudoDePresenca(conteudo);
+      const cs = p ? clientesDoAviso(p.aviso) : null;
+      if (!p || !cs) return recusa('conteudo');
+      const v = vinculoDe(e.aparelho, this.id, p.sessao);
+      if (cs.length !== 1 || cs[0] !== v.cliente || (!meu && v.cliente === this.y.clientID)) return recusa('cliente-alheio');
+      const dono = this.#vinculos.get(v.cliente);
+      if (dono !== undefined && dono !== e.aparelho) return recusa('cliente-alheio');
+      if (dono === undefined) {
+        if ((await this.#o.armazem.vincular(this.id, [v])).r === 'cliente-alheio') return recusa('cliente-alheio');
+        this.#vinculos.set(v.cliente, e.aparelho);
+      }
+      const r = this.presenca.receber(p.aviso, e.aparelho);
+      if (r !== 'aceito') return recusa(r);
+      if (daAba && meu) for (const f of this.#aoSair) f(e);
+      else if (!daAba) this.#o.canal?.postar({ doc: this.id, envelope: e.bytes });
+      return { r: 'aceito', id: e.id, tipo: e.tipo };
+    }
+
+    let estado: Uint8Array;
+    let vinculos: readonly Vinculo[];
+    let cobre: readonly Marco[] = [];
+    let apoios: readonly string[] = [];
+    if (e.tipo === 'atualizacao') {
+      // os clientes da mudança são exatamente os que as sessões do aparelho calculam (R2e M3)
+      const m = lerConteudoDeMudanca(conteudo);
+      const cs = m ? clientesDaMudanca(m.mudanca) : null;
+      if (!m || !cs) return recusa('conteudo');
+      vinculos = m.sessoes.map((s) => vinculoDe(e.aparelho, this.id, s));
+      if (!mesmosClientes(cs, vinculos.map((v) => v.cliente))) return recusa('cliente-alheio');
+      estado = m.mudanca;
+    } else {
+      const b = lerConteudoDeBase(conteudo, this.id);
+      const cs = b ? clientesDaMudanca(b.estado) : null;
+      if (!b || !cs) return recusa('conteudo');
+      // a base não fala da cadeia do próprio autor além do envelope de antes dela, e o marco dele bate com o `anterior`
+      if (b.cobre.some((c) => c.aparelho === e.aparelho && (c.seq >= e.seq || (c.seq === e.seq - 1 && c.id !== e.anterior)))) return recusa('conteudo');
+      // cada cliente do estado tem o aparelho e a sessão que o calculam (R2e A4, item 1)
+      if (!mesmosClientes(cs, b.vinculos.map((v) => v.cliente))) return recusa('cliente-alheio');
+      if (!meu && (await this.#cedo(e.aparelho, b.vinculos, b.estado))) {
+        this.#adiar(e.id, bytes);
+        return recusa('cedo');
+      }
+      vinculos = b.vinculos;
+      cobre = b.cobre;
+      apoios = b.apoios;
+      estado = b.estado;
+    }
+    // o cliente deste Y.Doc é deste aparelho, mesmo antes de ele escrever (a base de outro pode trazê-lo como nosso)
+    if (vinculos.some((v) => v.cliente === this.y.clientID && v.aparelho !== this.#eu)) return recusa('cliente-alheio');
+    const g = await this.#o.armazem.gravar(this.#registro(e, vinculos, cobre, apoios), estado, 'receber');
+    if (g.r === 'bifurcacao' || g.r === 'cliente-alheio') return recusa(g.r);
+    for (const v of vinculos) this.#vinculos.set(v.cliente, v.aparelho);
+
+    if (g.r === 'novo' && !meu && this.#editadoDesdeVersao && estado.length >= (this.#o.misturaGrande ?? 2048)) {
+      const v = await this.#marcar('mistura');
+      for (const f of this.#aoMisturar) f(v);
+    }
+    try {
+      Y.applyUpdate(this.y, estado, ORIGEM_REMOTA);
+    } catch {
+      return recusa('conteudo');
+    }
+    if (daAba && meu) for (const f of this.#aoSair) f(e);
+    if (g.r === 'novo' && !daAba) this.#o.canal?.postar({ doc: this.id, envelope: e.bytes });
+    return { r: g.r === 'novo' ? 'aceito' : 'repetido', id: e.id, tipo: e.tipo };
+  }
+
+  /**
+   * A regra da base para os clientes de OUTROS aparelhos (R2e A4, item 1): de um aparelho que este já conhece (tem
+   * envelope dele aqui ou um cliente dele guardado), a base não pode trazer de um cliente mais do que este aparelho já tem
+   * (o vetor de estado do Yjs); isso tem de chegar pelos envelopes daquele aparelho. Quem chega novo (nada daquele
+   * aparelho aqui) aceita. `true` = cedo demais (a base espera).
+   */
+  async #cedo(autor: string, vinculos: readonly Vinculo[], estado: Uint8Array): Promise<boolean> {
+    const alheios = vinculos.filter((v) => v.aparelho !== autor);
+    if (alheios.length === 0) return false;
+    const conhecidos = new Set([...(await this.#o.armazem.aparelhos(this.id)), ...(await this.#o.armazem.clientes(this.id)).map((v) => v.aparelho)]);
+    const ate = Y.parseUpdateMeta(estado).to;
+    const tenho = Y.decodeStateVector(Y.encodeStateVector(this.y));
+    return alheios.some((v) => conhecidos.has(v.aparelho) && (ate.get(v.cliente) ?? 0) > (tenho.get(v.cliente) ?? 0));
+  }
+
+  #adiar(id: string, bytes: Uint8Array): void {
+    this.#adiadas.delete(id);
+    this.#adiadas.set(id, bytes);
+    let total = 0;
+    for (const b of this.#adiadas.values()) total += b.length;
+    while (this.#adiadas.size > ADIADAS_MAXIMAS || (total > BYTES_ADIADOS && this.#adiadas.size > 1)) {
+      const [velha, b] = this.#adiadas.entries().next().value as [string, Uint8Array];
+      this.#adiadas.delete(velha);
+      total -= b.length;
+    }
+  }
+
+  /** Tenta de novo as bases `cedo` (até nenhuma andar); devolve as que tiveram resposta nova. */
+  async #tentarAdiadas(): Promise<Map<string, Recebido>> {
+    const saida = new Map<string, Recebido>();
+    for (let andou = true; andou && this.#adiadas.size > 0; ) {
+      andou = false;
+      for (const [id, bytes] of [...this.#adiadas]) {
+        this.#adiadas.delete(id);
+        const r = await this.#receberUm(bytes, false);
+        if (r.r === 'recusado' && r.motivo === 'cedo') continue;
+        saida.set(id, r);
+        if (r.r === 'aceito') andou = true;
+      }
+    }
+    return saida;
+  }
+
+  async #marcarSemCobertura(aparelho: string): Promise<void> {
+    if (this.#semCobertura.has(aparelho)) return;
+    await this.#o.armazem.tirarCobertura(aparelho, 'revogado');
+    this.#semCobertura.add(aparelho);
+  }
+
+  /** As bases dos aparelhos que o porteiro diz revogados deixam de cobrir (R2e A4, item 3). */
+  async #conferirRevogados(): Promise<void> {
+    if (this.#semCobertura.size === 0) for (const x of await this.#o.armazem.semCobertura()) this.#semCobertura.add(x.aparelho);
+    for (const a of await this.#o.armazem.aparelhos(this.id)) {
+      const x = this.#o.porteiro.aparelho(a);
+      if (!x.ok && x.erro === 'revogado') await this.#marcarSemCobertura(a);
+    }
+  }
+}
+
+export { Y };

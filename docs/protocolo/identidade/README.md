@@ -23,9 +23,10 @@ canônico (os bits de sobra do último caractere são zero; quem lê recusa qual
 
 ## 2. Assinar com contexto
 - `assinatura = Ed25519.sign(segredo_assinar, utf8("ekfrase/" + contexto) ‖ 0x00 ‖ mensagem)`, 64 bytes.
-- O contexto casa com `^[a-z][a-z0-9-]{0,62}$`. Os de hoje: `certificado-aparelho`, `revogacao-aparelho`,
-  `caixa-da-pessoa` (§9), `cofre-da-pessoa` (§10), `sessao-aparelho` (§12) e `pedido-aparelho` (§13) (os próximos:
-  os envelopes, a lista de membros, os pacotes).
+- O contexto casa com `^[a-z][a-z0-9-]{0,62}$`. Os de hoje: `certificado-aparelho`, `certificado-aparelho-posse` (a prova de
+  posse, §4), `revogacao-aparelho`,
+  `caixa-da-pessoa` (§9), `cofre-da-pessoa` (§10), `sessao-aparelho` (§12), `pedido-aparelho` (§13) e `envelope-doc` (os envelopes dos documentos,
+  `../envelopes/README.md`) (os próximos: a lista de membros, os pacotes).
 - **Conferir é estrito** (RFC 8032 §5.1.7, sem as folgas do ZIP-215): `S < L`, a pública e o `R` na codificação
   canônica, nada de ponto de ordem pequena, como no `crypto_sign_verify_detached` do libsodium. Ao ler as públicas
   (§1), uma chave de assinar de ordem pequena é recusada.
@@ -44,19 +45,34 @@ JSON_UNESCAPED_UNICODE)` (cuidado com o objeto vazio, que o `json_decode(…, tr
 
 ## 4. O certificado do aparelho e a revogação
 ```json
-{ "v": 1, "pessoa": <públicas da pessoa>, "aparelho": <públicas do aparelho>, "nome": "Notebook da Ana",
-  "criado": 1795000000000, "assinatura": "<b64u>" }
+{ "v": 2, "pessoa": <públicas da pessoa>, "aparelho": <públicas do aparelho>, "nome": "Notebook da Ana",
+  "criado": 1795000000000, "posse": "<b64u>", "assinatura": "<b64u>" }
 { "v": 1, "pessoa": <públicas da pessoa>, "aparelho": "<endereço do aparelho>", "quando": 1795100000000,
   "assinatura": "<b64u>" }
 ```
-- A assinatura é da **pessoa** (§2), com o contexto `certificado-aparelho` ou `revogacao-aparelho`, sobre o JSON
-  canônico do objeto **sem** o campo `assinatura`. Exatamente esses campos: campo a mais ou a menos é `formato`.
+- **O corpo** é o objeto **sem** os campos `assinatura` e `posse`; o que se assina é o JSON canônico dele (§3).
+- `assinatura`: a da **pessoa** (§2), com o contexto `certificado-aparelho` (no certificado) ou `revogacao-aparelho` (na
+  revogação), sobre o corpo.
+- `posse` (a **prova de posse**, versão 2, desde a X4c-3): a do **próprio aparelho** (§2, com a chave de assinar das
+  públicas `aparelho`), contexto `certificado-aparelho-posse`, sobre o **mesmo** corpo. Diz "sou eu, e sou desta pessoa":
+  sem ela, qualquer pessoa conseguiria apresentar como seu um aparelho alheio, só com as chaves públicas dele (que
+  andam em todo envelope). **Todo aparelho novo traz a versão 2.**
+- **A versão 1** (sem `posse`; a de antes de 02/12/2026) continua valendo **só para o aparelho que já estava registrado**
+  assim. A ponte do Ekfrase recusa a versão 1 para um aparelho novo (o erro `versao`), e quem guarda
+  certificados não troca a pessoa de um endereço que já tem dono, a não ser por um certificado com a posse no lugar de
+  um sem ela (o porteiro, `../envelopes/README.md` §3).
+- Exatamente esses campos para a versão (1: `v`, `pessoa`, `aparelho`, `nome`, `criado`, `assinatura`; 2: os mesmos e
+  `posse`; a revogação: `v`, `pessoa`, `aparelho`, `quando`, `assinatura`): campo a mais ou a menos, ou outra versão, é
+  `formato`.
 - `nome`: em NFC, sem espaço nas pontas, de 1 a 60 caracteres (pontos de código), e que possa ser assinado (§3).
 - `criado` e `quando`: milissegundos desde 1970 (inteiro ≥ 0). Servem para mostrar; nada depende da hora.
-- **Conferir um aparelho:** (1) o certificado (formato e assinatura) → `formato` ou `assinatura`; (2) se se espera uma
-  pessoa, o endereço das públicas dela → `outra-pessoa`; (3) qualquer revogação **válida** da mesma pessoa para o
-  mesmo endereço → `revogado`. Revogação estragada, de outra pessoa ou de outro aparelho é ignorada.
-- Casos: `certificados.json` (os objetos e as conferências esperadas).
+- **Conferir um certificado:** (1) o formato → `formato`; (2) a assinatura da pessoa → `assinatura`; (3) na versão 2, a
+  posse com a chave do aparelho → `posse`. Quem confere fica sabendo se o certificado tem a posse (`posse: true|false`).
+- **Conferir um aparelho:** (1) o certificado, como acima; (2) se se espera uma pessoa, o endereço das públicas dela →
+  `outra-pessoa`; (3) qualquer revogação **válida** da mesma pessoa para o mesmo endereço → `revogado`. Revogação
+  estragada, de outra pessoa ou de outro aparelho é ignorada.
+- Casos: `certificados.json` (os objetos e as conferências esperadas: a versão 1, a 2, a 2 com um byte da posse mexido
+  → `posse`, a 2 sem a posse → `formato`).
 
 ## 5. A caixa para uma pessoa
 - É o **HPKE** (RFC 9180) no modo base, numa mensagem só: KEM `0x0020` DHKEM(X25519, HKDF-SHA256), KDF `0x0001`
@@ -156,3 +172,24 @@ Sem a senha e sem sessão (a senha foi redefinida pelo e-mail e as sessões caí
 - **Conferir:** o formato; o desafio igual ao esperado; o aparelho da `pessoa` registrado na conta, sem revogação e sem
   "tirado"; e a assinatura com a pública de assinar do certificado dele (§4). Qualquer falha tem a mesma resposta.
 - Casos: `geracoes.json` (`pedido`: um `tirar` e um `cancelar` assinados pelo `aparelho` do mesmo arquivo).
+
+## 14. O que é só da pessoa (X6)
+O que todos os aparelhos da pessoa têm de achar sozinhos, sem combinar nada por servidor nenhum, e que ninguém de fora
+refaz. Sai dos segredos das gerações da chave de caixa (§9), que todo aparelho da pessoa guarda e o kit refaz:
+`derivar(segredo, uso, nome, n) = HKDF-SHA256(ikm = segredo, sal = utf8("ekfrase/da-pessoa/v1"), info = utf8(uso + ":" + nome), n)`.
+- **O índice de um app** (a lista dos mundos do Maker, com as chaves deles): com o segredo da geração **1**, que nunca
+  muda, e `nome` = o id do app (`^[a-z0-9][a-z0-9.-]{0,63}$`):
+  - o id do documento = os 16 bytes de `derivar(g1, "indice", nome, 16)` escritos como UUID versão 4 (os bits da versão
+    e da variante postos como no RFC 9562: o servidor não distingue este id dos sorteados);
+  - o sal do espaço = `b64u(derivar(g1, "espaco", nome, 16))`; o nome do espaço é o do transporte §5.1
+    (`nomeDoEspaco(pessoa, sal)`).
+- **A chave de um documento só da pessoa** na época `e`: `derivar(segredo da geração e + 1, "chave", doc, 32)`. Revogar
+  um aparelho faz nascer a geração seguinte (§9) e, com ela, a época seguinte: o aparelho revogado não lê o que vier
+  depois. O aparelho guarda uma época para cada geração que tem; a atual é a da geração mais nova.
+- **Por que tirada, e não sorteada e guardada:** dois aparelhos que abrem a época nova ao mesmo tempo (os dois viram a
+  geração nova) chegam à MESMA chave; com chaves sorteadas, uma das duas perderia e o que foi cifrado com ela não abriria
+  mais nos outros aparelhos.
+- Na X6 (parte 1), os mundos do Maker são documentos só da pessoa e usam esta chave. O compartilhar (X6, parte 2) entrega a
+  quem entra a chave da época de agora (§7, a caixa) e decide como nascem as épocas seguintes (quem sai): sempre com número
+  maior que todas as de antes.
+- Casos: `da-pessoa.json` (as gerações 1 e 2 da semente `000102…0f`, o índice do `maker` e do `writer`, duas épocas).

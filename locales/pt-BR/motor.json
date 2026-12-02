@@ -1,0 +1,23 @@
+{
+  "plugins.titulo": "Plugins",
+  "plugins.intro": "Os plugins acrescentam coisas aos apps. Ficam só neste aparelho, e cada um só faz o que você deixou.",
+  "plugins.nenhum": "Nenhum plugin instalado neste aparelho.",
+  "plugins.versao": "versão {versao}",
+  "plugins.daEkfrase": "da Ekfrase",
+  "plugins.deFora": "de {autor}, não conferido pela Ekfrase",
+  "plugins.pode": "Este plugin pode:",
+  "plugins.semPermissao": "nada além do próprio encaixe (nenhuma permissão).",
+  "plugins.sensivel": "dado sensível: pergunta a cada uso",
+  "plugins.tirar": "Tirar",
+  "plugins.tirarEsta": "Tirar a permissão: {permissao}",
+  "plugins.tirada": "Permissão tirada: {permissao}",
+  "plugins.desinstalar": "Desinstalar",
+  "plugins.desinstalarPergunta": "Desinstalar o {nome}? Ele sai deste aparelho, com as permissões que tinha.",
+  "plugins.desinstalarSim": "Sim, desinstalar",
+  "plugins.voltar": "Voltar",
+  "plugins.desinstalado": "{nome} foi desinstalado.",
+  "permissao.acao": "usar a ação {acao}",
+  "permissao.tipo": "usar {acao} com os dados do tipo “{tipo}”",
+  "permissao.evento": "saber quando acontece {acao}",
+  "permissao.rede": "falar pela internet com {dominio}"
+}

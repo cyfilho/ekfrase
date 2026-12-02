@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/**
+ * O PORTEIRO (ARQUITETURA §6.3): quem pode mudar um documento. O Yjs sozinho não tem permissão nenhuma; ela vem daqui.
+ * Todo aparelho confere, antes de aplicar uma mudança, que o envelope veio de um aparelho apresentado por uma pessoa
+ * (o certificado do `packages/identidade`), que esse aparelho não foi revogado e que a pessoa tem um papel que escreve.
+ *
+ * O `PorteiroSimples` guarda os certificados, as revogações e os papéis que o app lhe passa. A lista de membros
+ * assinada dos Espaços (que só cresce, §6.3) vem depois e implementa a mesma interface.
+ */
+import { conferirCertificado, conferirRevogacao, type ChavesPublicas } from '@ekfrase/identidade';
+
+export const PAPEIS = ['dono', 'escritor', 'editor', 'comentador', 'leitor'] as const;
+export type Papel = (typeof PAPEIS)[number];
+
+/**
+ * Os papéis que mudam o documento. O comentador ainda NÃO escreve: os comentários ancorados precisam ficar separados
+ * do texto (ou ser conferidos um a um) para que um comentador não mude o texto; é decisão da X9 (escrever junto).
+ */
+export const PAPEIS_QUE_ESCREVEM: ReadonlySet<Papel> = new Set<Papel>(['dono', 'escritor', 'editor']);
+
+/**
+ * Os papéis que fazem BASE (R2e A4): a base diz "o documento inteiro é isto", então só quem cuida do documento a faz. O
+ * escritor manda mudanças. No espaço de uma pessoa só, ela é a dona.
+ */
+export const PAPEIS_QUE_FAZEM_BASE: ReadonlySet<Papel> = new Set<Papel>(['dono', 'editor']);
+
+/** Dois certificados dizendo que o mesmo aparelho é de pessoas diferentes: ficou o primeiro (R2e M4). */
+export interface ConflitoDeAparelho {
+  readonly aparelho: string;
+  /** A pessoa que ficou. */
+  readonly pessoa: string;
+  /** A que um certificado de fora tentou pôr no lugar. */
+  readonly outra: string;
+}
+
+export type AparelhoDoPorteiro =
+  | { readonly ok: true; readonly pessoa: string; readonly publicas: ChavesPublicas }
+  | { readonly ok: false; readonly erro: 'desconhecido' | 'revogado' };
+
+export interface Porteiro {
+  /** O aparelho pelo endereço: de que pessoa é e com que chave assina, ou por que não vale. */
+  aparelho(endereco: string): AparelhoDoPorteiro;
+  /** O papel da pessoa (endereço) no documento; `null` = não é membro. */
+  papel(pessoa: string, doc: string): Papel | null;
+}
+
+export class PorteiroSimples implements Porteiro {
+  readonly #aparelhos = new Map<string, { pessoa: string; publicas: ChavesPublicas; posse: boolean }>();
+  /** `pessoa` → os aparelhos que ela revogou. */
+  readonly #revogados = new Map<string, Set<string>>();
+  /** `doc` → `pessoa` → papel (`*` vale para todo documento). */
+  readonly #papeis = new Map<string, Map<string, Papel>>();
+  readonly #conflitos: ConflitoDeAparelho[] = [];
+
+  /**
+   * Guarda o certificado de um aparelho; `false` se o certificado não vale ou se o aparelho já é de outra pessoa (R2e
+   * M4: um endereço que já tem dono não troca de pessoa; fica o primeiro e o conflito vai para `conflitos()`). A única
+   * troca aceita é a de um certificado sem a prova de posse (versão 1) por um com ela (versão 2): esse o próprio aparelho
+   * assinou, e ninguém faz um assim para o aparelho de outro.
+   */
+  apresentar(certificado: unknown): boolean {
+    const c = conferirCertificado(certificado);
+    if (!c.ok) return false;
+    const antes = this.#aparelhos.get(c.aparelho);
+    if (antes && antes.pessoa !== c.pessoa && (antes.posse || !c.posse)) {
+      if (!this.#conflitos.some((x) => x.aparelho === c.aparelho && x.outra === c.pessoa)) this.#conflitos.push({ aparelho: c.aparelho, pessoa: antes.pessoa, outra: c.pessoa });
+      return false;
+    }
+    if (antes && antes.pessoa !== c.pessoa) this.#conflitos.push({ aparelho: c.aparelho, pessoa: c.pessoa, outra: antes.pessoa });
+    if (!antes || !antes.posse || c.posse) this.#aparelhos.set(c.aparelho, { pessoa: c.pessoa, publicas: c.publicas, posse: c.posse });
+    return true;
+  }
+
+  /** Os certificados recusados porque o aparelho já era de outra pessoa (a tela avisa). */
+  conflitos(): readonly ConflitoDeAparelho[] {
+    return [...this.#conflitos];
+  }
+
+  /** Guarda uma revogação assinada pela pessoa; `false` se não vale. */
+  revogar(revogacao: unknown): boolean {
+    const r = conferirRevogacao(revogacao);
+    if (!r) return false;
+    const s = this.#revogados.get(r.pessoa) ?? new Set<string>();
+    s.add(r.aparelho);
+    this.#revogados.set(r.pessoa, s);
+    return true;
+  }
+
+  /** Dá um papel à pessoa num documento (ou em todos, com `doc` omitido); `null` tira. */
+  definirPapel(pessoa: string, papel: Papel | null, doc = '*'): void {
+    const m = this.#papeis.get(doc) ?? new Map<string, Papel>();
+    if (papel === null) m.delete(pessoa);
+    else m.set(pessoa, papel);
+    this.#papeis.set(doc, m);
+  }
+
+  aparelho(endereco: string): AparelhoDoPorteiro {
+    const a = this.#aparelhos.get(endereco);
+    if (!a) return { ok: false, erro: 'desconhecido' };
+    if (this.#revogados.get(a.pessoa)?.has(endereco)) return { ok: false, erro: 'revogado' };
+    return { ok: true, pessoa: a.pessoa, publicas: a.publicas };
+  }
+
+  papel(pessoa: string, doc: string): Papel | null {
+    return this.#papeis.get(doc)?.get(pessoa) ?? this.#papeis.get('*')?.get(pessoa) ?? null;
+  }
+}
+

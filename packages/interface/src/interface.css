@@ -521,6 +521,46 @@
   font-weight: 700;
 }
 
+/* a tela "Plugins" (X5b): a internet em vermelho, o de fora com a borda tracejada */
+.ekf-plugin p {
+  margin: 0;
+}
+
+.ekf-plugin-permissoes {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ekf-permissao {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem 0.6rem;
+  padding: 0.3rem 0 0.3rem 0.6rem;
+  border-left: calc(var(--px) * 2) solid var(--borda);
+}
+
+.ekf-permissao-texto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.5rem;
+}
+
+.ekf-permissao[data-perigo='rede'] {
+  border-left-color: var(--erro);
+  color: var(--erro);
+  font-weight: 700;
+}
+
+.ekf-permissao[data-perigo='sensivel'] {
+  border-left-color: var(--destaque);
+}
+
 .ekf-secao {
   display: grid;
   gap: 0.75rem;
@@ -857,4 +897,15 @@
   margin: 0.4rem 0;
   font-size: 0.85rem;
   color: var(--tinta-suave);
+}
+
+/* os avisos da "Rede e aparelhos" (X4c-3): o aparelho em que não dá para confiar, com a borda do erro */
+.ekf-aviso-rede {
+  border-color: var(--erro);
+  border-width: 2px;
+}
+
+.ekf-aviso-rede > .ekf-alerta {
+  color: var(--erro);
+  font-weight: 700;
 }

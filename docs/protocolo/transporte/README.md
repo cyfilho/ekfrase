@@ -1,0 +1,239 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+# O transporte dos documentos (versão 1)
+
+Como os envelopes dos documentos (`../envelopes/README.md`) andam de um aparelho a outro: pela nuvem (a ponte e,
+depois, o Servidor Ekfrase), pelo pendrive, por um fio direto entre dois aparelhos e pelo rádio
+(`docs/ARQUITETURA.md` §7). A implementação de referência é `packages/transporte`; os casos de conformidade estão em
+`casos.json` (lidos por `tests/transporte-conformidade.test.ts`, `npm run conformidade`).
+
+Convenções: `‖` é juntar bytes; números em **big-endian**; **b64u** é base64url sem `=` e canônico; o **JSON
+canônico** é o da identidade (`../identidade/README.md` §3).
+
+## 1. Os caminhos
+
+Cada caminho diz, a cada momento, se existe e o porquê (`capacidade`): `ligado`, `sem-canal`, `sem-internet`,
+`sem-conta`, `servidor-antigo`, `sem-sodium`, `outra-aba`, `pela-tela`, `sem-ligacao`, `erro`, `fechado`. **O que não
+existe não aparece nas telas dos apps**; a tela "Rede e aparelhos" mostra a lista com o porquê.
+
+| Caminho | O quê | Liga quando |
+|---|---|---|
+| `aparelho` | as abas e os apps do mesmo aparelho (o `BroadcastChannel`; no Motor, o IPC) | sempre (sem o canal: `sem-canal`) |
+| `ponte` | a nuvem, por consultas curtas às rotas `docs/*` (§5) | há internet e conta, e o servidor conhece as rotas |
+| `pacote` | o `.ekfr` tipo `pacote` (§3): pendrive, cartão, e-mail | nunca sozinho: `pela-tela` ("Levar" e "Trazer") |
+| `par:<nome>` | um fio de bytes entre dois aparelhos (§4): o WebRTC (X15), o WebSocket do servidor (X13), o LXMF (X18) | o fio está aberto |
+
+- **Só uma aba por aparelho cuida da rede** (a líder: `navigator.locks`); nas outras, os caminhos de fora aparecem
+  como `outra-aba`, e tudo anda pelo canal do aparelho.
+- **Tudo o que chega passa pela mesma conferência** (`../envelopes/README.md` §3), venha de onde vier. O que foi
+  aceito segue para os outros caminhos (o que veio do pendrive vai à nuvem, e o contrário); a presença dos outros, não.
+- **Usar vários caminhos ao mesmo tempo é normal:** o repetido não muda nada.
+
+### 1.1 O limite de cada caminho (a banda estreita)
+Cada caminho tem um limite: o maior envelope, se leva a presença e se leva as bases. O **rádio** (LoRa, 1,2 kbit/s) leva
+envelopes de até 2048 bytes, sem presença e sem bases (só as mudanças), **um envelope por mensagem**; o que passa do
+tamanho não vai por ali (vai por outro caminho, quando houver). A ponte leva tudo: a atualização maior que o pedaço do
+servidor vira uma base nova (§5.4).
+
+## 2. A troca "o que eu tenho"
+
+Ao abrir um espaço num caminho (e sempre que a ligação volta), cada lado diz o que tem, por documento, num **resumo**:
+
+```json
+{ "v": 1, "docs": { "<doc>": {
+    "fronteira": [{ "aparelho": "<32 hex>", "seq": 5, "id": "<b64u do envelope, ou ''>" }],
+    "lacunas":   [{ "aparelho": "<32 hex>", "de": 7, "ate": 9 }],
+    "ultimos":   [{ "aparelho": "<32 hex>", "seq": 12 }] } } }
+```
+
+- `fronteira`: para cada aparelho, até onde a cadeia está sem buraco (contando o que as bases cobrem).
+- `lacunas`: os buracos depois da fronteira. `ultimos`: o maior `seq` de cada aparelho.
+- **O outro lado TEM o envelope `(aparelho, seq)`** quando `seq` ≤ a fronteira; ou quando `seq` ≤ o último e não cai
+  numa lacuna. Fora disso, não tem.
+- **Manda-se só o que falta:** os envelopes que o outro não tem, que cabem no limite do caminho, e que nenhuma base que
+  o outro lado já tem cobre (a base leva o estado inteiro até ali).
+- Quem não sabe nada do outro lado manda tudo.
+- **Sempre por intervalos, nunca número por número** (R2e A3): o que um lado tem de um aparelho é a união de `[1,
+  fronteira]` com `[1, último]` menos as lacunas, uma lista de intervalos `[de, ate]`; ter, faltar e juntar são contas
+  nesses intervalos. Um envelope sozinho com `seq` 2³² − 1 custa o mesmo que um com `seq` 5 (casos em `casos.json`,
+  `trocas`).
+- Resumo de fora estragado (versão, endereço, `seq` fora de 1..2³²−1, lacuna ao contrário, mais de 10 000 itens) é
+  recusado inteiro. **E o que passa do teto também:** ninguém tem mais de 2²⁴ envelopes de um aparelho num documento
+  (16 milhões: mais de 50 dias digitando sem parar); o resumo que, somando os intervalos, diz ter mais é recusado
+  (`resumosRecusados`).
+- **Um documento pertence a um espaço** (R2e M2). O app diz de que espaço é cada documento (a lista dos documentos de
+  cada espaço é a verdade); o documento que nenhuma lista tem fica do espaço por onde chegou o primeiro envelope
+  aceito. O que chega por um espaço para um documento de outro é ignorado (nem é aberto) e não muda nada; o que sai vai
+  só pelo espaço do documento; o resumo e a troca de um espaço só falam dos documentos dele.
+
+## 3. O pacote (o pendrive)
+
+Um `.ekfr` (`../../formato-ekfr.md`) com `app: nucleo`, `tipo: pacote`, `formato: 1.0.0`. Dentro do ZIP, além de
+`mimetype` e `ekfr.json`:
+
+| Arquivo | O quê |
+|---|---|
+| `pacote.json` | `{v: 1, certificado, criado, arquivos: {<nome>: b64u(SHA-256)}}` em JSON canônico: o certificado do aparelho que fez (identidade §4), quando (ms) e o hash de cada outro arquivo |
+| `pacote.sig` | 64 bytes: a assinatura do aparelho do certificado, contexto `pacote-sincronia`, sobre os bytes do `pacote.json` |
+| `vetores.json` | `{v: 1, espacos: {<espaço>: <resumo §2>}}`: o que este aparelho sabia |
+| `envelopes/<espaço>/<doc>/<aparelho>-<seq>.env` | cada envelope (atualização ou base), como saiu |
+| `aparelhos/<endereço>.json` | os certificados dos aparelhos desses envelopes (para quem recebe e ainda não os conhece) |
+
+`membros/` está reservado para a lista assinada dos membros (§6.3 da arquitetura); `pacotes/` e `conhecimento/`, para
+os apps e o ZIM (X16, X17). Outro nome é recusado.
+
+**Os tetos de quem lê** (R2e B5), pelo tamanho que o ZIP diz de cada arquivo, antes de descomprimir: cada arquivo até
+256 MiB, o pacote inteiro até 512 MiB e no máximo 100 000 arquivos (contando o `mimetype` e o `ekfr.json`); passou,
+`grande`.
+
+**Quem lê confere, nesta ordem:** os tetos (`grande`); é `.ekfr` (`nao-e-ekfr`) e do tipo pacote (`nao-e-pacote`); a versão maior do
+formato e o `v` (`versao-nova`); o `pacote.json` e o `pacote.sig` existem, o `pacote.json` é o canônico dele mesmo e
+o certificado é válido (`formato`); a assinatura (`assinatura`); cada arquivo listado existe com o mesmo hash e não há
+nenhum a mais (`mexido`); o `vetores.json`, o nome de cada envelope igual ao cabeçalho dele (documento, aparelho,
+`seq`; presença não entra) e cada certificado (`formato`).
+
+- **A assinatura do pacote não diz que os envelopes valem.** Cada envelope ainda passa pela conferência de quem
+  recebe: um aparelho que o porteiro não conhece é `desconhecido`, mesmo dentro de um pacote bem assinado. Os
+  certificados do pacote são entregues ao app, que decide se os apresenta ao porteiro (a pessoa tem que ter papel).
+- **Só o que falta:** o aparelho guarda os `vetores` do último pacote que veio de cada outro aparelho e, ao levar
+  para ele, põe só a diferença (§2). Sem saber, põe tudo.
+- O nome sugerido do arquivo: `ekfrase-<8 primeiras letras do aparelho>-<AAAAMMDD-HHMM>.ekfr`.
+
+## 4. A conversa entre dois aparelhos (o fio de bytes)
+
+Cada mensagem é `v (1) = 1 ‖ tipo (1) ‖ n (1) ‖ espaço (n, ASCII ^[A-Za-z0-9_-]{1,64}$) ‖ corpo`:
+
+| tipo | corpo |
+|---|---|
+| 1 "tenho" | o resumo (§2) em JSON canônico, comprimido em DEFLATE cru (descomprimido até 8 MiB) |
+| 2 "envelopes" | `k (2) ‖ k × (tamanho (4) ‖ envelope)` |
+| 3 "presença" | um envelope de presença |
+| 4 "tenho em pedaços" | `i (1) ‖ total (1) ‖` o resumo de uma parte dos documentos, como no tipo 1 (descomprimido até 128 KiB); `total` de 1 a 64, `i` de 0 a `total` − 1 |
+
+**Quem está do outro lado** (R2e M5). O fio (o WebRTC e o servidor pelo Noise, ARQUITETURA §13.3; o LXMF) autentica o
+outro aparelho e diz quem é: o endereço do aparelho e a pessoa dele. Enquanto não se sabe, o par fica calado e ignora o
+que chega. **O par só fala de um espaço com quem é membro dele** (na versão 1, só os aparelhos da mesma pessoa): não
+manda o "tenho", os envelopes nem a presença daquele espaço a quem não é, e ignora o que chega dele.
+
+1. Ao abrir o espaço (e depois de saber quem é o outro), cada lado manda "tenho". O "tenho" que chega antes de o
+   espaço abrir espera (no máximo 16 espaços esperando; o mais velho sai).
+2. Quem recebe um "tenho" responde com o próprio (se ainda não mandou desde que o fio abriu) e manda os envelopes
+   que faltam ao outro (§2), em mensagens de até 256 KiB (na banda estreita, uma por envelope). **Atende no máximo um
+   "tenho" do outro lado por espaço a cada 30 s:** o que chega antes espera a vez, e só o último fica (um "tenho vazio"
+   sem parar não faz o aparelho mandar tudo de novo e de novo). O intervalo vale mesmo quando o fio cai e volta.
+3. **O "tenho" não passa do maior envelope do caminho** (na banda estreita, 2048 bytes com o cabeçalho). O que não cabe
+   vai em pedaços (tipo 4), os documentos repartidos entre eles; quem recebe junta os pedaços de 0 a `total` − 1 (um
+   `i` = 0 ou outro `total` recomeça) e só então atende, como um "tenho" inteiro. O documento que não cabe sozinho num
+   pedaço vai só com a fronteira; o que nem assim cabe, e o que passaria de 64 pedaços, fica de fora (o outro manda
+   tudo dele: custa banda, nunca dado). Quem recebe ignora o "tenho" (inteiro ou pedaço) maior que o próprio limite.
+4. Depois, cada envelope novo vai na hora. Quando o fio cai e volta, a troca recomeça.
+5. Mensagem que não fecha (versão, tipo, tamanhos, espaço, pedaço) é ignorada.
+
+## 5. As rotas da ponte (`ekfrase.com/api/v1/docs/*`)
+
+O mesmo contrato serve ao Servidor Ekfrase (X13). Todas pedem a sessão da conta; os POST pedem o `X-CSRF-Token`.
+Respostas `{ok: true, …}` ou `{ok: false, erro}`. **A ponte é uma caixa postal cega:** não tem a chave de documento
+nenhuma; confere a forma do envelope (§1 de `../envelopes/`), a assinatura do aparelho (com o `sodium`) e o papel.
+
+### 5.1 O espaço e quem pode
+- Um **espaço** tem um nome (`^[A-Za-z0-9_-]{8,64}$`) que **vem da pessoa** (R2e M1): o app sorteia um `sal` de 16
+  bytes e o nome é `b64u(SHA-256("ekfrase-espaco" ‖ os 16 bytes do endereço da pessoa ‖ os 16 bytes do sal))`, 43
+  letras (o rótulo em UTF-8, o endereço de 32 letras hex lido como bytes; casos em `casos.json`, `espacos`). O app
+  guarda o sal com o nome. O espaço nasce no primeiro `docs/enviar` (ou `docs/base`) de uma conta com chaves (sem
+  chaves: `antiga` 409), **que leva o `sal`** no corpo; a ponte refaz a conta com a pessoa de agora da conta e, se não
+  bate (ou falta o sal), recusa com `espaco-alheio` 403, exista o espaço ou não (quem não é membro não fica sabendo se
+  o nome existe). Assim ninguém toma antes o nome que viu passar no pendrive ou no fio. A conta que nasce fica sendo a
+  **dona**; depois disso o `sal` não é mais pedido (o app pode mandá-lo sempre). Na versão 1, só a dona é membro: são
+  os aparelhos de uma pessoa que se encontram. A lista assinada dos membros (§6.3 da arquitetura) vem com o compartilhar.
+- Espaço que não existe, ou de que a conta não é membro: `espaco` 404 (as duas coisas iguais) nas rotas que só leem e
+  na presença; nas que fazem nascer (`docs/enviar`, `docs/base`), `espaco-alheio` 403 quando o nome não é o da pessoa.
+- **O aparelho do envelope** tem de estar apresentado por uma conta membro, ser da pessoa de agora dela e não estar
+  revogado nem tirado (`desconhecido`, `revogado`). A atualização e a base são só de quem escreve (`dono`, `escritor`,
+  `editor`; senão `sem-permissao`); a presença, de qualquer membro.
+- **Quem manda** pode ser outro membro (o que trouxe do pendrive): a assinatura é do aparelho que fez.
+- **A cadeia:** o mesmo `(documento, aparelho, seq)` com outro id, ou um vizinho que não bate com o `anterior`, é
+  `bifurcacao`. Buraco não é erro, mas o `seq` não salta mais de 2²⁴ além do maior daquele aparelho no documento
+  (`seq`), para a troca nunca ter de andar até 2³² − 1.
+- **Os limites (os números são os da ponte do site; outro servidor pode ter os seus):** até 100 espaços por conta
+  (`espacos` 413, com `maximo`); a cota do espaço (200 MB) e a da conta dona (500 MB, a soma dos espaços dela e das
+  bases dela que ainda estão chegando): `cota` 413, com `cota_mb` e `de: "conta"` na da conta; até 256 MB mandados
+  por hora por conta (`devagar` 429, com os `segundos` até a hora virar); até 5000 documentos por espaço (o envelope
+  de um documento novo: `documentos`). As gravações de uma conta passam uma por vez.
+
+### 5.2 `GET docs/espacos`
+`{espacos: [{espaco, papel, criado_em}], grava}`: os espaços de que a conta é membro, e `grava` (X6): se esta conta
+pode gravar documentos agora (um servidor pode deixar só uma parte das contas gravar; as outras recebem `fechado` 403 em
+`docs/enviar`, `docs/base` e `docs/presenca`). O app só passa a guardar no núcleo quando `grava` é `true`.
+
+### 5.2.1 `POST docs/apagar {espaco}` (X6)
+A dona apaga o espaço inteiro: os envelopes, as bases, a presença e os membros vão junto, e a cota volta. `{ok: true}`. Quem
+é só membro: `dono` 403; quem não é membro: `espaco` 404. O mesmo nome pode nascer de novo depois (vazio).
+
+### 5.3 `POST docs/enviar {espaco, sal?, envelopes: [b64u…]}`
+De 1 a 200 envelopes (`vazio`, `muitos`), até 4 MiB somados (`grande` 413), a cota do espaço (`cota` 413, com
+`cota_mb`). Só **atualizações** (a base vai por `docs/base`, a presença por `docs/presenca`: `tipo`). Cada envelope até
+o `pedaco` do servidor (`grande`). Responde `{resultados: […]}`, um por envelope, na ordem:
+`{r: "aceito", id, seq}` (o `seq` do servidor), `{r: "repetido", id, seq}` ou `{r: "recusado", motivo}` com o motivo
+`formato`, `tipo`, `grande`, `desconhecido`, `revogado`, `assinatura`, `sem-permissao`, `bifurcacao`, `seq`, `documentos`
+ou `cota` (a cota conferida de novo com o espaço travado). E os limites da conta (§5.1): `espacos`, `cota`, `devagar`;
+e o nome que não é da pessoa (§5.1): `espaco-alheio` 403.
+
+### 5.4 `GET docs/mudancas?espaco=&desde=&limite=`
+Os envelopes depois do cursor, na ordem do servidor: `{envelopes: [{seq, b}], cursor, mais, bases}`. A página fecha em
+500 envelopes (ou `limite`) ou 4 MiB. `bases` = as bases novas no trecho (`{doc, id, aparelho, seq, tamanho, partes}`;
+os bytes vêm por `docs/base`). Uma base também anda o cursor.
+
+### 5.5 `GET docs/fronteira?espaco=&depois=`
+O que o servidor tem, para a troca (§2): `{docs: [{doc, aparelhos: [{aparelho, ate, n, seqs?}], bases}], mais, depois,
+cursor, pedaco, envelopes_por_pedido, bytes_por_pedido}`. **Em páginas por documento** (R2e M6): os documentos vêm em
+ordem de bytes do nome, só os depois de `depois` (vazio = desde o começo; um nome que não vale: `dados`), até 200 por
+página ou até a página passar de 20 000 números listados em `seqs` (o primeiro documento vai sempre inteiro; os
+números de outro servidor podem ser outros). `mais: true` = há outra página: o app pede de novo com `depois` = o
+`depois` da resposta (o último documento dela) e só faz a troca com todas as páginas juntas. `ate` = o maior `seq` daquele aparelho no documento; `n` = quantos (as bases
+que valem contam); `seqs` = a lista, quando falta algum no meio (até 2000; acima, o aparelho manda tudo de novo).
+`bases` = as bases que valem no documento, uma por aparelho (`[{id, aparelho, seq, tamanho, partes}]`): a de agora de
+cada aparelho que ainda é de uma conta membro, sem revogação nem "tirar". Uma base que saiu não conta mais. `pedaco` = o maior pedaço e a maior
+atualização que este servidor aceita (1 MiB, ou menos se o `max_allowed_packet` do banco for menor).
+Para virar um resumo (por intervalos, §2): com `n = ate`, a fronteira é `ate`; com `seqs`, a fronteira é o começo sem
+buraco e o resto que falta são lacunas; sem `seqs` (ou com mais números do que `n`), uma lacuna de 1 a `ate` (o
+servidor "não tem" nada daquele aparelho). A entrada que não fecha, ou com `n` acima de 2²⁴, fica de fora do resumo:
+o aparelho manda tudo daquele aparelho de novo, e o repetido não faz mal (casos em `casos.json`, `fronteira`).
+
+### 5.6 `POST docs/base {espaco, sal?, id, parte, partes, b}` e `GET docs/base?espaco=&doc=[&id=&parte=]`
+A base vai **em pedaços** (`partes` de 1 a 64, cada pedaço até `pedaco`; `id` = o id do envelope inteiro). Enquanto
+falta pedaço: `{completa: false}`. Com o último, o envelope inteiro tem de ter o SHA-256 `id` e passa pela conferência
+de um envelope, com o tipo base: `{completa: true, r: "aceito" | "repetido", id}` ou `{completa: true, r: "recusado",
+motivo}` (também `seq`, `documentos` e `cota`, como em §5.3). **Uma base por documento e por aparelho:** ela passa a
+ser a base daquele aparelho no documento, e só os pedaços da de antes **do mesmo aparelho** saem (a de outro aparelho
+fica: a mudança grande que só ela tem não se perde). **O pedaço de uma base já guardada não muda:** o igual é
+`{completa: true, r: "repetido"}`, outro é `recusado` `formato`, e a base continua inteira. Os pedaços de uma base
+que ainda não terminou contam para a conta que os mandou: até 2 bases e 64 MiB (`cota` 413, com `de: "transito"`), e
+somem em um dia. Quem não escreve: `sem-permissao` 403. O `sal` como em §5.3 (a base também faz o espaço nascer).
+O GET sem `parte` diz as bases que valem do documento (`{bases: [{id, aparelho, seq, tamanho, partes}]}`); com `id` e
+`parte`, `{b}` (`parte` 404; o `id` de uma base que não vale também).
+**Quando o aparelho faz uma base sozinho:** quando uma mudança passa do `pedaco` (a base cobre a mudança). Quem
+não tem um pedaço da cadeia coberto pela base do servidor baixa a base.
+**Como o aparelho baixa uma base** (R2e B1): só com `partes` de 1 a 64; o envelope inteiro até o maior envelope (32 MiB
++ 64 KiB), e o SHA-256 dele igual ao `id` antes de entregar ao documento. Cada base é baixada **uma vez por espaço**:
+a que o documento recusa (o aparelho que a fez foi revogado, falta a chave) ou que veio errada não desce de novo a cada
+troca. Só a falha de rede no meio tenta de novo.
+**Qual base primeiro** (X4c-3, R2e A4): entre as bases que cobrem o que falta, descem primeiro as dos aparelhos da
+própria pessoa (este e os que o app diz que são dela), depois as dos outros, cada grupo na ordem em que veio. O servidor
+guarda a base de qualquer um que escreve; quem recebe só aceita a do dono e do editor, e a base de outro aparelho que
+traz de um terceiro mais do que este aparelho já tem espera os envelopes que faltam (`cedo`, `../envelopes/README.md`
+§3, regras 4 e 7). Por isso começar pela própria pessoa: a base dela entra na hora, e o que vem depois se apoia nela.
+
+### 5.7 `POST docs/presenca {espaco, envelope}` e `GET docs/presenca?espaco=`
+O aviso de presença (até 16 KiB) vale 30 s: `{vale: 30}`; o GET devolve os que valem, `{presenca: [{doc, aparelho,
+b}]}` (até 500). Cada aparelho fica em até 10 documentos ao mesmo tempo (o 11º: `muitos` 429, até um vencer). Erros:
+`formato`, `tipo` (400) e os do aparelho (403).
+
+### 5.8 Como o app usa (as consultas curtas)
+A aba líder faz a troca ao abrir (e quando a ligação volta); se o servidor tem o que falta aqui num documento que o
+aparelho conhece, lê tudo de novo desde o cursor 0. Depois, `docs/mudancas` a cada 2 s quando há mais alguém no espaço
+(a presença) e a cada 20 s sozinho; a presença vai no máximo a cada 5 s. O cursor fica guardado por aparelho e espaço.
+
+## 6. O que vem depois
+- A lista assinada dos membros (`docs/membros`) e o compartilhar com outra pessoa (X6, X9).
+- A poda: o servidor apagar os envelopes que uma base cobre (precisa saber o que ela cobre sem abri-la; com o
+  Servidor Ekfrase, X13).
+- `blobs/*`: os arquivos grandes, cifrados e em pedaços.

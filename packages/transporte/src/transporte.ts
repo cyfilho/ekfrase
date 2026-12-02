@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/**
+ * A INTERFACE de todo caminho (ARQUITETURA §7.1): o mesmo envelope (`docs/protocolo/envelopes/`) anda pelo mesmo
+ * aparelho, pela ponte, pelo pendrive e, depois, pelo servidor da rede, pelo WebRTC e pelo rádio. Cada adaptador diz se
+ * existe naquela hora e o porquê (`capacidade()`): o que não existe não aparece nas telas dos apps.
+ */
+import type { Resumo } from './troca.ts';
+
+/** Por que um caminho está (ou não) ligado. Cada um tem texto na tela "Rede e aparelhos" (`conta.rede.porque.*`). */
+export type PorqueDoTransporte =
+  /** ligado e funcionando */
+  | 'ligado'
+  /** este navegador não tem o canal entre as abas (cada aba vive sozinha) */
+  | 'sem-canal'
+  /** sem internet agora */
+  | 'sem-internet'
+  /** sem conta (ou a sessão acabou): a nuvem só com conta */
+  | 'sem-conta'
+  /** o servidor não conhece as rotas `docs/*` */
+  | 'servidor-antigo'
+  /** o servidor está sem o sodium (não confere assinatura) */
+  | 'sem-sodium'
+  /** outra aba deste aparelho cuida da rede por todas */
+  | 'outra-aba'
+  /** só quando a pessoa pede (o pendrive: "Levar" e "Trazer") */
+  | 'pela-tela'
+  /** a ligação com o outro aparelho caiu (ou ainda não abriu) */
+  | 'sem-ligacao'
+  /** o servidor respondeu com erro; tenta de novo sozinho */
+  | 'erro'
+  | 'fechado';
+
+export interface Capacidade {
+  readonly disponivel: boolean;
+  readonly porque: PorqueDoTransporte;
+}
+
+/**
+ * O que um caminho aguenta (§7.7). Na banda estreita (rádio, LoRa): envelopes pequenos, sem presença e sem bases
+ * (só as mudanças); o que passa do tamanho não vai por ali (vai por outro caminho, quando houver).
+ */
+export interface Limite {
+  /** O maior envelope que vai por este caminho, em bytes. */
+  readonly maxEnvelope: number;
+  readonly presenca: boolean;
+  readonly bases: boolean;
+  /** A velocidade, quando se sabe (para a tela e para o par não encher a fila). */
+  readonly bitsPorSegundo?: number;
+}
+
+/** O protocolo inteiro (o envelope chega a 32 MiB + 64 KiB). */
+export const SEM_LIMITE: Limite = { maxEnvelope: 32 * 1024 * 1024 + 64 * 1024, presenca: true, bases: true };
+
+/** O rádio (LoRa, 1,2 kbit/s): o padrão da banda estreita; cada adaptador pode mudar. */
+export const BANDA_ESTREITA: Limite = { maxEnvelope: 2048, presenca: false, bases: false, bitsPorSegundo: 1200 };
+
+/** O envelope passa por este caminho? (O tipo vem do segundo byte: 2 = base, 4 = presença; docs/protocolo/envelopes §1.) */
+export function cabe(limite: Limite, envelope: Uint8Array): boolean {
+  if (envelope.length > limite.maxEnvelope) return false;
+  if (envelope[1] === 2 && !limite.bases) return false;
+  if (envelope[1] === 4 && !limite.presenca) return false;
+  return true;
+}
+
+/** O que chegou por um caminho. `espaco` = `null` quando o caminho não sabe (o canal entre as abas). */
+export interface Chegada {
+  readonly de: string;
+  readonly espaco: string | null;
+  readonly envelopes: readonly Uint8Array[];
+}
+
+/**
+ * O que este aparelho tem, para a troca "o que eu tenho" (§7.1): o caminho pergunta à fonte, compara com o que o outro
+ * lado tem e manda só o que falta.
+ */
+export interface Fonte {
+  /** O resumo dos documentos deste espaço aqui (a fronteira, as lacunas e o último de cada aparelho). Um documento pertence a um espaço só. */
+  resumo(espaco: string): Promise<Resumo>;
+  /** Os envelopes deste espaço que o outro lado (pelo resumo dele) ainda não tem e que cabem no limite. */
+  faltaNoOutro(espaco: string, doOutro: Resumo, limite: Limite): Promise<Uint8Array[]>;
+  /**
+   * Uma base nova do documento (o estado inteiro), para o caminho que não leva uma mudança grande demais: a base
+   * cobre a mudança. `null` = este aparelho não escreve, não tem o documento ou o documento não é deste espaço.
+   */
+  fazerBase(espaco: string, doc: string): Promise<Uint8Array | null>;
+}
+
+export interface Transporte {
+  /** `aparelho`, `ponte`, `pacote`, `par:<nome>`… */
+  readonly id: string;
+  readonly limite: Limite;
+  capacidade(): Capacidade;
+  /** Chamado quando a capacidade muda (ligou, caiu, a conta saiu). */
+  aoMudar(f: (c: Capacidade) => void): () => void;
+  /**
+   * Começa a cuidar de um espaço: troca "o que eu tenho" com o outro lado e passa a receber. O `sal` (de `novoEspaco`)
+   * vai à ponte, que o confere no primeiro envio (§5.1); os outros caminhos não precisam dele.
+   */
+  abrir(espaco: string, fonte: Fonte, sal?: string): Promise<void>;
+  /** Manda envelopes (atualizações e bases) deste espaço. */
+  enviar(espaco: string, envelopes: readonly Uint8Array[]): Promise<void>;
+  /** Manda um aviso de presença (vale 30 s; pode ser descartado). */
+  presenca(espaco: string, envelope: Uint8Array): void;
+  aoReceber(f: (c: Chegada) => void): () => void;
+  fechar(): Promise<void>;
+}
+
+/** Um pedacinho que todo adaptador usa: os ouvintes e a capacidade de agora. */
+export class Avisos {
+  #capacidade: Capacidade;
+  readonly #aoMudar = new Set<(c: Capacidade) => void>();
+  readonly #aoReceber = new Set<(c: Chegada) => void>();
+
+  constructor(inicial: Capacidade) {
+    this.#capacidade = inicial;
+  }
+
+  get capacidade(): Capacidade {
+    return this.#capacidade;
+  }
+
+  mudar(c: Capacidade): void {
+    if (c.disponivel === this.#capacidade.disponivel && c.porque === this.#capacidade.porque) return;
+    this.#capacidade = c;
+    for (const f of this.#aoMudar) f(c);
+  }
+
+  aoMudar(f: (c: Capacidade) => void): () => void {
+    this.#aoMudar.add(f);
+    return () => void this.#aoMudar.delete(f);
+  }
+
+  aoReceber(f: (c: Chegada) => void): () => void {
+    this.#aoReceber.add(f);
+    return () => void this.#aoReceber.delete(f);
+  }
+
+  chegou(c: Chegada): void {
+    if (c.envelopes.length === 0) return;
+    for (const f of this.#aoReceber) f(c);
+  }
+
+  limpar(): void {
+    this.#aoMudar.clear();
+    this.#aoReceber.clear();
+  }
+}
+
+export const ligado: Capacidade = { disponivel: true, porque: 'ligado' };
+export const desligado = (porque: Exclude<PorqueDoTransporte, 'ligado'>): Capacidade => ({ disponivel: false, porque });

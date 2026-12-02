@@ -1216,3 +1216,8 @@ code,
 }
 
 /* Botão "Passeio" do topo: leva à Torre do Maker no castelo. */
+
+/* X6: a "Rede e aparelhos" numa janela (o título já é o da janela) */
+#janelas [data-ekf-secao="rede"] > h2 {
+  display: none;
+}

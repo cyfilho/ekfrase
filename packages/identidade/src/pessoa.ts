@@ -14,7 +14,7 @@
  */
 import { abrirCaixa, fecharCaixa } from './caixa.ts';
 import { emitirCertificado, type CertificadoDeAparelho } from './certificado.ts';
-import { identidadeDaSemente, novaSementeDeAparelho, type ChavesPublicas, type Identidade } from './chaves.ts';
+import { identidadeDaSemente, novaSementeDeAparelho, type Identidade } from './chaves.ts';
 import { lerKit, novoKit, type ErroDoKit, type IdiomaDoKit, type Kit } from './kit.ts';
 
 export interface PessoaNova {
@@ -46,8 +46,11 @@ export function novoAparelho(): AparelhoNovo {
   return { semente, identidade: identidadeDaSemente(semente) };
 }
 
-/** A pessoa apresenta o aparelho (o certificado assinado por ela). */
-export function apresentarAparelho(pessoa: Identidade, aparelho: ChavesPublicas, nome: string, criado?: number): CertificadoDeAparelho {
+/**
+ * A pessoa apresenta o aparelho: o certificado assinado por ela E pelo aparelho (a prova de posse, versão 2). Pede as
+ * chaves do aparelho, não só as públicas: quem apresenta é o próprio aparelho, com a semente da pessoa aberta nele.
+ */
+export function apresentarAparelho(pessoa: Identidade, aparelho: Identidade, nome: string, criado?: number): CertificadoDeAparelho {
   return emitirCertificado(pessoa, aparelho, nome, criado);
 }
 

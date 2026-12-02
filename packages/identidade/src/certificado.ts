@@ -17,20 +17,38 @@ import { bytesCanonicos, textoCanonicoValido } from './canonico.ts';
 import { assinar, conferirAssinatura, enderecoDe, enderecoValido, publicasDoJson, publicasParaJson, type ChavesPublicas, type ChavesPublicasJson, type Identidade } from './chaves.ts';
 
 export const CONTEXTO_CERTIFICADO = 'certificado-aparelho';
+/** A prova de posse (R2e M4): o próprio aparelho assina o mesmo corpo ("sou eu, e sou desta pessoa"). */
+export const CONTEXTO_POSSE = 'certificado-aparelho-posse';
 export const CONTEXTO_REVOGACAO = 'revogacao-aparelho';
 
 /** O nome do aparelho: de 1 a 60 caracteres depois de tirar os espaços das pontas. */
 export const NOME_MAXIMO = 60;
 
-export interface CertificadoDeAparelho {
-  readonly v: 1;
+/**
+ * O certificado. A versão 2 (X4c-3, R2e M4) leva a `posse`: a assinatura do PRÓPRIO aparelho sobre o mesmo corpo, com o
+ * contexto `certificado-aparelho-posse`. Sem ela (a versão 1, dos aparelhos registrados antes de 02/12/2026), qualquer
+ * pessoa conseguiria dizer "este aparelho é meu" com as chaves públicas de um aparelho alheio. A versão 1 continua valendo
+ * para quem já estava registrado; todo aparelho novo traz a 2.
+ */
+export type CertificadoDeAparelho = CertificadoV1 | CertificadoV2;
+
+interface CorpoDoCertificado {
   readonly pessoa: ChavesPublicasJson;
   readonly aparelho: ChavesPublicasJson;
   /** Como a pessoa chama o aparelho ("Notebook da Ana"), em NFC. */
   readonly nome: string;
   /** Quando foi apresentado (milissegundos desde 1970, inteiro). */
   readonly criado: number;
+  /** A da pessoa (contexto `certificado-aparelho`). */
   readonly assinatura: string;
+}
+export interface CertificadoV1 extends CorpoDoCertificado {
+  readonly v: 1;
+}
+export interface CertificadoV2 extends CorpoDoCertificado {
+  readonly v: 2;
+  /** A do aparelho (contexto `certificado-aparelho-posse`). */
+  readonly posse: string;
 }
 
 export interface Revogacao {
@@ -42,10 +60,19 @@ export interface Revogacao {
   readonly assinatura: string;
 }
 
-export type ErroDeCertificado = 'formato' | 'assinatura' | 'outra-pessoa' | 'revogado';
+export type ErroDeCertificado = 'formato' | 'assinatura' | 'posse' | 'outra-pessoa' | 'revogado';
 
 export type AparelhoConferido =
-  | { readonly ok: true; readonly pessoa: string; readonly aparelho: string; readonly publicas: ChavesPublicas; readonly nome: string; readonly criado: number }
+  | {
+      readonly ok: true;
+      readonly pessoa: string;
+      readonly aparelho: string;
+      readonly publicas: ChavesPublicas;
+      readonly nome: string;
+      readonly criado: number;
+      /** O aparelho assinou junto (versão 2)? */
+      readonly posse: boolean;
+    }
   | { readonly ok: false; readonly erro: ErroDeCertificado };
 
 /** O nome normalizado, ou `null` se não serve (vazio, grande demais, com caractere de controle). */
@@ -57,14 +84,24 @@ export function nomeDeAparelho(nome: string): string | null {
 
 const quandoValido = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 
-/** A pessoa apresenta um aparelho: o certificado assinado com a chave dela. */
-export function emitirCertificado(pessoa: Identidade, aparelho: ChavesPublicas, nome: string, criado: number = Date.now()): CertificadoDeAparelho {
+const temSegredos = (x: Identidade | ChavesPublicas): x is Identidade => 'segredos' in x;
+
+/**
+ * A pessoa apresenta um aparelho: o certificado assinado com a chave dela. Com a `Identidade` do aparelho (as chaves
+ * dele, não só as públicas) sai a versão 2, que o aparelho assina junto (a prova de posse); só com as públicas, a versão
+ * 1 de antes (os casos congelados e quem confere os certificados antigos). O app sempre passa a `Identidade`.
+ */
+export function emitirCertificado(pessoa: Identidade, aparelho: Identidade | ChavesPublicas, nome: string, criado: number = Date.now()): CertificadoDeAparelho {
   const n = nomeDeAparelho(nome);
   if (n === null) throw new RangeError('nome de aparelho inválido');
   if (!quandoValido(criado)) throw new RangeError('data inválida');
-  const corpo = { v: 1, pessoa: publicasParaJson(pessoa.publicas), aparelho: publicasParaJson(aparelho), nome: n, criado } as const;
-  const assinatura = assinar(pessoa, CONTEXTO_CERTIFICADO, bytesCanonicos(corpo));
-  return { ...corpo, assinatura: paraBase64url(assinatura) };
+  if (!temSegredos(aparelho)) {
+    const corpo = { v: 1, pessoa: publicasParaJson(pessoa.publicas), aparelho: publicasParaJson(aparelho), nome: n, criado } as const;
+    return { ...corpo, assinatura: paraBase64url(assinar(pessoa, CONTEXTO_CERTIFICADO, bytesCanonicos(corpo))) };
+  }
+  const corpo = { v: 2, pessoa: publicasParaJson(pessoa.publicas), aparelho: publicasParaJson(aparelho.publicas), nome: n, criado } as const;
+  const b = bytesCanonicos(corpo);
+  return { ...corpo, posse: paraBase64url(assinar(aparelho, CONTEXTO_POSSE, b)), assinatura: paraBase64url(assinar(pessoa, CONTEXTO_CERTIFICADO, b)) };
 }
 
 /** A pessoa revoga um aparelho (pelo endereço dele). */
@@ -79,18 +116,29 @@ export function revogarAparelho(pessoa: Identidade, aparelho: string, quando: nu
 const ehObjeto = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const soEstesCampos = (o: Record<string, unknown>, campos: readonly string[]) => Object.keys(o).length === campos.length && campos.every((c) => c in o);
 
-/** Confere só o certificado (formato e assinatura). Para saber se o aparelho vale, use `conferirAparelho`. */
+const CAMPOS_V1 = ['v', 'pessoa', 'aparelho', 'nome', 'criado', 'assinatura'] as const;
+const CAMPOS_V2 = [...CAMPOS_V1, 'posse'] as const;
+
+/**
+ * Confere só o certificado: o formato, a assinatura da pessoa e, na versão 2, a do aparelho (`posse`). Para saber se o
+ * aparelho vale, use `conferirAparelho`.
+ */
 export function conferirCertificado(c: unknown): AparelhoConferido {
-  if (!ehObjeto(c) || !soEstesCampos(c, ['v', 'pessoa', 'aparelho', 'nome', 'criado', 'assinatura']) || c['v'] !== 1) return { ok: false, erro: 'formato' };
+  if (!ehObjeto(c) || (c['v'] !== 1 && c['v'] !== 2) || !soEstesCampos(c, c['v'] === 1 ? CAMPOS_V1 : CAMPOS_V2)) return { ok: false, erro: 'formato' };
+  const v = c['v'];
   const pessoa = publicasDoJson(c['pessoa']);
   const aparelho = publicasDoJson(c['aparelho']);
   const nome = c['nome'];
   const criado = c['criado'];
   const assinatura = doBase64urlCom(c['assinatura'], 64);
-  if (!pessoa || !aparelho || !assinatura || typeof nome !== 'string' || nomeDeAparelho(nome) !== nome || !quandoValido(criado)) return { ok: false, erro: 'formato' };
-  const corpo = { v: 1, pessoa: publicasParaJson(pessoa), aparelho: publicasParaJson(aparelho), nome, criado };
-  if (!conferirAssinatura(pessoa.assinar, CONTEXTO_CERTIFICADO, bytesCanonicos(corpo), assinatura)) return { ok: false, erro: 'assinatura' };
-  return { ok: true, pessoa: enderecoDe(pessoa), aparelho: enderecoDe(aparelho), publicas: aparelho, nome, criado };
+  const posse = v === 2 ? doBase64urlCom(c['posse'], 64) : null;
+  if (!pessoa || !aparelho || !assinatura || (v === 2 && !posse) || typeof nome !== 'string' || nomeDeAparelho(nome) !== nome || !quandoValido(criado)) {
+    return { ok: false, erro: 'formato' };
+  }
+  const corpo = bytesCanonicos({ v, pessoa: publicasParaJson(pessoa), aparelho: publicasParaJson(aparelho), nome, criado });
+  if (!conferirAssinatura(pessoa.assinar, CONTEXTO_CERTIFICADO, corpo, assinatura)) return { ok: false, erro: 'assinatura' };
+  if (posse && !conferirAssinatura(aparelho.assinar, CONTEXTO_POSSE, corpo, posse)) return { ok: false, erro: 'posse' };
+  return { ok: true, pessoa: enderecoDe(pessoa), aparelho: enderecoDe(aparelho), publicas: aparelho, nome, criado, posse: v === 2 };
 }
 
 /** Confere uma revogação; devolve `{pessoa, aparelho}` (endereços) ou `null`. */
