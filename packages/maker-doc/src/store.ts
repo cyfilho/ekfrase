@@ -45,6 +45,12 @@ const ANNOTATION_KINDS = new Set(['measurement', 'note']);
 export interface DocStoreOptions {
   /** Gerador de ids (padrão: crypto.randomUUID, 128 bits aleatórios). */
   readonly newId?: () => string;
+  /**
+   * O Y.Doc onde o mundo mora (X6: o `y` de um `Documento` do núcleo, `@ekfrase/sincronia`). Sem ele, o store cria um
+   * Y.Doc só dele. O Y.Doc de fora continua de quem o deu: `destroy()` não o destrói (o `Documento.fechar()` destrói).
+   * Para `create` e `fromSnapshot`, ele tem de estar vazio.
+   */
+  readonly doc?: Y.Doc;
 }
 
 export interface NewDocument {
@@ -106,9 +112,12 @@ export class DocStore {
   /** Origem das transações deste usuário: só elas entram no desfazer. */
   private readonly origin = { local: true };
   private readonly newId: () => string;
+  /** O Y.Doc é deste store (criado por ele): `destroy()` o destrói. */
+  private readonly ownsDoc: boolean;
 
   private constructor(doc: Y.Doc, options: DocStoreOptions) {
     this.doc = doc;
+    this.ownsDoc = options.doc !== doc;
     this.meta = doc.getMap('meta');
     this.worldMap = doc.getMap('world');
     this.edits = doc.getMap('edits');
@@ -138,12 +147,39 @@ export class DocStore {
       name: checkString(init.name),
       createdWith: checkString(init.createdWith, 128),
     };
-    const store = new DocStore(new Y.Doc(), options);
+    const store = new DocStore(DocStore.emptyDoc(options), options);
     store.doc.transact(() => {
       for (const [k, v] of Object.entries(meta)) store.meta.set(k, v);
       for (const [k, v] of Object.entries(world)) store.worldMap.set(k, v);
     }, INIT_ORIGIN);
     return store;
+  }
+
+  /** O Y.Doc de fora (que tem de estar vazio) ou um novo. */
+  private static emptyDoc(options: DocStoreOptions): Y.Doc {
+    const doc = options.doc ?? new Y.Doc();
+    if (options.doc && (DocStore.hasWorld(doc) || doc.getMap('meta').size > 0)) throw new DocError('invalid-command');
+    return doc;
+  }
+
+  /**
+   * O mundo que já mora num Y.Doc de fora (X6: o `y` do `Documento` do núcleo, montado do armazém ou que chegou de outro
+   * aparelho). Confere o mundo como o `fromUpdate`; sem mundo ainda (o Y.Doc vazio), `corrupt-document`.
+   */
+  static attach(doc: Y.Doc, options: Omit<DocStoreOptions, 'doc'> = {}): DocStore {
+    const store = new DocStore(doc, { ...options, doc });
+    try {
+      store.checkIntegrity();
+    } catch (e) {
+      store.undoManager.destroy();
+      throw e;
+    }
+    return store;
+  }
+
+  /** O Y.Doc tem um mundo (o `meta` com a versão do esquema)? */
+  static hasWorld(doc: Y.Doc): boolean {
+    return typeof doc.getMap('meta').get('schemaVersion') === 'number';
   }
 
   /** Abre a partir do estado binário do Yjs (o `doc.crdt` do arquivo). */
@@ -562,6 +598,6 @@ export class DocStore {
 
   destroy(): void {
     this.undoManager.destroy();
-    this.doc.destroy();
+    if (this.ownsDoc) this.doc.destroy();
   }
 }

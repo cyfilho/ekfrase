@@ -1,0 +1,370 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/**
+ * O SINCRONIZADOR: liga os documentos de um aparelho aos caminhos (§7.3). Só a aba LÍDER (o `Lider` da X3) liga os
+ * caminhos de fora; nas outras, eles aparecem como `outra-aba` e tudo anda pelo canal do aparelho.
+ *
+ * - O que sai: todo envelope deste aparelho (o `aoSair` dos documentos que ele vigia, e o que as outras abas gravaram,
+ *   que chega pelo caminho `aparelho`) vai a cada caminho ligado, se couber no limite dele.
+ * - O que chega: passa pelo `Documento` (a mesma conferência para todo caminho, §6.3) e o que foi aceito segue para os
+ *   OUTROS caminhos (o que veio do pendrive vai à nuvem, e o contrário).
+ * - Ao ligar um caminho (e quando ele volta), a troca "o que eu tenho" (`Fonte`): cada lado manda só o que falta.
+ * - Usar vários caminhos ao mesmo tempo é normal: o CRDT ignora o que chega repetido.
+ * - UM DOCUMENTO PERTENCE A UM ESPAÇO (R2e M2): o que chega por um espaço para um documento de outro é ignorado; o
+ *   documento novo fica do espaço por onde chegou o primeiro envelope aceito; o que sai vai só pelo espaço dele.
+ */
+import { lerEnvelope, type Armazem, type ConflitoDeAparelho, type Documento, type Lider, type Recebido } from '@ekfrase/sincronia';
+import type { CertificadoDeAparelho } from '@ekfrase/identidade';
+import type { TransporteAparelho } from './aparelho.ts';
+import { lerPacote, montarPacote, type ErroDoPacote, type PacoteLido } from './pacote.ts';
+import { faltaNoOutro, resumoDoArmazem, type Resumo } from './troca.ts';
+import { cabe, desligado, type Capacidade, type Chegada, type Fonte, type Limite, type Transporte } from './transporte.ts';
+import type { Identidade } from '@ekfrase/identidade';
+
+export interface OpcoesDoSincronizador {
+  readonly armazem: Armazem;
+  /**
+   * Abre o documento (ou devolve o que já está aberto) para aplicar o que chega POR ESTE ESPAÇO; `null` = este aparelho
+   * não o abre ali (o app sabe a que espaço cada documento pertence: R2e M2). Um documento que a lista `documentos()` de
+   * outro espaço já tem nem chega a ser pedido.
+   */
+  readonly abrir: (doc: string, espaco: string) => Promise<Documento | null>;
+  /** Os caminhos de fora (ponte, par, …). */
+  readonly transportes: readonly Transporte[];
+  /** O canal entre as abas (o ouvido da líder). */
+  readonly aparelho?: TransporteAparelho | null;
+  /** Sem líder = esta aba é a única (o Motor, os testes). */
+  readonly lider?: Lider | null;
+  /** Certificados de aparelhos que chegaram (num pacote): o app os passa ao porteiro. */
+  readonly aoConhecer?: (certificados: readonly CertificadoDeAparelho[]) => void;
+  /** Os conflitos de certificado do porteiro do app (`PorteiroSimples.conflitos`, R2e M4): vão para os avisos. */
+  readonly conflitos?: () => readonly ConflitoDeAparelho[];
+}
+
+/**
+ * Um aviso da "Rede e aparelhos" (X4c-3): um aparelho em que não dá para confiar, com o porquê.
+ * - `bifurcacao`: o aparelho assinou duas histórias diferentes (a prova está guardada; R2e M7);
+ * - `base`: uma base que o aparelho fez não bate com o que outro aparelho assinou (a cobertura dela caiu; R2e A4);
+ * - `certificado`: dois certificados dizem que o aparelho é de pessoas diferentes; ficou a primeira (R2e M4).
+ */
+export interface AvisoDaRede {
+  readonly tipo: 'bifurcacao' | 'base' | 'certificado';
+  readonly aparelho: string;
+  /** Os documentos em que aconteceu (na `bifurcacao` e na `base`). */
+  readonly docs: readonly string[];
+  /** No `certificado`: a pessoa que ficou e a que o certificado de fora tentou pôr. */
+  readonly pessoa?: string;
+  readonly outra?: string;
+  /** Quando foi visto (ms; 0 no `certificado`). */
+  readonly quando: number;
+}
+
+export interface CaminhoNoEstado {
+  readonly id: string;
+  readonly capacidade: Capacidade;
+  readonly limite: Limite;
+}
+
+/** O que a tela "Rede e aparelhos" mostra: cada caminho, ligado ou não, e o porquê. */
+export interface EstadoDaRede {
+  readonly lider: boolean;
+  readonly caminhos: readonly CaminhoNoEstado[];
+  /** Os aparelhos em que não dá para confiar (as provas do armazém e os conflitos do porteiro), um por aparelho e tipo. */
+  readonly avisos: readonly AvisoDaRede[];
+}
+
+export interface Levar {
+  readonly identidade: Identidade;
+  readonly certificado: CertificadoDeAparelho;
+  readonly certificados?: readonly CertificadoDeAparelho[];
+  readonly gravadoPor: string;
+  /** O que o destino tinha (os `vetores` do último pacote que veio dele). */
+  readonly jaTem?: Readonly<Record<string, Resumo>>;
+  readonly limite?: Limite;
+}
+
+export type Trouxe =
+  | { readonly ok: true; readonly pacote: PacoteLido; readonly aceitos: number; readonly repetidos: number; readonly recusados: number }
+  | { readonly ok: false; readonly erro: ErroDoPacote };
+
+const MEMORIA_DE_IDS = 20_000;
+
+export class Sincronizador {
+  readonly #o: OpcoesDoSincronizador;
+  readonly #espacos = new Map<string, { documentos: () => Promise<readonly string[]>; sal?: string }>();
+  /**
+   * De que espaço é cada documento (R2e M2): da lista `documentos()` de um espaço (a verdade; o primeiro que o lista
+   * fica com ele) ou de um envelope ACEITO que chegou por um espaço. Nunca de dois espaços.
+   */
+  readonly #donos = new Map<string, string>();
+  /** O documento sem dono que está recebendo agora por um espaço (o outro espaço espera a vez). */
+  readonly #chegando = new Map<string, string>();
+  readonly #ouvintes = new Set<(e: EstadoDaRede) => void>();
+  readonly #tirar: Array<() => void> = [];
+  readonly #vistos = new Set<string>();
+  #ligado = false;
+  #fechado = false;
+  #avisos: readonly AvisoDaRede[] = [];
+  #olhando: Promise<void> | null = null;
+  #olharDeNovo = false;
+  readonly fonte: Fonte;
+
+  constructor(o: OpcoesDoSincronizador) {
+    this.#o = o;
+    this.fonte = {
+      resumo: async (espaco) => resumoDoArmazem(o.armazem, await this.#docs(espaco)),
+      faltaNoOutro: async (espaco, doOutro, limite) => {
+        const saida: Uint8Array[] = [];
+        for (const doc of await this.#docs(espaco)) for (const r of faltaNoOutro(await o.armazem.registros(doc), doOutro.docs[doc], limite)) saida.push(r.bytes);
+        return saida;
+      },
+      fazerBase: async (espaco, doc) => {
+        if ((await this.#espacoDe(doc)) !== espaco) return null;
+        const d = await o.abrir(doc, espaco);
+        if (!d || !d.podeFazerBase) return null;
+        return (await d.fazerBase()).bytes;
+      },
+    };
+    for (const t of o.transportes) {
+      this.#tirar.push(
+        t.aoReceber((c) => void this.#chegou(t, c)),
+        t.aoMudar(() => this.#avisar()),
+      );
+    }
+    if (o.aparelho) this.#tirar.push(o.aparelho.aoReceber((c) => void this.#dasAbas(c)));
+    const lider = o.lider ?? null;
+    if (!lider) void this.#ligar();
+    else {
+      this.#tirar.push(lider.aoMudar((l) => void (l ? this.#ligar() : this.#desligar())));
+      if (lider.ehLider) void this.#ligar();
+    }
+  }
+
+  /** Esta aba cuida da rede agora? */
+  get ligado(): boolean {
+    return this.#ligado;
+  }
+
+  /**
+   * Cuida de um espaço: os caminhos trocam "o que eu tenho" dele e passam a levar e trazer. O `sal` é o do
+   * `novoEspaco` (a ponte confere o nome com ele quando o espaço nasce lá; §5.1).
+   */
+  async abrirEspaco(espaco: string, documentos: () => Promise<readonly string[]>, sal?: string): Promise<void> {
+    this.#espacos.set(espaco, { documentos, ...(sal ? { sal } : {}) });
+    await this.#docs(espaco);
+    if (this.#ligado) await Promise.all(this.#o.transportes.map((t) => t.abrir(espaco, this.fonte, sal)));
+  }
+
+  /** Vigia um documento aberto: o que ele grava sai pelos caminhos. Devolve o "parar de vigiar". */
+  vigiar(doc: Documento): () => void {
+    return doc.aoSair((e) => void this.#sair(e.bytes, null));
+  }
+
+  estado(): EstadoDaRede {
+    const lista: CaminhoNoEstado[] = [];
+    if (this.#o.aparelho) lista.push({ id: this.#o.aparelho.id, capacidade: this.#o.aparelho.capacidade(), limite: this.#o.aparelho.limite });
+    for (const t of this.#o.transportes) {
+      const c = t.capacidade();
+      lista.push({ id: t.id, capacidade: this.#ligado || c.porque === 'pela-tela' ? c : desligado('outra-aba'), limite: t.limite });
+    }
+    return { lider: this.#ligado, caminhos: lista, avisos: this.#avisos };
+  }
+
+  /**
+   * Olha de novo as provas do armazém e os conflitos do porteiro e avisa a tela se mudou. O Sincronizador chama sozinho
+   * depois de cada leva que chega e ao ligar; o app chama quando passa certificados novos ao porteiro.
+   */
+  olharAvisos(): Promise<void> {
+    if (this.#olhando) {
+      this.#olharDeNovo = true;
+      return this.#olhando;
+    }
+    this.#olhando = (async () => {
+      do {
+        this.#olharDeNovo = false;
+        const novos = await this.#lerAvisos();
+        if (JSON.stringify(novos) !== JSON.stringify(this.#avisos)) {
+          this.#avisos = novos;
+          this.#avisar();
+        }
+      } while (this.#olharDeNovo && !this.#fechado);
+    })().finally(() => void (this.#olhando = null));
+    return this.#olhando;
+  }
+
+  async #lerAvisos(): Promise<AvisoDaRede[]> {
+    const porChave = new Map<string, { tipo: AvisoDaRede['tipo']; aparelho: string; docs: Set<string>; quando: number; pessoa?: string; outra?: string }>();
+    let provas: Awaited<ReturnType<Armazem['provas']>> = [];
+    try {
+      provas = await this.#o.armazem.provas();
+    } catch {
+      // o armazém fechado (a aba que sai) não derruba a tela
+    }
+    for (const p of provas) {
+      const chave = `${p.tipo}:${p.aparelho}`;
+      const a = porChave.get(chave) ?? { tipo: p.tipo, aparelho: p.aparelho, docs: new Set<string>(), quando: p.quando };
+      a.docs.add(p.doc);
+      a.quando = Math.max(a.quando, p.quando);
+      porChave.set(chave, a);
+    }
+    for (const c of this.#o.conflitos?.() ?? []) {
+      porChave.set(`certificado:${c.aparelho}:${c.outra}`, { tipo: 'certificado', aparelho: c.aparelho, docs: new Set(), quando: 0, pessoa: c.pessoa, outra: c.outra });
+    }
+    return [...porChave.values()]
+      .map((a) => ({ tipo: a.tipo, aparelho: a.aparelho, docs: [...a.docs].sort(), quando: a.quando, ...(a.pessoa ? { pessoa: a.pessoa, outra: a.outra } : {}) }))
+      .sort((x, y) => y.quando - x.quando || (x.tipo + x.aparelho < y.tipo + y.aparelho ? -1 : 1));
+  }
+
+  aoMudar(f: (e: EstadoDaRede) => void): () => void {
+    this.#ouvintes.add(f);
+    return () => void this.#ouvintes.delete(f);
+  }
+
+  /** "Levar para o pendrive": o pacote dos espaços abertos (só o que falta ao destino, se se sabe). */
+  async levar(l: Levar): Promise<Uint8Array> {
+    const espacos = [];
+    for (const espaco of this.#espacos.keys()) espacos.push({ espaco, docs: await this.#docs(espaco) });
+    return montarPacote({ ...l, armazem: this.#o.armazem, espacos });
+  }
+
+  /** "Trazer do pendrive": confere o pacote, aplica o que é dos espaços abertos e leva adiante o que era novo. */
+  async trazer(bytes: Uint8Array): Promise<Trouxe> {
+    const r = lerPacote(bytes);
+    if (!r.ok) return r;
+    if (r.pacote.certificados.length > 0) this.#o.aoConhecer?.(r.pacote.certificados);
+    // (os avisos: os conflitos dos certificados que chegaram e as provas do que entrou; olhados no fim)
+    let aceitos = 0;
+    let repetidos = 0;
+    let recusados = 0;
+    const porEspaco = new Map<string, Uint8Array[]>();
+    for (const e of r.pacote.envelopes) if (this.#espacos.has(e.espaco)) porEspaco.set(e.espaco, [...(porEspaco.get(e.espaco) ?? []), e.bytes]);
+    for (const [espaco, envelopes] of porEspaco) {
+      for (const x of await this.#receber(null, espaco, envelopes)) {
+        if (x.r === 'aceito') aceitos++;
+        else if (x.r === 'repetido') repetidos++;
+        else recusados++;
+      }
+    }
+    await this.olharAvisos();
+    return { ok: true, pacote: r.pacote, aceitos, repetidos, recusados };
+  }
+
+  async fechar(): Promise<void> {
+    this.#fechado = true;
+    for (const t of this.#tirar.splice(0)) t();
+    await this.#desligar();
+    this.#ouvintes.clear();
+  }
+
+  // ---------- por dentro ----------
+
+  /** Os documentos do espaço (a lista do app), menos os que já são de outro espaço. */
+  async #docs(espaco: string): Promise<readonly string[]> {
+    const e = this.#espacos.get(espaco);
+    if (!e) return [];
+    const saida: string[] = [];
+    for (const d of await e.documentos()) {
+      const dono = this.#donos.get(d);
+      if (dono !== undefined && dono !== espaco) continue;
+      if (dono === undefined) this.#donos.set(d, espaco);
+      saida.push(d);
+    }
+    return saida;
+  }
+
+  /** De que espaço é o documento (o dono guardado ou, sem, o que a lista de algum espaço diz). */
+  async #espacoDe(doc: string): Promise<string | null> {
+    const dono = this.#donos.get(doc);
+    if (dono !== undefined) return dono;
+    for (const espaco of this.#espacos.keys()) if ((await this.#docs(espaco)).includes(doc)) return espaco;
+    return null;
+  }
+
+  async #ligar(): Promise<void> {
+    if (this.#ligado || this.#fechado) return;
+    this.#ligado = true;
+    this.#avisar();
+    void this.olharAvisos();
+    for (const [espaco, e] of this.#espacos) await Promise.all(this.#o.transportes.map((t) => t.abrir(espaco, this.fonte, e.sal)));
+  }
+
+  async #desligar(): Promise<void> {
+    if (!this.#ligado) return;
+    this.#ligado = false;
+    await Promise.all(this.#o.transportes.map((t) => t.fechar()));
+    this.#avisar();
+  }
+
+  #avisar(): void {
+    const e = this.estado();
+    for (const f of this.#ouvintes) f(e);
+  }
+
+  /** Um envelope (deste aparelho ou aceito de fora) vai a cada caminho ligado, menos o de onde veio. */
+  async #sair(bytes: Uint8Array, de: Transporte | null, espacoDado?: string): Promise<void> {
+    if (!this.#ligado) return;
+    const e = lerEnvelope(bytes);
+    if (!e) return;
+    // a presença se renova: não entra na memória dos já mandados
+    if (e.tipo !== 'presenca') {
+      if (this.#vistos.has(e.id)) return;
+      this.#vistos.add(e.id);
+      if (this.#vistos.size > MEMORIA_DE_IDS) this.#vistos.delete(this.#vistos.values().next().value as string);
+    }
+    const espaco = espacoDado ?? (await this.#espacoDe(e.doc));
+    if (!espaco) return;
+    for (const t of this.#o.transportes) {
+      if (t === de || !t.capacidade().disponivel || !cabe(t.limite, bytes)) continue;
+      if (e.tipo === 'presenca') t.presenca(espaco, bytes);
+      else await t.enviar(espaco, [bytes]).catch(() => undefined);
+    }
+  }
+
+  /** O que outra aba gravou: segue para fora (a outra aba já aplicou, e o documento aberto aqui também ouve o canal). */
+  async #dasAbas(c: Chegada): Promise<void> {
+    for (const b of c.envelopes) await this.#sair(b, null);
+  }
+
+  async #chegou(t: Transporte, c: Chegada): Promise<void> {
+    const espaco = c.espaco ?? null;
+    if (!espaco || !this.#espacos.has(espaco)) return;
+    const rs = await this.#receber(t, espaco, c.envelopes);
+    // depois de cada leva: uma recusa pode ter virado prova (a bifurcação, a base que mentiu)
+    if (rs.some((x) => x.r === 'recusado' || x.tipo !== 'presenca')) await this.olharAvisos();
+  }
+
+  async #receber(de: Transporte | null, espaco: string, envelopes: readonly Uint8Array[]): Promise<Recebido[]> {
+    const porDoc = new Map<string, Uint8Array[]>();
+    for (const b of envelopes) {
+      const e = lerEnvelope(b);
+      if (!e) continue;
+      porDoc.set(e.doc, [...(porDoc.get(e.doc) ?? []), b]);
+    }
+    const saida: Recebido[] = [];
+    for (const [doc, lista] of porDoc) {
+      // o envelope de um documento de outro espaço é ignorado e não muda o dono (R2e M2)
+      const dono = await this.#espacoDe(doc);
+      if (dono !== null && dono !== espaco) continue;
+      const vez = this.#chegando.get(doc);
+      if (dono === null && vez !== undefined && vez !== espaco) continue;
+      if (dono === null) this.#chegando.set(doc, espaco);
+      let rs: Recebido[];
+      try {
+        const d = await this.#o.abrir(doc, espaco);
+        if (!d) continue;
+        rs = await d.receber(lista);
+        // o documento novo fica deste espaço só depois de um envelope aceito
+        if (dono === null && !this.#donos.has(doc) && rs.some((x) => x.r === 'aceito' && x.tipo !== 'presenca')) this.#donos.set(doc, espaco);
+      } finally {
+        if (dono === null && this.#chegando.get(doc) === espaco) this.#chegando.delete(doc);
+      }
+      saida.push(...rs);
+      // o que era novo aqui segue para os outros caminhos (a presença dos outros, não: cada um manda a sua)
+      for (let i = 0; i < rs.length; i++) {
+        const x = rs[i] as Recebido;
+        if (x.r === 'aceito' && x.tipo !== 'presenca') await this.#sair(lista[i] as Uint8Array, de, espaco);
+      }
+    }
+    return saida;
+  }
+}

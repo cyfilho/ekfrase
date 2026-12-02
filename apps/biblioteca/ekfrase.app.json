@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "id": "biblioteca",
+  "nome": "nucleo.app.biblioteca",
+  "versao": "0.1.0",
+  "apiVersion": 1,
+  "donoDe": [],
+  "oferece": [],
+  "emite": [],
+  "pede": [],
+  "ekfr": [],
+  "castelo": "biblioteca",
+  "encaixes": [
+    { "id": "temas", "tipo": "dados", "esquema": "tema" }
+  ]
+}

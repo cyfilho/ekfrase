@@ -13,6 +13,7 @@ import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { spawnSync } from 'node:child_process';
+import { hkdfSync } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,8 +41,11 @@ import {
   provarSessao,
   bytesCanonicos,
   canonico,
+  chaveDaPessoa,
   chaveDeDocumento,
   Chaveiro,
+  chaveiroDaPessoa,
+  indiceDaPessoa,
   cifrarComChave,
   conferirAparelho,
   conferirAssinatura,
@@ -202,6 +206,14 @@ describe('os casos congelados do protocolo (docs/protocolo/identidade)', () => {
     // e são exatamente o que a pessoa assina hoje (a assinatura Ed25519 é determinística)
     const pessoa = identidadeDaSemente(seq(0, 16));
     expect(emitirCertificado(pessoa, identidadeDaSemente(seq(0x20, 32)).publicas, 'Notebook da Ana', 1795000000000)).toEqual(c.certificados[0]);
+    // a versão 2 (X4c-3, a prova de posse): com o aparelho inteiro; o [3] é ela com um byte da posse mexido, o [4] sem a posse
+    const v2 = emitirCertificado(pessoa, identidadeDaSemente(seq(0x20, 32)), 'Notebook da Ana', 1795200000000) as unknown as Record<string, unknown>;
+    expect(v2).toEqual(c.certificados[2]);
+    const mexida = doBase64url(v2['posse'] as string)!;
+    mexida[0] = mexida[0]! ^ 1;
+    expect(c.certificados[3]).toEqual({ ...v2, posse: paraBase64url(mexida) });
+    const { posse: _posse, ...semPosse } = v2;
+    expect(c.certificados[4]).toEqual(semPosse);
   });
 
   it('caixa.json: abre (e fecha igual com a mesma chave de uso único)', () => {
@@ -220,6 +232,36 @@ describe('os casos congelados do protocolo (docs/protocolo/identidade)', () => {
       const k = chaveDeDocumento(x.doc, x.epoca, h(x.chave));
       expect(bytesToHex(decifrarComChave(k, h(x.cifrado), h(x.aad))!)).toBe(x.dados);
     }
+  });
+
+  it('da-pessoa.json: o índice de um app e a chave de um documento só da pessoa, tirados das gerações (X6, §14)', () => {
+    type D = {
+      semente: string;
+      geracoes: Record<string, string>;
+      indice: { nome: string; doc: string; sal: string }[];
+      chaves: { doc: string; epoca: number; geracao: number; chave: string }[];
+    };
+    const c = caso<D>('da-pessoa.json');
+    for (const [g, s] of Object.entries(c.geracoes)) expect(bytesToHex(chaveDeCaixa(h(c.semente), Number(g)).segredo)).toBe(s);
+    // o HKDF do Node (outra implementação) dá o mesmo que o @noble
+    const node = (ikm: string, info: string, n: number) => Buffer.from(hkdfSync('sha256', h(ikm), Buffer.from('ekfrase/da-pessoa/v1'), Buffer.from(info), n)).toString('hex');
+    for (const x of c.indice) {
+      expect(indiceDaPessoa(h(c.geracoes['1']!), x.nome)).toEqual({ doc: x.doc, sal: x.sal });
+      expect(x.doc).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      expect(paraBase64url(h(node(c.geracoes['1']!, `espaco:${x.nome}`, 16)))).toBe(x.sal);
+      expect(x.doc.replace(/-/g, '').slice(0, 12)).toBe(node(c.geracoes['1']!, `indice:${x.nome}`, 16).slice(0, 12));
+    }
+    for (const x of c.chaves) {
+      expect(x.geracao).toBe(x.epoca + 1);
+      expect(bytesToHex(chaveDaPessoa(h(c.geracoes[String(x.geracao)]!), x.doc, x.epoca).chave)).toBe(x.chave);
+      expect(node(c.geracoes[String(x.geracao)]!, `chave:${x.doc}`, 32)).toBe(x.chave);
+    }
+    // o chaveiro: uma época por geração; a atual é a da mais nova
+    const ch = chaveiroDaPessoa(c.chaves[0]!.doc, new Map(Object.entries(c.geracoes).map(([g, s]) => [Number(g), h(s)] as const)));
+    expect(ch.epocas()).toEqual([0, 1]);
+    expect(bytesToHex(ch.atual()!.chave)).toBe(c.chaves[1]!.chave);
+    expect(chaveiroDaPessoa('x', new Map()).atual()).toBeUndefined();
+    expect(() => indiceDaPessoa(h(c.geracoes['1']!), 'Maker!')).toThrow(RangeError);
   });
 
   it('kit.json: semente ↔ palavras nas duas línguas', () => {
@@ -615,7 +657,7 @@ describe('a recuperação de ponta a ponta (X1: o "pronto")', () => {
     const { kit, identidade: ana } = novaPessoa('pt');
     const { cofre } = await fecharComSenha(kit.semente, 'a senha que ela vai esquecer');
     const notebook = novoAparelho();
-    const certNotebook = apresentarAparelho(ana, notebook.identidade.publicas, 'Notebook da Ana');
+    const certNotebook = apresentarAparelho(ana, notebook.identidade, 'Notebook da Ana');
     expect(conferirAparelho(certNotebook, { pessoa: ana.endereco }).ok).toBe(true);
 
     // 2. A Bia convida a Ana para um documento: a chave da época 0 vai numa caixa para a Ana.
@@ -637,7 +679,7 @@ describe('a recuperação de ponta a ponta (X1: o "pronto")', () => {
 
     // 5. O celular novo é apresentado, o notebook roubado é revogado, e um cofre novo nasce com a senha nova.
     const celular = novoAparelho();
-    const certCelular = apresentarAparelho(volta.identidade, celular.identidade.publicas, 'Celular novo');
+    const certCelular = apresentarAparelho(volta.identidade, celular.identidade, 'Celular novo');
     const revogacao = revogarAparelho(volta.identidade, notebook.identidade.endereco);
     expect(conferirAparelho(certCelular, { pessoa: ana.endereco, revogacoes: [revogacao] }).ok).toBe(true);
     expect(conferirAparelho(certNotebook, { pessoa: ana.endereco, revogacoes: [revogacao] })).toEqual({ ok: false, erro: 'revogado' });
@@ -781,9 +823,11 @@ $r['assinados'] = [];
 foreach ($e['assinados'] as $a) {
   $o = $a['objeto'];
   $sig = b64u($o['assinatura']);
-  unset($o['assinatura']);
+  $posse = isset($o['posse']) ? b64u($o['posse']) : null;
+  unset($o['assinatura'], $o['posse']);
   $corpo = canonico($o);
-  $ok = sodium_crypto_sign_verify_detached($sig, 'ekfrase/' . $a['contexto'] . chr(0) . $corpo, b64u($o['pessoa']['assinar']));
+  $ok = sodium_crypto_sign_verify_detached($sig, 'ekfrase/' . $a['contexto'] . chr(0) . $corpo, b64u($o['pessoa']['assinar']))
+    && ($posse === null || sodium_crypto_sign_verify_detached($posse, 'ekfrase/certificado-aparelho-posse' . chr(0) . $corpo, b64u($o['aparelho']['assinar'])));
   $r['assinados'][] = ['corpo' => $corpo, 'ok' => $ok];
 }
 $d = $e['documento'];
@@ -806,7 +850,8 @@ describe.skipIf(!temSodium)('conferência cruzada com o sodium do PHP', () => {
     const certs = caso<{ certificados: { assinatura: string }[]; revogacoes: { assinatura: string }[] }>('certificados.json');
     const documento = caso<{ casos: unknown[] }>('documento.json').casos[0];
     const identidades = caso<{ identidades: IdCaso[] }>('chaves.json').identidades;
-    const assinados = [...certs.certificados.map((o) => ({ objeto: o, contexto: 'certificado-aparelho' })), ...certs.revogacoes.map((o) => ({ objeto: o, contexto: 'revogacao-aparelho' }))];
+    // só os certificados que valem (os estragados de propósito ficam de fora); a versão 2 também com a posse
+    const assinados = [...certs.certificados.filter((o) => conferirCertificado(o).ok).map((o) => ({ objeto: o, contexto: 'certificado-aparelho' })), ...certs.revogacoes.map((o) => ({ objeto: o, contexto: 'revogacao-aparelho' }))];
     const saida = rodarPhp(CONFERIR_PHP, { cofre, assinados, documento, identidades });
     expect(saida.stderr).toBe('');
     const php = JSON.parse(saida.stdout) as { mestra: string; entrar: string; chave_do_cofre: string; segredo: string | null; assinados: { corpo: string; ok: boolean }[]; documento: string | null; publicas: { assinar: string; cifrar: string }[] };
@@ -817,7 +862,7 @@ describe.skipIf(!temSodium)('conferência cruzada com o sodium do PHP', () => {
     expect(php.documento).toBe((documento as { dados: string }).dados);
     expect(php.publicas).toEqual(identidades.map((i) => i.publicas));
     php.assinados.forEach((a, i) => {
-      const { assinatura: _s, ...corpo } = assinados[i]!.objeto as Record<string, ValorCanonico>;
+      const { assinatura: _s, posse: _p, ...corpo } = assinados[i]!.objeto as Record<string, ValorCanonico>;
       expect(a.corpo).toBe(canonico(corpo));
       expect(a.ok).toBe(true);
     });

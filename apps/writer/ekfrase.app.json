@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "id": "writer",
+  "nome": "nucleo.app.writer",
+  "versao": "0.1.0",
+  "apiVersion": 1,
+  "donoDe": ["historia", "ideias"],
+  "oferece": [],
+  "emite": [],
+  "pede": [],
+  "ekfr": ["historia", "ideias"],
+  "castelo": "writer",
+  "encaixes": [
+    { "id": "temas", "tipo": "dados", "esquema": "tema" },
+    { "id": "exportadores", "tipo": "logica" }
+  ]
+}

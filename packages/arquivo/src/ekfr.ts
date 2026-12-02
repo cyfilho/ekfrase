@@ -119,13 +119,24 @@ export function gravarEkfr(envelope: Omit<Envelope, 'ekfr'>, arquivos: Readonly<
   return zipSync(z, { level: 6, mtime: DATA_ZIP });
 }
 
-function abrirZip(bytes: Uint8Array): Record<string, Uint8Array> {
+/** Os tetos de quem lê, além do `MAX_ENTRADA` de cada entrada: o arquivo inteiro descompactado e quantas entradas. */
+export interface TetosDoEkfr {
+  readonly total?: number;
+  readonly arquivos?: number;
+}
+
+function abrirZip(bytes: Uint8Array, tetos: TetosDoEkfr = {}): Record<string, Uint8Array> {
   let grande = false;
+  let total = 0;
+  let quantos = 0;
   let entradas: Record<string, Uint8Array>;
   try {
     entradas = unzipSync(bytes, {
+      // o tamanho dito no ZIP é o teto de cada saída (o fflate não escreve além dele)
       filter: (f) => {
-        if (f.originalSize > MAX_ENTRADA) grande = true;
+        total += f.originalSize;
+        quantos++;
+        if (f.originalSize > MAX_ENTRADA || (tetos.total !== undefined && total > tetos.total) || (tetos.arquivos !== undefined && quantos > tetos.arquivos)) grande = true;
         return !grande;
       },
     });
@@ -156,8 +167,8 @@ function envelopeLegado(e: Record<string, Uint8Array>): Envelope | null {
 }
 
 /** Abre um `.ekfr` (ou um formato antigo conhecido). Lança `ErroArquivo` com o código. */
-export function lerEkfr(bytes: Uint8Array): ArquivoEkfr {
-  const e = abrirZip(bytes);
+export function lerEkfr(bytes: Uint8Array, tetos: TetosDoEkfr = {}): ArquivoEkfr {
+  const e = abrirZip(bytes, tetos);
   const bruto = e['ekfr.json'];
   let envelope: Envelope;
   let legado = false;

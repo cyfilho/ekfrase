@@ -1,0 +1,132 @@
+{
+  "sobre": "Casos congelados do envelope (docs/protocolo/envelopes/README.md). Uma implementação está conforme quando lê, confere e abre cada caso e recusa cada recusado com o erro dito. Tudo em base64url sem \"=\", menos as sementes (hex).",
+  "aparelho": {
+    "semente": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "endereco": "b8d3ff1cf3e95badc8da159b86692572"
+  },
+  "chave": {
+    "doc": "019a0000-0000-7000-8000-000000000001",
+    "epoca": 0,
+    "chave": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+  },
+  "casos": [
+    {
+      "nome": "a primeira atualização (seq 1, sem anterior; conteúdo cru)",
+      "envelope": "AQEkMDE5YTAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxAAAAALjT_xzz6VutyNoVm4ZpJXIAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABTcDVaYUQJrSMGxMr3QCcwL2ZjFys1duiHZKy38umktTtyxrTbRX66t5_6Nzd9zcHBJRkzt3Oe2xkIYx22PSZbyfu-S-26MYb-AFrXJnROathwk0bmVHPA6tAt_WXlU4lYE52zJKnlNtFINanr42n5eReCU65SykNwmazyXzCJ6ZIDGJeXsk_8IAad0JdCyuO7p5cK",
+      "id": "yL4_okoXItMBnFBTctq0doLJhzQJXlOYHK0amQ7te60",
+      "tipo": "atualizacao",
+      "seq": 1,
+      "anterior": "",
+      "sessoes": [
+        "0011223344556677"
+      ],
+      "mudanca": "AQHAnquXCgAEAQV0ZXh0bwtFcmEgdW1hIHZlegA"
+    },
+    {
+      "nome": "a segunda atualização (seq 2, anterior = id da 1; conteúdo comprimido)",
+      "envelope": "AQEkMDE5YTAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxAAAAALjT_xzz6VutyNoVm4ZpJXIAAAACyL4_okoXItMBnFBTctq0doLJhzQJXlOYHK0amQ7te60AAABWQUcCHoMr09PApBMDoxovpv0JRR3Q4g7Y1Uarx5GscGA7gaZYDeUELuF7fMk3oReEp_3dUbIHMrCz4VwEqeZ6Cn7QeKhn7sF2-UbFi5O9MCp8_SDDT208n4ejzzW2Zm7JCUq94s8w-GSotWYw62HHzd3Hi4ZAyW5msQTCluxV5WEnAP15HcZEluD4kHJRgM0Vgq8BYWAL",
+      "id": "JvGiPnyEA-99AjQaKknZPRoXSPnyFUFeimdLpCBbBW4",
+      "tipo": "atualizacao",
+      "seq": 2,
+      "anterior": "yL4_okoXItMBnFBTctq0doLJhzQJXlOYHK0amQ7te60",
+      "sessoes": [
+        "0011223344556677"
+      ],
+      "mudanca": "AQHAnquXCguEwJ6rlwoKhAIgdW0gY2FzdGVsbywgIHVtIGNhc3RlbG8sICB1bSBjYXN0ZWxvLCAgdW0gY2FzdGVsbywgIHVtIGNhc3RlbG8sICB1bSBjYXN0ZWxvLCAgdW0gY2FzdGVsbywgIHVtIGNhc3RlbG8sICB1bSBjYXN0ZWxvLCAgdW0gY2FzdGVsbywgIHVtIGNhc3RlbG8sICB1bSBjYXN0ZWxvLCAgdW0gY2FzdGVsbywgIHVtIGNhc3RlbG8sICB1bSBjYXN0ZWxvLCAgdW0gY2FzdGVsbywgIHVtIGNhc3RlbG8sICB1bSBjYXN0ZWxvLCAgdW0gY2FzdGVsbywgIHVtIGNhc3RlbG8sIAA"
+    },
+    {
+      "nome": "uma base (seq 3), que cobre o próprio aparelho até o 2",
+      "envelope": "AQIkMDE5YTAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxAAAAALjT_xzz6VutyNoVm4ZpJXIAAAADJvGiPnyEA-99AjQaKknZPRoXSPnyFUFeimdLpCBbBW4AAACftGEZu1SQL4ybg4ryjyP5v9rR7f06owWDUnBUTOCXKgg47iZk31LqOdG_0slyvhFpkL70OMNOh0rNvYulVzVntdTFJXBG-t-eVO2HmqsAl8nqE09rgK-UQ5ieHIQimhkB1raQvSaixIc42dbrFTvQ4ZwwWcxOeaD5RYmW_CgUEz2-7jU2YMgsqrlG1C7nhCgw4z8BU8v7aS6caU5n8cDntNgwfneK30r_9YEnQBYyYMyOnZsO1dbaOecXzjmHbUFX9mMumCPL-vIedqCXlhXxZJmrFEIhSCFGs6jGO8GNDQ",
+      "id": "3XwigJdbV5QHWR_W3A4353-CIg7KnK4WlaqCZm1J55Y",
+      "tipo": "base",
+      "seq": 3,
+      "anterior": "JvGiPnyEA-99AjQaKknZPRoXSPnyFUFeimdLpCBbBW4",
+      "base": {
+        "cobre": [
+          {
+            "aparelho": "b8d3ff1cf3e95badc8da159b86692572",
+            "seq": 2,
+            "id": "JvGiPnyEA-99AjQaKknZPRoXSPnyFUFeimdLpCBbBW4"
+          }
+        ],
+        "apoios": [],
+        "vinculos": [
+          {
+            "cliente": 2733297472,
+            "aparelho": "b8d3ff1cf3e95badc8da159b86692572",
+            "sessao": "0011223344556677"
+          }
+        ],
+        "estado": "AQHAnquXCgAEAQV0ZXh0b48CRXJhIHVtYSB2ZXogdW0gY2FzdGVsbywgIHVtIGNhc3RlbG8sICB1bSBjYXN0ZWxvLCAgdW0gY2FzdGVsbywgIHVtIGNhc3RlbG8sICB1bSBjYXN0ZWxvLCAgdW0gY2FzdGVsbywgIHVtIGNhc3RlbG8sICB1bSBjYXN0ZWxvLCAgdW0gY2FzdGVsbywgIHVtIGNhc3RlbG8sICB1bSBjYXN0ZWxvLCAgdW0gY2FzdGVsbywgIHVtIGNhc3RlbG8sICB1bSBjYXN0ZWxvLCAgdW0gY2FzdGVsbywgIHVtIGNhc3RlbG8sICB1bSBjYXN0ZWxvLCAgdW0gY2FzdGVsbywgIHVtIGNhc3RlbG8sIAA"
+      }
+    },
+    {
+      "nome": "a presença (seq 0, fora da cadeia), com a sessão",
+      "envelope": "AQQkMDE5YTAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxAAAAALjT_xzz6VutyNoVm4ZpJXIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABb4LrCu5TVRm2iFpJt606ehKZbzA67hDI4iVpz67ZCiAKZyuRoOQ5wtS5TNTft7JLmACZPQ2LhD8sbDpcUm3FYhhcCtNDJRiZMHUyyyq6ONnUPfthp6-8G8B5hisiimuyq47acsnNDbQfWeF2HzbheLcWhx9U5lh0a8F7XchXXG174D_9ty8ctWmslqTyWUs4utm16ZDAppsIbWgQ",
+      "id": "LI1iUM0V7WRyEXjEfZ23FpIyagYPyNmRgssTJaZ-WEg",
+      "tipo": "presenca",
+      "seq": 0,
+      "anterior": "",
+      "sessoes": [
+        "0011223344556677"
+      ],
+      "aviso": "AcCeq5cKAR57Im5vbWUiOiJBbmEiLCJjb3IiOiIjYTA1MjJkIn0"
+    }
+  ],
+  "recusados": [
+    {
+      "nome": "cortado (falta o último byte)",
+      "envelope": "AQEkMDE5YTAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxAAAAALjT_xzz6VutyNoVm4ZpJXIAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABHhEKMA07SWQSddQrf1nn7w_XlxVjisUKucolpB1bfqq6fWoCf0iU_vFjjoqEmZ1Cm-m8rV5IHumLmEhIRhc49JJ4s7H4DvdpcVDSlntKWhJNGmNfPvkWLjnh4AeqNEX2kC_6fXrqa0vaBOl3KgtoCpihz_uvSMBhYKOgsuuHaXHhXHE-E4A8",
+      "erro": "formato"
+    },
+    {
+      "nome": "versão 2",
+      "envelope": "AgEkMDE5YTAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxAAAAALjT_xzz6VutyNoVm4ZpJXIAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABHhEKMA07SWQSddQrf1nn7w_XlxVjisUKucolpB1bfqq6fWoCf0iU_vFjjoqEmZ1Cm-m8rV5IHumLmEhIRhc49JJ4s7H4DvdpcVDSlntKWhJNGmNfPvkWLjnh4AeqNEX2kC_6fXrqa0vaBOl3KgtoCpihz_uvSMBhYKOgsuuHaXHhXHE-E4A8N",
+      "erro": "formato"
+    },
+    {
+      "nome": "tipo desconhecido (9)",
+      "envelope": "AQkkMDE5YTAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxAAAAALjT_xzz6VutyNoVm4ZpJXIAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABHhEKMA07SWQSddQrf1nn7w_XlxVjisUKucolpB1bfqq6fWoCf0iU_vFjjoqEmZ1Cm-m8rV5IHumLmEhIRhc49JJ4s7H4DvdpcVDSlntKWhJNGmNfPvkWLjnh4AeqNEX2kC_6fXrqa0vaBOl3KgtoCpihz_uvSMBhYKOgsuuHaXHhXHE-E4A8N",
+      "erro": "formato"
+    },
+    {
+      "nome": "a presença com seq 1",
+      "envelope": "AQQkMDE5YTAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxAAAAALjT_xzz6VutyNoVm4ZpJXIAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABHhEKMA07SWQSddQrf1nn7w_XlxVjisUKucolpB1bfqq6fWoCf0iU_vFjjoqEmZ1Cm-m8rV5IHumLmEhIRhc49JJ4s7H4DvdpcVDSlntKWhJNGmNfPvkWLjnh4AeqNEX2kC_6fXrqa0vaBOl3KgtoCpihz_uvSMBhYKOgsuuHaXHhXHE-E4A8N",
+      "erro": "formato"
+    },
+    {
+      "nome": "a seq 2 sem anterior",
+      "envelope": "AQEkMDE5YTAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxAAAAALjT_xzz6VutyNoVm4ZpJXIAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABHhEKMA07SWQSddQrf1nn7w_XlxVjisUKucolpB1bfqq6fWoCf0iU_vFjjoqEmZ1Cm-m8rV5IHumLmEhIRhc49JJ4s7H4DvdpcVDSlntKWhJNGmNfPvkWLjnh4AeqNEX2kC_6fXrqa0vaBOl3KgtoCpihz_uvSMBhYKOgsuuHaXHhXHE-E4A8N",
+      "erro": "formato"
+    },
+    {
+      "nome": "um byte do cifrado mexido",
+      "envelope": "AQEkMDE5YTAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxAAAAALjT_xzz6VutyNoVm4ZpJXIAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABHhEKMA07SWQSddQrf1nn7w_XlxVjisUKucoloB1bfqq6fWoCf0iU_vFjjoqEmZ1Cm-m8rV5IHumLmEhIRhc49JJ4s7H4DvdpcVDSlntKWhJNGmNfPvkWLjnh4AeqNEX2kC_6fXrqa0vaBOl3KgtoCpihz_uvSMBhYKOgsuuHaXHhXHE-E4A8N",
+      "erro": "assinatura"
+    },
+    {
+      "nome": "um byte da assinatura mexido",
+      "envelope": "AQEkMDE5YTAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxAAAAALjT_xzz6VutyNoVm4ZpJXIAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABHhEKMA07SWQSddQrf1nn7w_XlxVjisUKucolpB1bfqq6fWoCf0iU_vFjjoqEmZ1Cm-m8rV5IHumLmEhIRhc49JJ4s7H4DvdpcVDSlntKWhJNGmNfPvkWLjnh4AeqNEX2kC_6fXrqa0vaBOl3KgtoCpihz_uvSMBhYKOgsuuHaXHhXHE-E4A8M",
+      "erro": "assinatura"
+    },
+    {
+      "nome": "a época trocada no cabeçalho",
+      "envelope": "AQEkMDE5YTAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxAAAAAbjT_xzz6VutyNoVm4ZpJXIAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABHhEKMA07SWQSddQrf1nn7w_XlxVjisUKucolpB1bfqq6fWoCf0iU_vFjjoqEmZ1Cm-m8rV5IHumLmEhIRhc49JJ4s7H4DvdpcVDSlntKWhJNGmNfPvkWLjnh4AeqNEX2kC_6fXrqa0vaBOl3KgtoCpihz_uvSMBhYKOgsuuHaXHhXHE-E4A8N",
+      "erro": "assinatura"
+    },
+    {
+      "nome": "assinado certo, cifrado com outra chave",
+      "envelope": "AQEkMDE5YTAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxAAAAALjT_xzz6VutyNoVm4ZpJXIAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABH8Oe0MyDSScLZX_vNiSrxAWYX05U-IafrUf_26lbVEqoUCcHmxH-YqD9nQu1zqu8Sxd0BAOnDKQWwJe-ryn-fG4DqyfjB6wpC2wWCf_KvVOKAQuwS5buGaUTwCKgPDKTgAV1fa_2qLzUoHF1U-9yQwykr_MJVUWHnjQO4yE8XYoCMowbObqEG",
+      "erro": "decifrar"
+    },
+    {
+      "nome": "assinado certo, o tamanho de dentro não fecha (1000 dito, 100000 de verdade)",
+      "envelope": "AQEkMDE5YTAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxAAAAALjT_xzz6VutyNoVm4ZpJXIAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACeUxERSN0XkeXILGsegKYAqq3a8iAxPy4tnkrGgPl15LKhXSCcYQ3C8YZLi3-fZ34YXwKmczqy4UjeBoQXCRoXn6bREPbcQjQZH-WpeNoV9NMeK0PuAQxC0LLWN4JFrYGiQIfUVaMxnrT7CWfZs9-fF8_Z8jITAHM_gxl6KPgMfzQdyNtDZp5i8STSULshbFNTTyMNjWLDePkKCuccqXMyounCy1wRG4rpttw7mvdEUBu4Zyds27SamEOoOsdMs6cg9du6Ddg2Hjg2SB-F5MQobGfnwHL3lReWJRJbvPIG",
+      "erro": "decifrar"
+    }
+  ],
+  "cliente": {
+    "sessao": "0011223344556677",
+    "cliente": 2733297472
+  }
+}

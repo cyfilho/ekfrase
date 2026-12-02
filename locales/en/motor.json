@@ -1,0 +1,23 @@
+{
+  "plugins.titulo": "Plugins",
+  "plugins.intro": "Plugins add things to the apps. They stay on this device only, and each one does only what you allowed.",
+  "plugins.nenhum": "No plugins installed on this device.",
+  "plugins.versao": "version {versao}",
+  "plugins.daEkfrase": "by Ekfrase",
+  "plugins.deFora": "by {autor}, not checked by Ekfrase",
+  "plugins.pode": "This plugin can:",
+  "plugins.semPermissao": "nothing beyond its own slot (no permissions).",
+  "plugins.sensivel": "sensitive data: asks each time",
+  "plugins.tirar": "Remove",
+  "plugins.tirarEsta": "Remove the permission: {permissao}",
+  "plugins.tirada": "Permission removed: {permissao}",
+  "plugins.desinstalar": "Uninstall",
+  "plugins.desinstalarPergunta": "Uninstall {nome}? It leaves this device, along with the permissions it had.",
+  "plugins.desinstalarSim": "Yes, uninstall",
+  "plugins.voltar": "Back",
+  "plugins.desinstalado": "{nome} was uninstalled.",
+  "permissao.acao": "use the action {acao}",
+  "permissao.tipo": "use {acao} with data of type “{tipo}”",
+  "permissao.evento": "know when {acao} happens",
+  "permissao.rede": "talk over the internet with {dominio}"
+}

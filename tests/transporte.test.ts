@@ -1,0 +1,784 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/**
+ * O `packages/transporte` (X4): os caminhos dos documentos. O "pronto" da X4 que roda sem a ponte:
+ * - o teste do PENDRIVE: dois aparelhos sem rede nenhuma convergem só pelo pacote, e o segundo pacote leva só o que falta;
+ * - o da BANDA ESTREITA: dois aparelhos por um fio de 1,2 kbit/s com 5 s de atraso convergem, sem presença, sem base e
+ *   sem o envelope grande;
+ * - a troca "o que eu tenho", a conversa entre pares, o canal entre as abas (a líder leva o que a outra aba fez).
+ * O contrato da ponte (`docs/*`) e o caminho `ponte` contra ela ficam no `ponte.test.ts` (bloco "X4").
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { strToU8, unzipSync, zipSync } from 'fflate';
+import { apresentarAparelho, Chaveiro, novaChaveDeDocumento, novaPessoa, novoAparelho, paraBase64url, type CertificadoDeAparelho, type ChaveDeDocumento, type Identidade } from '../packages/identidade/src/index.ts';
+import { ArmazemMemoria, canalDoNavegador, Documento, idDoEnvelope, lerEnvelope, Lider, Memoria, PorteiroSimples, type Armazem, type Travas } from '../packages/sincronia/src/index.ts';
+import {
+  BANDA_ESTREITA,
+  cabe,
+  ARQUIVOS_NO_PACOTE,
+  PACOTE_MAXIMO,
+  faltaAqui,
+  intervalosDe,
+  juntarResumos,
+  lerMensagem,
+  lerPacote,
+  lerResumo,
+  ligacaoNaMemoria,
+  ligado,
+  mensagemEnvelopes,
+  mensagemTenho,
+  mensagensTenho,
+  montarPacote,
+  NUMEROS_POR_APARELHO,
+  PEDACOS_DO_TENHO,
+  resumoDoArmazem,
+  resumoDoServidor,
+  SEM_LIMITE,
+  soAPessoa,
+  Sincronizador,
+  temNoResumo,
+  TransporteAparelho,
+  TransportePacote,
+  TransportePar,
+  TransportePonte,
+  type AvisoDaRede,
+  type Chegada,
+  type Fonte,
+  type PedirAPonte,
+  type Resumo,
+  type ResumoDoDoc,
+  type Transporte,
+} from '../packages/transporte/src/index.ts';
+import { ErroArquivo, gravarEkfr, lerEkfr } from '../packages/arquivo/src/ekfr.ts';
+
+// --- o mundo dos testes ------------------------------------------------------------------------------------------------
+
+const ana = novaPessoa().identidade;
+const bia = novaPessoa().identidade;
+const AP = { anaPC: novoAparelho().identidade, anaCel: novoAparelho().identidade, bia: novoAparelho().identidade };
+const CERT = {
+  anaPC: apresentarAparelho(ana, AP.anaPC, 'PC da Ana'),
+  anaCel: apresentarAparelho(ana, AP.anaCel, 'Celular da Ana'),
+  bia: apresentarAparelho(bia, AP.bia, 'Notebook da Bia'),
+};
+const ESPACO = 'espaco-da-ana-01';
+/** Quem está em cada ponta de um fio (o `outro()` que o fio de verdade autentica). */
+const QUEM = {
+  anaPC: { aparelho: AP.anaPC.endereco, pessoa: ana.endereco },
+  anaCel: { aparelho: AP.anaCel.endereco, pessoa: ana.endereco },
+  bia: { aparelho: AP.bia.endereco, pessoa: bia.endereco },
+};
+const fioEntre = (a: keyof typeof QUEM, b: keyof typeof QUEM, o: { bitsPorSegundo?: number; atraso?: number } = {}) => ligacaoNaMemoria({ ...o, quem: { a: QUEM[a], b: QUEM[b] } });
+
+let numero = 0;
+const chaves = new Map<string, ChaveDeDocumento>();
+function novoId(): string {
+  const id = `019b0000-0000-7000-8000-${String(++numero).padStart(12, '0')}`;
+  chaves.set(id, novaChaveDeDocumento(id));
+  return id;
+}
+
+/** Um aparelho dos testes: o armazém, os documentos abertos e o sincronizador. */
+class Aparelho {
+  readonly armazem: Armazem;
+  readonly porteiro = new PorteiroSimples();
+  readonly abertos = new Map<string, Documento>();
+  readonly identidade: Identidade;
+  sinc!: Sincronizador;
+
+  constructor(identidade: Identidade, o: { armazem?: Armazem; conhece?: readonly (keyof typeof CERT)[] } = {}) {
+    this.identidade = identidade;
+    this.armazem = o.armazem ?? new ArmazemMemoria();
+    for (const c of o.conhece ?? (['anaPC', 'anaCel', 'bia'] as const)) this.porteiro.apresentar(CERT[c]);
+    this.porteiro.definirPapel(ana.endereco, 'dono');
+    this.porteiro.definirPapel(bia.endereco, 'escritor');
+  }
+
+  async abrir(id: string): Promise<Documento> {
+    const ja = this.abertos.get(id);
+    if (ja) return ja;
+    const chaveiro = new Chaveiro(id);
+    chaveiro.guardar(chaves.get(id) as ChaveDeDocumento);
+    const d = await Documento.abrir({ id, tipo: 'nota', armazem: this.armazem, identidade: this.identidade, chaveiro, porteiro: this.porteiro, agrupar: 5 });
+    this.abertos.set(id, d);
+    this.sinc?.vigiar(d);
+    return d;
+  }
+
+  documentos = async () => (await this.armazem.documentos()).map((i) => i.id);
+
+  async ligar(transportes: ConstructorParameters<typeof Sincronizador>[0]['transportes'], extra: Partial<ConstructorParameters<typeof Sincronizador>[0]> = {}) {
+    this.sinc = new Sincronizador({
+      armazem: this.armazem,
+      abrir: (id) => this.abrir(id),
+      transportes,
+      aoConhecer: (cs) => cs.forEach((c) => this.porteiro.apresentar(c)),
+      ...extra,
+    });
+    for (const d of this.abertos.values()) this.sinc.vigiar(d);
+    await this.sinc.abrirEspaco(ESPACO, this.documentos);
+    return this.sinc;
+  }
+
+  async escrever(id: string, o: string): Promise<void> {
+    const d = await this.abrir(id);
+    d.mudar((y) => y.getText('t').insert(y.getText('t').length, o));
+    await d.descarregar();
+  }
+
+  async texto(id: string): Promise<string> {
+    return (await this.abrir(id)).y.getText('t').toString();
+  }
+
+  async fechar() {
+    await this.sinc?.fechar();
+    for (const d of this.abertos.values()) await d.fechar().catch(() => undefined);
+  }
+}
+
+const vivos: Aparelho[] = [];
+function aparelho(...a: ConstructorParameters<typeof Aparelho>): Aparelho {
+  const x = new Aparelho(...a);
+  vivos.push(x);
+  return x;
+}
+afterEach(async () => {
+  vi.useRealTimers();
+  for (const a of vivos.splice(0)) await a.fechar();
+});
+
+/** Os nomes dos arquivos de envelope de um pacote. */
+const envelopesDo = (pacote: Uint8Array) => Object.keys(unzipSync(pacote)).filter((n) => n.startsWith('envelopes/'));
+
+// --- o pendrive ---------------------------------------------------------------------------------------------------------
+
+describe('o pendrive: dois aparelhos sem rede convergem só pelo pacote', () => {
+  it('vai e volta; o segundo pacote leva só o que falta; o certificado chega junto', async () => {
+    const pc = aparelho(AP.anaPC);
+    // o celular nunca viu o PC: o certificado chega no pacote
+    const cel = aparelho(AP.anaCel, { conhece: ['anaCel', 'bia'] });
+    const nota = novoId();
+    const outra = novoId();
+    await pc.ligar([new TransportePacote()]);
+    await cel.ligar([new TransportePacote()]);
+    await pc.escrever(nota, 'Do PC. ');
+    await pc.escrever(nota, 'Mais do PC. ');
+    await pc.escrever(outra, 'Outra nota.');
+
+    const levar = { identidade: AP.anaPC, certificado: CERT.anaPC, certificados: [CERT.anaPC], gravadoPor: 'teste@0.0.0' };
+    const ida = await pc.sinc.levar(levar);
+    expect(envelopesDo(ida)).toHaveLength(3);
+    const lido = lerPacote(ida);
+    expect(lido.ok && lido.pacote.aparelho).toBe(AP.anaPC.endereco);
+    expect(lido.ok && lido.pacote.pessoa).toBe(ana.endereco);
+
+    const t1 = await cel.sinc.trazer(ida);
+    expect(t1).toMatchObject({ ok: true, aceitos: 3, repetidos: 0, recusados: 0 });
+    expect(await cel.texto(nota)).toBe('Do PC. Mais do PC. ');
+    expect(await cel.texto(outra)).toBe('Outra nota.');
+    // trazer de novo não muda nada
+    expect(await cel.sinc.trazer(ida)).toMatchObject({ ok: true, aceitos: 0, repetidos: 3 });
+
+    // o celular escreve e leva de volta: sabe o que o PC tinha (os vetores do pacote dele), e põe só o novo
+    await cel.escrever(nota, 'Do celular.');
+    const volta = await cel.sinc.levar({ identidade: AP.anaCel, certificado: CERT.anaCel, gravadoPor: 'teste@0.0.0', jaTem: t1.ok ? t1.pacote.vetores : {} });
+    expect(envelopesDo(volta)).toEqual([`envelopes/${ESPACO}/${nota}/${AP.anaCel.endereco}-1.env`]);
+    expect(await pc.sinc.trazer(volta)).toMatchObject({ ok: true, aceitos: 1 });
+    expect(await pc.texto(nota)).toBe(await cel.texto(nota));
+    expect(await pc.texto(nota)).toContain('Do celular.');
+
+    // sem saber o que o outro tem, vai tudo (e o repetido não faz mal)
+    const tudo = await cel.sinc.levar({ identidade: AP.anaCel, certificado: CERT.anaCel, gravadoPor: 'teste@0.0.0' });
+    expect(envelopesDo(tudo)).toHaveLength(4);
+    expect(await pc.sinc.trazer(tudo)).toMatchObject({ ok: true, aceitos: 0, repetidos: 4 });
+  });
+
+  it('a mudança feita dos dois lados ao mesmo tempo se junta sem perder nada', async () => {
+    const pc = aparelho(AP.anaPC);
+    const bi = aparelho(AP.bia);
+    const nota = novoId();
+    await pc.ligar([]);
+    await bi.ligar([]);
+    await pc.escrever(nota, 'A');
+    await bi.sinc.trazer(await pc.sinc.levar({ identidade: AP.anaPC, certificado: CERT.anaPC, gravadoPor: 't@0' }));
+    await pc.escrever(nota, 'B');
+    await bi.escrever(nota, 'C');
+    const dePc = await pc.sinc.levar({ identidade: AP.anaPC, certificado: CERT.anaPC, gravadoPor: 't@0' });
+    const deBia = await bi.sinc.levar({ identidade: AP.bia, certificado: CERT.bia, gravadoPor: 't@0' });
+    await pc.sinc.trazer(deBia);
+    await bi.sinc.trazer(dePc);
+    expect(await pc.texto(nota)).toBe(await bi.texto(nota));
+    expect([...(await pc.texto(nota))].sort().join('')).toBe('ABC');
+  });
+
+  it('o pacote mexido, o de outra assinatura, o que não é pacote e o lixo são recusados', async () => {
+    const pc = aparelho(AP.anaPC);
+    const nota = novoId();
+    await pc.ligar([]);
+    await pc.escrever(nota, 'texto');
+    const bom = await pc.sinc.levar({ identidade: AP.anaPC, certificado: CERT.anaPC, gravadoPor: 't@0' });
+    const z = unzipSync(bom);
+    const remontar = (troca: (e: Record<string, Uint8Array>) => void) => {
+      const e = { ...z };
+      troca(e);
+      const { mimetype: _m, 'ekfr.json': _j, ...resto } = e;
+      return gravarEkfr({ app: 'nucleo', tipo: 'pacote', formato: '1.0.0', gravadoPor: 't@0' }, resto);
+    };
+    const nomeEnv = Object.keys(z).find((n) => n.startsWith('envelopes/')) as string;
+    // um envelope trocado por outro qualquer
+    expect(lerPacote(remontar((e) => (e[nomeEnv] = new Uint8Array([1, 2, 3]))))).toEqual({ ok: false, erro: 'mexido' });
+    // um arquivo a mais, um a menos
+    expect(lerPacote(remontar((e) => (e['envelopes/x/y/' + '0'.repeat(32) + '-1.env'] = new Uint8Array(1))))).toEqual({ ok: false, erro: 'mexido' });
+    expect(lerPacote(remontar((e) => delete e['vetores.json']))).toEqual({ ok: false, erro: 'mexido' });
+    // a assinatura de outro aparelho
+    expect(lerPacote(remontar((e) => (e['pacote.sig'] = new Uint8Array(64))))).toEqual({ ok: false, erro: 'assinatura' });
+    // um mundo do Maker não é pacote; um ZIP qualquer nem é .ekfr
+    expect(lerPacote(gravarEkfr({ app: 'maker', tipo: 'mundo', formato: '1.0.0', gravadoPor: 't@0' }, { 'doc.crdt': new Uint8Array(1) }))).toEqual({ ok: false, erro: 'nao-e-pacote' });
+    expect(lerPacote(new Uint8Array([1, 2, 3]))).toEqual({ ok: false, erro: 'nao-e-ekfr' });
+    expect(lerPacote(zipSync({ 'a.txt': strToU8('oi') }))).toEqual({ ok: false, erro: 'nao-e-ekfr' });
+    expect(await pc.sinc.trazer(new Uint8Array(10))).toEqual({ ok: false, erro: 'nao-e-ekfr' });
+  });
+
+  it('o envelope de um aparelho que o porteiro não conhece não entra, mesmo dentro de um pacote bem assinado', async () => {
+    const pc = aparelho(AP.anaPC);
+    // a Bia nunca viu o PC e o pacote não traz o certificado: o envelope é recusado ("desconhecido")
+    const bi = aparelho(AP.bia, { conhece: ['bia'] });
+    const nota = novoId();
+    await pc.ligar([]);
+    await bi.ligar([]);
+    await pc.escrever(nota, 'segredo');
+    const r = await bi.sinc.trazer(await pc.sinc.levar({ identidade: AP.anaPC, certificado: CERT.anaPC, gravadoPor: 't@0' }));
+    expect(r).toMatchObject({ ok: true, aceitos: 0, recusados: 1 });
+    expect(await bi.texto(nota)).toBe('');
+  });
+});
+
+// --- a banda estreita ----------------------------------------------------------------------------------------------
+
+describe('a banda estreita: 1,2 kbit/s com 5 s de atraso', () => {
+  it('converge; sem presença, sem base, sem o envelope grande; a troca abre com o "tenho"', async () => {
+    vi.useFakeTimers();
+    const fio = fioEntre('anaPC', 'anaCel', { bitsPorSegundo: 1200, atraso: 5000 });
+    const pc = aparelho(AP.anaPC);
+    const cel = aparelho(AP.anaCel);
+    const nota = novoId();
+    // o PC já escreveu antes de o fio existir: vai na troca
+    await pc.escrever(nota, 'Antes do rádio. ');
+    const mandadas: Uint8Array[] = [];
+    const espiar = fio.a.mandar.bind(fio.a);
+    fio.a.mandar = (b) => (mandadas.push(b), espiar(b));
+    await pc.ligar([new TransportePar({ nome: 'radio', canal: fio.a, limite: BANDA_ESTREITA, ehMembro: soAPessoa(ana.endereco) })]);
+    await cel.ligar([new TransportePar({ nome: 'radio', canal: fio.b, limite: BANDA_ESTREITA, ehMembro: soAPessoa(ana.endereco) })]);
+    const inicio = Date.now();
+    // 4,9 s depois ainda não chegou nada (o atraso é de 5 s)
+    await vi.advanceTimersByTimeAsync(4900);
+    expect(await cel.texto(nota)).toBe('');
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await cel.texto(nota)).toBe('Antes do rádio. ');
+
+    // uma mudança ao vivo
+    await pc.escrever(nota, 'Ao vivo.');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await cel.texto(nota)).toBe('Antes do rádio. Ao vivo.');
+
+    // a presença não vai pelo rádio, nem a base, nem a mudança grande demais
+    const d = await pc.abrir(nota);
+    d.presenca.definir({ cursor: 3 });
+    await d.fazerBase();
+    // um texto que não se comprime (o envelope comprime antes de cifrar)
+    const grande = Array.from({ length: 6000 }, (_, i) => String.fromCharCode(0x4e00 + ((i * 7919) % 20000))).join('');
+    await pc.escrever(nota, grande);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mandadas.map((m) => lerMensagem(m)?.tipo)).not.toContain('presenca');
+    for (const m of mandadas) {
+      const l = lerMensagem(m);
+      if (l?.tipo === 'envelopes') for (const e of l.envelopes) expect(cabe(BANDA_ESTREITA, e)).toBe(true);
+      // na banda estreita, um envelope por mensagem
+      if (l?.tipo === 'envelopes') expect(l.envelopes).toHaveLength(1);
+    }
+    expect(await cel.texto(nota)).toBe('Antes do rádio. Ao vivo.');
+    // o que passou pelo fio cabe na conta da velocidade: bits / 1200 por segundo
+    expect(fio.estatistica.bytes * 8).toBeLessThan((Date.now() - inicio) * 1.2);
+  });
+
+  it('o fio que cai e volta troca de novo e manda o que ficou para trás', async () => {
+    vi.useFakeTimers();
+    const fio = fioEntre('anaPC', 'anaCel', { bitsPorSegundo: 1200, atraso: 5000 });
+    const pc = aparelho(AP.anaPC);
+    const cel = aparelho(AP.anaCel);
+    const nota = novoId();
+    const tp = new TransportePar({ nome: 'radio', canal: fio.a, limite: BANDA_ESTREITA, ehMembro: soAPessoa(ana.endereco) });
+    await pc.ligar([tp]);
+    await cel.ligar([new TransportePar({ nome: 'radio', canal: fio.b, limite: BANDA_ESTREITA, ehMembro: soAPessoa(ana.endereco) })]);
+    await vi.advanceTimersByTimeAsync(15_000);
+    fio.cortar();
+    expect(tp.capacidade()).toEqual({ disponivel: false, porque: 'sem-ligacao' });
+    expect(pc.sinc.estado().caminhos.find((c) => c.id === 'par:radio')?.capacidade.porque).toBe('sem-ligacao');
+    await pc.escrever(nota, 'Escrito sem rádio.');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await cel.texto(nota)).toBe('');
+    fio.religar();
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(tp.capacidade().disponivel).toBe(true);
+    expect(await cel.texto(nota)).toBe('Escrito sem rádio.');
+  });
+});
+
+// --- o canal entre as abas ---------------------------------------------------------------------------------------------
+
+describe('o caminho "aparelho": a aba líder leva o que a outra aba fez', () => {
+  it('a mudança feita na aba que não é líder chega ao outro aparelho pela líder', async () => {
+    const nome = `ekfrase-docs:teste-${Math.random()}`;
+    const memoria = new Memoria();
+    // as duas abas no mesmo armazém e no mesmo canal; só a primeira ganha a trava
+    let dona: (() => void) | null = null;
+    const travas: Travas = {
+      request: (_n, _o, f) => {
+        if (dona) return new Promise(() => undefined);
+        const p = f();
+        dona = () => undefined;
+        return p;
+      },
+    };
+    const canalLider = canalDoNavegador(nome);
+    const canalOutra = canalDoNavegador(nome);
+    const lider = aparelho(AP.anaPC, { armazem: new ArmazemMemoria(memoria) });
+    const outra = aparelho(AP.anaPC, { armazem: new ArmazemMemoria(memoria) });
+    const cel = aparelho(AP.anaCel);
+    const fio = fioEntre('anaPC', 'anaCel');
+    const nota = novoId();
+    const lLider = new Lider(nome, travas);
+    const lOutra = new Lider(nome, travas);
+    expect([lLider.ehLider, lOutra.ehLider]).toEqual([true, false]);
+    // a aba que não é líder abre o documento com o canal; a líder nem o abriu
+    const d = await Documento.abrir({
+      id: nota,
+      tipo: 'nota',
+      armazem: outra.armazem,
+      identidade: AP.anaPC,
+      chaveiro: (() => {
+        const c = new Chaveiro(nota);
+        c.guardar(chaves.get(nota) as ChaveDeDocumento);
+        return c;
+      })(),
+      porteiro: outra.porteiro,
+      canal: canalOutra,
+      agrupar: 5,
+    });
+    outra.abertos.set(nota, d);
+    await lider.ligar([new TransportePar({ nome: 'a', canal: fio.a, ehMembro: soAPessoa(ana.endereco) })], { aparelho: new TransporteAparelho(canalLider), lider: lLider });
+    await outra.ligar([new TransportePar({ nome: 'b', canal: fioEntre('anaPC', 'anaCel').a, ehMembro: soAPessoa(ana.endereco) })], { aparelho: new TransporteAparelho(canalOutra), lider: lOutra });
+    await cel.ligar([new TransportePar({ nome: 'c', canal: fio.b, ehMembro: soAPessoa(ana.endereco) })]);
+    expect(outra.sinc.estado().caminhos.find((c) => c.id === 'par:b')?.capacidade.porque).toBe('outra-aba');
+    expect(lider.sinc.estado()).toMatchObject({ lider: true, caminhos: [{ id: 'aparelho', capacidade: { disponivel: true } }, { id: 'par:a', capacidade: { disponivel: true } }] });
+    d.mudar((y) => y.getText('t').insert(0, 'Escrito na outra aba.'));
+    await d.descarregar();
+    await vi.waitFor(async () => expect(await cel.texto(nota)).toBe('Escrito na outra aba.'), { timeout: 3000 });
+    canalLider?.fechar();
+    canalOutra?.fechar();
+  });
+
+  it('sem o BroadcastChannel o caminho diz "sem-canal"', () => {
+    expect(new TransporteAparelho(null).capacidade()).toEqual({ disponivel: false, porque: 'sem-canal' });
+    expect(new TransportePacote().capacidade()).toEqual({ disponivel: false, porque: 'pela-tela' });
+  });
+});
+
+// --- a troca "o que eu tenho" --------------------------------------------------------------------------------------------
+
+describe('a troca "o que eu tenho"', () => {
+  const A = 'a'.repeat(32);
+  const B = 'b'.repeat(32);
+  const doc = (d: Partial<ResumoDoDoc>): ResumoDoDoc => ({ fronteira: [], lacunas: [], ultimos: [], ...d });
+
+  it('temNoResumo: a fronteira, as lacunas e o que passa do último', () => {
+    const r = doc({ fronteira: [{ aparelho: A, seq: 3, id: '' }], lacunas: [{ aparelho: A, de: 4, ate: 5 }], ultimos: [{ aparelho: A, seq: 7 }] });
+    expect([1, 2, 3, 4, 5, 6, 7, 8].map((s) => temNoResumo(r, A, s))).toEqual([true, true, true, false, false, true, true, false]);
+    expect(temNoResumo(r, B, 1)).toBe(false);
+    expect(temNoResumo(undefined, A, 1)).toBe(false);
+  });
+
+  it('juntar dois resumos e saber se falta algo aqui', () => {
+    const x: Resumo = { v: 1, docs: { d: doc({ fronteira: [{ aparelho: A, seq: 2, id: '' }], lacunas: [{ aparelho: A, de: 3, ate: 4 }], ultimos: [{ aparelho: A, seq: 6 }] }) } };
+    const y: Resumo = { v: 1, docs: { d: doc({ fronteira: [{ aparelho: A, seq: 3, id: '' }, { aparelho: B, seq: 1, id: '' }], ultimos: [{ aparelho: A, seq: 3 }, { aparelho: B, seq: 1 }] }) } };
+    const j = juntarResumos(x, y).docs['d'] as ResumoDoDoc;
+    expect(j.fronteira).toEqual([{ aparelho: A, seq: 3, id: '' }, { aparelho: B, seq: 1, id: '' }]);
+    expect(j.lacunas).toEqual([{ aparelho: A, de: 4, ate: 4 }]);
+    expect(faltaAqui(x.docs['d'], y.docs['d'] as ResumoDoDoc)).toBe(true);
+    expect(faltaAqui(j, y.docs['d'] as ResumoDoDoc)).toBe(false);
+    expect(faltaAqui(y.docs['d'], doc({ fronteira: [{ aparelho: A, seq: 2, id: '' }], ultimos: [{ aparelho: A, seq: 2 }] }))).toBe(false);
+  });
+
+  it('o resumo de fora estragado é null; o bom volta igual', async () => {
+    const pc = aparelho(AP.anaPC);
+    const nota = novoId();
+    await pc.escrever(nota, 'oi');
+    const r = await resumoDoArmazem(pc.armazem, [nota, 'nao-existe']);
+    expect(Object.keys(r.docs)).toEqual([nota]);
+    expect(lerResumo(JSON.parse(JSON.stringify(r)))).toEqual(r);
+    for (const ruim of [null, 1, { v: 2, docs: {} }, { v: 1, docs: { 'a b': r.docs[nota] } }, { v: 1, docs: { d: { fronteira: [{ aparelho: 'x', seq: 1, id: '' }], lacunas: [], ultimos: [] } } }, { v: 1, docs: { d: { fronteira: [], lacunas: [{ aparelho: A, de: 3, ate: 2 }], ultimos: [] } } }, { v: 1, docs: { d: { fronteira: [], lacunas: [], ultimos: [{ aparelho: A, seq: 0 }] } } }]) {
+      expect(lerResumo(ruim)).toBeNull();
+    }
+  });
+
+  it('a fronteira do servidor (docs/fronteira) vira o mesmo resumo', () => {
+    const r = resumoDoServidor({
+      docs: [{ doc: 'd', aparelhos: [{ aparelho: A, ate: 3, n: 3 }, { aparelho: B, ate: 6, n: 4, seqs: [1, 2, 5, 6] }, { aparelho: 'c'.repeat(32), ate: 9000, n: 10 }], bases: [] }],
+      pedaco: 1,
+      envelopes_por_pedido: 1,
+      bytes_por_pedido: 1,
+    });
+    const d = r.docs['d'] as ResumoDoDoc;
+    expect(d.fronteira).toEqual([{ aparelho: A, seq: 3, id: '' }, { aparelho: B, seq: 2, id: '' }]);
+    expect(d.lacunas).toEqual([{ aparelho: B, de: 3, ate: 4 }, { aparelho: 'c'.repeat(32), de: 1, ate: 9000 }]);
+    // sem a lista dos números, o servidor "não tem" nada daquele aparelho: o aparelho manda tudo de novo
+    expect(temNoResumo(d, 'c'.repeat(32), 5)).toBe(false);
+  });
+
+  it('as mensagens do par: as boas voltam iguais, o lixo é null', async () => {
+    const r: Resumo = { v: 1, docs: { d: doc({ ultimos: [{ aparelho: A, seq: 1 }] }) } };
+    expect(lerMensagem(mensagemTenho('esp', r))).toEqual({ tipo: 'tenho', espaco: 'esp', resumo: r });
+    const envs = [new Uint8Array([1, 2]), new Uint8Array(300)];
+    expect(lerMensagem(mensagemEnvelopes('esp', envs))).toEqual({ tipo: 'envelopes', espaco: 'esp', envelopes: envs });
+    const m = mensagemEnvelopes('esp', envs);
+    for (const ruim of [new Uint8Array(0), new Uint8Array([2, 1, 0]), m.subarray(0, m.length - 1), new Uint8Array([1, 9, 1, 65]), new Uint8Array([1, 1, 3, 101, 115, 112, 0])]) expect(lerMensagem(ruim)).toBeNull();
+    expect(cabe(SEM_LIMITE, new Uint8Array(10))).toBe(true);
+  });
+
+  it('o pacote de um armazém vazio leva só o resumo e é lido', async () => {
+    const pc = aparelho(AP.anaPC);
+    const p = await montarPacote({ identidade: AP.anaPC, certificado: CERT.anaPC, armazem: pc.armazem, espacos: [{ espaco: ESPACO, docs: [] }], gravadoPor: 't@0', agora: 1 });
+    expect(lerPacote(p)).toMatchObject({ ok: true, pacote: { criado: 1, envelopes: [], vetores: { [ESPACO]: { v: 1, docs: {} } } } });
+  });
+});
+
+// --- os consertos da R2e (X4c-2) -------------------------------------------------------------------------------------------
+
+describe('os consertos da R2e no transporte (X4c-2)', () => {
+  const A = 'a'.repeat(32);
+  const B = 'b'.repeat(32);
+  const X = 'c'.repeat(32);
+  const MAX = 0xffffffff;
+  const doc = (d: Partial<ResumoDoDoc>): ResumoDoDoc => ({ fronteira: [], lacunas: [], ultimos: [], ...d });
+  const hexAoAcaso = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+  /** Um servidor de mentira para o caminho `ponte`: diz a fronteira que se quiser e devolve `lixo` em toda base. */
+  function servidorDeMentira(fronteira: unknown[], lixo = new Uint8Array(0)) {
+    const pedidos: string[] = [];
+    const pedir: PedirAPonte = async (metodo, rota) => {
+      const r = rota.split('?')[0] as string;
+      pedidos.push(`${metodo} ${r}`);
+      if (r === 'docs/fronteira') return { ok: true, docs: fronteira, mais: false, pedaco: 1 << 20, envelopes_por_pedido: 200, bytes_por_pedido: 4 << 20 };
+      if (r === 'docs/mudancas') return { ok: true, envelopes: [], cursor: 0, mais: false, bases: [] };
+      if (r === 'docs/presenca') return { ok: true, presenca: [] };
+      if (r === 'docs/base') return { ok: true, b: paraBase64url(lixo) };
+      if (r === 'docs/enviar') return { ok: true, resultados: [] };
+      return { ok: false, erro: 'rota' };
+    };
+    return { pedir, pedidos, ponte: new TransportePonte({ pedir, eu: AP.anaPC.endereco, temConta: () => true, sozinho: 60_000 }) };
+  }
+  const fonteFixa = (r: Resumo): Fonte => ({ resumo: async () => r, faltaNoOutro: async () => [], fazerBase: async () => null });
+
+  /** Um caminho que só anota por qual espaço saiu cada envelope. */
+  class Espiao implements Transporte {
+    readonly id = 'espiao';
+    readonly limite = SEM_LIMITE;
+    readonly saidas: Array<{ espaco: string; doc: string }> = [];
+    capacidade() {
+      return ligado;
+    }
+    aoMudar() {
+      return () => undefined;
+    }
+    aoReceber(_f: (c: Chegada) => void) {
+      return () => undefined;
+    }
+    async abrir() {}
+    async enviar(espaco: string, envelopes: readonly Uint8Array[]) {
+      for (const b of envelopes) this.saidas.push({ espaco, doc: lerEnvelope(b)?.doc ?? '?' });
+    }
+    presenca() {}
+    async fechar() {}
+  }
+
+  it('A3: o seq 4294967295 no servidor e a troca em menos de 100 ms (por intervalos, nunca número por número)', async () => {
+    const meu: Resumo = { v: 1, docs: { d: doc({ fronteira: [{ aparelho: A, seq: 3, id: '' }], ultimos: [{ aparelho: A, seq: 3 }] }) } };
+    // um envelope sozinho com o seq enorme; e um aparelho sem a lista
+    const fronteira = [{ doc: 'd', aparelhos: [{ aparelho: A, ate: 3, n: 3 }, { aparelho: X, ate: MAX, n: 1, seqs: [MAX] }, { aparelho: B, ate: MAX, n: 2 }], bases: [] }];
+    const { ponte, pedidos } = servidorDeMentira(fronteira);
+    const inicio = performance.now();
+    const servidor = resumoDoServidor({ docs: fronteira as never, pedaco: 1, envelopes_por_pedido: 1, bytes_por_pedido: 1 });
+    const d = servidor.docs['d'] as ResumoDoDoc;
+    expect(intervalosDe(d, X)).toEqual([[MAX, MAX]]);
+    expect(d.lacunas).toEqual([
+      { aparelho: B, de: 1, ate: MAX },
+      { aparelho: X, de: 1, ate: MAX - 1 },
+    ]);
+    expect(faltaAqui(meu.docs['d'], d)).toBe(true);
+    const j = juntarResumos(meu, servidor);
+    expect(temNoResumo(j.docs['d'], X, MAX)).toBe(true);
+    expect(temNoResumo(j.docs['d'], X, MAX - 1)).toBe(false);
+    expect(lerResumo(JSON.parse(JSON.stringify(j)))).toEqual(j);
+    expect(faltaAqui(j.docs['d'], d)).toBe(false);
+    // a troca de verdade pelo caminho "ponte"
+    await ponte.abrir('espaco-dos-testes', fonteFixa(meu));
+    await ponte.fechar();
+    expect(performance.now() - inicio).toBeLessThan(100);
+    expect(pedidos).toContain('GET docs/fronteira');
+  });
+
+  it('A3: os tetos — ninguém diz ter mais de 2²⁴ de um aparelho; o servidor que mente perde o aparelho, não a troca', () => {
+    const muito = doc({ fronteira: [{ aparelho: A, seq: NUMEROS_POR_APARELHO + 1, id: '' }], ultimos: [{ aparelho: A, seq: NUMEROS_POR_APARELHO + 1 }] });
+    expect(lerResumo({ v: 1, docs: { d: muito } })).toBeNull();
+    // o último enorme com o buraco antes custa 1 número: passa
+    const um = doc({ lacunas: [{ aparelho: A, de: 1, ate: MAX - 1 }], ultimos: [{ aparelho: A, seq: MAX }] });
+    expect(lerResumo({ v: 1, docs: { d: um } })).toEqual({ v: 1, docs: { d: um } });
+    // o servidor que diz ter de 1 a 2³² − 1: aquele aparelho fica de fora (este manda tudo dele de novo)
+    const r = resumoDoServidor({ docs: [{ doc: 'd', aparelhos: [{ aparelho: A, ate: MAX, n: MAX }, { aparelho: B, ate: 2, n: 2 }, { aparelho: 'x', ate: 1, n: 1 }], bases: [] }] as never, pedaco: 1, envelopes_por_pedido: 1, bytes_por_pedido: 1 });
+    expect(r.docs['d']).toEqual(doc({ fronteira: [{ aparelho: B, seq: 2, id: '' }], ultimos: [{ aparelho: B, seq: 2 }] }));
+  });
+
+  it('M2: o envelope de um documento de outro espaço é ignorado; um documento nunca fica em dois espaços', async () => {
+    const cel = aparelho(AP.anaCel);
+    const pc = aparelho(AP.anaPC);
+    const x = novoId();
+    const y = novoId();
+    await cel.escrever(x, 'X é do S2.');
+    await cel.escrever(y, 'Y é novo.');
+    const levar = (espaco: string, docs: string[]) => montarPacote({ identidade: AP.anaCel, certificado: CERT.anaCel, armazem: cel.armazem, espacos: [{ espaco, docs }], gravadoPor: 't@0' });
+    const espiao = new Espiao();
+    pc.sinc = new Sincronizador({ armazem: pc.armazem, abrir: (id) => pc.abrir(id), transportes: [espiao] });
+    await pc.sinc.abrirEspaco('espaco-s1', async () => []);
+    // o app diz que X é do S2 (o índice dele), mesmo antes de ter X
+    await pc.sinc.abrirEspaco('espaco-s2', async () => [x]);
+    // X chegando pelo S1 nem é aberto
+    expect(await pc.sinc.trazer(await levar('espaco-s1', [x]))).toMatchObject({ ok: true, aceitos: 0, repetidos: 0, recusados: 0 });
+    expect(Object.keys((await pc.sinc.fonte.resumo('espaco-s1')).docs)).toEqual([]);
+    expect(await pc.sinc.trazer(await levar('espaco-s2', [x]))).toMatchObject({ ok: true, aceitos: 1 });
+    expect(await pc.texto(x)).toBe('X é do S2.');
+    // Y, que nenhuma lista tem, fica do espaço do primeiro envelope aceito; pelo outro, não entra mais
+    expect(await pc.sinc.trazer(await levar('espaco-s1', [y]))).toMatchObject({ ok: true, aceitos: 1 });
+    await cel.escrever(y, ' Mais.');
+    expect(await pc.sinc.trazer(await levar('espaco-s2', [y]))).toMatchObject({ ok: true, aceitos: 0, recusados: 0 });
+    expect(await pc.texto(y)).toBe('Y é novo.');
+    // o que o PC escreve sai só pelo espaço de cada documento
+    espiao.saidas.length = 0;
+    await pc.escrever(x, ' Do PC.');
+    await pc.escrever(y, ' Do PC.');
+    await vi.waitFor(() => expect(espiao.saidas.length).toBeGreaterThanOrEqual(2));
+    for (const s of espiao.saidas) expect(s.espaco).toBe(s.doc === x ? 'espaco-s2' : 'espaco-s1');
+    expect(Object.keys((await pc.sinc.fonte.resumo('espaco-s2')).docs)).toEqual([x]);
+    expect(await pc.sinc.fonte.fazerBase('espaco-s1', x)).toBeNull();
+  });
+
+  it('M5: o par recusa quem não é membro (nada vai, nada se ouve) e fica calado sem saber quem é', async () => {
+    const pc = aparelho(AP.anaPC);
+    const bi = aparelho(AP.bia);
+    const nota = novoId();
+    await pc.escrever(nota, 'Só da Ana.');
+    const fio = fioEntre('anaPC', 'bia');
+    const doPc: Uint8Array[] = [];
+    const mandar = fio.a.mandar.bind(fio.a);
+    fio.a.mandar = (b) => (doPc.push(b), mandar(b));
+    await pc.ligar([new TransportePar({ nome: 'a', canal: fio.a, ehMembro: soAPessoa(ana.endereco) })]);
+    // a Bia diz que todo mundo é membro, pede tudo ("tenho") e manda o que escreve
+    await bi.ligar([new TransportePar({ nome: 'b', canal: fio.b, ehMembro: () => true })]);
+    await bi.escrever(nota, 'Da Bia.');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(doPc).toHaveLength(0);
+    expect(await bi.texto(nota)).toBe('Da Bia.');
+    expect(await pc.texto(nota)).toBe('Só da Ana.');
+
+    // dois aparelhos da Ana, mas o fio não diz quem está do outro lado: ninguém fala
+    const cego = ligacaoNaMemoria();
+    const cel = aparelho(AP.anaCel);
+    const pc2 = aparelho(AP.anaPC, { armazem: pc.armazem });
+    await pc2.ligar([new TransportePar({ nome: 'cego', canal: cego.a, ehMembro: soAPessoa(ana.endereco) })]);
+    await cel.ligar([new TransportePar({ nome: 'cego', canal: cego.b, ehMembro: soAPessoa(ana.endereco) })]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(cego.estatistica.mensagens).toBe(0);
+    expect(await cel.texto(nota)).toBe('');
+  });
+
+  it('M5: um "tenho" do outro lado por espaço a cada 30 s; o que chega antes espera (só o último)', async () => {
+    vi.useFakeTimers();
+    const pc = aparelho(AP.anaPC);
+    const nota = novoId();
+    await pc.escrever(nota, 'texto');
+    const fio = fioEntre('anaPC', 'anaCel');
+    await pc.ligar([new TransportePar({ nome: 'a', canal: fio.a, ehMembro: soAPessoa(ana.endereco) })]);
+    const chegou: string[] = [];
+    fio.b.aoChegar((b) => chegou.push(lerMensagem(b)?.tipo ?? '?'));
+    const vazio = mensagemTenho(ESPACO, { v: 1, docs: {} });
+    for (let i = 0; i < 5; i++) fio.b.mandar(vazio);
+    await vi.advanceTimersByTimeAsync(1000);
+    const envelopes = () => chegou.filter((t) => t === 'envelopes').length;
+    expect(envelopes()).toBe(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(envelopes()).toBe(2);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(envelopes()).toBe(2);
+  });
+
+  it('M5: na banda estreita o "tenho" grande vai em pedaços que cabem, e juntos são o resumo', () => {
+    const docs: Record<string, ResumoDoDoc> = {};
+    for (let i = 0; i < 200; i++) {
+      const ap = hexAoAcaso();
+      docs[`doc-${i}`] = doc({ fronteira: [{ aparelho: ap, seq: i + 1, id: '' }], lacunas: [{ aparelho: ap, de: i + 3, ate: i + 4 }], ultimos: [{ aparelho: ap, seq: i + 9 }] });
+    }
+    const r: Resumo = { v: 1, docs };
+    expect(mensagemTenho('esp', r).length).toBeGreaterThan(BANDA_ESTREITA.maxEnvelope);
+    const ms = mensagensTenho('esp', r, BANDA_ESTREITA.maxEnvelope);
+    expect(ms.length).toBeGreaterThan(1);
+    expect(ms.length).toBeLessThanOrEqual(PEDACOS_DO_TENHO);
+    const juntos: Record<string, ResumoDoDoc> = {};
+    ms.forEach((m, i) => {
+      expect(m.length).toBeLessThanOrEqual(BANDA_ESTREITA.maxEnvelope);
+      const l = lerMensagem(m);
+      expect(l).toMatchObject({ tipo: 'tenho-pedaco', espaco: 'esp', i, total: ms.length });
+      if (l?.tipo === 'tenho-pedaco') Object.assign(juntos, l.resumo.docs);
+    });
+    expect(juntos).toEqual(docs);
+    // o que cabe vai inteiro, como antes
+    expect(mensagensTenho('esp', { v: 1, docs: {} }, BANDA_ESTREITA.maxEnvelope).map((m) => lerMensagem(m)?.tipo)).toEqual(['tenho']);
+    // o pedaço que não fecha (i >= total, total 0, sem corpo)
+    for (const ruim of [
+      [1, 4, 1, 101, 3, 2, 0],
+      [1, 4, 1, 101, 0, 0, 0],
+      [1, 4, 1, 101, 0],
+    ])
+      expect(lerMensagem(new Uint8Array(ruim))).toBeNull();
+  });
+
+  it('M5: no rádio, com o "tenho" em pedaços, quem já tem tudo não recebe nada de novo', async () => {
+    vi.useFakeTimers();
+    const pc = aparelho(AP.anaPC);
+    const cel = aparelho(AP.anaCel);
+    const ids = Array.from({ length: 100 }, () => novoId());
+    for (const id of ids) await pc.escrever(id, 'x');
+    const fio = fioEntre('anaPC', 'anaCel', { bitsPorSegundo: 1200, atraso: 5000 });
+    fio.cortar();
+    const mandadas: Uint8Array[] = [];
+    for (const lado of [fio.a, fio.b]) {
+      const mandar = lado.mandar.bind(lado);
+      lado.mandar = (b) => (mandadas.push(b), mandar(b));
+    }
+    await pc.ligar([new TransportePar({ nome: 'radio', canal: fio.a, limite: BANDA_ESTREITA, ehMembro: soAPessoa(ana.endereco) })]);
+    await cel.ligar([new TransportePar({ nome: 'radio', canal: fio.b, limite: BANDA_ESTREITA, ehMembro: soAPessoa(ana.endereco) })]);
+    // o celular já tem tudo (veio pelo pendrive enquanto o rádio estava desligado)
+    expect(await cel.sinc.trazer(await montarPacote({ identidade: AP.anaPC, certificado: CERT.anaPC, armazem: pc.armazem, espacos: [{ espaco: ESPACO, docs: ids }], gravadoPor: 't@0' }))).toMatchObject({ aceitos: 100 });
+    fio.religar();
+    await vi.advanceTimersByTimeAsync(180_000);
+    const tipos = mandadas.map((m) => lerMensagem(m)?.tipo);
+    expect(tipos).toContain('tenho-pedaco');
+    expect(tipos).not.toContain('tenho');
+    expect(tipos).not.toContain('envelopes');
+    for (const m of mandadas) expect(m.length).toBeLessThanOrEqual(BANDA_ESTREITA.maxEnvelope);
+  });
+
+  it('B1: a base recusada não desce de novo; partes demais e o SHA-256 errado não chegam', async () => {
+    const lixo = crypto.getRandomValues(new Uint8Array(300));
+    const fronteira = [
+      {
+        doc: 'd',
+        aparelhos: [{ aparelho: B, ate: 9, n: 9 }],
+        bases: [
+          // o SHA-256 bate, mas não é um envelope: o Documento recusaria
+          { id: idDoEnvelope(lixo), aparelho: B, seq: 9, tamanho: 300, partes: 1 },
+          // o servidor devolve outra coisa no lugar desta
+          { id: idDoEnvelope(new Uint8Array(5)), aparelho: X, seq: 4, tamanho: 300, partes: 1 },
+          // partes demais: nem é pedida
+          { id: idDoEnvelope(new Uint8Array(6)), aparelho: 'e'.repeat(32), seq: 4, tamanho: 1, partes: 65 },
+        ],
+      },
+    ];
+    const { ponte, pedidos } = servidorDeMentira(fronteira, lixo);
+    const chegadas: Chegada[] = [];
+    ponte.aoReceber((c) => chegadas.push(c));
+    const meu: Resumo = { v: 1, docs: { d: doc({ fronteira: [{ aparelho: A, seq: 1, id: '' }], ultimos: [{ aparelho: A, seq: 1 }] }) } };
+    const bases = () => pedidos.filter((p) => p === 'GET docs/base').length;
+    await ponte.abrir('espaco-dos-testes', fonteFixa(meu));
+    expect(bases()).toBe(2);
+    expect(chegadas.map((c) => c.envelopes.map((e) => idDoEnvelope(e)))).toEqual([[idDoEnvelope(lixo)]]);
+    // a próxima troca (o espaço aberto de novo) não baixa nenhuma das duas
+    await ponte.abrir('espaco-dos-testes', fonteFixa(meu));
+    expect(pedidos.filter((p) => p === 'GET docs/fronteira').length).toBe(2);
+    expect(bases()).toBe(2);
+    await ponte.fechar();
+  });
+
+  it('X4c-3 (A4): a base de um aparelho da própria pessoa desce primeiro', async () => {
+    const base = (n: number, aparelho: string) => ({ id: idDoEnvelope(new Uint8Array([n])), aparelho, seq: 9, tamanho: 1, partes: 1 });
+    const fronteira = [{ doc: 'd', aparelhos: [{ aparelho: B, ate: 9, n: 9 }, { aparelho: X, ate: 9, n: 9 }], bases: [base(1, B), base(2, X)] }];
+    const ordem: string[] = [];
+    const { pedir } = servidorDeMentira(fronteira);
+    const espiar: PedirAPonte = (metodo, rota, corpo) => {
+      if (rota.startsWith('docs/base')) ordem.push(new URLSearchParams(rota.split('?')[1]).get('id') ?? '');
+      return pedir(metodo, rota, corpo);
+    };
+    const ponte = new TransportePonte({ pedir: espiar, eu: AP.anaPC.endereco, temConta: () => true, sozinho: 60_000, daPessoa: (a) => a === X });
+    const meu: Resumo = { v: 1, docs: { d: doc({ fronteira: [{ aparelho: A, seq: 1, id: '' }], ultimos: [{ aparelho: A, seq: 1 }] }) } };
+    await ponte.abrir('espaco-dos-testes', fonteFixa(meu));
+    await ponte.fechar();
+    expect(ordem).toEqual([base(2, X).id, base(1, B).id]);
+  });
+
+  it('X4c-3 (M7, M4): a bifurcação e o certificado em conflito viram avisos no estado, depois de cada leva', async () => {
+    const nota = novoId();
+    // o mesmo celular (as mesmas chaves) em dois armazéns: duas histórias diferentes no mesmo lugar da cadeia
+    const cel1 = aparelho(AP.anaCel);
+    const cel2 = aparelho(AP.anaCel);
+    await cel1.escrever(nota, 'Uma história.');
+    await cel2.escrever(nota, 'Outra história.');
+    const pc = aparelho(AP.anaPC);
+    await pc.ligar([], { conflitos: () => pc.porteiro.conflitos() });
+    const vistos: AvisoDaRede[][] = [];
+    pc.sinc.aoMudar((e) => vistos.push([...e.avisos]));
+    expect(pc.sinc.estado().avisos).toEqual([]);
+    const levar = (de: Aparelho, certificados: CertificadoDeAparelho[] = []) =>
+      montarPacote({ identidade: AP.anaCel, certificado: CERT.anaCel, certificados, armazem: de.armazem, espacos: [{ espaco: ESPACO, docs: [nota] }], gravadoPor: 't@0' });
+    expect(await pc.sinc.trazer(await levar(cel1))).toMatchObject({ ok: true, aceitos: 1 });
+    expect(pc.sinc.estado().avisos).toEqual([]);
+    // a segunda história, com um certificado da Bia dizendo que o celular da Ana é dela
+    const daBia = apresentarAparelho(bia, AP.anaCel, 'Celular da Bia');
+    expect(await pc.sinc.trazer(await levar(cel2, [daBia]))).toMatchObject({ ok: true, aceitos: 0, recusados: 1 });
+    expect(await pc.texto(nota)).toBe('Uma história.');
+    const avisos = pc.sinc.estado().avisos;
+    expect(avisos).toContainEqual(expect.objectContaining({ tipo: 'bifurcacao', aparelho: AP.anaCel.endereco, docs: [nota] }));
+    expect(avisos).toContainEqual({ tipo: 'certificado', aparelho: AP.anaCel.endereco, docs: [], pessoa: ana.endereco, outra: bia.endereco, quando: 0 });
+    expect(vistos.at(-1)).toEqual(avisos);
+    // olhar de novo sem nada novo não avisa a tela
+    const antes = vistos.length;
+    await pc.sinc.olharAvisos();
+    expect(vistos.length).toBe(antes);
+  });
+
+  it('B5: o pacote com arquivos demais ou grande demais é recusado antes de abrir tudo', () => {
+    const codigo = (f: () => unknown) => {
+      try {
+        f();
+        return null;
+      } catch (e) {
+        return e instanceof ErroArquivo ? e.codigo : 'outro';
+      }
+    };
+    const z = gravarEkfr({ app: 'nucleo', tipo: 'pacote', formato: '1.0.0', gravadoPor: 't@0' }, { a: new Uint8Array(100), b: new Uint8Array(100) });
+    expect(codigo(() => lerEkfr(z, { total: 150 }))).toBe('grande');
+    expect(codigo(() => lerEkfr(z, { arquivos: 3 }))).toBe('grande');
+    expect(codigo(() => lerEkfr(z, { total: 10_000, arquivos: 4 }))).toBeNull();
+    // um pacote que diz ter 3 arquivos de 200 MiB (cada um abaixo dos 256 MiB por arquivo; juntos, acima dos 512 MiB do
+    // pacote): o tamanho dito no diretório central do ZIP basta para recusar, sem descomprimir nada
+    const p = gravarEkfr({ app: 'nucleo', tipo: 'pacote', formato: '1.0.0', gravadoPor: 't@0' }, { 'membros/1': new Uint8Array(10), 'membros/2': new Uint8Array(10), 'membros/3': new Uint8Array(10) });
+    const v = new DataView(p.buffer, p.byteOffset, p.length);
+    let mexidos = 0;
+    for (let i = 0; i + 46 < p.length; i++) {
+      if (v.getUint32(i, true) !== 0x02014b50) continue;
+      const nome = new TextDecoder().decode(p.subarray(i + 46, i + 46 + v.getUint16(i + 28, true)));
+      if (nome.startsWith('membros/')) (v.setUint32(i + 24, 200 * 1024 * 1024, true), mexidos++);
+    }
+    expect(mexidos).toBe(3);
+    expect(3 * 200 * 1024 * 1024).toBeGreaterThan(PACOTE_MAXIMO);
+    expect(lerPacote(p)).toEqual({ ok: false, erro: 'grande' });
+    expect(ARQUIVOS_NO_PACOTE).toBe(100_000);
+  });
+});

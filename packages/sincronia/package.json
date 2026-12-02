@@ -1,0 +1,20 @@
+{
+  "name": "@ekfrase/sincronia",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Os documentos da Ekfrase em Yjs: o Documento, os armazéns (memória, IndexedDB e SQL), os envelopes assinados e cifrados, as bases, o histórico, a presença e o líder entre as abas",
+  "license": "MPL-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ekfrase/identidade": "0.1.0",
+    "@noble/hashes": "2.4.0",
+    "fflate": "0.8.3",
+    "idb": "8.0.4",
+    "lib0": "0.2.119",
+    "y-protocols": "1.0.7",
+    "yjs": "13.6.33"
+  }
+}

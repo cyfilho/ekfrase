@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "id": "maker",
+  "nome": "nucleo.app.maker",
+  "versao": "0.1.0",
+  "apiVersion": 1,
+  "donoDe": ["mundo"],
+  "oferece": [],
+  "emite": [],
+  "pede": [],
+  "ekfr": ["mundo"],
+  "castelo": "maker",
+  "encaixes": [
+    { "id": "temas", "tipo": "dados", "esquema": "tema" },
+    { "id": "geradores", "tipo": "logica" }
+  ]
+}

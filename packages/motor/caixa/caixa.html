@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!--
+  A CAIXA do Motor (ARQUITETURA 8.4): aberta pelo anfitrião (packages/motor/src/caixa.ts) num iframe
+  sandbox="allow-scripts", sem allow-same-origin. Sem tela e sem texto: só o caixa.js, que roda o plugin num Worker.
+  A CSP vem do .htaccess, só para /motor/: nada de rede, nada de script de fora.
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <script src="caixa.js"></script>
+  </head>
+  <body></body>
+</html>

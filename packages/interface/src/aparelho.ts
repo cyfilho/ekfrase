@@ -115,10 +115,22 @@ export function pessoaDesteAparelho(): string | null {
   return p && ENDERECO.test(p) ? p : null;
 }
 
-/** Sair (ou excluir a conta): as chaves da pessoa que estava aqui somem do navegador. */
+/**
+ * Sair (ou excluir a conta): as chaves da pessoa que estava aqui somem do navegador, e com elas os documentos do núcleo
+ * guardados aqui (X6: o banco `ekfrase-docs:<pessoa>` do `ArmazemIndexedDB`, com o estado em claro) e a lista dos
+ * certificados. No computador da escola, nada fica; os documentos voltam da nuvem quando a pessoa entrar de novo.
+ */
 export function esquecerChavesDesteAparelho(): void {
   const p = ler(ATUAL);
-  if (p && ENDERECO.test(p)) tirar(PREFIXO + p);
+  if (p && ENDERECO.test(p)) {
+    tirar(PREFIXO + p);
+    tirar(`ekfrase.certificados.${p}`);
+    try {
+      globalThis.indexedDB?.deleteDatabase(`ekfrase-docs:${p}`);
+    } catch {
+      // sem IndexedDB: nada guardado
+    }
+  }
   tirar(ATUAL);
 }
 

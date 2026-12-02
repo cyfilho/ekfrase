@@ -1,0 +1,16 @@
+{
+  "name": "@ekfrase/motor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "O Motor da Ekfrase: o correio interno entre os apps (pedidos, respostas e eventos, sempre com permissão), os manifestos dos apps e dos plugins, as permissões, os plugins de dados e o catálogo assinado",
+  "license": "MPL-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ekfrase/identidade": "0.1.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0"
+  }
+}

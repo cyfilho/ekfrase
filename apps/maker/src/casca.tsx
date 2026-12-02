@@ -20,11 +20,18 @@ import '@fontsource/atkinson-hyperlegible-next/latin-400.css';
 import '@fontsource/atkinson-hyperlegible-next/latin-700.css';
 import '@ekfrase/nucleo/estilo/tokens.css';
 import { aplicarTema, criarTradutor, iniciarIdioma, montarCatalogo, temaAtual } from '@ekfrase/nucleo';
-import { AcoesTopo, EntradaApp, Janela, RodapeEkfrase, jogo, entradaPedida, limparEntradaPedida, ponte, type Documento } from '@ekfrase/interface';
+import { AcoesTopo, EntradaApp, Janela, RedeEAparelhos, RodapeEkfrase, jogo, entradaPedida, limparEntradaPedida, pluginsInstalados, ponte, site, type Documento } from '@ekfrase/interface';
+import { DocStore, loadFile, missingPlugins } from '@ekfrase/maker-doc';
+import type { EstadoDaRede } from '@ekfrase/transporte';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import logoMaker from './img/logo-maker.png';
+import { correioDoMaker } from './correio';
+import { blankWorld } from './document';
 import { formatNumber, getLocale, isLocale, onLocaleChange, setLocale, t } from './i18n';
+import { migrar } from './migracao';
+import { ErroDoMaker, type MundoNoIndice } from './nucleo';
+import { lembrarUltimoMundo, ligarNoNavegador, marcarRascunhoMigrado, rascunhoMigrado, ultimoMundo, type NucleoNoNavegador } from './nucleo-navegador';
 import { gravarRascunho, lerRascunho } from './rascunho';
 
 export const tr = criarTradutor(montarCatalogo(import.meta.glob('../../../locales/*/*.json', { eager: true, import: 'default' })));
@@ -48,6 +55,12 @@ export interface Editor {
   estadoNuvem(texto: string): void;
   /** O mundo da última vez já está aberto: o editor pode atender os pedidos do endereço. */
   pronto(): void;
+  /** Um mundo em branco no editor (o caminho de antes, sem o núcleo). */
+  novo(): void;
+  /** O nome de um mundo novo ("Sem título"). */
+  nomeNovo(): string;
+  /** Passa a usar um mundo do núcleo (X6); `avisar` mostra "Aberto: …". */
+  usar(store: DocStore, avisar?: boolean): void;
 }
 
 let editor: Editor | null = null;
@@ -67,6 +80,12 @@ let tempoNuvem = 0;
 const ESPERA_RASCUNHO = 500;
 const ESPERA_NUVEM = 4000;
 const ESPERA_ERRO = 30000;
+/** X6: o Maker no núcleo (o mundo é um documento do `@ekfrase/sincronia`); `null` = o caminho de antes. */
+let nucleo: NucleoNoNavegador | null = null;
+/** O mundo do núcleo aberto agora. */
+let mundoAberto: string | null = null;
+let tempoIndice = 0;
+const ESPERA_INDICE = 5000;
 
 /** Idioma e tema do Ekfrase, antes de o editor desenhar qualquer coisa. */
 export function iniciarIdiomaETema(): void {
@@ -128,6 +147,12 @@ async function semServidor(): Promise<boolean> {
  */
 export async function iniciarCasca(e: Editor): Promise<void> {
   editor = e;
+  // o Maker se apresenta no correio dos apps (o manifesto e os plugins deste aparelho)
+  try {
+    correioDoMaker();
+  } catch (x) {
+    e.erro(x);
+  }
   render(<Topo />, document.getElementById('acoes-topo')!);
   render(<Rodape />, document.getElementById('rodape')!);
   const capa = document.getElementById('entrada')!;
@@ -183,6 +208,11 @@ export async function iniciarCasca(e: Editor): Promise<void> {
 async function restaurar(conta: number | null, nuvem: boolean): Promise<void> {
   const e = editor!;
   dono = conta;
+  if (nuvem && conta !== null) {
+    // X6: com as chaves aqui e a ponte gravando, o mundo passa a ser um documento do núcleo
+    nucleo = await ligarNoNavegador();
+    if (nucleo) return restaurarNoNucleo(conta);
+  }
   comNuvem = nuvem;
   const r = await lerRascunho(conta);
   const abrir = (bytes: Uint8Array, id: number | null): boolean => {
@@ -214,10 +244,155 @@ async function restaurar(conta: number | null, nuvem: boolean): Promise<void> {
   e.pronto();
 }
 
+// ---------- X6: o Maker no núcleo ----------
+
+/**
+ * O mundo da última vez, no núcleo: primeiro migra o que havia antes (a nuvem `documentos/*` e o rascunho deste
+ * navegador; `migracao.ts`), depois abre o mundo do rascunho com mudanças, o último aberto aqui ou o que mudou por último;
+ * sem nenhum, um mundo novo.
+ */
+async function restaurarNoNucleo(conta: number): Promise<void> {
+  const e = editor!;
+  const n = nucleo!.nucleo;
+  const rede = document.getElementById('doc-rede');
+  if (rede) rede.hidden = false;
+  e.estadoNuvem(t('cloud.core.migrating'));
+  const r = rascunhoMigrado(n.pessoa) ? null : await lerRascunho(conta);
+  const m = await migrar(n, {
+    rascunho: r ? { bytes: r.bytes, nuvemId: r.nuvemId, sujo: r.sujo } : null,
+    listar: async () => {
+      const l = await ponte.listarDocumentos('maker');
+      return l.ok ? l.documentos : null;
+    },
+    abrir: (id) => ponte.abrirDocumento(id),
+  }).catch(() => null);
+  if (m?.rascunhoFeito) marcarRascunhoMigrado(n.pessoa);
+  if (m && m.mundos.length > 0) e.aviso(t('cloud.core.migrated', { count: m.mundos.length }));
+  if (m && m.falhas > 0) e.aviso(t('cloud.core.failed', { count: m.falhas }));
+  const alvo = [m?.doRascunho ?? null, ultimoMundo(n.pessoa)].find((id) => id && n.mundo(id)) ?? n.mundos()[0]?.id ?? null;
+  ligado = true;
+  if (!alvo || !(await abrirNoEditor(alvo, false))) await novoNoNucleo(false);
+  n.aoMudarRede(() => mostrarEstado());
+  mostrarEstado();
+  e.pronto();
+}
+
+/** A linha da nuvem no painel, no núcleo: salvo aqui e se a nuvem está ligada (ou por que não). */
+function mostrarEstado(): void {
+  const n = nucleo?.nucleo;
+  if (!n || !editor) return;
+  const c = n.estadoDaRede()?.caminhos.find((x) => x.id === 'ponte')?.capacidade;
+  editor.estadoNuvem(c?.disponivel ? t('cloud.core.synced') : t('cloud.core.offline', { why: tn(`nucleo.rede.porque.${c?.porque ?? 'erro'}`) }));
+}
+
+/** O mundo pede plugins que não estão instalados aqui (o catálogo; nada roda): avisa uma vez ao abrir. */
+function avisarPlugins(store: DocStore): void {
+  const instalados = new Set(pluginsInstalados().map((p) => `${p.manifesto.id}@${p.manifesto.versao}`));
+  const faltam = missingPlugins(store.snapshot(), instalados);
+  if (faltam.length === 0) return;
+  const nomes = faltam.map((p) => (p.fromCatalog ? p.key : t('plugin.notChecked', { plugin: p.key }))).join(', ');
+  editor?.aviso(t('plugin.missing', { plugins: nomes }));
+}
+
+/** Abre um mundo do índice no editor. `false` = não deu (ainda não chegou a este aparelho, ou estragado). */
+async function abrirNoEditor(id: string, avisar = true): Promise<boolean> {
+  const n = nucleo!.nucleo;
+  const e = editor!;
+  e.estadoNuvem(t('cloud.core.arriving'));
+  try {
+    const doc = await n.abrirMundo(id);
+    const store = DocStore.attach(doc.y);
+    e.usar(store, avisar);
+    mundoAberto = id;
+    lembrarUltimoMundo(n.pessoa, id);
+    avisarPlugins(store);
+    return true;
+  } catch (x) {
+    if (x instanceof ErroDoMaker && x.codigo === 'nao-chegou') e.aviso(t('cloud.core.notArrived'));
+    else e.erro(x);
+    return false;
+  } finally {
+    mostrarEstado();
+  }
+}
+
+/** Um mundo novo no núcleo (em branco ou o retrato de um arquivo). */
+async function novoNoNucleo(avisar: boolean, arquivo?: Uint8Array): Promise<void> {
+  const n = nucleo!.nucleo;
+  const e = editor!;
+  const retrato = arquivo ? loadFile(arquivo).store.snapshot() : null; // lança o erro do arquivo antes de criar
+  const doc = await n.criarMundo();
+  const store = retrato ? DocStore.fromSnapshot(retrato, { doc: doc.y }) : DocStore.create(blankWorld(e.nomeNovo()), { doc: doc.y });
+  e.usar(store, avisar);
+  mundoAberto = doc.id;
+  n.tocar(doc.id, store.getMeta().name);
+  lembrarUltimoMundo(n.pessoa, doc.id);
+  if (retrato) avisarPlugins(store);
+  mostrarEstado();
+}
+
+/** "Novo" e "Gerar novo mundo": um mundo em branco (no núcleo, ele já fica guardado e na lista). */
+export async function mundoNovo(): Promise<void> {
+  if (!editor) return;
+  if (nucleo) return novoNoNucleo(false);
+  esquecerNuvem();
+  editor.novo();
+  editor.marcarSujo();
+}
+
+/** "Importar…" (e o arquivo entregue por outro app): o mundo do arquivo. Lança `DocError` se o arquivo não abre. */
+export async function mundoDoArquivo(bytes: Uint8Array): Promise<void> {
+  if (!editor) return;
+  if (nucleo) return novoNoNucleo(true, bytes);
+  editor.abrir(bytes);
+  esquecerNuvem();
+  // o mundo importado ainda não está na nuvem: o salvamento automático o leva
+  editor.marcarSujo();
+}
+
+/** "Rede e aparelhos": por onde o mundo anda entre os aparelhos da pessoa, e os avisos. */
+export function abrirRede(): void {
+  const lugar = document.getElementById('janelas')!;
+  const fechar = () => render(null, lugar);
+  render(<RedeDoMaker fechar={fechar} />, lugar);
+}
+
+function RedeDoMaker({ fechar }: { fechar: () => void }) {
+  const n = nucleo?.nucleo;
+  const [estado, setEstado] = useState<EstadoDaRede | null>(n?.estadoDaRede() ?? null);
+  useEffect(() => (n ? n.aoMudarRede(setEstado) : undefined), []);
+  return (
+    <Janela titulo={t('cloud.network')} t={tn} fechar={fechar}>
+      <RedeEAparelhos
+        t={tn}
+        classe=""
+        {...(estado ? { estado } : {})}
+        aparelhos={nucleo?.nomes ?? {}}
+        {...(n ? { esteAparelho: n.eu } : {})}
+        aoTirar={() => location.assign(site.conta)}
+        idioma={getLocale()}
+      />
+    </Janela>
+  );
+}
+
 /** O editor avisa a cada mudança do mundo: rascunho já, nuvem em alguns segundos. */
 export function mudou(): void {
   if (!ligado) return;
   versao++;
+  if (nucleo) {
+    // no núcleo, o documento grava sozinho (em 300 ms) e o sincronizador leva; o índice guarda o nome e a hora
+    const v = versao;
+    clearTimeout(tempoRascunho);
+    tempoRascunho = window.setTimeout(async () => {
+      await nucleo?.nucleo.descarregar();
+      if (versao === v) editor?.marcarSalvo();
+      mostrarEstado();
+    }, ESPERA_RASCUNHO);
+    clearTimeout(tempoIndice);
+    tempoIndice = window.setTimeout(() => mundoAberto && editor && nucleo?.nucleo.tocar(mundoAberto, editor.nome()), ESPERA_INDICE);
+    return;
+  }
   clearTimeout(tempoRascunho);
   tempoRascunho = window.setTimeout(() => void guardarRascunho(), ESPERA_RASCUNHO);
   if (comNuvem) {
@@ -229,6 +404,12 @@ export function mudou(): void {
 /** Saindo da página (outra aba, fechar): grava o rascunho e manda para a nuvem já. */
 export function guardarJa(): void {
   if (!ligado || !editor) return;
+  if (nucleo) {
+    void nucleo.nucleo.descarregar();
+    clearTimeout(tempoIndice);
+    if (mundoAberto && editor.sujo()) nucleo.nucleo.tocar(mundoAberto, editor.nome());
+    return;
+  }
   clearTimeout(tempoRascunho);
   void guardarRascunho();
   if (comNuvem && editor.sujo()) void salvarNaNuvem(true);
@@ -237,14 +418,20 @@ export function guardarJa(): void {
 /** Há algo que ainda não chegou à nuvem (o navegador pergunta antes de fechar). */
 export const temPendencia = (): boolean => Boolean(editor?.sujo() || salvando);
 
-/** O mundo vai para a nuvem sozinho (entrou com a conta). */
-export const temNuvem = (): boolean => comNuvem;
+/** O mundo vai para a nuvem sozinho (entrou com a conta; no núcleo, sempre). */
+export const temNuvem = (): boolean => comNuvem || nucleo !== null;
 
 /**
  * Antes de trocar o mundo aberto (novo, importar, abrir outro): com a nuvem, manda o atual para lá e
- * espera; só pergunta se não deu (ou se não há nuvem e há mudanças). Devolve se pode trocar.
+ * espera; só pergunta se não deu (ou se não há nuvem e há mudanças). Devolve se pode trocar. No núcleo, o mundo
+ * já está guardado neste aparelho: só grava o que esperava.
  */
 export async function guardarAntesDeTrocar(): Promise<boolean> {
+  if (nucleo) {
+    await nucleo.nucleo.descarregar();
+    if (mundoAberto && editor) nucleo.nucleo.tocar(mundoAberto, editor.nome());
+    return true;
+  }
   if (!editor?.sujo()) return true;
   if (comNuvem) await salvarNaNuvem(true);
   return !editor.sujo() || confirm(t('doc.confirmDiscard'));
@@ -278,6 +465,15 @@ export function esquecerNuvem(): void {
 export async function salvarNaNuvem(auto = false): Promise<void> {
   const e = editor;
   if (!e) return;
+  if (nucleo) {
+    const v = versao;
+    await nucleo.nucleo.descarregar();
+    if (mundoAberto) nucleo.nucleo.tocar(mundoAberto, e.nome());
+    if (versao === v) e.marcarSalvo();
+    if (!auto) e.aviso(t('cloud.core.saved'));
+    mostrarEstado();
+    return;
+  }
   if (salvando) {
     await salvando;
     if (auto && !e.sujo()) return;
@@ -318,7 +514,57 @@ export async function salvarNaNuvem(auto = false): Promise<void> {
 export function abrirMeusMundos(): void {
   const lugar = document.getElementById('janelas')!;
   const fechar = () => render(null, lugar);
-  render(<MeusMundos fechar={fechar} />, lugar);
+  render(nucleo ? <MundosDoNucleo fechar={fechar} /> : <MeusMundos fechar={fechar} />, lugar);
+}
+
+/** Meus mundos, no núcleo: a lista do índice (a mesma em todos os aparelhos da pessoa), para abrir ou apagar. */
+function MundosDoNucleo({ fechar }: { fechar: () => void }) {
+  const n = nucleo!.nucleo;
+  const [lista, setLista] = useState<MundoNoIndice[]>(n.mundos());
+  const [, setV] = useState(0);
+  useEffect(() => onLocaleChange(() => setV((x) => x + 1)), []);
+  useEffect(() => n.aoMudarIndice(() => setLista(n.mundos())), []);
+  const abrir = async (w: MundoNoIndice) => {
+    if (w.id === mundoAberto) return fechar();
+    await guardarAntesDeTrocar();
+    if (await abrirNoEditor(w.id)) fechar();
+  };
+  const apagar = async (w: MundoNoIndice) => {
+    if (!confirm(t('cloud.core.confirmDelete', { name: w.nome || t('doc.untitled') }))) return;
+    const eraOAberto = w.id === mundoAberto;
+    await n.apagarMundo(w.id);
+    setLista(n.mundos());
+    if (eraOAberto) {
+      mundoAberto = null;
+      const outro = n.mundos()[0];
+      if (!outro || !(await abrirNoEditor(outro.id, false))) await novoNoNucleo(false);
+    }
+  };
+  return (
+    <Janela titulo={t('cloud.title')} t={tn} fechar={fechar}>
+      {lista.length === 0 && <p>{t('cloud.core.empty')}</p>}
+      {lista.length > 0 && (
+        <ul class="mundos">
+          {lista.map((w) => (
+            <li key={w.id} class={w.id === mundoAberto ? 'aberto' : ''}>
+              <div>
+                <strong>{w.nome || t('doc.untitled')}</strong>
+                <small>{w.id === mundoAberto ? t('cloud.core.open') : t('cloud.core.changed', { date: new Date(w.mudou).toLocaleString(getLocale()) })}</small>
+              </div>
+              <div class="ekf-linha">
+                <button type="button" class="ekf-botao principal" onClick={() => void abrir(w)}>
+                  {t('cloud.open')}
+                </button>
+                <button type="button" class="ekf-botao" onClick={() => void apagar(w)}>
+                  {t('cloud.delete')}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Janela>
+  );
 }
 
 const tamanho = (b: number) => `${formatNumber(b / 1024 / 1024, { maximumFractionDigits: b < 1024 * 1024 ? 2 : 1 })} MB`;

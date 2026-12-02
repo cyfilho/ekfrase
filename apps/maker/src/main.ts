@@ -21,12 +21,14 @@ import { BIOMES, DEFAULT_GENERATOR, GenError, type BiomeId } from '@ekfrase/make
 import { BRUSHES, brushAvailable, layersOf, type Brush } from './brushes';
 import {
   abrirMeusMundos,
-  esquecerNuvem,
+  abrirRede,
   guardarAntesDeTrocar,
   guardarJa,
   iniciarCasca,
   iniciarIdiomaETema,
   mudou,
+  mundoDoArquivo,
+  mundoNovo,
   salvarNaNuvem,
   temNuvem,
   temPendencia,
@@ -482,9 +484,7 @@ async function gerarNovoMundo(): Promise<void> {
     return;
   }
   if (!(await guardarAntesDeTrocar())) return;
-  esquecerNuvem();
-  session.newDocument(t('doc.untitled'));
-  session.markDirty();
+  await mundoNovo();
   select(null);
   fitWorld();
   showToast(t('world.newKept'));
@@ -605,11 +605,8 @@ async function abrirArquivo(bytes: Uint8Array, nome: string): Promise<void> {
   // o mundo aberto vai para a nuvem antes de dar lugar ao do arquivo
   if (!(await guardarAntesDeTrocar())) return;
   try {
-    session.open(bytes);
-    esquecerNuvem();
-    // o mundo importado ainda não está na nuvem: o salvamento automático o leva
-    session.markDirty();
-    showToast(t('doc.opened', { name: session.store.getMeta().name }));
+    // o "Aberto: …" sai da casca (no núcleo, o arquivo vira um mundo novo da lista)
+    await mundoDoArquivo(bytes);
     select(null);
     fitWorld();
   } catch (e) {
@@ -639,15 +636,15 @@ function setupDocument(): void {
   });
   $('doc-new').addEventListener('click', async () => {
     if (!(await guardarAntesDeTrocar())) return;
-    esquecerNuvem();
-    session.newDocument(t('doc.untitled'));
     // o mundo novo já é "o da última vez": vai para a nuvem e é ele que abre ao recarregar
-    session.markDirty();
+    await mundoNovo();
     select(null);
     fitWorld();
   });
   // Abrir e Salvar são da nuvem (a conta Ekfrase); Importar e Exportar, do arquivo .ekfr
   $('doc-open').addEventListener('click', abrirMeusMundos);
+  // X6: por onde o mundo anda entre os aparelhos (o botão aparece quando o Maker está no núcleo)
+  $('doc-rede').addEventListener('click', abrirRede);
   // o seletor de arquivo precisa do clique direto (sem esperar a nuvem): o mundo atual é guardado depois
   $('doc-import').addEventListener('click', () => {
     if (temNuvem() || confirmDiscard()) docFile.click();
@@ -1364,6 +1361,14 @@ function init(): void {
     bytesRapido: () => session.bytes(),
     abrir: (bytes, avisar = true) => {
       session.open(bytes);
+      if (avisar) showToast(t('doc.opened', { name: session.store.getMeta().name }));
+      select(null);
+      fitWorld(false);
+    },
+    novo: () => session.newDocument(t('doc.untitled')),
+    nomeNovo: () => t('doc.untitled'),
+    usar: (store, avisar = true) => {
+      session.use(store);
       if (avisar) showToast(t('doc.opened', { name: session.store.getMeta().name }));
       select(null);
       fitWorld(false);

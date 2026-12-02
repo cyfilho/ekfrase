@@ -1,5 +1,5 @@
 {
-  "descricao": "certificados de aparelho e revogações assinados pela pessoa (sementes de chaves.json); o que cada conferência deve dizer",
+  "descricao": "certificados de aparelho (versão 1 e, desde a X4c-3, a 2 com a prova de posse) e revogações assinados pela pessoa (sementes de chaves.json); o que cada conferência deve dizer",
   "pessoa": {
     "semente": "000102030405060708090a0b0c0d0e0f",
     "endereco": "3b98041e2b6b0799c6db09d32d30a928"
@@ -32,6 +32,50 @@
       "nome": "Celular do João",
       "criado": 1795000100000,
       "assinatura": "mW1Tq7nLxkGa8ddSU-5luQcCoX-0tZ-EW6lzQOqrc8qD34y4628h9HjERedqrFqKOs0accer9rW7s6cqOc7XBA"
+    },
+    {
+      "v": 2,
+      "pessoa": {
+        "assinar": "kEPeECKnOlErtNbShFgfqN4f1gk2x7QDMyeocP7RFCU",
+        "cifrar": "ISQWuu6kGbwf09gCUTSXPsQ4lDpqH5BCcdGbxqxDvic"
+      },
+      "aparelho": {
+        "assinar": "EI2xZ2Gyg0APbfQBx6O2xVPzRgDOEaf5vzfW8HlHW1g",
+        "cifrar": "PGIG-dJCqVe_icPP6I93en03ZasiOfWuvQcfl1aB0kg"
+      },
+      "nome": "Notebook da Ana",
+      "criado": 1795200000000,
+      "posse": "-0KkAuWLKqvOwQB0XZ96FclzjLm9SLJgXAF4aee31MdI0yWWCIEJBVuEQl_Uwyoa-VoXPY_BP2HxwjctUiMtBQ",
+      "assinatura": "wWCGJxUPDtskApqRbbY4tz7hx6A-OCwYg9LnrGRxqIKSvzTxKnrKhzvmn7yX9GDVwNb1aAW2TcSmwXU3KhE-Aw"
+    },
+    {
+      "v": 2,
+      "pessoa": {
+        "assinar": "kEPeECKnOlErtNbShFgfqN4f1gk2x7QDMyeocP7RFCU",
+        "cifrar": "ISQWuu6kGbwf09gCUTSXPsQ4lDpqH5BCcdGbxqxDvic"
+      },
+      "aparelho": {
+        "assinar": "EI2xZ2Gyg0APbfQBx6O2xVPzRgDOEaf5vzfW8HlHW1g",
+        "cifrar": "PGIG-dJCqVe_icPP6I93en03ZasiOfWuvQcfl1aB0kg"
+      },
+      "nome": "Notebook da Ana",
+      "criado": 1795200000000,
+      "posse": "-kKkAuWLKqvOwQB0XZ96FclzjLm9SLJgXAF4aee31MdI0yWWCIEJBVuEQl_Uwyoa-VoXPY_BP2HxwjctUiMtBQ",
+      "assinatura": "wWCGJxUPDtskApqRbbY4tz7hx6A-OCwYg9LnrGRxqIKSvzTxKnrKhzvmn7yX9GDVwNb1aAW2TcSmwXU3KhE-Aw"
+    },
+    {
+      "v": 2,
+      "pessoa": {
+        "assinar": "kEPeECKnOlErtNbShFgfqN4f1gk2x7QDMyeocP7RFCU",
+        "cifrar": "ISQWuu6kGbwf09gCUTSXPsQ4lDpqH5BCcdGbxqxDvic"
+      },
+      "aparelho": {
+        "assinar": "EI2xZ2Gyg0APbfQBx6O2xVPzRgDOEaf5vzfW8HlHW1g",
+        "cifrar": "PGIG-dJCqVe_icPP6I93en03ZasiOfWuvQcfl1aB0kg"
+      },
+      "nome": "Notebook da Ana",
+      "criado": 1795200000000,
+      "assinatura": "wWCGJxUPDtskApqRbbY4tz7hx6A-OCwYg9LnrGRxqIKSvzTxKnrKhzvmn7yX9GDVwNb1aAW2TcSmwXU3KhE-Aw"
     }
   ],
   "revogacoes": [
@@ -96,6 +140,33 @@
       "resultado": {
         "ok": false,
         "erro": "outra-pessoa"
+      }
+    },
+    {
+      "certificado": 2,
+      "revogacoes": [],
+      "pessoa": "3b98041e2b6b0799c6db09d32d30a928",
+      "resultado": {
+        "ok": true,
+        "aparelho": "fb314d9aa303c1f399d10355ba59a01b"
+      }
+    },
+    {
+      "certificado": 3,
+      "revogacoes": [],
+      "pessoa": "3b98041e2b6b0799c6db09d32d30a928",
+      "resultado": {
+        "ok": false,
+        "erro": "posse"
+      }
+    },
+    {
+      "certificado": 4,
+      "revogacoes": [],
+      "pessoa": "3b98041e2b6b0799c6db09d32d30a928",
+      "resultado": {
+        "ok": false,
+        "erro": "formato"
       }
     }
   ]

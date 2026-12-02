@@ -1,0 +1,77 @@
+{
+  "meta": {
+    "schemaVersion": 1,
+    "name": "Terra de Ondas (2)",
+    "createdWith": "ekfrase-web@0.1.0"
+  },
+  "world": {
+    "seed": "0a1b2c3d4e5f6071",
+    "extentKm": {
+      "ns": 1200,
+      "ew": 1600
+    },
+    "s0M": 1,
+    "generator": {
+      "id": "ekfrase.basic",
+      "version": "1.0.0",
+      "params": {}
+    },
+    "style": "pixel"
+  },
+  "edits": {
+    "10:1:0": {
+      "biome": "desert"
+    },
+    "9:3:-2": {
+      "biome": "forest"
+    },
+    "9:4:-2": {
+      "height": 120
+    }
+  },
+  "features": {
+    "id-2": {
+      "kind": "road",
+      "pointsKm": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 5,
+          "y": 2
+        }
+      ],
+      "props": {
+        "width": 1
+      }
+    }
+  },
+  "entities": {
+    "id-1": {
+      "type": "label",
+      "posKm": {
+        "x": 12.5,
+        "y": -3
+      },
+      "components": {
+        "name": "Porto Velho",
+        "size": 2
+      }
+    }
+  },
+  "annotations": {
+    "id-3": {
+      "kind": "note",
+      "data": {
+        "text": "Aqui nasce o rio."
+      }
+    }
+  },
+  "plugins": {
+    "ekfrase.estilo-aquarela": {
+      "version": "1.2.0",
+      "source": "catalogo"
+    }
+  }
+}

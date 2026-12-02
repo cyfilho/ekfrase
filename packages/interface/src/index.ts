@@ -11,6 +11,9 @@ export { BarraDaSenha, FormConta, FormRedefinir, chaveDoErro, definirAntesDoEntr
 export { ConfirmarEmail, PassosDoCadastro, TelaDoCadastro, erroDoCadastro } from './Cadastro.tsx';
 export { TelaDoKit } from './Kit.tsx';
 export { ChavesDaConta, CofreTrancado, mostrarKit, mostrarSituacao } from './Chaves.tsx';
+export { conferirRede, RedeEAparelhos, type OpcoesDaRede } from './Rede.tsx';
+export { PluginsDaConta } from './Plugins.tsx';
+export { aoMudarPlugins, CHAVE_DOS_PLUGINS, desinstalarPlugin, guardarPlugin, ligarPluginsGuardados, pluginsInstalados, tirarPermissao, type PluginInstalado } from './plugins.ts';
 export { ambienteFechado, definirAmbienteFechado } from './ambiente.ts';
 export { RodapeEkfrase } from './Rodape.tsx';
 export { PaginaApp, type PaginaAppProps } from './PaginaApp.tsx';
