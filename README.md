@@ -1,8 +1,8 @@
 # Ekfrase
 
-**Apps livres e gratuitos para ensinar, aprender e criar.** Cada app mora em [ekfrase.com](https://ekfrase.com), dentro de um castelo em pixel art. Este repositório tem o **código-fonte dos apps** e o que eles dividem: a casca comum, os idiomas, o Guia de Arte e o formato de arquivo `.ekfr`.
+**Apps livres e gratuitos para ensinar, aprender e criar.** Cada app mora em [ekfrase.com](https://ekfrase.com), dentro de um castelo em pixel art. Este repositório tem **o código do site inteiro**: os apps, o que eles dividem (a casca comum, os idiomas, o Guia de Arte, o formato de arquivo `.ekfr`, o núcleo com as chaves e a cifra), o castelo da página inicial, o servidor (`ponte/`) e a montagem do site. Com ele, qualquer pessoa pode [conferir](#conferir-o-ekfrasecom) que o ekfrase.com no ar é este código.
 
-*Free/libre apps for teaching, learning and creating, living at [ekfrase.com](https://ekfrase.com). This repository holds the apps' source code and what they share. English summary [below](#english).*
+*Free/libre apps for teaching, learning and creating, living at [ekfrase.com](https://ekfrase.com). This repository holds the source code of the whole site, and lets anyone check that the live site is built from it. English summary [below](#english).*
 
 ## Os apps
 
@@ -22,21 +22,34 @@ Todos os apps têm:
 
 ## Rodar
 
-Precisa do [Node.js](https://nodejs.org/) 22.12 ou mais novo.
+Precisa do [Node.js](https://nodejs.org/) 24 (a versão do `.nvmrc`).
 
 ```sh
-npm install
+npm ci
+npm run castelo      # a página inicial e o castelo: http://127.0.0.1:5300/
 npm run maker        # http://127.0.0.1:5173/maker/
 npm run biblioteca   # http://127.0.0.1:5330/biblioteca/
 npm run writer       # http://127.0.0.1:5350/writer/
 npm run conferir     # tipos, testes e build
 ```
 
-O servidor do ekfrase.com (contas e nuvem) não faz parte deste repositório. No seu computador, os apps rodam em **modo local**, sem conta:
+O servidor (`ponte/`, em PHP) também está aqui, mas não roda sozinho: precisa de um banco MariaDB e dos segredos (as senhas do banco e do e-mail), que nunca entram no Git. Sem ele, no seu computador os apps rodam em **modo local**, sem conta:
 - **Maker:** o editor abre direto; Exportar e Importar `.ekfr` funcionam.
 - **Biblioteca:** dá para ler e baixar os livros.
 - **Vernákula:** depende do servidor, então mostra só a tela de entrar.
 - **Writer:** escolha "Escrever sem conta": os textos ficam no navegador. O protocolo de sincronização está em `docs/writer/protocolo/`.
+
+## Conferir o ekfrase.com
+
+O código aberto só ajuda se o site no ar for mesmo este código. Por isso cada publicação do ekfrase.com é conferível:
+
+- **O manifesto assinado.** A cada publicação, o site ganha um [`manifesto.json`](https://ekfrase.com/manifesto.json) com o SHA-256 de cada arquivo, assinado com a chave minisign da Ekfrase (a mesma que assina os apps para baixar; a chave pública está em `packages/atualizacoes/src/chave.ts`). A assinatura fica ao lado, em `manifesto.json.minisig`.
+- **O registro de todas as publicações.** Uma cópia de cada manifesto e da assinatura fica no ramo **[`publicacoes`](https://github.com/cyfilho/ekfrase/tree/publicacoes/publicacoes)** deste repositório, um commit por publicação. Trocar um arquivo do site para uma pessoa só deixaria rastro.
+- **Conferir do seu computador.** `npm run conferir-site` baixa o manifesto e a assinatura do ekfrase.com, confere a assinatura com a chave da Ekfrase e refaz o SHA-256 de cada arquivo que o navegador recebe. Com `--montagem publicacao`, compara também com o site que você montou (`npm run publicar`).
+- **O workflow "Site".** O [`site.yml`](.github/workflows/site.yml) faz isso sozinho, a cada pull request, a cada mudança no `main` e todo dia: monta o site a partir deste código e compara, byte a byte, com o manifesto assinado da publicação do mesmo código (o arquivo `.ekfrase-fonte` diz qual é); confere o ekfrase.com no ar; e procura segredos em todo o histórico (gitleaks).
+- **No navegador.** A página [ekfrase.com/conferir](https://ekfrase.com/conferir) faz a mesma conferência sem instalar nada. Como ela vem do próprio site, a conferência que não depende do ekfrase.com é a do workflow ou a do seu computador.
+
+O que o servidor guarda dos seus documentos está cifrado no seu aparelho; o que resta confiar é o código que o navegador recebe, e é isso que se confere aqui. O desenho da segurança está em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) e as revisões de segurança, abertas, em [`docs/revisao/`](docs/revisao/).
 
 ## Desenvolver
 
@@ -47,9 +60,10 @@ O servidor do ekfrase.com (contas e nuvem) não faz parte deste repositório. No
 
 ## Licença
 
-- Código: **MPL-2.0** ([`LICENSE`](LICENSE)).
+- Código: **MPL-2.0** ([`LICENSE`](LICENSE)), inclusive o código que desenha o castelo.
+- O servidor (`ponte/`): **AGPL-3.0-or-later** ([`ponte/LICENSE`](ponte/LICENSE)).
 - Textos traduzidos da Biblioteca (`biblioteca/`): **CC BY-SA 4.0**.
-- O nome e as marcas Ekfrase não são cedidos pela licença do código: veja a **[política de marca](TRADEMARK.md)** (o que pode, o que pede permissão, o que fazer num fork).
+- O nome Ekfrase, a logo e o visual do castelo não são cedidos pela licença do código: veja a **[política de marca](TRADEMARK.md)** (o que pode, o que pede permissão, o que fazer num fork ou num portal próprio).
 - Contribuições com DCO (`git commit -s`).
 
 ---
@@ -71,6 +85,8 @@ They share:
 - art drawn entirely in code;
 - a file format, **`.ekfr`**, whose envelope says which app a file belongs to.
 
-Stack: TypeScript, Preact, Vite and Vitest. The ekfrase.com server (accounts, cloud) is not part of this repository, so locally the apps run without an account.
+Stack: TypeScript, Preact, Vite and Vitest. The ekfrase.com server (`ponte/`, PHP, AGPL) is here too, but it needs a database and secrets that never enter Git, so locally the apps run without an account.
+
+**Verifying ekfrase.com:** every publication of the site ships a `manifesto.json` (the SHA-256 of every file) signed with the Ekfrase minisign key, and a copy of each one is kept in the [`publicacoes`](https://github.com/cyfilho/ekfrase/tree/publicacoes/publicacoes) branch. `npm run conferir-site` checks the live site against it; the "Site" workflow rebuilds the site from this code and compares it byte by byte; [ekfrase.com/conferir](https://ekfrase.com/conferir) does the same check in the browser. The code is MPL-2.0; the Ekfrase name, logo and castle look are trademarks ([`TRADEMARK.md`](TRADEMARK.md)).
 
 The docs are in Brazilian Portuguese; start with [`AGENTS.md`](AGENTS.md). Questions in English are welcome in the Discussions.

@@ -1,0 +1,946 @@
+<?php
+// SPDX-License-Identifier: AGPL-3.0-or-later
+declare(strict_types=1);
+
+namespace Ekfrase\Ponte;
+
+use PDOException;
+
+/**
+ * O envelope dos documentos do núcleo (docs/protocolo/envelopes/ §1), lido pelo PHP. A ponte não tem a chave do
+ * documento: ela só lê o cabeçalho, confere os tamanhos e a assinatura do aparelho. Dado de fora estragado = `null`.
+ */
+final class EnvelopeDoc
+{
+    public const TIPOS = [1 => 'atualizacao', 2 => 'base', 3 => 'membros', 4 => 'presenca'];
+    public const CONTEXTO = 'envelope-doc';
+    /** O maior envelope do protocolo (32 MiB de conteúdo + 64 KiB). */
+    public const MAXIMO = 32 * 1024 * 1024 + 64 * 1024;
+
+    /** @return array{tipo:string, doc:string, epoca:int, aparelho:string, seq:int, anterior:string, id:string, assinado:string, assinatura:string, tamanho:int}|null */
+    public static function ler(string $b): ?array
+    {
+        $n = strlen($b);
+        if ($n < 3 || $n > self::MAXIMO || ord($b[0]) !== 1) {
+            return null;
+        }
+        $tipo = self::TIPOS[ord($b[1])] ?? null;
+        $nd = ord($b[2]);
+        $fimCabecalho = 3 + $nd + 4 + 16 + 4 + 32;
+        if ($tipo === null || $n < $fimCabecalho + 4 + 40 + 64) {
+            return null;
+        }
+        $doc = substr($b, 3, $nd);
+        if (preg_match('/^[A-Za-z0-9._-]{1,128}$/D', $doc) !== 1) {
+            return null;
+        }
+        $p = 3 + $nd;
+        $epoca = (int) unpack('N', substr($b, $p, 4))[1];
+        $aparelho = bin2hex(substr($b, $p + 4, 16));
+        $seq = (int) unpack('N', substr($b, $p + 20, 4))[1];
+        $anterior = substr($b, $p + 24, 32);
+        $p = $fimCabecalho;
+        $semAnterior = $anterior === str_repeat("\0", 32);
+        if (($tipo === 'presenca') !== ($seq === 0) || ($seq <= 1) !== $semAnterior) {
+            return null;
+        }
+        $m = (int) unpack('N', substr($b, $p, 4))[1];
+        $p += 4;
+        if ($m < 40 || $p + $m + 64 !== $n) {
+            return null;
+        }
+        return [
+            'tipo' => $tipo,
+            'doc' => $doc,
+            'epoca' => $epoca,
+            'aparelho' => $aparelho,
+            'seq' => $seq,
+            'anterior' => $semAnterior ? '' : Cripto::paraB64u($anterior),
+            'id' => Cripto::paraB64u(hash('sha256', $b, true)),
+            'assinado' => substr($b, 0, $p + $m),
+            'assinatura' => substr($b, $p + $m, 64),
+            'tamanho' => $n,
+        ];
+    }
+
+    /** A assinatura Ed25519 com o contexto `envelope-doc` (identidade §2), com a pública de assinar do aparelho. */
+    public static function conferir(array $e, string $publica): bool
+    {
+        if (strlen($publica) !== 32 || !Cripto::temSodium()) {
+            return false;
+        }
+        try {
+            return sodium_crypto_sign_verify_detached($e['assinatura'], 'ekfrase/' . self::CONTEXTO . "\0" . $e['assinado'], $publica);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /** base64url estrito e canônico, sem o teto de 1 MiB do `Cripto::b64u` (o teto aqui é `$max` bytes). */
+    public static function deB64u(mixed $s, int $max): ?string
+    {
+        if (!is_string($s) || $s === '' || strlen($s) > intdiv($max * 4 + 2, 3) || preg_match('/^[A-Za-z0-9_-]+$/D', $s) !== 1) {
+            return null;
+        }
+        $b = base64_decode(strtr($s, '-_', '+/'), true);
+        return $b !== false && Cripto::paraB64u($b) === $s ? $b : null;
+    }
+}
+
+/**
+ * AS ROTAS `docs/*` (ARQUITETURA §7.4, etapa X4): a nuvem como caixa postal cega dos documentos do núcleo. O mesmo
+ * contrato serve ao Servidor Ekfrase (X13); a especificação está em `docs/protocolo/transporte/README.md` §5.
+ *
+ * - Um ESPAÇO é um conjunto de documentos com uma lista de membros. Nasce no primeiro `docs/enviar` (ou
+ *   `docs/base`) de uma conta com chaves, que fica sendo a dona. Na X4 só a dona é membro: são os aparelhos da
+ *   pessoa que se encontram pela nuvem. Espaço que não existe ou de que a conta não é membro: 404 `espaco`.
+ * - A ponte confere em cada envelope a forma, o aparelho (apresentado por uma conta membro, não revogado nem
+ *   tirado, da pessoa de agora dessa conta), a assinatura (sodium) e o papel (atualização e base só de quem
+ *   escreve; presença de qualquer membro). Quem manda pode ser outro aparelho (o que trouxe do pendrive), desde que
+ *   a conta dele seja membro: a assinatura é do aparelho que fez.
+ * - A cadeia de cada aparelho: o mesmo (documento, aparelho, aseq) com outro id, ou um vizinho que não bate com o
+ *   `anterior`, é `bifurcacao`. Buraco não é erro.
+ */
+final class Docs
+{
+    public const ENVELOPES_POR_PEDIDO = 200;
+    /** O que um pedido de envio leva, somando os envelopes. */
+    public const BYTES_POR_PEDIDO = 4 * 1024 * 1024;
+    public const PAGINA_ENVELOPES = 500;
+    public const PAGINA_BYTES = 4 * 1024 * 1024;
+    /** O maior pedaço (de base) e o maior envelope de docs/enviar: 1 MiB ou menos (max_allowed_packet). */
+    public const PEDACO_BYTES = 1024 * 1024;
+    public const PARTES_MAXIMO = 64;
+    public const PRESENCA_SEGUNDOS = 30;
+    public const PRESENCA_BYTES = 16 * 1024;
+    public const COTA_MB = 200;
+    /** Os papéis que escrevem (os `PAPEIS_QUE_ESCREVEM` do packages/sincronia). */
+    public const ESCREVEM = ['dono', 'escritor', 'editor'];
+    /** Acima de tantos envelopes fora de ordem, a fronteira não lista os números (o aparelho manda tudo de novo). */
+    public const SEQS_LISTADAS = 2000;
+    /** A `docs/fronteira` em páginas (R2e M6): até tantos documentos e tantos números listados por página. */
+    public const FRONTEIRA_DOCS = 200;
+    public const FRONTEIRA_SEQS = 20000;
+    /** Os limites por conta (R2e A1; os três primeiros podem mudar nos segredos). */
+    public const COTA_CONTA_MB = 500;
+    public const ESPACOS_POR_CONTA = 100;
+    public const MB_POR_HORA = 256;
+    /** As bases que ainda não terminaram de chegar, por conta: quantas e quanto somam. */
+    public const BASES_EM_TRANSITO = 2;
+    public const TRANSITO_BYTES = 64 * 1024 * 1024;
+    /** O maior salto do `seq` de um aparelho num documento, além do maior que o servidor já tem (R2e A3). */
+    public const SALTO_SEQ = 1 << 24;
+    /** Os documentos de um espaço (R2e M6) e os avisos de presença de um aparelho (R2e B3). */
+    public const DOCS_POR_ESPACO = 5000;
+    public const PRESENCA_DOCS = 10;
+    public const PRESENCA_LISTA = 500;
+    /**
+     * A base que vale: a de agora (`atual = 1`) de um aparelho que ainda é de uma conta membro, sem revogação nem
+     * "tirar" (R2e A2 e B1). A tabela tem de se chamar `b`.
+     */
+    private const BASE_VIVA = 'b.atual = 1 AND EXISTS (SELECT 1 FROM id_aparelhos a JOIN doc_membros m ON m.conta_id = a.conta_id AND m.espaco_id = b.espaco_id
+        WHERE a.endereco = b.aparelho AND a.revogado_em IS NULL AND a.tirado_em IS NULL)';
+
+    private static ?int $pedaco = null;
+
+    // ---------- ajudantes ----------
+
+    private static function conta(): int
+    {
+        $c = Sessao::contaId() ?? Resposta::erro('login', 401);
+        // estas rotas não gravam na sessão: soltar deixa os outros pedidos da mesma pessoa andarem
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        return $c;
+    }
+
+    /** O maior pedaço (e o maior envelope de docs/enviar) que este banco recebe num comando. */
+    public static function pedaco(): int
+    {
+        if (self::$pedaco === null) {
+            $pacote = (int) Banco::valor('SELECT @@max_allowed_packet');
+            self::$pedaco = $pacote > 0 ? max(64 * 1024, min(self::PEDACO_BYTES, $pacote - 64 * 1024)) : self::PEDACO_BYTES;
+        }
+        return self::$pedaco;
+    }
+
+    /**
+     * O interruptor (R2e, X4c-1): enquanto `segredos[docs_para_todos]` não for `true`, só a equipe do Ekfrase grava
+     * (docs/enviar, docs/base, docs/presenca); as outras contas recebem `fechado` 403. Ler continua para todos.
+     */
+    public static function exigirAberto(int $conta): void
+    {
+        if (!in_array(Segredos::todos()['docs_para_todos'] ?? false, [true, 1, '1', 'true'], true) && !Conta::ehEquipe($conta)) {
+            Resposta::erro('fechado', 403);
+        }
+    }
+
+    private static function cota(): int
+    {
+        return (int) (Segredos::todos()['cota_mb'] ?? self::COTA_MB) * 1024 * 1024;
+    }
+
+    private static function limite(string $segredo, int $padrao): int
+    {
+        return (int) (Segredos::todos()[$segredo] ?? $padrao);
+    }
+
+    /**
+     * Uma gravação por vez de cada conta (R2e B2): os limites da conta (os espaços, a cota, as bases em trânsito, a
+     * hora) são conferidos e gravados sem outro pedido da mesma pessoa no meio. A trava sai no fim do pedido.
+     */
+    private static function travarConta(int $conta): void
+    {
+        if ((int) Banco::valor('SELECT GET_LOCK(:n, 10)', ['n' => 'ekfrase-docs-' . $conta]) !== 1) {
+            Resposta::erro('devagar', 429);
+        }
+    }
+
+    /** A faxina (R2e A1): os pedaços de base que não terminaram em um dia, as horas de uso velhas, a presença vencida. */
+    private static function faxina(): void
+    {
+        Banco::executar('DELETE FROM doc_base_pedacos WHERE criado_em < NOW() - INTERVAL 1 DAY
+            AND NOT EXISTS (SELECT 1 FROM doc_bases b WHERE b.espaco_id = doc_base_pedacos.espaco_id AND b.id = doc_base_pedacos.id AND b.atual = 1)');
+        Banco::executar('DELETE FROM doc_uso WHERE hora < NOW() - INTERVAL 2 HOUR');
+        Banco::executar('DELETE FROM doc_presenca WHERE expira_em < NOW() - INTERVAL 1 HOUR');
+    }
+
+    /**
+     * O que a conta manda numa hora (R2e A1): soma `$bytes` à hora de agora; acima de `docs_mb_por_hora`, `devagar`
+     * 429 (com os segundos até a hora virar). Conta o que chega, aceito ou não: conferir assinatura também custa.
+     */
+    private static function usar(int $conta, int $bytes): void
+    {
+        $hora = "DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00')";
+        Banco::executar("INSERT INTO doc_uso (conta_id, hora, bytes) VALUES (:c, $hora, :b) ON DUPLICATE KEY UPDATE bytes = bytes + VALUES(bytes)", ['c' => $conta, 'b' => $bytes]);
+        $usado = (int) Banco::valor("SELECT bytes FROM doc_uso WHERE conta_id = :c AND hora = $hora", ['c' => $conta]);
+        if ($usado > self::limite('docs_mb_por_hora', self::MB_POR_HORA) * 1024 * 1024) {
+            Resposta::erro('devagar', 429, ['segundos' => 3600 - (int) Banco::valor('SELECT MINUTE(NOW()) * 60 + SECOND(NOW())')]);
+        }
+    }
+
+    /** A cota da conta dona do espaço (R2e A1): a soma dos espaços dela e das bases dela que ainda estão chegando. */
+    private static function exigirCotaDaConta(int $dono, int $mais): void
+    {
+        $cota = self::limite('cota_conta_mb', self::COTA_CONTA_MB) * 1024 * 1024;
+        $usado = (int) Banco::valor('SELECT COALESCE(SUM(bytes), 0) FROM doc_espacos WHERE dono_conta = :c', ['c' => $dono])
+            + self::emTransito($dono)['bytes'];
+        if ($usado + $mais > $cota) {
+            Resposta::erro('cota', 413, ['cota_mb' => intdiv($cota, 1024 * 1024), 'de' => 'conta']);
+        }
+    }
+
+    /** @return array{bases: list<string>, bytes: int} as bases que a conta começou a mandar e que ainda não estão guardadas */
+    private static function emTransito(int $conta): array
+    {
+        $linhas = Banco::linhas(
+            'SELECT p.espaco_id, p.id, SUM(p.tamanho) AS t FROM doc_base_pedacos p WHERE p.conta_id = :c
+               AND NOT EXISTS (SELECT 1 FROM doc_bases b WHERE b.espaco_id = p.espaco_id AND b.id = p.id) GROUP BY p.espaco_id, p.id',
+            ['c' => $conta]
+        );
+        return [
+            'bases' => array_map(static fn ($l) => $l['espaco_id'] . ':' . $l['id'], $linhas),
+            'bytes' => array_sum(array_map(static fn ($l) => (int) $l['t'], $linhas)),
+        ];
+    }
+
+    /**
+     * O que o envelope pode ainda que a cadeia caiba (com o espaço travado): `seq` (salta mais de 2^24 além do maior
+     * daquele aparelho no documento, R2e A3) ou `documentos` (documento novo num espaço que já tem 5000, R2e M6).
+     */
+    private static function alemDaCadeia(int $espaco, array $e): ?string
+    {
+        $p = ['e' => $espaco, 'd' => $e['doc'], 'a' => $e['aparelho'], 'e2' => $espaco, 'd2' => $e['doc'], 'a2' => $e['aparelho']];
+        $maior = Banco::valor(
+            'SELECT MAX(aseq) FROM (SELECT aseq FROM doc_envelopes WHERE espaco_id = :e AND doc = :d AND aparelho = :a
+               UNION ALL SELECT aseq FROM doc_bases WHERE espaco_id = :e2 AND doc = :d2 AND aparelho = :a2) t',
+            $p
+        );
+        if ($e['seq'] > (int) $maior + self::SALTO_SEQ) {
+            return 'seq';
+        }
+        $existe = Banco::valor('SELECT 1 FROM doc_envelopes WHERE espaco_id = :e AND doc = :d LIMIT 1', ['e' => $espaco, 'd' => $e['doc']])
+            ?? Banco::valor('SELECT 1 FROM doc_bases WHERE espaco_id = :e AND doc = :d LIMIT 1', ['e' => $espaco, 'd' => $e['doc']]);
+        if ($existe === null) {
+            $docs = (int) Banco::valor(
+                'SELECT COUNT(*) FROM (SELECT doc FROM doc_envelopes WHERE espaco_id = :e UNION SELECT doc FROM doc_bases WHERE espaco_id = :e2) t',
+                ['e' => $espaco, 'e2' => $espaco]
+            );
+            if ($docs >= self::DOCS_POR_ESPACO) {
+                return 'documentos';
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A consulta `(doc, aparelho, aseq)` dos envelopes e das bases que valem do espaço, dos documentos depois de `$depois`
+     * (e até `$ate`, quando há): `[sql, parâmetros]`, com os nomes terminados em `$x` (para usar duas vezes no mesmo SQL).
+     */
+    private static function cadeias(int $espaco, string $depois, ?string $ate, string $x): array
+    {
+        $p = ["e{$x}1" => $espaco, "d{$x}1" => $depois, "e{$x}2" => $espaco, "d{$x}2" => $depois];
+        if ($ate !== null) {
+            $p += ["u{$x}1" => $ate, "u{$x}2" => $ate];
+        }
+        $sql = "SELECT doc, aparelho, aseq FROM doc_envelopes WHERE espaco_id = :e{$x}1 AND doc > :d{$x}1" . ($ate === null ? '' : " AND doc <= :u{$x}1")
+            . " UNION ALL SELECT b.doc, b.aparelho, b.aseq FROM doc_bases b WHERE b.espaco_id = :e{$x}2 AND b.doc > :d{$x}2"
+            . ($ate === null ? '' : " AND b.doc <= :u{$x}2") . ' AND ' . self::BASE_VIVA;
+        return [$sql, $p];
+    }
+
+    /**
+     * As bases que valem no espaço (uma por documento e aparelho), na ordem do servidor; `$onde` estreita (com `b.`).
+     * @return list<array{doc:string, id:string, aparelho:string, seq:int, tamanho:int, partes:int}>
+     */
+    private static function basesVivas(int $espaco, string $onde = '', array $p = []): array
+    {
+        $saida = [];
+        foreach (Banco::linhas('SELECT b.doc, b.id, b.aparelho, b.aseq, b.tamanho, b.partes FROM doc_bases b WHERE b.espaco_id = :e AND ' . self::BASE_VIVA . $onde . ' ORDER BY b.seq', ['e' => $espaco] + $p) as $b) {
+            $saida[] = ['doc' => (string) $b['doc'], 'id' => (string) $b['id'], 'aparelho' => (string) $b['aparelho'], 'seq' => (int) $b['aseq'], 'tamanho' => (int) $b['tamanho'], 'partes' => (int) $b['partes']];
+        }
+        return $saida;
+    }
+
+    private static function nomeValido(mixed $e): bool
+    {
+        return is_string($e) && preg_match('/^[A-Za-z0-9_-]{8,64}$/D', $e) === 1;
+    }
+
+    private static function docValido(mixed $d): bool
+    {
+        return is_string($d) && preg_match('/^[A-Za-z0-9._-]{1,128}$/D', $d) === 1;
+    }
+
+    /**
+     * O nome do espaço da pessoa (R2e M1; especificação §5.1): b64u(SHA-256("ekfrase-espaco" ‖ os 16 bytes do
+     * endereço ‖ os 16 bytes do sal)). O sal errado ou que falta: `null`.
+     */
+    public static function nomeDaPessoa(string $endereco, mixed $sal): ?string
+    {
+        $s = Cripto::b64u($sal, 16);
+        if ($s === null || preg_match('/^[0-9a-f]{32}$/D', $endereco) !== 1) {
+            return null;
+        }
+        return Cripto::paraB64u(hash('sha256', 'ekfrase-espaco' . hex2bin($endereco) . $s, true));
+    }
+
+    /**
+     * O espaço de que a conta é membro: `{id, papel, dono}`; senão 404 `espaco`. Com `$criar`, nasce (a conta é a
+     * dona), até `espacos_por_conta` (100) espaços por conta: acima, `espacos` 413 (R2e A1). O nome que nasce tem de
+     * ser o da pessoa da conta com o `$sal` (R2e M1): senão `espaco-alheio` 403, exista o espaço ou não (a resposta
+     * não diz a quem não é membro se o nome existe).
+     */
+    private static function espaco(mixed $nome, int $conta, bool $criar = false, mixed $sal = null): array
+    {
+        if (!self::nomeValido($nome)) {
+            Resposta::erro('dados');
+        }
+        $sql = 'SELECT e.id, e.dono_conta, m.papel FROM doc_espacos e JOIN doc_membros m ON m.espaco_id = e.id AND m.conta_id = :c WHERE e.nome = :n';
+        $l = Banco::linha($sql, ['c' => $conta, 'n' => $nome]);
+        if ($l === null && $criar) {
+            $pessoa = Banco::valor('SELECT endereco FROM id_pessoas WHERE conta_id = :c', ['c' => $conta]);
+            if ($pessoa === null) {
+                Resposta::erro('antiga', 409);
+            }
+            $certo = self::nomeDaPessoa((string) $pessoa, $sal);
+            if ($certo === null || !hash_equals($certo, (string) $nome)) {
+                Resposta::erro('espaco-alheio', 403);
+            }
+        }
+        if ($l === null && $criar && Banco::valor('SELECT 1 FROM doc_espacos WHERE nome = :n', ['n' => $nome]) === null) {
+            $maximo = self::limite('espacos_por_conta', self::ESPACOS_POR_CONTA);
+            if ((int) Banco::valor('SELECT COUNT(*) FROM doc_espacos WHERE dono_conta = :c', ['c' => $conta]) >= $maximo) {
+                Resposta::erro('espacos', 413, ['maximo' => $maximo]);
+            }
+            $st = Banco::executar('INSERT IGNORE INTO doc_espacos (nome, dono_conta) VALUES (:n, :c)', ['n' => $nome, 'c' => $conta]);
+            if ($st->rowCount() === 1) {
+                Banco::executar("INSERT INTO doc_membros (espaco_id, conta_id, papel) VALUES (:e, :c, 'dono')", ['e' => (int) Banco::pdo()->lastInsertId(), 'c' => $conta]);
+            }
+            $l = Banco::linha($sql, ['c' => $conta, 'n' => $nome]);
+        }
+        if ($l === null) {
+            Resposta::erro('espaco', 404);
+        }
+        return ['id' => (int) $l['id'], 'papel' => (string) $l['papel'], 'dono' => (int) $l['dono_conta']];
+    }
+
+    /** @var array<string, array> */
+    private static array $aparelhos = [];
+
+    /**
+     * O aparelho que fez o envelope, visto pelo espaço: `{publica, papel}` ou `{erro}` (`desconhecido`, `revogado`).
+     * Tem de estar apresentado por uma conta membro, ser da pessoa de agora dela e não ter sido revogado nem tirado.
+     */
+    private static function aparelhoNoEspaco(int $espaco, string $endereco): array
+    {
+        $chave = $espaco . ':' . $endereco;
+        if (isset(self::$aparelhos[$chave])) {
+            return self::$aparelhos[$chave];
+        }
+        $linhas = Banco::linhas(
+            'SELECT a.certificado, a.revogado_em, a.tirado_em, m.papel, p.endereco AS pessoa
+               FROM id_aparelhos a
+               JOIN doc_membros m ON m.conta_id = a.conta_id AND m.espaco_id = :e
+               JOIN id_pessoas p ON p.conta_id = a.conta_id
+              WHERE a.endereco = :a',
+            ['e' => $espaco, 'a' => $endereco]
+        );
+        $r = ['erro' => 'desconhecido'];
+        foreach ($linhas as $l) {
+            $cert = json_decode((string) $l['certificado'], true);
+            $pub = is_array($cert) && is_array($cert['aparelho'] ?? null) ? Cripto::b64u($cert['aparelho']['assinar'] ?? null, 32) : null;
+            $dele = is_array($cert) && is_array($cert['pessoa'] ?? null) && ($pp = Cripto::publicas($cert['pessoa'])) !== null && $pp['endereco'] === (string) $l['pessoa'];
+            if ($pub === null || !$dele) {
+                continue;
+            }
+            if ($l['revogado_em'] !== null || $l['tirado_em'] !== null) {
+                $r = ['erro' => 'revogado'];
+                continue;
+            }
+            $r = ['publica' => $pub, 'papel' => (string) $l['papel']];
+            break;
+        }
+        return self::$aparelhos[$chave] = $r;
+    }
+
+    /** As conferências de um envelope que não dependem do banco travado; `null` = passou. */
+    private static function recusa(int $espaco, ?array $e, array $tipos): ?string
+    {
+        if ($e === null) {
+            return 'formato';
+        }
+        if (!in_array($e['tipo'], $tipos, true)) {
+            return 'tipo';
+        }
+        $a = self::aparelhoNoEspaco($espaco, $e['aparelho']);
+        if (isset($a['erro'])) {
+            return $a['erro'];
+        }
+        if (!EnvelopeDoc::conferir($e, $a['publica'])) {
+            return 'assinatura';
+        }
+        if ($e['tipo'] !== 'presenca' && !in_array($a['papel'], self::ESCREVEM, true)) {
+            return 'sem-permissao';
+        }
+        return null;
+    }
+
+    /**
+     * A cadeia do aparelho, com o espaço travado: `repetido` (o mesmo envelope), `bifurcacao` (outro no mesmo lugar,
+     * ou um vizinho que não bate) ou `null` (cabe).
+     */
+    private static function cadeia(int $espaco, array $e): ?string
+    {
+        $p = ['e' => $espaco, 'd' => $e['doc'], 'a' => $e['aparelho']];
+        $vizinhos = Banco::linhas(
+            'SELECT aseq, id, anterior FROM doc_envelopes WHERE espaco_id = :e AND doc = :d AND aparelho = :a AND aseq BETWEEN :s0 AND :s1
+             UNION ALL
+             SELECT aseq, id, anterior FROM doc_bases WHERE espaco_id = :e2 AND doc = :d2 AND aparelho = :a2 AND aseq BETWEEN :s2 AND :s3',
+            $p + ['s0' => $e['seq'] - 1, 's1' => $e['seq'] + 1, 'e2' => $espaco, 'd2' => $e['doc'], 'a2' => $e['aparelho'], 's2' => $e['seq'] - 1, 's3' => $e['seq'] + 1]
+        );
+        foreach ($vizinhos as $v) {
+            $s = (int) $v['aseq'];
+            if ($s === $e['seq']) {
+                return (string) $v['id'] === $e['id'] ? 'repetido' : 'bifurcacao';
+            }
+        }
+        foreach ($vizinhos as $v) {
+            $s = (int) $v['aseq'];
+            if (($s === $e['seq'] - 1 && (string) $v['id'] !== $e['anterior']) || ($s === $e['seq'] + 1 && (string) $v['anterior'] !== $e['id'])) {
+                return 'bifurcacao';
+            }
+        }
+        return null;
+    }
+
+    /** Roda `$f` numa transação com o espaço travado (o contador), refeita se o banco acusar impasse. */
+    private static function travado(int $espaco, callable $f): mixed
+    {
+        $pdo = Banco::pdo();
+        for ($tentativa = 1; ; $tentativa++) {
+            $pdo->beginTransaction();
+            try {
+                $contador = (array) Banco::linha('SELECT seq, bytes FROM doc_espacos WHERE id = :e FOR UPDATE', ['e' => $espaco]);
+                $r = $f((int) $contador['seq'], (int) $contador['bytes']);
+                $pdo->commit();
+                return $r;
+            } catch (\Throwable $ex) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                $impasse = $ex instanceof PDOException && in_array((int) ($ex->errorInfo[1] ?? 0), [1205, 1213], true);
+                if (!$impasse || $tentativa >= 3) {
+                    throw $ex;
+                }
+            }
+        }
+    }
+
+    private static function inteiro(mixed $v, int $padrao, int $min, int $max): int
+    {
+        if ($v === null) {
+            return $padrao;
+        }
+        if (!is_string($v) && !is_int($v)) {
+            Resposta::erro('dados');
+        }
+        $v = (string) $v;
+        if (preg_match('/^\d{1,18}$/D', $v) !== 1 || (int) $v < $min || (int) $v > $max) {
+            Resposta::erro('dados');
+        }
+        return (int) $v;
+    }
+
+    // ---------- as rotas ----------
+
+    /**
+     * GET docs/espacos: os espaços de que a conta é membro, e `grava` (X6): se esta conta pode gravar documentos agora (o
+     * interruptor, `exigirAberto`). O app só passa a guardar no núcleo quando pode (o Maker continua no caminho de antes).
+     */
+    public static function espacos(): void
+    {
+        $conta = self::conta();
+        $lista = [];
+        foreach (Banco::linhas('SELECT e.nome, m.papel, e.criado_em FROM doc_espacos e JOIN doc_membros m ON m.espaco_id = e.id WHERE m.conta_id = :c ORDER BY e.id', ['c' => $conta]) as $l) {
+            $lista[] = ['espaco' => (string) $l['nome'], 'papel' => (string) $l['papel'], 'criado_em' => (string) $l['criado_em']];
+        }
+        $aberto = in_array(Segredos::todos()['docs_para_todos'] ?? false, [true, 1, '1', 'true'], true) || Conta::ehEquipe($conta);
+        Resposta::ok(['espacos' => $lista, 'grava' => $aberto]);
+    }
+
+    /**
+     * POST docs/apagar {espaco} (X6): a dona apaga um espaço inteiro (os envelopes, as bases, a presença e os membros
+     * vão junto; a cota volta). Só a conta dona: quem é só membro recebe `dono` 403; quem não é membro, `espaco` 404.
+     */
+    public static function apagar(): void
+    {
+        Sessao::exigirCsrf();
+        $conta = self::conta();
+        self::travarConta($conta);
+        $e = self::espaco(Entrada::json()['espaco'] ?? null, $conta);
+        if ($e['dono'] !== $conta) {
+            Resposta::erro('dono', 403);
+        }
+        Banco::executar('DELETE FROM doc_espacos WHERE id = :e AND dono_conta = :c', ['e' => $e['id'], 'c' => $conta]);
+        Resposta::ok();
+    }
+
+    /**
+     * POST docs/enviar {espaco, envelopes: [b64u…]} (1 a 200; até 4 MiB somados; cada um até `pedaco`): só
+     * atualizações (a base vai por docs/base, a presença por docs/presenca). Cada um responde na ordem:
+     * `{r: aceito, id, seq}`, `{r: repetido, id, seq}` ou `{r: recusado, motivo}`. Pedido inteiro: `vazio`, `muitos`,
+     * `grande` (413), `cota` (413).
+     */
+    public static function enviar(): void
+    {
+        Sessao::exigirCsrf();
+        Chaves::exigirSodium();
+        $conta = self::conta();
+        self::exigirAberto($conta);
+        self::travarConta($conta);
+        self::faxina();
+        $j = Entrada::json();
+        $lista = $j['envelopes'] ?? null;
+        if (!is_array($lista) || $lista === [] || !array_is_list($lista)) {
+            Resposta::erro('vazio');
+        }
+        if (count($lista) > self::ENVELOPES_POR_PEDIDO) {
+            Resposta::erro('muitos', 400, ['maximo' => self::ENVELOPES_POR_PEDIDO]);
+        }
+        $esp = self::espaco($j['espaco'] ?? null, $conta, true, $j['sal'] ?? null);
+        $maximo = self::pedaco();
+        $itens = [];
+        $total = 0;
+        foreach ($lista as $b64) {
+            $bytes = EnvelopeDoc::deB64u($b64, $maximo);
+            if ($bytes === null) {
+                $itens[] = ['recusa' => is_string($b64) && strlen($b64) > intdiv($maximo * 4 + 2, 3) ? 'grande' : 'formato'];
+                continue;
+            }
+            $total += strlen($bytes);
+            $itens[] = ['bytes' => $bytes];
+        }
+        if ($total > self::BYTES_POR_PEDIDO) {
+            Resposta::erro('grande', 413, ['maximo' => self::BYTES_POR_PEDIDO]);
+        }
+        self::usar($conta, $total);
+        $cota = self::cota();
+        if ((int) Banco::valor('SELECT bytes FROM doc_espacos WHERE id = :e', ['e' => $esp['id']]) + $total > $cota) {
+            Resposta::erro('cota', 413, ['cota_mb' => intdiv($cota, 1024 * 1024)]);
+        }
+        self::exigirCotaDaConta($esp['dono'], $total);
+        $resultados = [];
+        foreach ($itens as $i) {
+            if (isset($i['recusa'])) {
+                $resultados[] = ['r' => 'recusado', 'motivo' => $i['recusa']];
+                continue;
+            }
+            $e = EnvelopeDoc::ler($i['bytes']);
+            $recusa = self::recusa($esp['id'], $e, ['atualizacao']);
+            if ($recusa !== null) {
+                $resultados[] = ['r' => 'recusado', 'motivo' => $recusa];
+                continue;
+            }
+            $resultados[] = self::travado($esp['id'], static function (int $seq, int $bytes) use ($esp, $e, $i, $conta, $cota): array {
+                $c = self::cadeia($esp['id'], $e);
+                if ($c === 'bifurcacao') {
+                    return ['r' => 'recusado', 'motivo' => 'bifurcacao'];
+                }
+                if ($c === 'repetido') {
+                    $s = Banco::valor('SELECT seq FROM doc_envelopes WHERE espaco_id = :e AND doc = :d AND aparelho = :a AND aseq = :s', ['e' => $esp['id'], 'd' => $e['doc'], 'a' => $e['aparelho'], 's' => $e['seq']]);
+                    return ['r' => 'repetido', 'id' => $e['id'], 'seq' => (int) $s];
+                }
+                // a cota de novo, agora com o espaço travado (outro membro pode ter gravado no meio: R2e B2)
+                if ($bytes + $e['tamanho'] > $cota) {
+                    return ['r' => 'recusado', 'motivo' => 'cota'];
+                }
+                $alem = self::alemDaCadeia($esp['id'], $e);
+                if ($alem !== null) {
+                    return ['r' => 'recusado', 'motivo' => $alem];
+                }
+                $novo = $seq + 1;
+                Banco::executar(
+                    'INSERT INTO doc_envelopes (espaco_id, seq, doc, aparelho, aseq, id, anterior, tamanho, bytes, conta_id) VALUES (:e, :q, :d, :a, :s, :i, :n, :t, :b, :c)',
+                    ['e' => $esp['id'], 'q' => $novo, 'd' => $e['doc'], 'a' => $e['aparelho'], 's' => $e['seq'], 'i' => $e['id'], 'n' => $e['anterior'], 't' => $e['tamanho'], 'b' => $i['bytes'], 'c' => $conta]
+                );
+                Banco::executar('UPDATE doc_espacos SET seq = :q, bytes = :b WHERE id = :e', ['q' => $novo, 'b' => $bytes + $e['tamanho'], 'e' => $esp['id']]);
+                return ['r' => 'aceito', 'id' => $e['id'], 'seq' => $novo];
+            });
+        }
+        Resposta::ok(['resultados' => $resultados]);
+    }
+
+    /**
+     * GET docs/mudancas?espaco=&desde=&limite=: os envelopes depois do cursor, na ordem do servidor. A página fecha em
+     * 500 envelopes (ou `limite`) ou 4 MiB: `{envelopes: [{seq, b}], cursor, mais, bases}`. `bases` = as bases novas no
+     * trecho (`{doc, id, aparelho, seq, tamanho, partes}`; os bytes vêm por docs/base).
+     */
+    public static function mudancas(): void
+    {
+        $conta = self::conta();
+        $esp = self::espaco($_GET['espaco'] ?? null, $conta);
+        $desde = self::inteiro($_GET['desde'] ?? null, 0, 0, PHP_INT_MAX);
+        $limite = self::inteiro($_GET['limite'] ?? null, self::PAGINA_ENVELOPES, 1, self::PAGINA_ENVELOPES);
+        // o retrato do contador primeiro: tudo até ele já está gravado (o contador e a linha entram juntos)
+        $agora = (int) Banco::valor('SELECT seq FROM doc_espacos WHERE id = :e', ['e' => $esp['id']]);
+        $st = Banco::executar(
+            'SELECT seq, tamanho, bytes FROM doc_envelopes WHERE espaco_id = :e AND seq > :d AND seq <= :a ORDER BY seq LIMIT ' . ($limite + 1),
+            ['e' => $esp['id'], 'd' => $desde, 'a' => $agora]
+        );
+        $saida = [];
+        $soma = 0;
+        $cursor = $desde;
+        $mais = false;
+        while (($l = $st->fetch()) !== false) {
+            if (count($saida) === $limite || ($saida !== [] && $soma + (int) $l['tamanho'] > self::PAGINA_BYTES)) {
+                $mais = true;
+                break;
+            }
+            $saida[] = ['seq' => (int) $l['seq'], 'b' => Cripto::paraB64u((string) $l['bytes'])];
+            $soma += (int) $l['tamanho'];
+            $cursor = (int) $l['seq'];
+        }
+        $st->closeCursor();
+        if (!$mais) {
+            $cursor = max($cursor, $agora);
+        }
+        // as bases novas nesse trecho (a base anda o contador, mas os bytes dela vêm por docs/base)
+        $bases = self::basesVivas($esp['id'], ' AND b.seq > :d AND b.seq <= :c', ['d' => $desde, 'c' => $cursor]);
+        Resposta::ok(['envelopes' => $saida, 'cursor' => $cursor, 'mais' => $mais, 'bases' => $bases]);
+    }
+
+    /**
+     * GET docs/fronteira?espaco=&depois=: o que o servidor tem (a troca "o que eu tenho", transporte §2), EM PÁGINAS por
+     * documento (R2e M6): até FRONTEIRA_DOCS documentos depois de `depois`, ou menos se os números listados passam de
+     * FRONTEIRA_SEQS; `mais` e `depois` dizem como pedir a seguinte. Os `seqs` de todos os pares numa consulta só. Para cada documento
+     * e aparelho, o maior `aseq` (`ate`) e quantos (`n`, contando as bases); se faltar algum no meio, os números
+     * (`seqs`, até 2000). Mais as bases de cada documento (uma por aparelho: `bases`), o cursor de agora e os tamanhos
+     * que este servidor aceita. Só contam as bases que valem (a de agora de cada aparelho, de um aparelho que não foi
+     * revogado nem tirado): a que saiu não está mais aqui, e o aparelho que a fez a manda de novo (R2e A2).
+     */
+    public static function fronteira(): void
+    {
+        $conta = self::conta();
+        $esp = self::espaco($_GET['espaco'] ?? null, $conta);
+        $depois = $_GET['depois'] ?? '';
+        if ($depois !== '' && !self::docValido($depois)) {
+            Resposta::erro('dados');
+        }
+        self::faxina();
+        $e = $esp['id'];
+        // a página: até FRONTEIRA_DOCS documentos depois de `depois` (um a mais diz se há outra)
+        [$sql, $p] = self::cadeias($e, $depois, null, 'n');
+        $nomes = array_map('strval', array_column(Banco::linhas('SELECT DISTINCT doc FROM (' . $sql . ') t ORDER BY doc LIMIT ' . (self::FRONTEIRA_DOCS + 1), $p), 'doc'));
+        $mais = count($nomes) > self::FRONTEIRA_DOCS;
+        $nomes = array_slice($nomes, 0, self::FRONTEIRA_DOCS);
+        $docs = [];
+        if ($nomes !== []) {
+            $ultimo = (string) end($nomes);
+            [$sql, $p] = self::cadeias($e, $depois, $ultimo, 'g');
+            $grupos = Banco::linhas('SELECT doc, aparelho, MAX(aseq) AS ate, COUNT(*) AS n FROM (' . $sql . ') t GROUP BY doc, aparelho ORDER BY doc, aparelho', $p);
+            // a página fecha antes se os números listados passam de FRONTEIRA_SEQS (o primeiro documento vai sempre)
+            $listados = 0;
+            $corte = null;
+            foreach ($grupos as $g) {
+                $doc = (string) $g['doc'];
+                if ($corte !== null && $doc !== $corte) {
+                    $mais = true;
+                    $ultimo = $corte;
+                    break;
+                }
+                $item = ['aparelho' => (string) $g['aparelho'], 'ate' => (int) $g['ate'], 'n' => (int) $g['n']];
+                if ($item['n'] !== $item['ate'] && $item['n'] <= self::SEQS_LISTADAS) {
+                    $item['seqs'] = [];
+                    $listados += $item['n'];
+                }
+                $docs[$doc]['aparelhos'][] = $item;
+                if ($corte === null && $listados > self::FRONTEIRA_SEQS) {
+                    $corte = $doc;
+                }
+            }
+            // os números de todos os pares com buraco da página, numa consulta só (R2e M6)
+            if ($listados > 0) {
+                [$sqlT, $pT] = self::cadeias($e, $depois, $ultimo, 't');
+                [$sqlQ, $pQ] = self::cadeias($e, $depois, $ultimo, 'q');
+                $linhas = Banco::linhas(
+                    'SELECT t.doc, t.aparelho, t.aseq FROM (' . $sqlT . ') t JOIN (
+                       SELECT doc, aparelho FROM (' . $sqlQ . ') q GROUP BY doc, aparelho
+                       HAVING COUNT(*) <> MAX(aseq) AND COUNT(*) <= ' . self::SEQS_LISTADAS . '
+                     ) g ON g.doc = t.doc AND g.aparelho = t.aparelho ORDER BY t.doc, t.aparelho, t.aseq',
+                    $pT + $pQ
+                );
+                $onde = [];
+                foreach ($docs as $doc => $d) {
+                    foreach ($d['aparelhos'] as $i => $a) {
+                        if (isset($a['seqs'])) {
+                            $onde[$doc . ' ' . $a['aparelho']] = $i;
+                        }
+                    }
+                }
+                foreach ($linhas as $l) {
+                    $doc = (string) $l['doc'];
+                    $i = $onde[$doc . ' ' . (string) $l['aparelho']] ?? null;
+                    if ($i === null) {
+                        continue;
+                    }
+                    $seqs = &$docs[$doc]['aparelhos'][$i]['seqs'];
+                    $s = (int) $l['aseq'];
+                    if ($seqs === [] || end($seqs) !== $s) {
+                        $seqs[] = $s;
+                    }
+                    unset($seqs);
+                }
+            }
+            foreach (self::basesVivas($e, ' AND b.doc > :d AND b.doc <= :u', ['d' => $depois, 'u' => $ultimo]) as $b) {
+                if (isset($docs[$b['doc']])) {
+                    $docs[$b['doc']]['bases'][] = array_diff_key($b, ['doc' => 1]);
+                }
+            }
+        }
+        $lista = [];
+        foreach ($docs as $doc => $d) {
+            $lista[] = ['doc' => (string) $doc, 'aparelhos' => $d['aparelhos'] ?? [], 'bases' => $d['bases'] ?? []];
+        }
+        Resposta::ok([
+            'docs' => $lista,
+            'mais' => $mais,
+            'depois' => $lista === [] ? '' : $lista[count($lista) - 1]['doc'],
+            'cursor' => (int) Banco::valor('SELECT seq FROM doc_espacos WHERE id = :e', ['e' => $e]),
+            'pedaco' => self::pedaco(),
+            'envelopes_por_pedido' => self::ENVELOPES_POR_PEDIDO,
+            'bytes_por_pedido' => self::BYTES_POR_PEDIDO,
+        ]);
+    }
+
+    /**
+     * POST docs/base {espaco, id, parte, partes, b}: um pedaço de uma base (o envelope inteiro tem o SHA-256 `id`;
+     * `partes` de 1 a 64, cada pedaço até `pedaco`). Enquanto falta pedaço: `{completa: false}`. Com o último, a base
+     * é conferida como um envelope (tipo base, aparelho, assinatura, papel, cadeia): `{completa: true, r, motivo?}`.
+     * Ela passa a ser a base daquele aparelho no documento; os pedaços da de antes DO MESMO APARELHO saem (R2e A2).
+     * Pedaço de uma base já guardada não muda: igual = `repetido`, outro = `recusado` `formato` (a base fica).
+     * Os pedaços que ainda não viraram base contam para a conta que os mandou: até 2 bases e 64 MiB (`cota` 413).
+     */
+    public static function enviarBase(): void
+    {
+        Sessao::exigirCsrf();
+        Chaves::exigirSodium();
+        $conta = self::conta();
+        self::exigirAberto($conta);
+        self::travarConta($conta);
+        self::faxina();
+        $j = Entrada::json();
+        $esp = self::espaco($j['espaco'] ?? null, $conta, true, $j['sal'] ?? null);
+        if (!in_array($esp['papel'], self::ESCREVEM, true)) {
+            Resposta::erro('sem-permissao', 403);
+        }
+        $id = $j['id'] ?? null;
+        $partes = $j['partes'] ?? null;
+        $parte = $j['parte'] ?? null;
+        if (Cripto::b64u($id, 32) === null || !is_int($partes) || $partes < 1 || $partes > self::PARTES_MAXIMO || !is_int($parte) || $parte < 0 || $parte >= $partes) {
+            Resposta::erro('dados');
+        }
+        $bytes = EnvelopeDoc::deB64u($j['b'] ?? null, self::pedaco()) ?? Resposta::erro('dados');
+        self::usar($conta, strlen($bytes));
+        $cota = self::cota();
+        $chave = ['e' => $esp['id'], 'i' => $id];
+        $guardada = static fn (): bool => Banco::valor('SELECT 1 FROM doc_bases WHERE espaco_id = :e AND id = :i', $chave) !== null;
+        if (!$guardada()) {
+            $transito = self::emTransito($conta);
+            if (!in_array($esp['id'] . ':' . $id, $transito['bases'], true) && count($transito['bases']) >= self::BASES_EM_TRANSITO) {
+                Resposta::erro('cota', 413, ['de' => 'transito', 'bases' => self::BASES_EM_TRANSITO]);
+            }
+            if ($transito['bytes'] + strlen($bytes) > self::TRANSITO_BYTES) {
+                Resposta::erro('cota', 413, ['de' => 'transito', 'cota_mb' => intdiv(self::TRANSITO_BYTES, 1024 * 1024)]);
+            }
+            self::exigirCotaDaConta($esp['dono'], strlen($bytes));
+        }
+        // o pedaço entra com o espaço travado: a base não vira "guardada" no meio, e a cota é a de agora (R2e B2)
+        $agora = self::travado($esp['id'], static function (int $seq, int $bytesDoEspaco) use ($chave, $guardada, $parte, $partes, $bytes, $conta, $cota): ?array {
+            if ($guardada()) {
+                $tinha = Banco::valor('SELECT bytes FROM doc_base_pedacos WHERE espaco_id = :e AND id = :i AND parte = :p', $chave + ['p' => $parte]);
+                return $tinha === null || (string) $tinha === $bytes ? ['r' => 'repetido', 'id' => $chave['i']] : ['r' => 'recusado', 'motivo' => 'formato'];
+            }
+            if ($bytesDoEspaco + strlen($bytes) > $cota) {
+                return ['r' => 'recusado', 'motivo' => 'cota'];
+            }
+            Banco::executar(
+                'INSERT INTO doc_base_pedacos (espaco_id, id, parte, partes, bytes, conta_id, tamanho) VALUES (:e, :i, :p, :n, :b, :c, :t)
+                 ON DUPLICATE KEY UPDATE partes = VALUES(partes), bytes = VALUES(bytes), conta_id = VALUES(conta_id), tamanho = VALUES(tamanho)',
+                $chave + ['p' => $parte, 'n' => $partes, 'b' => $bytes, 'c' => $conta, 't' => strlen($bytes)]
+            );
+            return null;
+        });
+        if ($agora !== null) {
+            Resposta::ok(['completa' => true] + $agora);
+        }
+        $chegaram = (int) Banco::valor('SELECT COUNT(*) FROM doc_base_pedacos WHERE espaco_id = :e AND id = :i AND partes = :n', $chave + ['n' => $partes]);
+        if ($chegaram < $partes) {
+            Resposta::ok(['completa' => false]);
+        }
+        $inteiro = '';
+        for ($p = 0; $p < $partes; $p++) {
+            $inteiro .= (string) Banco::valor('SELECT bytes FROM doc_base_pedacos WHERE espaco_id = :e AND id = :i AND parte = :p', $chave + ['p' => $p]);
+            if (strlen($inteiro) > EnvelopeDoc::MAXIMO) {
+                break;
+            }
+        }
+        // apaga só os pedaços de uma base que não foi guardada (nunca os da base de agora: R2e A2)
+        $limpar = static fn () => Banco::executar(
+            'DELETE FROM doc_base_pedacos WHERE espaco_id = :e AND id = :i AND NOT EXISTS (SELECT 1 FROM doc_bases WHERE espaco_id = :e2 AND id = :i2)',
+            $chave + ['e2' => $chave['e'], 'i2' => $chave['i']]
+        );
+        if (Cripto::paraB64u(hash('sha256', $inteiro, true)) !== $id) {
+            $limpar();
+            Resposta::ok(['completa' => true, 'r' => 'recusado', 'motivo' => 'formato']);
+        }
+        $e = EnvelopeDoc::ler($inteiro);
+        $recusa = self::recusa($esp['id'], $e, ['base']);
+        if ($recusa !== null) {
+            $limpar();
+            Resposta::ok(['completa' => true, 'r' => 'recusado', 'motivo' => $recusa]);
+        }
+        $r = self::travado($esp['id'], static function (int $seq, int $bytesDoEspaco) use ($esp, $e, $partes, $cota): array {
+            $c = self::cadeia($esp['id'], $e);
+            if ($c !== null) {
+                return $c === 'repetido' ? ['r' => 'repetido', 'id' => $e['id']] : ['r' => 'recusado', 'motivo' => $c];
+            }
+            $alem = self::alemDaCadeia($esp['id'], $e);
+            if ($alem !== null) {
+                return ['r' => 'recusado', 'motivo' => $alem];
+            }
+            // uma base por documento E por aparelho: a nova tira só a de antes deste aparelho
+            $daqui = ['e' => $esp['id'], 'd' => $e['doc'], 'a' => $e['aparelho']];
+            $velhas = Banco::linhas('SELECT id, tamanho FROM doc_bases WHERE espaco_id = :e AND doc = :d AND aparelho = :a AND atual = 1', $daqui);
+            $sai = array_sum(array_map(static fn ($v) => (int) $v['tamanho'], $velhas));
+            $fica = max(0, $bytesDoEspaco - $sai) + $e['tamanho'];
+            if ($fica > $cota) {
+                return ['r' => 'recusado', 'motivo' => 'cota'];
+            }
+            foreach ($velhas as $v) {
+                Banco::executar('DELETE FROM doc_base_pedacos WHERE espaco_id = :e AND id = :i', ['e' => $esp['id'], 'i' => (string) $v['id']]);
+            }
+            Banco::executar('UPDATE doc_bases SET atual = 0 WHERE espaco_id = :e AND doc = :d AND aparelho = :a', $daqui);
+            Banco::executar(
+                'INSERT INTO doc_bases (espaco_id, doc, aparelho, aseq, id, anterior, tamanho, partes, atual, seq) VALUES (:e, :d, :a, :s, :i, :n, :t, :p, 1, :q)',
+                ['e' => $esp['id'], 'd' => $e['doc'], 'a' => $e['aparelho'], 's' => $e['seq'], 'i' => $e['id'], 'n' => $e['anterior'], 't' => $e['tamanho'], 'p' => $partes, 'q' => $seq + 1]
+            );
+            Banco::executar('UPDATE doc_espacos SET seq = :q, bytes = :b WHERE id = :e', ['q' => $seq + 1, 'b' => $fica, 'e' => $esp['id']]);
+            return ['r' => 'aceito', 'id' => $e['id']];
+        });
+        if ($r['r'] === 'recusado') {
+            $limpar();
+        }
+        Resposta::ok(['completa' => true] + $r);
+    }
+
+    /**
+     * GET docs/base?espaco=&doc=: as bases que valem do documento (uma por aparelho), `{bases: [{id, aparelho, seq,
+     * tamanho, partes}]}`; com `&id=&parte=n`, aquele pedaço da base `id`: `{b}` (`parte` 404 se não houver).
+     */
+    public static function base(): void
+    {
+        $conta = self::conta();
+        $esp = self::espaco($_GET['espaco'] ?? null, $conta);
+        $doc = $_GET['doc'] ?? null;
+        if (!self::docValido($doc)) {
+            Resposta::erro('dados');
+        }
+        $bases = self::basesVivas($esp['id'], ' AND b.doc = :d', ['d' => $doc]);
+        if (!isset($_GET['parte'])) {
+            Resposta::ok(['bases' => array_map(static fn ($b) => array_diff_key($b, ['doc' => 1]), $bases)]);
+        }
+        $parte = self::inteiro($_GET['parte'], 0, 0, self::PARTES_MAXIMO - 1);
+        $id = $_GET['id'] ?? null;
+        if (Cripto::b64u($id, 32) === null) {
+            Resposta::erro('dados');
+        }
+        $viva = in_array($id, array_column($bases, 'id'), true);
+        $bytes = $viva ? Banco::valor('SELECT bytes FROM doc_base_pedacos WHERE espaco_id = :e AND id = :i AND parte = :p', ['e' => $esp['id'], 'i' => $id, 'p' => $parte]) : null;
+        if ($bytes === null) {
+            Resposta::erro('parte', 404);
+        }
+        Resposta::ok(['b' => Cripto::paraB64u((string) $bytes)]);
+    }
+
+    /** POST docs/presenca {espaco, envelope}: o aviso de presença (tipo presença, até 16 KiB) vale 30 s. */
+    public static function avisarPresenca(): void
+    {
+        Sessao::exigirCsrf();
+        Chaves::exigirSodium();
+        $conta = self::conta();
+        self::exigirAberto($conta);
+        $j = Entrada::json();
+        $esp = self::espaco($j['espaco'] ?? null, $conta);
+        $bytes = EnvelopeDoc::deB64u($j['envelope'] ?? null, self::PRESENCA_BYTES) ?? Resposta::erro('formato');
+        $e = EnvelopeDoc::ler($bytes);
+        $recusa = self::recusa($esp['id'], $e, ['presenca']);
+        if ($recusa !== null) {
+            Resposta::erro($recusa, $recusa === 'formato' || $recusa === 'tipo' ? 400 : 403);
+        }
+        Banco::executar('DELETE FROM doc_presenca WHERE espaco_id = :e AND expira_em < NOW()', ['e' => $esp['id']]);
+        // no máximo 10 documentos abertos por aparelho (R2e B3): o 11º espera um dos outros vencer
+        $outros = (int) Banco::valor('SELECT COUNT(*) FROM doc_presenca WHERE espaco_id = :e AND aparelho = :a AND doc <> :d', ['e' => $esp['id'], 'a' => $e['aparelho'], 'd' => $e['doc']]);
+        if ($outros >= self::PRESENCA_DOCS) {
+            Resposta::erro('muitos', 429, ['maximo' => self::PRESENCA_DOCS]);
+        }
+        Banco::executar(
+            'REPLACE INTO doc_presenca (espaco_id, doc, aparelho, bytes, expira_em) VALUES (:e, :d, :a, :b, NOW() + INTERVAL ' . self::PRESENCA_SEGUNDOS . ' SECOND)',
+            ['e' => $esp['id'], 'd' => $e['doc'], 'a' => $e['aparelho'], 'b' => $bytes]
+        );
+        Resposta::ok(['vale' => self::PRESENCA_SEGUNDOS]);
+    }
+
+    /** GET docs/presenca?espaco=: os avisos que ainda valem, `{presenca: [{doc, aparelho, b}]}`. */
+    public static function presenca(): void
+    {
+        $conta = self::conta();
+        $esp = self::espaco($_GET['espaco'] ?? null, $conta);
+        $lista = [];
+        foreach (Banco::linhas('SELECT doc, aparelho, bytes FROM doc_presenca WHERE espaco_id = :e AND expira_em >= NOW() ORDER BY doc, aparelho LIMIT ' . self::PRESENCA_LISTA, ['e' => $esp['id']]) as $l) {
+            $lista[] = ['doc' => (string) $l['doc'], 'aparelho' => (string) $l['aparelho'], 'b' => Cripto::paraB64u((string) $l['bytes'])];
+        }
+        Resposta::ok(['presenca' => $lista]);
+    }
+}

@@ -4,9 +4,9 @@ Leia este arquivo primeiro. Ele diz onde está cada coisa, os comandos e as regr
 
 ## O que é
 
-Ekfrase é uma família de apps web **livres** (MPL-2.0) que moram em `ekfrase.com/<app>/`: **Maker** (mapas e worldbuilding), **Biblioteca** (livros em domínio público, com leitor de EPUB) e **Vernákula** (sala de aula de escolas de idiomas). Todos usam a mesma casca, os mesmos idiomas, o mesmo Guia de Arte e o mesmo formato de arquivo (`.ekfr`).
+Ekfrase é uma família de apps web **livres** (MPL-2.0) que moram em `ekfrase.com/<app>/`: **Maker** (mapas e worldbuilding), **Biblioteca** (livros em domínio público, com leitor de EPUB), **Vernákula** (sala de aula de escolas de idiomas) e **Writer** (escrita focada, também no computador e no pendrive Writer OS). Todos usam a mesma casca, os mesmos idiomas, o mesmo Guia de Arte e o mesmo formato de arquivo (`.ekfr`). Este repositório tem **o site inteiro**: os apps, o castelo da página inicial (`apps/castelo`), o servidor (`ponte/`, PHP, AGPL-3.0-or-later) e a montagem do site.
 
-O servidor do ekfrase.com (contas, nuvem) **não** está neste repositório. Sem ele, os apps rodam em **modo local**: sem conta e sem nuvem. O Maker abre direto o editor (Exportar/Importar `.ekfr` funcionam); a Biblioteca lê e baixa livros (anotar pede conta); o Vernákula mostra só a tela de entrar.
+O servidor precisa de um banco MariaDB e de segredos que **nunca** entram no Git (senhas, chaves; ficam num arquivo fora da pasta pública do servidor). Sem ele, os apps rodam em **modo local**: sem conta e sem nuvem. O Maker abre direto o editor (Exportar/Importar `.ekfr` funcionam); a Biblioteca lê e baixa livros (anotar pede conta); o Writer escreve sem conta, no navegador; o Vernákula mostra só a tela de entrar.
 
 ## Mapa
 
@@ -15,6 +15,12 @@ O servidor do ekfrase.com (contas, nuvem) **não** está neste repositório. Sem
 | `apps/maker/` | o Maker: `src/main.ts` (editor), `src/casca.tsx` (topo, conta, nuvem), `src/document.ts` (abrir/salvar). Pacotes dele em `packages/maker-*` |
 | `apps/biblioteca/` | a Biblioteca: `src/App.tsx` (acervo, ficha), `src/Leitor.tsx` (leitor), `src/anotacoes.ts` |
 | `apps/vernakula/` | o Vernákula: `src/App.tsx`, `src/telas/` |
+| `apps/writer/`, `packages/writer-nucleo/` | o Writer (web); no computador, `sistema/writer-os/casca` (Electron), o pendrive em `sistema/writer-os/imagem` e o Gravador em `sistema/writer-os/gravador` |
+| `apps/castelo/` | a raiz de ekfrase.com: a página inicial, o castelo em pixel art (modo jogo), Minha conta, as páginas do rodapé e `/conferir` |
+| `ponte/` | o servidor (PHP, AGPL): `ekfrase.com/api/v1/…`; o esquema do banco em `ponte/sql/` |
+| `publicar/`, `scripts/montar-publicacao.ts` | a raiz do site (o `.htaccess` com a CSP) e a montagem (`npm run publicar` → `publicacao/`) |
+| `scripts/manifesto-site.ts`, `scripts/conferir-site.ts` | o manifesto do site e a conferência do ekfrase.com no ar (`npm run conferir-site`) |
+| `packages/identidade`, `sincronia`, `transporte`, `motor`, `atualizacoes` | o núcleo: as chaves da pessoa e dos aparelhos, os documentos cifrados (Yjs), os caminhos deles, o correio entre apps e plugins, o lacre minisign das atualizações. Especificação em `docs/protocolo/`; o desenho em `docs/ARQUITETURA.md` |
 | `packages/nucleo/` | idiomas (`criarTradutor`), tema, `estilo/tokens.css` e `base.css` (o Guia de Arte) |
 | `packages/interface/` | casca comum em Preact: `AcoesTopo`, `RodapeEkfrase`, `EntradaApp`, `FormConta`, `Janela`, feedback, cliente do servidor (`ponte`), acervo da Biblioteca |
 | `packages/arquivo/` | o arquivo `.ekfr`: `gravarEkfr`, `identificar`, `podeAbrir`, `REGISTRO`, `entregar`/`receber` |
@@ -31,15 +37,18 @@ O servidor do ekfrase.com (contas, nuvem) **não** está neste repositório. Sem
 ## Comandos
 
 ```sh
-npm install
+npm ci
+npm run castelo      # http://127.0.0.1:5300/
 npm run maker        # http://127.0.0.1:5173/maker/
 npm run biblioteca   # http://127.0.0.1:5330/biblioteca/
 npm run vernakula    # http://127.0.0.1:5310/vernakula/
+npm run writer       # http://127.0.0.1:5350/writer/
 npm run conferir     # tipos + testes + build: tem que passar antes de todo PR
 npm run chave -- <arquivo> <chave> "texto em português" "text in English"
+npm run conferir-site  # confere o ekfrase.com no ar com o manifesto assinado
 ```
 
-Node 22.12 ou mais novo. Stack: TypeScript estrito, Preact 11, Vite 8, Vitest.
+Node 24 (o `.nvmrc`; os `scripts/*.ts` rodam direto, sem compilar). Stack: TypeScript estrito, Preact 11, Vite 8, Vitest. **O `package-lock.json` é o mesmo do site:** use `npm ci`, não `npm install` (outras versões dão outros bytes, e a conferência do site acusa).
 
 ## Regras (o teste e a revisão cobram)
 
@@ -51,6 +60,9 @@ Node 22.12 ou mais novo. Stack: TypeScript estrito, Preact 11, Vite 8, Vitest.
 6. **Arquivos são `.ekfr`**: grave com `gravarEkfr`, abra com `identificar` + `podeAbrir`; app novo que grava arquivo entra no `REGISTRO`.
 7. **TypeScript estrito**, sem `any`; dado de fora (arquivo, rede) é conferido antes de usar.
 8. Commits com `git commit -s` (DCO); PR contra o `main`.
+9. **Nenhum segredo no Git**: nada de senha, token ou chave privada em código, teste ou exemplo. O workflow "Site" roda o gitleaks em todo o histórico.
+10. **Licença do servidor**: em `ponte/`, o cabeçalho é `SPDX-License-Identifier: AGPL-3.0-or-later`.
+11. **O site roda sem relaxar a CSP** (`publicar/.htaccess`): nada de script inline, `eval`, fonte ou imagem de outro domínio.
 
 ## Criar um app novo
 

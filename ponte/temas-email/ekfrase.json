@@ -1,0 +1,27 @@
+{
+  "nome": "Ekfrase",
+  "nome_curto": "Ekfrase",
+  "endereco": "/",
+  "logo": "img/ekfrase-logo.png",
+  "cores": {
+    "fundo": "#f3e6c8",
+    "papel": "#fbf3e2",
+    "tinta": "#3b2416",
+    "tinta_suave": "#6d4a33",
+    "borda": "#5a3a24",
+    "topo": "#3b2416",
+    "topo_texto": "#f8eedb",
+    "filete": "#c8562a",
+    "destaque": "#c8562a",
+    "destaque_texto": "#fff6e6"
+  },
+  "cores_escuras": {
+    "fundo": "#0f1420",
+    "papel": "#26222e",
+    "tinta": "#efe3c8",
+    "tinta_suave": "#c4b394",
+    "borda": "#0b0a0e",
+    "destaque": "#e0743f",
+    "destaque_texto": "#1b1722"
+  }
+}

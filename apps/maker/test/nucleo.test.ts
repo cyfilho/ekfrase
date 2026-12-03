@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * O Maker no núcleo (X6, parte 1): dois aparelhos da mesma pessoa com o mundo como documento do `@ekfrase/sincronia`,
- * por uma "nuvem" na memória (um caminho que guarda e repassa os envelopes por espaço, como a ponte); a migração dos
- * mundos de antes; os arquivos de referência abrindo iguais.
+ * O Maker no núcleo (X6): dois aparelhos da mesma pessoa com o mundo como documento do `@ekfrase/sincronia`, por uma
+ * "nuvem" na memória (um caminho que guarda e repassa os envelopes por espaço, como a ponte); a migração dos mundos de
+ * antes; os arquivos de referência abrindo iguais. X6b: duas e três CONTAS no mesmo mundo, com a lista de membros numa
+ * "ponte" na memória que confere como a de verdade (o editor escreve, o leitor não, tirar abre a época nova).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { apresentarAparelho, chaveDeCaixa, identidadeDaSemente, novoAparelho, novoKit, type Identidade } from '@ekfrase/identidade';
+import { apresentarAparelho, chaveDeCaixa, declararCaixa, doBase64url, identidadeDaSemente, novoAparelho, novoKit, publicasParaJson, type Identidade } from '@ekfrase/identidade';
 import { catalogPlugin, DocStore, loadFile, missingPlugins, pluginNeeds, saveFile } from '@ekfrase/maker-doc';
-import { ArmazemMemoria, lerEnvelope, Memoria, PorteiroSimples } from '@ekfrase/sincronia';
+import { ArmazemMemoria, cabeNoRegistro, codigoDoSegredo, lerEntrada, lerEnvelope, lerRegistro, Memoria, papelNoEspaco, PorteiroSimples } from '@ekfrase/sincronia';
 import { Avisos, ligado, RESUMO_VAZIO, SEM_LIMITE, type Chegada, type Fonte, type Transporte } from '@ekfrase/transporte';
 import { describe, expect, it } from 'vitest';
 import { migrar, type FonteAntiga } from '../src/migracao';
-import { MakerNoNucleo } from '../src/nucleo';
+import { MakerNoNucleo, type Guardado, type PonteDosMembros } from '../src/nucleo';
 
 const AQUI = import.meta.dirname;
 const fixture = (nome: string) => new Uint8Array(readFileSync(join(AQUI, 'fixtures', nome)));
@@ -89,6 +90,7 @@ function cena() {
   const b = novoAparelho().identidade;
   const certificados = [apresentarAparelho(pessoa, a, 'A'), apresentarAparelho(pessoa, b, 'B')];
   const aparelho = (id: Identidade) => {
+    const certificado = certificados[id === a ? 0 : 1];
     const porteiro = new PorteiroSimples();
     for (const c of certificados) porteiro.apresentar(c);
     porteiro.definirPapel(pessoa.endereco, 'dono');
@@ -98,7 +100,9 @@ function cena() {
       ligar: () =>
         MakerNoNucleo.ligar({
           pessoa: pessoa.endereco,
+          publicas: publicasParaJson(pessoa.publicas),
           identidade: id,
+          certificado,
           geracoes: () => geracoes,
           armazem: new ArmazemMemoria(new Memoria()),
           porteiro,
@@ -250,4 +254,215 @@ describe('X6: o Maker no núcleo', () => {
     expect(catalogPlugin('2.0.0')).toEqual({ version: '2.0.0', source: 'catalogo' });
     expect(store.syncKey()).toContain('ekfrase.estilo-aquarela@1.2.0');
   });
+});
+
+/**
+ * A "ponte" da lista de membros, na memória: guarda as entradas de cada espaço e confere como a de verdade (`cabeNoRegistro`,
+ * o aparelho da conta que manda, só o dono muda a lista, o `aceita` só de quem não é membro, o convite pelo segredo).
+ */
+class PonteDeMembros {
+  readonly listas = new Map<string, unknown[]>();
+  readonly pessoas = new Map<string, { nome: string; certificados: unknown[]; declaracao: unknown }>();
+  estado(espaco: string) {
+    const r = lerRegistro(espaco, this.listas.get(espaco) ?? []);
+    if (!r.ok) throw new Error(`a lista guardada não confere: ${r.erro}`);
+    return r.estado;
+  }
+  para(pessoa: string): PonteDosMembros {
+    return {
+      listar: async (espaco) => {
+        const s = this.estado(espaco);
+        if (!s || papelNoEspaco(s, pessoa) === null) return 'fora';
+        const quem = [s.dono.endereco, ...s.membros.keys(), ...s.saidas.keys()];
+        return {
+          registro: [...(this.listas.get(espaco) ?? [])],
+          aparelhos: quem.flatMap((p) => (this.pessoas.get(p)?.certificados ?? []).map((certificado) => ({ certificado, revogacao: null }))),
+          declaracoes: quem.map((p) => this.pessoas.get(p)?.declaracao).filter((d) => d !== undefined),
+          nomes: Object.fromEntries(quem.map((p) => [p, this.pessoas.get(p)?.nome ?? ''])),
+        };
+      },
+      escrever: async (espaco, entrada) => {
+        const l = lerEntrada(entrada);
+        if (!l.ok) return { ok: false, erro: l.erro };
+        if (l.autor !== pessoa) return { ok: false, erro: 'aparelho' };
+        const s = this.estado(espaco);
+        const papel = s ? papelNoEspaco(s, pessoa) : null;
+        if (entrada.acao === 'aceita' ? papel !== null : s !== null && papel !== 'dono') return { ok: false, erro: 'quem' };
+        const c = cabeNoRegistro(s, espaco, entrada);
+        if (!c.ok) return { ok: false, erro: c.erro };
+        this.listas.set(espaco, [...(this.listas.get(espaco) ?? []), entrada]);
+        return { ok: true };
+      },
+      convite: async (espaco, n, segredo) => {
+        const s = this.estado(espaco);
+        const c = s?.convites.get(n);
+        const b = doBase64url(segredo);
+        if (!s || !c || c.usado || c.cancelado || c.ate < Date.now() || !b || codigoDoSegredo(b) !== c.codigo) return null;
+        const lista = this.listas.get(espaco) ?? [];
+        return { dono: lista[0], convite: lista[n - 1], ultimo: s.ultimo, nome: this.pessoas.get(s.dono.endereco)?.nome ?? '', membro: papelNoEspaco(s, pessoa) };
+      },
+    };
+  }
+}
+
+/** Uma conta (uma pessoa com um aparelho) ligada à nuvem e à ponte dos membros. */
+function conta(nome: string, nuvem: Nuvem, ponte: PonteDeMembros) {
+  const kit = novoKit('pt');
+  const pessoa = identidadeDaSemente(kit.semente);
+  const geracoes = new Map([[1, chaveDeCaixa(kit.semente, 1).segredo]]);
+  const ap = novoAparelho().identidade;
+  const certificado = apresentarAparelho(pessoa, ap, `PC de ${nome}`);
+  ponte.pessoas.set(pessoa.endereco, { nome, certificados: [certificado], declaracao: declararCaixa(kit.semente, 1) });
+  const porteiro = new PorteiroSimples();
+  porteiro.apresentar(certificado);
+  porteiro.definirPapel(pessoa.endereco, 'dono');
+  const coisas = new Map<string, string>();
+  const guardado: Guardado = { ler: (c) => coisas.get(c) ?? null, gravar: (c, v) => (v === null ? coisas.delete(c) : coisas.set(c, v)) };
+  return {
+    endereco: pessoa.endereco,
+    guardado: coisas,
+    ligar: () =>
+      MakerNoNucleo.ligar({
+        pessoa: pessoa.endereco,
+        publicas: publicasParaJson(pessoa.publicas),
+        identidade: ap,
+        certificado,
+        geracoes: () => geracoes,
+        armazem: new ArmazemMemoria(new Memoria()),
+        porteiro,
+        canal: null,
+        caminhos: () => [new LigacaoDaNuvem(nuvem)],
+        lider: () => null,
+        membros: ponte.para(pessoa.endereco),
+        guardado,
+        espera: 2000,
+        intervaloDaLista: 0,
+        vigiarLista: 40,
+      }),
+  };
+}
+
+const PINTAR = { type: 'edit.set', cell: { level: 9, q: 0, r: 0 }, prop: 'biome', value: 'forest' } as const;
+
+describe('X6b: compartilhar um mundo entre contas', () => {
+  it('o editor escreve, o leitor vê e não escreve, o convite vale uma vez, tirar abre a época nova', async () => {
+    const nuvem = new Nuvem();
+    const ponte = new PonteDeMembros();
+    const ana = conta('Ana', nuvem, ponte);
+    const bia = conta('Bia', nuvem, ponte);
+    const caio = conta('Caio', nuvem, ponte);
+    const ma = await ana.ligar();
+    const da = await ma.criarMundo();
+    const sa = DocStore.create(NOVO, { doc: da.y });
+    sa.apply({ type: 'meta.rename', name: 'Ilha de Todos' });
+    ma.tocar(da.id, 'Ilha de Todos');
+    await ma.descarregar();
+    expect(ma.membrosDoAberto()).toMatchObject({ souDono: true, compartilhado: false, papel: 'dono', membros: [{ endereco: ana.endereco, papel: 'dono' }] });
+
+    // o convite de editor: a primeira vez escreve a entrada `dono`
+    const paraBia = await ma.convidar('editor', 7);
+    expect(ma.membrosDoAberto()).toMatchObject({ compartilhado: true, convites: [{ papel: 'editor' }] });
+    expect(ponte.listas.get(ma.mundo(da.id)!.espaco.nome)!.length).toBe(2);
+    // o que vai no link não leva o nome do mundo em claro (só o espaço, o convite, o segredo, o id e as chaves)
+    expect(paraBia).not.toContain('Ilha');
+
+    const mb = await bia.ligar();
+    await expect(mb.aceitarConvite('#nada-disso')).rejects.toThrow('link');
+    const id = await mb.aceitarConvite(`#${paraBia}`);
+    expect(id).toBe(da.id);
+    expect(mb.mundos()).toMatchObject([{ id: da.id, dono: ana.endereco, donoNome: 'Ana' }]);
+    const db = await mb.abrirMundo(id);
+    const sb = DocStore.attach(db.y);
+    expect(sb.getMeta().name).toBe('Ilha de Todos');
+    expect(db.papel).toBe('editor');
+    expect(mb.membrosDoAberto()).toMatchObject({ souDono: false, papel: 'editor', membros: [{ nome: 'Ana', papel: 'dono' }, { nome: 'Bia', papel: 'editor' }] });
+
+    // o link vale uma vez: o Caio, com o mesmo link, não entra
+    const mc = await caio.ligar();
+    await expect(mc.aceitarConvite(paraBia)).rejects.toThrow('convite');
+
+    // a Bia escreve; a Ana vê (o porteiro dela lê a lista de novo ao ver o aparelho da Bia)
+    sb.apply(PINTAR);
+    await mb.descarregar();
+    await ate(() => sa.editCount() === 1, 5000);
+    // a Ana escreve; a Bia vê
+    sa.apply({ type: 'entity.add', id: 'vila', entity: { type: 'label', posKm: { x: 1, y: 2 }, components: { name: 'Vila' } } });
+    await ma.descarregar();
+    await ate(() => sb.getEntity('vila') !== undefined, 5000);
+
+    // o leitor: vê tudo e não escreve
+    const paraCaio = await ma.convidar('leitor', 1);
+    const dc = await mc.abrirMundo(await mc.aceitarConvite(paraCaio));
+    const sc = DocStore.attach(dc.y);
+    await ate(() => sc.getEntity('vila') !== undefined && sc.editCount() === 1, 5000);
+    expect(dc.papel).toBe('leitor');
+    expect(dc.podeEscrever).toBe(false);
+    expect(() => dc.mudar(() => undefined)).toThrow('sem-permissao');
+    let recusou = 0;
+    dc.aoRecusarLocal(() => recusou++);
+    sc.apply({ type: 'meta.rename', name: 'Do leitor' });
+    expect(recusou).toBeGreaterThan(0);
+    await mc.descarregar();
+    await dormir(150);
+    expect(sa.getMeta().name).toBe('Ilha de Todos');
+    expect(ma.membrosDoAberto()!.membros.map((x) => x.papel)).toEqual(['dono', 'editor', 'leitor']);
+
+    // mudar o papel: a Bia passa a leitora (a lista que ela lê de novo diz)
+    await ma.mudarPapel(bia.endereco, 'leitor');
+    await ate(() => db.podeEscrever === false, 3000);
+    await ma.mudarPapel(bia.endereco, 'editor');
+    await ate(() => db.podeEscrever === true, 3000);
+
+    // tirar a Bia: a época nova vai só ao Caio; o que a Ana escreve depois a Bia não lê
+    await ma.tirar(bia.endereco);
+    expect(ma.membrosDoAberto()!.membros.map((x) => x.endereco)).toEqual([ana.endereco, caio.endereco]);
+    sa.apply({ type: 'entity.add', id: 'depois', entity: { type: 'label', posKm: { x: 3, y: 4 }, components: { name: 'Depois' } } });
+    await ma.descarregar();
+    await ate(() => sc.getEntity('depois') !== undefined, 5000);
+    await ate(() => mb.membrosDoAberto()?.fora === true, 3000);
+    await dormir(200);
+    expect(sb.getEntity('depois')).toBeUndefined();
+    // o que a Bia já viu fica com ela
+    expect(sb.getEntity('vila')).toBeDefined();
+    // (um envelope novo dela numa época antiga quem recusa é a ponte, que sabe que ela saiu: protocolo dos membros §6 e
+    // o bloco "X6b" do `tests/ponte.test.ts`; no app, quem está `fora` fica em só leitura)
+
+    // apagar o mundo dos outros só o tira da lista da Bia (o da Ana continua)
+    await mb.apagarMundo(id);
+    expect(mb.mundos()).toEqual([]);
+    expect(nuvem.espacos.has(ma.mundo(da.id)!.espaco.nome)).toBe(true);
+    await Promise.all([ma.fechar(), mb.fechar(), mc.fechar()]);
+  }, 30_000);
+
+  it('o dono completa a chave de quem entrou por um link de antes da época nova; o convite cancelado não vale', async () => {
+    const nuvem = new Nuvem();
+    const ponte = new PonteDeMembros();
+    const ana = conta('Ana', nuvem, ponte);
+    const bia = conta('Bia', nuvem, ponte);
+    const caio = conta('Caio', nuvem, ponte);
+    const ma = await ana.ligar();
+    const da = await ma.criarMundo();
+    const sa = DocStore.create(NOVO, { doc: da.y });
+    await ma.descarregar();
+    const mb = await bia.ligar();
+    await mb.aceitarConvite(await ma.convidar('editor', 7));
+    // o link do Caio sai antes da época nova (só com a época 0)
+    const paraCaio = await ma.convidar('editor', 7);
+    const cancelado = await ma.convidar('leitor', 1);
+    await ma.cancelarConvite(ma.membrosDoAberto()!.convites.at(-1)!.n);
+    expect(ma.membrosDoAberto()!.convites).toHaveLength(1);
+    await ma.tirar(bia.endereco);
+    sa.apply({ type: 'entity.add', id: 'nova', entity: { type: 'label', posKm: { x: 5, y: 5 }, components: { name: 'Na época nova' } } });
+    await ma.descarregar();
+
+    const mc = await caio.ligar();
+    await expect(mc.aceitarConvite(cancelado)).rejects.toThrow('convite');
+    const dc = await mc.abrirMundo(await mc.aceitarConvite(paraCaio));
+    const sc = DocStore.attach(dc.y);
+    // o Caio só tinha a época 0; a Ana vê o aparelho dele, lê a lista e manda a entrega da época de agora (`papel`)
+    await ate(() => sc.getEntity('nova') !== undefined, 6000);
+    const s = ponte.estado(ma.mundo(da.id)!.espaco.nome)!;
+    expect(s.entregas.some((e) => e.para === caio.endereco && e.epoca === s.atual)).toBe(true);
+    await Promise.all([ma.fechar(), mb.fechar(), mc.fechar()]);
+  }, 30_000);
 });

@@ -1,0 +1,97 @@
+[
+{
+"label": "A2-6b: a porta do castelo aberta (o viajante no meio da escadaria) e os níveis de zoom; de dia",
+"js": "(()=>{localStorage.setItem('ekfrase.jogo.zoom','0');const g=window.jogo;g.zoom(1);g.posicionar({x:32,y:18},3);return 'escala '+g.escala})()"
+},
+{
+"wait": 900
+},
+{
+"label": "a porta",
+"js": "(()=>{const g=window.jogo;return g.cena.id+' ('+g.pos.x+','+g.pos.y+') porta '+g.abertura.toFixed(2)})()"
+},
+{
+"shot": "porta-aberta-dia.png"
+},
+{
+"label": "afastar um nível (no adro)",
+"js": "(()=>{const g=window.jogo;g.posicionar({x:32,y:22},0);const m=g.zoom(-1);return (m?'afastou':'não mudou')+' '+JSON.stringify(g.podeZoom())})()"
+},
+{
+"wait": 400
+},
+{
+"label": "o nível",
+"js": "'escala '+window.jogo.escala"
+},
+{
+"shot": "zoom-1-dia.png"
+},
+{
+"label": "afastar até caber a cena inteira",
+"js": "(()=>{const g=window.jogo;let n=0;while(g.zoom(-1))n++;return n+' a mais; '+JSON.stringify(g.podeZoom())+' gravado '+localStorage.getItem('ekfrase.jogo.zoom')})()"
+},
+{
+"wait": 400
+},
+{
+"label": "o nível",
+"js": "'escala '+window.jogo.escala"
+},
+{
+"shot": "zoom-cena-inteira-dia.png"
+},
+{
+"label": "tocar num lugar com a cena inteira na tela: vai até lá (o toque certo em qualquer zoom)",
+"js": "(()=>{const g=window.jogo;const T=16;const tela=document.querySelector('canvas');const r=tela.getBoundingClientRect();const cam=g.camera();const dpr=devicePixelRatio||1;const tx=33,ty=45;const x=r.left+((tx+0.5-cam.x)*T*g.escala)/dpr;const y=r.top+((ty+0.5-cam.y)*T*g.escala)/dpr;tela.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:x,clientY:y,isPrimary:true}));return 'tocou em 33,45'})()"
+},
+{
+"wait": 6000
+},
+{
+"label": "onde chegou",
+"js": "(()=>{const g=window.jogo;return '('+g.pos.x+','+g.pos.y+')'+(g.pos.x===33&&g.pos.y===45?' certo':' ERRADO')})()"
+},
+{
+"label": "as teclas: - afasta (já no fim: não muda), + aproxima",
+"js": "(()=>{const g=window.jogo;const a=g.escala;dispatchEvent(new KeyboardEvent('keydown',{key:'+'}));dispatchEvent(new KeyboardEvent('keyup',{key:'+'}));return 'escala '+a+' → com + gravado '+localStorage.getItem('ekfrase.jogo.zoom')})()"
+},
+{
+"wait": 300
+},
+{
+"label": "depois do +",
+"js": "'escala '+window.jogo.escala"
+},
+{
+"label": "à noite (o nível de zoom fica gravado)",
+"js": "(()=>{localStorage.setItem('ekfrase.tema','escuro');location.reload();return 'recarregando'})()"
+},
+{
+"wait": 3500
+},
+{
+"label": "a porta à noite",
+"js": "(()=>{const g=window.jogo;const n=g.escala;while(g.zoom(1));g.posicionar({x:32,y:18},3);return 'escala ao recarregar '+n+'; agora '+g.escala})()"
+},
+{
+"wait": 900
+},
+{
+"shot": "porta-aberta-noite.png"
+},
+{
+"label": "a cena inteira à noite",
+"js": "(()=>{const g=window.jogo;g.posicionar({x:32,y:22},0);while(g.zoom(-1));return 'escala '+g.escala})()"
+},
+{
+"wait": 500
+},
+{
+"shot": "zoom-cena-inteira-noite.png"
+},
+{
+"label": "de volta ao de sempre e ao dia",
+"js": "(()=>{const g=window.jogo;while(g.zoom(1));localStorage.setItem('ekfrase.tema','claro');return 'escala '+g.escala})()"
+}
+]

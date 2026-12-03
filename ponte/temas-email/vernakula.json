@@ -1,0 +1,27 @@
+{
+  "nome": "Ekfrase Vernákula",
+  "nome_curto": "Vernákula",
+  "endereco": "/vernakula/",
+  "logo": "img/logo-vernakula.png",
+  "cores": {
+    "fundo": "#f6e8c8",
+    "papel": "#fbf4e4",
+    "tinta": "#12333d",
+    "tinta_suave": "#3f6068",
+    "borda": "#12333d",
+    "topo": "#12333d",
+    "topo_texto": "#f6ead0",
+    "filete": "#d9a441",
+    "destaque": "#1f4b57",
+    "destaque_texto": "#fbf4e4"
+  },
+  "cores_escuras": {
+    "fundo": "#061419",
+    "papel": "#18353f",
+    "tinta": "#f6ead0",
+    "tinta_suave": "#cdbb92",
+    "borda": "#04131a",
+    "destaque": "#d9a441",
+    "destaque_texto": "#0b1f26"
+  }
+}

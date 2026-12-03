@@ -34,7 +34,9 @@
   color: var(--topo-texto);
   border-bottom: var(--px) solid var(--topo-filete);
   box-shadow: 0 var(--px) 0 0 var(--borda);
-  position: relative;
+  /* sempre à vista ao rolar (pedido do Alcy, 02/12); nos modos de tela cheia o app não mostra o topo */
+  position: sticky;
+  top: 0;
   z-index: 20;
 }
 

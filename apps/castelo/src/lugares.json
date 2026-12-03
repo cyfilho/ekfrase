@@ -1,0 +1,32 @@
+{
+  "comentario": "Os lugares do castelo. estado: 'aberta' (leva ao endereço) ou 'obras' (mostra a placa). x, y: canto de cima à esquerda da torre, em ladrilhos (a torre ocupa 3 x 3; a porta fica embaixo, no meio). forma: 'redonda' ou 'quadrada' (o desenho da torre); telhado: 'cone', 'piramide' ou 'cupula'. Opcionais: inicio (a página do modo normal, com todas as formas de usar), computador e pendrive (páginas de baixar; sem elas o balcão diz Em breve). Liberar uma torre = trocar 'obras' por 'aberta' e pôr o endereço. Os nomes e textos ficam em locales/<idioma>/castelo.json (lugar.<id>.nome e lugar.<id>.texto).",
+  "torres": [
+    { "id": "vernakula", "estado": "aberta", "endereco": "/vernakula/", "inicio": "/vernakula/?inicio", "x": 11, "y": 10, "forma": "quadrada", "cobertura": "piramide", "telhado": "#2a6b78", "bandeira": "#d9a441" },
+    { "id": "maker", "estado": "aberta", "endereco": "/maker/", "inicio": "/maker/?inicio", "x": 17, "y": 10, "forma": "redonda", "cobertura": "cone", "telhado": "#9a4430", "bandeira": "#e9c46a" },
+    { "id": "aldeia", "estado": "obras", "endereco": "", "x": 23, "y": 10, "forma": "quadrada", "cobertura": "piramide", "telhado": "#5d6b2f", "bandeira": "#d6e09a" },
+    { "id": "persis", "estado": "obras", "endereco": "", "x": 29, "y": 10, "forma": "redonda", "cobertura": "cone", "telhado": "#4a3f73", "bandeira": "#c9b8f0" },
+    { "id": "aqy", "estado": "obras", "endereco": "", "x": 35, "y": 10, "forma": "redonda", "cobertura": "cupula", "telhado": "#2f6f8f", "bandeira": "#8fd3e8" },
+    { "id": "biblioteca", "estado": "aberta", "endereco": "/biblioteca/", "inicio": "/biblioteca/?inicio", "x": 16, "y": 21, "forma": "quadrada", "cobertura": "cupula", "telhado": "#3d6b5c", "bandeira": "#a8433a" },
+    { "id": "tutti", "estado": "obras", "endereco": "", "x": 11, "y": 21, "forma": "redonda", "cobertura": "cone", "telhado": "#8f3a52", "bandeira": "#f2b5c4" },
+    { "id": "writer", "estado": "aberta", "endereco": "/writer/", "inicio": "/writer/", "computador": "/writer/computador", "pendrive": "/writer/os", "x": 35, "y": 21, "forma": "quadrada", "cobertura": "cupula", "telhado": "#27305a", "bandeira": "#c08a4a" }
+  ],
+  "castelo": {
+    "comentario": "O castelo central (DEC-P073, docs/castelo/CASTELO-CENTRAL.md): todos os apps moram DENTRO dele, em áreas. onde: 'oeste' e 'leste' (as portas dos lados do Grande Hall), 'escada' (a escadaria do fundo) ou 'fundo' (a porta do fundo, à direita). Cada área é um corredor (castelo-<id>) com uma porta por app, na ordem de apps, e uma porta a mais em obras (o corredor cresce). estado 'obras' = a passagem fechada. Os apps (estado, endereço, cores) vêm de torres. Os nomes entram na A2, em locales/<idioma>/castelo.json (area.<id>.nome).",
+    "areas": [
+      { "id": "letras", "onde": "oeste", "estandarte": "#3d6b5c", "chao": "t", "apps": ["biblioteca", "writer", "vernakula"] },
+      { "id": "mundos", "onde": "leste", "estandarte": "#9a4430", "chao": "q", "apps": ["maker"] },
+      { "id": "vida", "onde": "escada", "estandarte": "#4a3f73", "chao": "t", "apps": ["persis"] },
+      { "id": "novas", "onde": "fundo", "estandarte": "#6a645b", "chao": "q", "estado": "obras", "apps": [] }
+    ]
+  },
+  "terrenos": {
+    "comentario": "As construções fora do castelo, nos terrenos: a estufa dos simuladores de vida, o anfiteatro do Tutti e a Aldeia (além da ponte quebrada). O estado de cada uma é o do primeiro app dela (em torres).",
+    "construcoes": [
+      { "id": "estufa", "apps": ["aqy"] },
+      { "id": "anfiteatro", "apps": ["tutti"] },
+      { "id": "aldeia", "apps": ["aldeia"] }
+    ]
+  },
+  "guia": { "x": 21, "y": 31 },
+  "inicio": { "x": 24, "y": 35 }
+}

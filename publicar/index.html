@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!--
+  Página PROVISÓRIA de ekfrase.com, até o portal (o castelo) existir.
+  É a única tela com texto fora dos arquivos de idioma: some quando o portal entrar.
+-->
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ekfrase</title>
+    <meta name="description" content="Ekfrase: um castelo de aplicativos livres para ensinar, aprender, criar e organizar a vida." />
+    <link rel="icon" href="/img/ekfrase-icone.png" type="image/png" />
+    <style>
+      :root { color-scheme: light dark; --papel: #fbf3e2; --tinta: #3b2416; --ceu: #e8cf9e; }
+      @media (prefers-color-scheme: dark) { :root { --papel: #26222e; --tinta: #efe3c8; --ceu: #1f2433; } }
+      body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: linear-gradient(var(--papel), var(--ceu)); color: var(--tinta); font: 1.1rem/1.6 Georgia, serif; text-align: center; padding: 1rem; }
+      img { image-rendering: pixelated; width: 192px; height: 144px; }
+      h1 { font-size: 2.4rem; letter-spacing: 0.08em; margin: 0.5rem 0; }
+      a { color: inherit; font-weight: bold; }
+      p { max-width: 32rem; margin: 0.6rem auto; }
+      .apps { display: grid; gap: 0.8rem; max-width: 22rem; margin: 1.4rem auto 0; padding: 0; list-style: none; }
+      .apps a { display: block; padding: 0.8rem 1rem; border: 2px solid var(--tinta); background: var(--papel); text-decoration: none; box-shadow: 4px 4px 0 var(--tinta); }
+      .apps small { display: block; font-weight: normal; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/img/ekfrase-logo.png" alt="" />
+      <h1>EKFRASE</h1>
+      <p>O castelo está sendo construído. Aplicativos livres e gratuitos para ensinar, aprender, criar e organizar a vida.</p>
+      <p lang="en">The castle is being built. Free and open apps to teach, learn, create and organize your life.</p>
+      <ul class="apps">
+        <li><a href="/vernakula/">Ekfrase Vernákula<small>a sala de aula · the classroom</small></a></li>
+        <li><a href="/maker/">Ekfrase Maker<small>mapas e mundos · maps and worlds</small></a></li>
+      </ul>
+    </main>
+  </body>
+</html>

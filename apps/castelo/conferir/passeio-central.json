@@ -1,0 +1,150 @@
+[
+{
+"label": "ajudantes",
+"js": "(async()=>{const m=await import('/src/mundo.ts');window.__m=m;const T=16;const j=()=>window.jogo;window.__esperar=(f,ms=12000)=>new Promise((ok)=>{const t0=performance.now();const v=()=>{const r=f();if(r||performance.now()-t0>ms)ok(r);else setTimeout(v,100)};v()});window.__toque=(tx,ty)=>{const g=j();const tela=document.querySelector('canvas');const r=tela.getBoundingClientRect();const cam=g.camera();const dpr=devicePixelRatio||1;const x=r.left+((tx+0.5-cam.x)*T*g.escala)/dpr;const y=r.top+((ty+0.5-cam.y)*T*g.escala)/dpr;tela.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:x,clientY:y}));return x.toFixed(0)+','+y.toFixed(0)};window.__ir=(id)=>{const g=j();const o=g.cena.objetos.find((x)=>x.id===id);if(!o)return 'sem '+id;g.irPara(o.acesso,{tipo:'objeto',objeto:o});return 'indo a '+id};window.__entrar=async()=>{const d=await window.__esperar(()=>document.querySelector('.dialogo'));if(!d)return 'sem conversa';const t=d.querySelector('h2')?.textContent;const b=d.querySelector('.principal');b?.click();return t+' → '+(b?.textContent??'sem botão')};window.__onde=()=>{const g=j();return location.hash+' '+g.cena.id+' ('+g.pos.x+','+g.pos.y+')'};return 'ok'})()"
+},
+{
+"label": "no pátio novo",
+"js": "window.__onde()"
+},
+{
+"shot": "1-patio.png"
+},
+{
+"label": "chegar perto (o castelo à vista) e tocar na torre do meio, acima do pé",
+"js": "(()=>{const g=window.jogo;const m=window.__m;let p=null;for(let y=8;y<=12&&!p;y++)for(const x of [19,18,17,45,46])if(!p&&m.livre(g.cena,x,y))p={x,y};g.posicionar(p,3);return 'em '+JSON.stringify(p)})()"
+},
+{
+"wait": 300
+},
+{
+"shot": "1b-castelo-a-vista.png"
+},
+{
+"label": "o toque",
+"js": "window.__toque(32,2)"
+},
+{
+"label": "sobe a escadaria: a porta abrindo (no meio do caminho)",
+"js": "window.__esperar(()=>{const g=window.jogo;return g.cena.id==='patio'&&g.pos.y<=18&&g.abertura>0.2&&g.abertura<1}).then((r)=>window.__onde()+' porta '+(window.jogo.abertura??0).toFixed(2)+(r?'':' (não viu abrindo)'))"
+},
+{
+"shot": "2-porta-abrindo.png"
+},
+{
+"label": "chegou à soleira: entra sozinho no Grande Hall (sem conversa)",
+"js": "window.__esperar(()=>location.hash.startsWith('#/castelo')).then(()=>window.__onde()+(document.querySelector('.dialogo')?' COM CONVERSA':' sem conversa'))"
+},
+{
+"wait": 600
+},
+{
+"label": "no Grande Hall",
+"js": "window.__onde()"
+},
+{
+"shot": "3-grande-hall.png"
+},
+{
+"label": "falar com o zelador",
+"js": "(()=>{const g=window.jogo;const z=g.cena.guia;const p=window.__m.maisPerto(g.cena,z,g.pos);g.irPara(p,{tipo:'guia'});return JSON.stringify(z)})()"
+},
+{
+"label": "a conversa do zelador",
+"js": "window.__esperar(()=>document.querySelector('.dialogo')).then((d)=>d?.querySelector('h2')?.textContent+': '+d?.querySelector('p')?.textContent)"
+},
+{
+"shot": "4-zelador.png"
+},
+{
+"label": "até a última fala: o botão do mapa",
+"js": "(async()=>{for(let i=0;i<2;i++){document.querySelector('.dialogo .principal')?.click();await new Promise((r)=>setTimeout(r,150))}return document.querySelector('.dialogo .principal')?.textContent})()"
+},
+{
+"label": "abrir o mapa",
+"js": "(document.querySelector('.dialogo .principal')?.click(),window.__esperar(()=>document.querySelector('.mapa-castelo, [class*=mapa]')).then((e)=>e?e.className:'sem mapa'))"
+},
+{
+"wait": 300
+},
+{
+"shot": "5-mapa.png"
+},
+{
+"label": "fechar o mapa",
+"js": "(()=>{const b=document.querySelector('.mapa-pergaminho > .botao');b?.click();return new Promise((r)=>setTimeout(()=>r(document.querySelector('.mapa-pergaminho')?'ainda aberto':'fechado'),200))})()"
+},
+{
+"wait": 300
+},
+{
+"label": "subir a escadaria até o patamar (o mapa)",
+"js": "window.__ir('mapa')"
+},
+{
+"label": "no patamar: a conversa do mapa",
+"js": "window.__esperar(()=>document.querySelector('.dialogo')).then(()=>window.__onde()+' / '+document.querySelector('.dialogo h2')?.textContent)"
+},
+{
+"shot": "5b-patamar-mapa.png"
+},
+{
+"label": "o braço direito da escada (a Ala da Vida)",
+"js": "(window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})),window.__ir('area-vida-2'))"
+},
+{
+"label": "a conversa do braço",
+"js": "window.__esperar(()=>document.querySelector('.dialogo')).then(()=>window.__onde()+' / '+document.querySelector('.dialogo h2')?.textContent)"
+},
+{
+"label": "fechar a conversa",
+"js": "(window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})),new Promise((r)=>setTimeout(()=>r(!document.querySelector('.dialogo')),200)))"
+},
+{
+"label": "à passagem da Ala das Letras",
+"js": "window.__ir('area-letras')"
+},
+{
+"label": "a conversa da passagem",
+"js": "window.__entrar()"
+},
+{
+"wait": 600
+},
+{
+"label": "no corredor das Letras",
+"js": "window.__onde()"
+},
+{
+"shot": "6-ala-das-letras.png"
+},
+{
+"label": "à porta do Writer",
+"js": "window.__ir('porta-writer')"
+},
+{
+"label": "entrar no hall do Writer",
+"js": "window.__entrar()"
+},
+{
+"wait": 600
+},
+{
+"label": "no hall do Writer",
+"js": "window.__onde()"
+},
+{
+"shot": "7-hall-writer.png"
+},
+{
+"label": "voltar pela saída",
+"js": "(()=>{const g=window.jogo;const c=g.cena;for(let y=0;y<c.planta.length;y++){const x=c.planta[y].indexOf('e');if(x>=0){g.irPara({x,y},null);return 'saída em '+x+','+y}}return 'sem saída'})()"
+},
+{
+"label": "de volta à porta do Writer no corredor",
+"js": "window.__esperar(()=>location.hash.includes('castelo/letras')).then(()=>new Promise((r)=>setTimeout(r,400))).then(()=>window.__onde())"
+},
+{
+"shot": "8-volta-ao-corredor.png"
+}
+]

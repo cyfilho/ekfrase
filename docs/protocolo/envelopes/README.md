@@ -76,7 +76,8 @@ Na ordem; a primeira que falha dá o motivo.
 2. O aparelho tem que estar apresentado por uma pessoa e **não revogado** por ela (identidade §4); senão recusa
    (`desconhecido`, `revogado`). O revogado também perde a cobertura das bases dele (regra 8).
 3. A assinatura (§1); senão `assinatura`.
-4. O papel da pessoa no documento: a atualização só de quem escreve (dono, escritor, editor; o comentador ainda não);
+4. O papel da pessoa no documento **na época do envelope** (quem saiu de um espaço vale no que escreveu antes de sair;
+   `../membros/README.md` §4): a atualização só de quem escreve (dono, escritor, editor; o comentador ainda não);
    **a base só do dono e do editor** (o escritor escreve, mas não diz "este é o documento inteiro"); a presença de
    qualquer membro. Senão `sem-permissao`.
 5. A chave da época; sem ela, `sem-chave` (o envelope pode voltar depois que a chave chegar). Não abre: `decifrar`.

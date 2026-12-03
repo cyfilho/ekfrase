@@ -52,6 +52,10 @@ export interface Theme {
   /** Cor de cada bioma em SHADES tons (do mais baixo/raso ao mais alto/fundo). */
   readonly biomes: Readonly<Record<BiomeId, readonly string[]>>;
   readonly coast: string;
+  /** X6b: as cores dos cursores dos outros (a de quem não mandou cor é a primeira) e a da letra em cima delas. */
+  readonly cursors: readonly string[];
+  readonly cursorInk: string;
+  readonly fontUi: string;
 }
 
 function biomeShades(v: (name: string) => string): Record<BiomeId, string[]> {
@@ -87,6 +91,9 @@ export function readTheme(el: Element): Theme {
     kids: [0, 1, 2, 3, 4, 5, 6].map((d) => v(`--kid-${d}`)),
     biomes: biomeShades(v),
     coast: v('--coast'),
+    cursors: [0, 1, 2, 3, 4, 5].map((i) => v(`--cursor-${i}`)),
+    cursorInk: v('--cursor-ink'),
+    fontUi: v('--font-ui'),
   };
 }
 
@@ -120,6 +127,16 @@ export interface Scene {
   /** Nomes de lugares (entidades "label") e o selecionado. */
   readonly labels: readonly PlaceLabel[];
   readonly selectedLabel: string | null;
+  /** X6b: onde está o mouse de cada pessoa que está no mundo agora (no espaço do mundo). */
+  readonly cursors: readonly OtherCursor[];
+}
+
+/** O cursor de outra pessoa: o ponto no mundo, o nome e a cor (já pela regra `paraATela`; `null` = a cor padrão). */
+export interface OtherCursor {
+  readonly x: number;
+  readonly y: number;
+  readonly nome: string;
+  readonly cor: string | null;
 }
 
 export interface DrawStats {
@@ -283,7 +300,45 @@ export class Renderer {
     }
     this.drawVignette(scene, theme);
     const labelBoxes = this.drawLabels(scene, theme);
+    this.drawCursors(scene, theme);
     return { visibleCells: cells.length, labelBoxes };
+  }
+
+  /** Os cursores dos outros (X6b): uma seta da cor da pessoa e o nome numa etiqueta. */
+  private drawCursors(scene: Scene, theme: Theme): void {
+    if (scene.cursors.length === 0) return;
+    const { ctx } = this;
+    ctx.save();
+    ctx.font = `600 12px ${theme.fontUi}`;
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    for (const c of scene.cursors) {
+      const p = this.toScreen({ x: c.x, y: c.y });
+      if (p.x < -20 || p.y < -20 || p.x > scene.width + 20 || p.y > scene.height + 20) continue;
+      const cor = c.cor ?? theme.cursors[0] ?? theme.accent;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x, p.y + 17);
+      ctx.lineTo(p.x + 4.5, p.y + 12.5);
+      ctx.lineTo(p.x + 11.5, p.y + 12);
+      ctx.closePath();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = theme.cursorInk;
+      ctx.stroke();
+      ctx.fillStyle = cor;
+      ctx.fill();
+      if (!c.nome) continue;
+      const w = ctx.measureText(c.nome).width + 10;
+      const x = p.x + 10;
+      const y = p.y + 16;
+      ctx.fillStyle = cor;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, 18, 4);
+      ctx.fill();
+      ctx.fillStyle = theme.cursorInk;
+      ctx.fillText(c.nome, x + 5, y + 9.5);
+    }
+    ctx.restore();
   }
 
   /**

@@ -6,6 +6,7 @@
  */
 export * from './ajuste.ts';
 export * from './aplicar.ts';
+export * from './assinar.ts';
 export * from './atualizador.ts';
 export * from './baixar.ts';
 export * from './baixar-processo.ts';
