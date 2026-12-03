@@ -159,7 +159,7 @@ export async function ligarNoNavegador(): Promise<NucleoNoNavegador | null> {
         }),
       ],
       lider: (nome) => new Lider(nome),
-      apagarEspaco: async (espaco) => (await ponte.pedir('POST', 'docs/apagar', { espaco })).ok,
+      apagarEspaco: ponte.apagarEspacoDoNucleo,
       conflitos: () => simples.conflitos(),
       membros,
       guardado,

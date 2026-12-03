@@ -226,6 +226,18 @@ export async function abrirDocumento(id: number): Promise<Uint8Array | null> {
 
 export const apagarDocumento = (id: number) => pedir('POST', `documentos/${id}/apagar`, {});
 
+// ---------- os documentos do núcleo na nuvem (docs/*; docs/protocolo/transporte/ §5.2.1) ----------
+
+/** Apaga um espaço inteiro do núcleo na nuvem (só a conta dona; X6: o mundo do Maker). `true` = apagou. */
+export const apagarEspacoDoNucleo = async (espaco: string): Promise<boolean> => (await pedir('POST', 'docs/apagar', { espaco })).ok;
+
+/**
+ * Apaga UM documento de um espaço do núcleo na nuvem (só a conta dona; X7-1b, ponte 0.18.0: a nota que saiu de vez, a
+ * nota de antes de trancar). Depois disso a nuvem recusa esse documento (`apagado`). `true` = apagou.
+ */
+export const apagarDocDoNucleo = async (espaco: string, doc: string): Promise<boolean> =>
+  (await pedir('POST', 'docs/apagar', { espaco, doc })).ok;
+
 // ---------- perfil: o personagem do modo jogo e a foto (DEC-P050) ----------
 
 /** As escolhas do personagem (a ponte aceita só estes campos). Sem campo = o padrão. */

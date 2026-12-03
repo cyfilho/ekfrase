@@ -134,6 +134,8 @@ final class Docs
     public const DOCS_POR_ESPACO = 5000;
     public const PRESENCA_DOCS = 10;
     public const PRESENCA_LISTA = 500;
+    /** As marcas de documentos apagados que o servidor nunca guardou, por espaço (X7-1b; as dos que ele guardava ficam sempre). */
+    public const APAGADOS_POR_ESPACO = 100000;
     /**
      * A base que vale: a de agora (`atual = 1`) de um aparelho que ainda é de uma conta membro, sem revogação nem
      * "tirar" (R2e A2 e B1). A tabela tem de se chamar `b`.
@@ -414,6 +416,9 @@ final class Docs
         if (!in_array($e['tipo'], $tipos, true)) {
             return 'tipo';
         }
+        if (self::apagado($espaco, $e['doc'])) {
+            return 'apagado';
+        }
         $a = self::aparelhoNoEspaco($espaco, $e['aparelho']);
         if (isset($a['erro'])) {
             return $a['erro'];
@@ -513,18 +518,57 @@ final class Docs
     /**
      * POST docs/apagar {espaco} (X6): a dona apaga um espaço inteiro (os envelopes, as bases, a presença e os membros
      * vão junto; a cota volta). Só a conta dona: quem é só membro recebe `dono` 403; quem não é membro, `espaco` 404.
+     *
+     * POST docs/apagar {espaco, doc} (X7-1b, ponte 0.18.0): a dona apaga UM documento (os envelopes, as bases e os
+     * pedaços delas, a presença; a cota volta) e fica a marca em `doc_apagados`: daí em diante `docs/enviar`,
+     * `docs/base` e `docs/presenca` recusam esse documento (`apagado`), para um aparelho atrasado não o mandar de volta.
+     * Apagar de novo, ou um documento que o servidor nunca viu, também responde `{ok: true}`.
      */
     public static function apagar(): void
     {
         Sessao::exigirCsrf();
         $conta = self::conta();
         self::travarConta($conta);
-        $e = self::espaco(Entrada::json()['espaco'] ?? null, $conta);
+        $j = Entrada::json();
+        $e = self::espaco($j['espaco'] ?? null, $conta);
         if ($e['dono'] !== $conta) {
             Resposta::erro('dono', 403);
         }
-        Banco::executar('DELETE FROM doc_espacos WHERE id = :e AND dono_conta = :c', ['e' => $e['id'], 'c' => $conta]);
+        if (!array_key_exists('doc', $j)) {
+            Banco::executar('DELETE FROM doc_espacos WHERE id = :e AND dono_conta = :c', ['e' => $e['id'], 'c' => $conta]);
+            Resposta::ok();
+        }
+        $doc = $j['doc'];
+        if (!self::docValido($doc)) {
+            Resposta::erro('dados');
+        }
+        self::travado($e['id'], static function (int $seq, int $bytes) use ($e, $doc): bool {
+            $p = ['e' => $e['id'], 'd' => $doc];
+            $sai = (int) Banco::valor('SELECT COALESCE(SUM(tamanho), 0) FROM doc_envelopes WHERE espaco_id = :e AND doc = :d', $p)
+                + (int) Banco::valor('SELECT COALESCE(SUM(tamanho), 0) FROM doc_bases WHERE espaco_id = :e AND doc = :d AND atual = 1', $p);
+            $tinha = $sai > 0 || Banco::valor('SELECT 1 FROM doc_bases WHERE espaco_id = :e AND doc = :d LIMIT 1', $p) !== null;
+            Banco::executar(
+                'DELETE p FROM doc_base_pedacos p JOIN doc_bases b ON b.espaco_id = p.espaco_id AND b.id = p.id WHERE b.espaco_id = :e AND b.doc = :d',
+                $p
+            );
+            Banco::executar('DELETE FROM doc_bases WHERE espaco_id = :e AND doc = :d', $p);
+            Banco::executar('DELETE FROM doc_envelopes WHERE espaco_id = :e AND doc = :d', $p);
+            Banco::executar('DELETE FROM doc_presenca WHERE espaco_id = :e AND doc = :d', $p);
+            // a marca de um documento que o servidor guardava fica sempre; a de um que ele nunca viu, só até o teto
+            // (senão a dona encheria a tabela de nomes inventados)
+            if ($tinha || (int) Banco::valor('SELECT COUNT(*) FROM doc_apagados WHERE espaco_id = :e', ['e' => $e['id']]) < self::APAGADOS_POR_ESPACO) {
+                Banco::executar('INSERT IGNORE INTO doc_apagados (espaco_id, doc) VALUES (:e, :d)', $p);
+            }
+            Banco::executar('UPDATE doc_espacos SET bytes = :b WHERE id = :e', ['b' => max(0, $bytes - $sai), 'e' => $e['id']]);
+            return true;
+        });
         Resposta::ok();
+    }
+
+    /** O documento que a dona apagou daquele espaço (X7-1b): nada dele entra mais. */
+    private static function apagado(int $espaco, string $doc): bool
+    {
+        return Banco::valor('SELECT 1 FROM doc_apagados WHERE espaco_id = :e AND doc = :d', ['e' => $espaco, 'd' => $doc]) !== null;
     }
 
     /**
@@ -584,6 +628,10 @@ final class Docs
                 continue;
             }
             $resultados[] = self::travado($esp['id'], static function (int $seq, int $bytes) use ($esp, $e, $i, $conta, $cota): array {
+                // de novo com o espaço travado: a dona pode ter apagado o documento no meio
+                if (self::apagado($esp['id'], $e['doc'])) {
+                    return ['r' => 'recusado', 'motivo' => 'apagado'];
+                }
                 $c = self::cadeia($esp['id'], $e);
                 if ($c === 'bifurcacao') {
                     return ['r' => 'recusado', 'motivo' => 'bifurcacao'];
@@ -842,6 +890,9 @@ final class Docs
             Resposta::ok(['completa' => true, 'r' => 'recusado', 'motivo' => $recusa]);
         }
         $r = self::travado($esp['id'], static function (int $seq, int $bytesDoEspaco) use ($esp, $e, $partes, $cota): array {
+            if (self::apagado($esp['id'], $e['doc'])) {
+                return ['r' => 'recusado', 'motivo' => 'apagado'];
+            }
             $c = self::cadeia($esp['id'], $e);
             if ($c !== null) {
                 return $c === 'repetido' ? ['r' => 'repetido', 'id' => $e['id']] : ['r' => 'recusado', 'motivo' => $c];
@@ -917,7 +968,11 @@ final class Docs
         $e = EnvelopeDoc::ler($bytes);
         $recusa = self::recusa($esp['id'], $e, ['presenca']);
         if ($recusa !== null) {
-            Resposta::erro($recusa, $recusa === 'formato' || $recusa === 'tipo' ? 400 : 403);
+            Resposta::erro($recusa, match ($recusa) {
+                'formato', 'tipo' => 400,
+                'apagado' => 410,
+                default => 403,
+            });
         }
         Banco::executar('DELETE FROM doc_presenca WHERE espaco_id = :e AND expira_em < NOW()', ['e' => $esp['id']]);
         // no máximo 10 documentos abertos por aparelho (R2e B3): o 11º espera um dos outros vencer
