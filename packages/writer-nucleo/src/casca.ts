@@ -83,6 +83,20 @@ export interface PonteCasca {
     fechar(alca: string): void;
   };
 
+  /**
+   * Os documentos do núcleo (X7-3: as notas do Notas) no SQLite cifrado da pasta, um arquivo por pessoa: o `ArmazemSQL`
+   * do `@ekfrase/sincronia` no processo principal, e na página o `ArmazemPelaPonte` (os métodos são os `METODOS_DOCS`, e a
+   * resposta é a `RespostaDocs` de lá). Opcional: a casca de antes da 0.2.11 não tem.
+   */
+  docs?: {
+    /** Abre o armazém de uma pessoa (o endereço dela); devolve a alça. */
+    abrir(pessoa: string): Promise<string>;
+    chamar(alca: string, metodo: string, args: unknown[]): Promise<unknown>;
+    /** Apaga o armazém de uma pessoa (as notas sem conta, depois de levadas à conta). */
+    apagar(pessoa: string): Promise<void>;
+    fechar(alca: string): void;
+  };
+
   /** O rascunho de emergência (`apps/writer/src/rascunho.ts`), SÍNCRONO, no banco cifrado. */
   rascunhos: {
     por(chave: string, valor: string): boolean;

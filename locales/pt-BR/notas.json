@@ -131,5 +131,9 @@
   "tranca.erro.vazia": "Digite a senha.",
   "tranca.erro.diferentes": "As duas senhas não são iguais.",
   "tranca.erro.entendi": "Marque que você entendeu o aviso.",
-  "tranca.erro.errada": "Senha errada."
+  "tranca.erro.errada": "Senha errada.",
+  "ideia.virar": "Virar ideia no Writer",
+  "ideia.vazia": "A nota está vazia: escreva algo antes de virar ideia.",
+  "ideia.erro": "Não deu para criar a ideia. Tente de novo.",
+  "ideia.virou": "Virou ideia no banco de ideias do Writer. A nota continua aqui."
 }

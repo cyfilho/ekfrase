@@ -27,6 +27,7 @@ export {
   type VersaoComEstado,
 } from './armazem.ts';
 export { ArmazemIndexedDB, nomeDoBancoDeDocs } from './armazem-idb.ts';
+export { ArmazemPelaPonte, ehMetodoDocs, METODOS_DOCS, servirArmazemDeDocs, type CanalDeDocs, type MetodoDocs, type RespostaDocs } from './armazem-ponte.ts';
 export { ArmazemSQL, ESQUEMA_SQL, type BancoSQL, type LinhaSQL, type ValorSQL } from './armazem-sql.ts';
 export { Documento, ErroDeSincronia, Y, type MotivoDaRecusa, type OpcoesDoDocumento, type Recebido } from './documento.ts';
 export {

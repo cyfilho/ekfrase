@@ -90,6 +90,10 @@ export function criarCanais(o: OpcoesCanais): Canais {
     },
     'armazem:abrir': (dono: string) => dados.abrirArmazem(String(dono ?? '')),
     'armazem:chamar': (alca: string, metodo: MetodoArmazem, args: unknown[]) => dados.chamar(String(alca), metodo, Array.isArray(args) ? args : []),
+    // X7-3: os documentos do núcleo (as notas) no SQLite cifrado da pasta
+    'docs:abrir': (pessoa: string) => dados.abrirDocs(String(pessoa ?? '')),
+    'docs:chamar': (alca: string, metodo: string, args: unknown[]) => dados.chamarDocs(String(alca), metodo, Array.isArray(args) ? args : []),
+    'docs:apagar': (pessoa: string) => dados.apagarDocs(String(pessoa ?? '')),
     'servidor:conferir': (endereco: string) => {
       const base = baseDoServidor(String(endereco ?? ''));
       return rede.conferir(base ? origemDe(base) : null, (buscar) => conferirServidor(String(endereco ?? ''), buscar));
@@ -176,6 +180,7 @@ export function criarCanais(o: OpcoesCanais): Canais {
     },
     avisos: {
       'armazem:fechar': (alca: string) => dados.fecharAlca(String(alca)),
+      'docs:fechar': (alca: string) => dados.fecharAlcaDocs(String(alca)),
       'casca:pode-fechar': () => o.podeFechar(),
     },
   };

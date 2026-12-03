@@ -7,7 +7,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./tela": "./src/tela/index.ts"
+    "./tela": "./src/tela/index.ts",
+    "./navegador": "./src/navegador.ts"
   },
   "dependencies": {
     "@codemirror/commands": "6.11.1",

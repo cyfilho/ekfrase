@@ -28,7 +28,7 @@ import { IdeiaRapida, Ideias } from './Ideias.tsx';
 import logo from './img/logo-writer.png';
 import { Nuvem } from './Nuvem.tsx';
 import { Atalhos, Paleta } from './Paleta.tsx';
-import { aoPedido, pedir, type Pedido } from './pedidos.ts';
+import { aoPedido, pedir, pedirNotaNova, type Pedido } from './pedidos.ts';
 import { Personagens } from './Personagens.tsx';
 import { mudarPrefs, usePrefs } from './prefs.ts';
 import { ir, lerRota, useRota, type Rota } from './rotas.ts';
@@ -42,6 +42,7 @@ import { BotaoSistema, EntrarOS, MenuSistema, PortaoOS, RelogioOS, SistemaForaDo
 import { BaixarOS } from './computador/BaixarOS.tsx';
 import { Baixar, PortaoDaCasca } from './computador/Telas.tsx';
 import { Hall } from './Hall.tsx';
+import { carregarNotas, fecharNotasSeAbertas } from './sob-demanda.ts';
 
 // No Writer OS nada leva para fora do app (PLANO §6.5): as peças comuns (rodapé, marca, menu da conta) tiram os links do site
 definirAmbienteFechado(noOS);
@@ -120,6 +121,8 @@ function AppDoWriter() {
       viva = false;
       // a folha aberta grava o que falta ANTES de o armazém fechar (ver fecharSessao)
       if (aberta) void fecharSessao(aberta);
+      // o caderno das notas é da sessão (a conta): fecha junto, se chegou a abrir
+      fecharNotasSeAbertas();
     };
   }, [dono]);
 
@@ -196,6 +199,8 @@ function Tela({ rota }: { rota: Rota }) {
       return <Arquivos {...(rota.id ? { historia: rota.id } : {})} />;
     case 'abrir':
       return <Abrir chave={rota.id} />;
+    case 'notas':
+      return <NotasSobDemanda {...(rota.id ? { id: rota.id } : {})} />;
     default:
       return <Estante />;
   }
@@ -241,6 +246,9 @@ function Casca() {
     { id: 'inicio', rotulo: t('writer.cmd.inicio'), fazer: () => ir({ tela: 'inicio' }) },
     { id: 'nova-historia', rotulo: t('writer.cmd.nova-historia'), fazer: () => void novaHistoria(s) },
     { id: 'banco-ideias', rotulo: t('writer.cmd.banco-ideias'), fazer: () => ir({ tela: 'ideias' }) },
+    // as notas (X7-3): Alt+N cria uma nota nova lá dentro (de qualquer tela; com as notas abertas, na hora)
+    { id: 'notas', rotulo: t('writer.cmd.notas'), fazer: () => ir({ tela: 'notas' }) },
+    { id: 'nota-nova', rotulo: t('writer.cmd.nota-nova'), atalho: 'Alt+N', fazer: () => (pedirNotaNova() ? undefined : ir({ tela: 'notas' })) },
     { id: 'arquivos', rotulo: t('writer.cmd.arquivos'), fazer: () => ir({ tela: 'arquivos' }) },
     s.conta
       ? { id: 'sincronizar', rotulo: t('writer.cmd.sincronizar'), fazer: () => void s.sinc.sincronizar() }
@@ -312,6 +320,9 @@ function Casca() {
           </a>
           <a href={noApp('writer', 'ideias')} aria-current={rota.tela === 'ideias' ? 'page' : undefined} data-teste="nav-ideias">
             {t('writer.ideias.titulo')}
+          </a>
+          <a href={noApp('writer', 'notas')} aria-current={rota.tela === 'notas' ? 'page' : undefined} data-teste="nav-notas">
+            {t('writer.notas.titulo')}
           </a>
           <a href={noApp('writer', 'arquivos')} aria-current={rota.tela === 'arquivos' ? 'page' : undefined} data-teste="nav-arquivos">
             {t('writer.arquivos.curto')}
@@ -409,6 +420,20 @@ function Levar({ fechar }: { fechar: () => void }) {
       </div>
     </Camada>
   );
+}
+
+/** As notas (X7-3) carregam só quando abrem (`sob-demanda.ts`). */
+type ModuloDasNotas = typeof import('./Notas.tsx');
+function NotasSobDemanda({ id }: { id?: string }) {
+  const [m, setM] = useState<ModuloDasNotas | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    void carregarNotas().then((x) => vivo && setM(x));
+    return () => {
+      vivo = false;
+    };
+  }, []);
+  return m ? <m.Notas {...(id ? { id } : {})} /> : <div class="tela-notas" aria-busy="true" data-teste="notas-carregando" />;
 }
 
 /**

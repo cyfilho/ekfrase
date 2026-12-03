@@ -5,6 +5,7 @@
  * cena por arquivo), `.docx` (manuscrito padrão) e `.ekfr`. Importar: `.ekfr`, `.md` e `.zip`; tudo
  * entra como registros NOVOS (nunca escreve por cima). Um `.ekfr` de outro app da família: oferece
  * abrir lá (como o Maker faz, DEC-P053). E `/writer/app/abrir/<chave>`: um arquivo entregue por outro app.
+ * O `.ekfr` de notas do Notas (X7-3): o Writer abre, mostra as notas e oferece "levar para as minhas notas" (`AbrirNotas`).
  */
 import { ACEITA, TIPO_MIDIA, enderecoDaEntrega, entregar, identificar, podeAbrir, receber } from '@ekfrase/arquivo';
 import {
@@ -22,6 +23,7 @@ import {
   type HistoriaCompleta,
 } from '@ekfrase/writer-nucleo';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { carregarNotas } from './sob-demanda.ts';
 import { useComandos } from './comandos.ts';
 import { useSessao, useVivo } from './estado.ts';
 import { noOS } from './computador/casca.ts';
@@ -30,20 +32,26 @@ import { IconeBaixar, noApp } from '@ekfrase/interface';
 import { IconeEntra } from './icones.tsx';
 import { ir } from './rotas.ts';
 import { t, tr, textoDoErro } from './textos.ts';
-import { avisar, baixar, confirmar } from './ui.tsx';
+import { Camada, avisar, baixar, confirmar } from './ui.tsx';
 
 const GRAVADO_POR = 'writer-web@0.1.0';
 const TIPO_MD = 'text/markdown;charset=utf-8';
 const TIPO_ZIP = 'application/zip';
 
 /** O que aconteceu ao importar (para a tela dizer). */
-type Resultado = { ok: true; historias: string[]; ideias: number } | { ok: false; texto: string } | { ok: 'outro-app' };
+type Resultado =
+  | { ok: true; historias: string[]; ideias: number }
+  | { ok: false; texto: string }
+  | { ok: 'outro-app' }
+  /** Um `.ekfr` de notas (o Notas): a tela mostra as notas e oferece levar (X7-3). */
+  | { ok: 'notas'; nome: string; bytes: Uint8Array };
 
 /** Importa um arquivo; se ele é de outro app da família, pergunta e manda para lá. */
 export async function importarComCuidado(escrita: Escrita, nome: string, bytes: Uint8Array): Promise<Resultado> {
   const id = bytes[0] === 0x50 && bytes[1] === 0x4b ? identificar(bytes) : null;
   if (id?.ok) {
     const v = podeAbrir('writer', id.envelope);
+    if (v.abre && id.envelope.app === 'notas' && id.envelope.tipo === 'notas') return { ok: 'notas', nome, bytes };
     if (!v.abre && v.motivo === 'outro-app') {
       const app = tr.t(`nucleo.app.${v.app.id}`);
       // no Writer OS nada leva a outro app (§6.5): o arquivo é de outro app e fica de fora
@@ -70,6 +78,7 @@ export function Arquivos({ historia }: { historia?: string }) {
   const [escolhida, setEscolhida] = useState<string | null>(historia ?? null);
   const [importando, setImportando] = useState(false);
   const [resultado, setResultado] = useState<string | null>(null);
+  const [notas, setNotas] = useState<{ nome: string; bytes: Uint8Array } | null>(null);
   const arquivo = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -133,7 +142,8 @@ export function Arquivos({ historia }: { historia?: string }) {
       if (r.ok === true) {
         criadas.push(...r.historias);
         ideias += r.ideias;
-      } else if (r.ok === false) erros.push(`${f.nome}: ${r.texto}`);
+      } else if (r.ok === 'notas') setNotas({ nome: r.nome, bytes: r.bytes });
+      else if (r.ok === false) erros.push(`${f.nome}: ${r.texto}`);
     }
     setImportando(false);
     if (arquivo.current) arquivo.current.value = '';
@@ -243,14 +253,33 @@ export function Arquivos({ historia }: { historia?: string }) {
           </p>
         )}
       </section>
+      {notas && (
+        <Camada titulo={t('writer.notas.abrir-titulo')} fechar={() => setNotas(null)} teste="abrir-notas">
+          <AbrirNotasSobDemanda {...notas} fechar={() => setNotas(null)} />
+        </Camada>
+      )}
     </div>
   );
+}
+
+/** O "levar para as minhas notas" carrega o núcleo do Notas só quando precisa. */
+function AbrirNotasSobDemanda(p: { nome: string; bytes: Uint8Array; fechar?: () => void }) {
+  const [m, setM] = useState<typeof import('./Notas.tsx') | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    void carregarNotas().then((x) => vivo && setM(x));
+    return () => {
+      vivo = false;
+    };
+  }, []);
+  return m ? <m.AbrirNotas {...p} /> : <p aria-busy="true">{t('writer.carregando')}</p>;
 }
 
 /** `/writer/app/abrir/<chave>`: o arquivo que outro app (ou o site) entregou para o Writer. */
 export function Abrir({ chave }: { chave: string }) {
   const s = useSessao();
   const [msg, setMsg] = useState<string | null>(null);
+  const [notas, setNotas] = useState<{ nome: string; bytes: Uint8Array } | null>(null);
   const feito = useRef(false);
   useEffect(() => {
     if (feito.current) return;
@@ -263,9 +292,18 @@ export function Abrir({ chave }: { chave: string }) {
         avisar(contar(r));
         if (r.historias.length === 1) ir({ tela: 'historia', id: r.historias[0]! });
         else ir({ tela: r.historias.length ? 'estante' : 'ideias' });
-      } else if (r.ok === false) setMsg(r.texto);
+      } else if (r.ok === 'notas') setNotas({ nome: r.nome, bytes: r.bytes });
+      else if (r.ok === false) setMsg(r.texto);
     })();
   }, [chave]);
+  if (notas) {
+    return (
+      <div class="tela-arquivos" data-teste="tela-abrir">
+        <h1>{t('writer.notas.abrir-titulo')}</h1>
+        <AbrirNotasSobDemanda {...notas} />
+      </div>
+    );
+  }
   return (
     <div class="vazio" data-teste="tela-abrir">
       <p>{msg ?? t('writer.abrir.abrindo')}</p>

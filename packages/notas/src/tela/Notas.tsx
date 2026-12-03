@@ -12,6 +12,10 @@
  *   fixar, a cor, a pasta, trancar e destrancar, exportar (`.ekfr` e `.md`; a trancada só com aviso) e a lixeira. A
  *   nota nova que ficou vazia some ao sair dela (P2).
  * - **A lixeira:** 30 dias; restaurar, apagar de vez e esvaziar (sempre perguntando antes).
+ * - **No Writer (X7-3):** o app passa `virarIdeia` (o botão da lâmpada na nota: a nota inteira, ou só o trecho
+ *   selecionado, vira uma ideia do Writer; a nota fica, com "virou ideia" e o link, P3), `linkDaIdeia`, `nova` (a cada
+ *   número novo, uma nota nova: o Alt+N do Writer, o sentar do castelo na X7-4) e `aoNota` (as ações da nota aberta, para
+ *   a paleta do Writer).
  */
 import { Janela } from '@ekfrase/interface/Janela.tsx';
 import { Menu } from '@ekfrase/interface/Menu.tsx';
@@ -30,6 +34,7 @@ import {
   IconeCaixa,
   IconeCor,
   IconeItalico,
+  IconeLampada,
   IconeLixeira,
   IconeMais,
   IconeNegrito,
@@ -39,7 +44,7 @@ import {
   IconeTitulo,
   IconeVoltar,
 } from './icones.tsx';
-import { horaCurta, nomeDeArquivo } from './puro.ts';
+import { horaCurta, nomeDeArquivo, paraIdeia } from './puro.ts';
 import { JanelaDaSenha, FormDaSenha, type ModoDaSenha } from './Tranca.tsx';
 
 export type Vista = { readonly tela: 'lista' } | { readonly tela: 'nota'; readonly id: string } | { readonly tela: 'lixeira' };
@@ -54,6 +59,32 @@ export interface PropsDasNotas {
   readonly ir: (v: Vista, trocar?: boolean) => void;
   /** Um aviso do app no alto da lista (só neste aparelho, sem conta). */
   readonly aviso?: ComponentChildren;
+  /** A cada número novo (maior que 0), uma nota nova (o Alt+N do Writer, que chega de fora da tela). */
+  readonly nova?: number;
+  /**
+   * "Virar ideia" (P3, X7-3): manda o título e o texto ao dono das ideias (o Writer, pelo Correio) e devolve o id da ideia
+   * criada (`null` = não deu). Sem isto, a nota não tem o botão.
+   */
+  readonly virarIdeia?: (pedido: PedidoDeIdeia) => Promise<string | null>;
+  /** O endereço da ideia que a nota virou (o "virou ideia" vira link). */
+  readonly linkDaIdeia?: (ideia: string) => string;
+  /** As ações da nota aberta (`null` = nenhuma aberta), para o app pôr na paleta. */
+  readonly aoNota?: (acoes: AcoesDaNota | null) => void;
+}
+
+/** O que vai para o dono das ideias. */
+export interface PedidoDeIdeia {
+  readonly titulo: string;
+  readonly texto: string;
+  /** A nota de onde veio. */
+  readonly deNota: string;
+}
+
+/** O que a nota aberta sabe fazer por pedido do app. */
+export interface AcoesDaNota {
+  readonly id: string;
+  /** Vira ideia (o trecho selecionado, se houver; senão, a nota inteira). `false` = esta nota não vira (trancada). */
+  readonly virarIdeia: (() => void) | null;
 }
 
 const EKFR = 'application/vnd.ekfrase.ekfr';
@@ -71,6 +102,7 @@ type Pedido =
 
 interface Ctx {
   readonly t: T;
+  readonly p: PropsDasNotas;
   readonly idioma: string;
   readonly notas: NotasNoNucleo;
   readonly ir: PropsDasNotas['ir'];
@@ -98,6 +130,7 @@ export function TelaDasNotas(p: PropsDasNotas) {
 
   const ctx: Ctx = {
     t,
+    p,
     idioma: p.idioma,
     notas,
     ir: p.ir,
@@ -126,9 +159,19 @@ export function TelaDasNotas(p: PropsDasNotas) {
     }
   };
 
+  // a nota nova pedida de fora (o Alt+N do Writer); a primeira vez que a tela abre com um número também conta
+  const novaVista = useRef(0);
+  useEffect(() => {
+    if (!p.nova || p.nova === novaVista.current) return;
+    novaVista.current = p.nova;
+    void novaNota();
+  }, [p.nova]);
+
   // Alt+N: nota nova (o mesmo atalho do Writer, P7)
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
+      // o app já cuidou (no Writer, o Alt+N é um comando dele e chega aqui pelo `nova`)
+      if (e.defaultPrevented) return;
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'n' || e.key === 'N' || e.code === 'KeyN')) {
         e.preventDefault();
         void novaNota();
@@ -479,6 +522,8 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
           },
         });
         setEstado('pronta');
+        // a nota nova (o botão, o Alt+N): já se escreve nela
+        if (recemCriadas.has(id)) editor.current.view.focus();
       })
       .catch(() => vivo && setEstado('erro'));
     return () => {
@@ -493,6 +538,15 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
       })();
     };
   }, [id, vez]);
+
+  // as ações desta nota para o app (a paleta do Writer); a função muda a cada desenho, então vai por uma referência
+  const acaoDeVirar = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const aoNota = c.p.aoNota;
+    if (!aoNota) return;
+    aoNota({ id, virarIdeia: c.p.virarIdeia && !trancada ? () => acaoDeVirar.current?.() : null });
+    return () => aoNota(null);
+  }, [id, trancada]);
 
   // a nota saiu (outro aparelho a removeu, ou foi para a lixeira)
   useEffect(() => {
@@ -562,6 +616,26 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
     if (!trancada) return void fazer();
     c.pedir({ tipo: 'confirmar', titulo: t('notas.exportar.trancada'), texto: t('notas.exportar.trancada.texto'), botao: t('notas.exportar.trancada.botao'), f: () => c.comTranca(() => void fazer()) });
   };
+  const virar = c.p.virarIdeia;
+  const virarIdeia =
+    virar && !trancada
+      ? async () => {
+          const v = view();
+          if (!v) return;
+          const sel = v.state.selection.main;
+          const pedido = paraIdeia(v.state.doc.toString(), sel.empty ? '' : v.state.sliceDoc(sel.from, sel.to));
+          if (!pedido.titulo && !pedido.texto) return c.recado(t('notas.ideia.vazia'));
+          try {
+            const ideia = await virar({ ...pedido, deNota: id });
+            if (!ideia) return c.recado(t('notas.ideia.erro'));
+            notas.marcarIdeia(id, ideia);
+            c.recado(t('notas.ideia.virou'));
+          } catch {
+            c.recado(t('notas.ideia.erro'));
+          }
+        }
+      : null;
+  acaoDeVirar.current = virarIdeia ? () => void virarIdeia() : null;
   const paraLixeira = () => {
     notas.apagarNota(id);
     recemCriadas.delete(id);
@@ -589,6 +663,11 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
           <BotaoIcone rotulo={t('notas.barra.tabela')} desligado={!podeFormatar} f={fmt(inserirTabela)}>
             <IconeTabela />
           </BotaoIcone>
+          {virarIdeia && (
+            <BotaoIcone rotulo={t('notas.ideia.virar')} desligado={estado !== 'pronta'} f={() => void virarIdeia()}>
+              <IconeLampada />
+            </BotaoIcone>
+          )}
         </span>
         <span class="nt-barra-grupo nt-barra-fim">
           <button type="button" class="ekf-icone" aria-pressed={n.fixada} title={t(n.fixada ? 'notas.desafixar' : 'notas.fixar')} aria-label={t(n.fixada ? 'notas.desafixar' : 'notas.fixar')} onClick={() => notas.fixar(id, !n.fixada)}>
@@ -655,7 +734,14 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
         <time>{horaCurta(n.mudou, c.idioma)}</time>
         {n.pasta && <span>{notas.pastas().find((p) => p.id === n.pasta)?.nome}</span>}
         {trancada && <span>{t('notas.trancada')}</span>}
-        {n.ideia && <span>{t('notas.nota.virou-ideia')}</span>}
+        {n.ideia &&
+          (c.p.linkDaIdeia ? (
+            <a href={c.p.linkDaIdeia(n.ideia)} data-teste="nota-virou-ideia">
+              {t('notas.nota.virou-ideia')}
+            </a>
+          ) : (
+            <span>{t('notas.nota.virou-ideia')}</span>
+          ))}
       </p>
       {estado === 'fechada' && (
         <div class="nt-trancada">

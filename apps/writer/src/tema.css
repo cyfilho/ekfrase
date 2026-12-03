@@ -3,8 +3,8 @@
 /*
  * A paleta do Writer, "tinta e papel" (DEC-P062): marfim (o papel), sépia (o destaque) e tinta
  * azul-noite. Troca os tokens do Guia de Arte do núcleo e acrescenta os que só o Writer usa:
- * --aviso (o âmbar do "só na memória"; --aviso-no-topo, o mesmo sobre o topo), --capa-1 a 6 (as capas feitas por código) e --folha (a
- * folha de escrever). Regra de desenho nova não entra aqui.
+ * --aviso (o âmbar do "só na memória"; --aviso-no-topo, o mesmo sobre o topo), --capa-1 a 6 (as capas feitas por código), --folha (a
+ * folha de escrever) e as seis cores das notas (--nota-*, as mesmas do apps/notas: a tela Notas, X7-3). Regra de desenho nova não entra aqui.
  */
 
 :root {
@@ -37,6 +37,12 @@
   --capa-6: #6b2f2f;
   --capa-detalhe: #e6c98a;
   --folha: #fdf9ee;
+  --nota-amarelo: #e2b93b;
+  --nota-verde: #6f9a45;
+  --nota-azul: #4f86b0;
+  --nota-rosa: #d07a8c;
+  --nota-roxo: #8a6bb8;
+  --nota-cinza: #8b877a;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -69,6 +75,12 @@
     --capa-6: #7d3a3a;
     --capa-detalhe: #e6c98a;
     --folha: #161b2e;
+    --nota-amarelo: #e8c552;
+    --nota-verde: #94bd68;
+    --nota-azul: #79aad0;
+    --nota-rosa: #e59aaa;
+    --nota-roxo: #ad93d6;
+    --nota-cinza: #a9a596;
   }
 }
 
@@ -101,4 +113,10 @@
   --capa-6: #7d3a3a;
   --capa-detalhe: #e6c98a;
   --folha: #161b2e;
+  --nota-amarelo: #e8c552;
+  --nota-verde: #94bd68;
+  --nota-azul: #79aad0;
+  --nota-rosa: #e59aaa;
+  --nota-roxo: #ad93d6;
+  --nota-cinza: #a9a596;
 }

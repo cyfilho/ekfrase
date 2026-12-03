@@ -97,6 +97,8 @@ export interface CamposIdeia {
   fixada: boolean;
   virou_tipo: Virou | null;
   virou_id: string | null;
+  /** A nota do Notas de onde a ideia veio ("virar ideia", X7-3), ou `null`. */
+  de_nota: string | null;
 }
 
 export interface CamposPersonagem {
@@ -163,7 +165,7 @@ const PADROES: { readonly [K in Colecao]: () => Campos[K] } = {
     conflito_aparelho: null,
     conflito_em: null,
   }),
-  ideias: () => ({ historia: null, tipo: 'outro', titulo: '', texto: '', etiquetas: [], fixada: false, virou_tipo: null, virou_id: null }),
+  ideias: () => ({ historia: null, tipo: 'outro', titulo: '', texto: '', etiquetas: [], fixada: false, virou_tipo: null, virou_id: null, de_nota: null }),
   personagens: () => ({ historia: '', nome: '', papel: '', desejo: '', necessidade: '', medo: '', notas: '' }),
 };
 

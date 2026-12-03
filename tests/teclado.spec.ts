@@ -10,7 +10,7 @@
  *
  * Sem conta (o CI não tem a ponte): a tela inicial → "escrever sem conta" → estante → história,
  * capítulo e cenas → mover com Alt+setas → escrever → gavetas e janelas → personagens, ideias,
- * histórico → exportar.
+ * histórico → as notas (X7-3: Alt+N, virar ideia) → exportar.
  */
 import type { Browser, Page } from 'playwright';
 
@@ -183,6 +183,7 @@ export async function percorrer(nav: Browser, base: string, falar: (linha: strin
     // ---- os links do topo
     for (const [link, tela] of [
       ['nav-ideias', 'tela-ideias'],
+      ['nav-notas', 'tela-notas'],
       ['nav-arquivos', 'tela-arquivos'],
       ['nav-estante', 'tela-estante'],
     ] as const) {
@@ -349,6 +350,34 @@ export async function percorrer(nav: Browser, base: string, falar: (linha: strin
       }
       r.ok(((await p.textContent('[data-teste="cartoes-ideias"]').catch(() => '')) ?? '').includes('farol'), 'a ideia rápida está no banco');
     }
+
+    // ---- as notas (X7-3): Alt+N de qualquer tela abre as notas com uma nota nova, e já se escreve nela
+    await r.tecla('Alt+n');
+    if (await r.esperar('tela-notas')) {
+      r.ok(await r.focoChega('nota-editor'), 'Alt+N: as notas abrem com uma nota nova e o cursor no texto');
+      await r.passo('nota nova aberta');
+      await p.keyboard.type('Farol no fim do mundo');
+      await r.tecla('Enter');
+      await p.keyboard.type('Um faroleiro que nunca dorme.');
+      await p.waitForTimeout(900);
+      if (await r.comando('virar-ideia')) {
+        r.ok(await r.esperar('nota-virou-ideia', 5000), 'paleta: "virar ideia" marca a nota com o link da ideia');
+        await r.passo('depois de virar ideia');
+      }
+      // com as notas abertas, Alt+N faz outra nota na hora (uma só)
+      const antes = await p.$$eval('.nt-lista .nt-item', (l) => l.length);
+      await r.tecla('Alt+n');
+      r.ok(await r.focoChega('nota-editor'), 'Alt+N nas notas: outra nota nova, com o cursor no texto');
+      await p.keyboard.type('Segunda nota');
+      await p.waitForTimeout(900);
+      const depois = await p.$$eval('.nt-lista .nt-item', (l) => l.length);
+      r.ok(depois === antes + 1, `Alt+N nas notas cria uma nota só (${antes} → ${depois})`);
+      if (await r.tabAte('nota-nova')) await r.passo('o botão "Nota nova" pelo Tab');
+      if (await r.comando('banco-ideias')) {
+        r.ok(await r.esperar('ideia-de-nota', 5000), 'a ideia que veio da nota está no banco, com o link para a nota');
+        await r.passo('banco de ideias com a ideia da nota');
+      }
+    } else r.ok(false, 'Alt+N não abriu as notas');
 
     // ---- ajustes e atalhos
     await r.tecla('Control+,');

@@ -103,6 +103,11 @@ describe('o registro (quem abre o quê)', () => {
     expect(podeAbrir('notas', e({ app: 'notas', tipo: 'notas' }))).toEqual({ abre: true });
     expect(podeAbrir('notas', e({ app: 'notas', tipo: 'notas', formato: '2.0.0' }))).toEqual({ abre: false, motivo: 'versao-nova' });
     expect(quemAbre(e({ app: 'notas', tipo: 'notas' }))).toMatchObject({ app: { id: 'notas', endereco: '/notas/' } });
+    // X7-3: o Writer abre também as notas do Notas (o `de` do registro); o roteador manda ao Notas, e o Maker não abre
+    expect(podeAbrir('writer', e({ app: 'notas', tipo: 'notas' }))).toEqual({ abre: true });
+    expect(podeAbrir('writer', e({ app: 'notas', tipo: 'notas', formato: '2.0.0' }))).toEqual({ abre: false, motivo: 'versao-nova' });
+    expect(podeAbrir('writer', e({ app: 'writer', tipo: 'notas' }))).toEqual({ abre: false, motivo: 'tipo-desconhecido' });
+    expect(podeAbrir('maker', e({ app: 'notas', tipo: 'notas' }))).toMatchObject({ abre: false, motivo: 'outro-app', app: { id: 'notas' } });
   });
 
   // o roteador fica no castelo (o site), que só existe no repositório da plataforma
