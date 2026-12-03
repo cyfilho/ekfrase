@@ -616,3 +616,13 @@ CREATE TABLE IF NOT EXISTS doc_apagados (
   PRIMARY KEY (espaco_id, doc),
   CONSTRAINT fk_doc_apagados_espaco FOREIGN KEY (espaco_id) REFERENCES doc_espacos (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- P1 (ponte 0.19.0): os apps que cada pessoa usa, em ordem (o painel da equipe). `ordem` é um CONTADOR por conta (o
+-- app aberto por último tem o maior), nunca uma data: o painel mostra a ordem dos apps sem dizer quando.
+CREATE TABLE IF NOT EXISTS conta_apps (
+  conta_id INT UNSIGNED NOT NULL,
+  app VARCHAR(40) NOT NULL,
+  ordem INT UNSIGNED NOT NULL,
+  PRIMARY KEY (conta_id, app),
+  CONSTRAINT fk_conta_apps_conta FOREIGN KEY (conta_id) REFERENCES contas (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
