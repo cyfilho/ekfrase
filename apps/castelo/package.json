@@ -1,0 +1,24 @@
+{
+  "name": "@ekfrase/castelo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "O castelo do Ekfrase: a página inicial navegável, com uma torre por app",
+  "license": "MPL-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@ekfrase/arquivo": "0.1.0",
+    "@ekfrase/interface": "0.1.0",
+    "@ekfrase/nucleo": "0.1.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@fontsource/atkinson-hyperlegible-next": "5.3.0",
+    "@fontsource/cinzel": "5.3.0",
+    "@fontsource/cormorant-garamond": "5.3.0",
+    "preact": "11.1.0"
+  }
+}

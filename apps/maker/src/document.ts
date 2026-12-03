@@ -55,9 +55,18 @@ export function blankWorld(name: string): NewDocument {
   };
 }
 
+/** O mundo está aberto só para ler (o leitor de um mundo compartilhado, X6b): nenhuma mudança passa. */
+export class SoLeitura extends Error {
+  constructor() {
+    super('maker: so-leitura');
+  }
+}
+
 export class DocumentSession {
   store: DocStore;
   dirty = false;
+  /** X6b: o leitor (ou quem saiu) vê o mundo e não muda nada: `apply` recusa. */
+  readOnly = false;
   private detach: () => void = () => {};
   private readonly listeners = new Set<() => void>();
 
@@ -104,11 +113,13 @@ export class DocumentSession {
   }
 
   apply(command: Command): ApplyResult {
+    if (this.readOnly) throw new SoLeitura();
     return this.store.apply(command);
   }
 
   /** Vários comandos como um único passo de desfazer (ex.: uma pincelada). */
   applyAll(commands: readonly Command[]): ApplyResult[] {
+    if (this.readOnly) throw new SoLeitura();
     return this.store.applyAll(commands);
   }
 

@@ -25,7 +25,7 @@
  */
 
 /** As páginas do site na raiz (modo normal). Nenhum app pode ter um destes nomes como id. */
-export const PAGINAS_DO_SITE = ['apps', 'conta', 'equipe', 'feedback', 'sobre', 'contato', 'privacidade', 'termos', 'redefinir', 'cadastro'] as const;
+export const PAGINAS_DO_SITE = ['apps', 'conta', 'equipe', 'feedback', 'sobre', 'contato', 'privacidade', 'termos', 'redefinir', 'cadastro', 'conferir'] as const;
 
 /** Páginas do site (modo normal). */
 export const site = {

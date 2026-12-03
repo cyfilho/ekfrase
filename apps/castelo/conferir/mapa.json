@@ -1,0 +1,136 @@
+[
+ {
+  "label": "ajudantes",
+  "js": "(async()=>{const m=await import('/src/mundo.ts');window.__m=m;const T=16;const j=()=>window.jogo;window.__esperar=(f,ms=12000)=>new Promise((ok)=>{const t0=performance.now();const v=()=>{const r=f();if(r||performance.now()-t0>ms)ok(r);else setTimeout(v,100)};v()});window.__toque=(tx,ty)=>{const g=j();const tela=document.querySelector('canvas');const r=tela.getBoundingClientRect();const cam=g.camera();const dpr=devicePixelRatio||1;const x=r.left+((tx+0.5-cam.x)*T*g.escala)/dpr;const y=r.top+((ty+0.5-cam.y)*T*g.escala)/dpr;tela.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:x,clientY:y}));return x.toFixed(0)+','+y.toFixed(0)};window.__ir=(id)=>{const g=j();const o=g.cena.objetos.find((x)=>x.id===id);if(!o)return 'sem '+id;g.irPara(o.acesso,{tipo:'objeto',objeto:o});return 'indo a '+id};window.__entrar=async()=>{const d=await window.__esperar(()=>document.querySelector('.dialogo'));if(!d)return 'sem conversa';const t=d.querySelector('h2')?.textContent;const b=d.querySelector('.principal');b?.click();return t+' → '+(b?.textContent??'sem botão')};window.__onde=()=>{const g=j();return location.hash+' '+g.cena.id+' ('+g.pos.x+','+g.pos.y+')'};return 'ok'})()"
+ },
+ {
+  "label": "de dia (tema claro)",
+  "js": "(()=>{if(localStorage.getItem('ekfrase.tema')==='claro')return 'já claro';localStorage.setItem('ekfrase.tema','claro');location.reload();return 'recarregando'})()"
+ },
+ {
+  "wait": 2500
+ },
+ {
+  "label": "ajudantes",
+  "js": "(async()=>{const m=await import('/src/mundo.ts');window.__m=m;const T=16;const j=()=>window.jogo;window.__esperar=(f,ms=12000)=>new Promise((ok)=>{const t0=performance.now();const v=()=>{const r=f();if(r||performance.now()-t0>ms)ok(r);else setTimeout(v,100)};v()});window.__toque=(tx,ty)=>{const g=j();const tela=document.querySelector('canvas');const r=tela.getBoundingClientRect();const cam=g.camera();const dpr=devicePixelRatio||1;const x=r.left+((tx+0.5-cam.x)*T*g.escala)/dpr;const y=r.top+((ty+0.5-cam.y)*T*g.escala)/dpr;tela.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:x,clientY:y}));return x.toFixed(0)+','+y.toFixed(0)};window.__ir=(id)=>{const g=j();const o=g.cena.objetos.find((x)=>x.id===id);if(!o)return 'sem '+id;g.irPara(o.acesso,{tipo:'objeto',objeto:o});return 'indo a '+id};window.__entrar=async()=>{const d=await window.__esperar(()=>document.querySelector('.dialogo'));if(!d)return 'sem conversa';const t=d.querySelector('h2')?.textContent;const b=d.querySelector('.principal');b?.click();return t+' → '+(b?.textContent??'sem botão')};window.__onde=()=>{const g=j();return location.hash+' '+g.cena.id+' ('+g.pos.x+','+g.pos.y+')'};return 'ok'})()"
+ },
+ {
+  "label": "no Grande Hall",
+  "js": "window.__esperar(()=>window.jogo&&window.jogo.cena.id==='castelo').then(()=>window.__onde())"
+ },
+ {
+  "label": "subir ao patamar (o mapa)",
+  "js": "window.__ir('mapa')"
+ },
+ {
+  "label": "a conversa do mapa: abrir",
+  "js": "window.__entrar()"
+ },
+ {
+  "label": "o mapa aberto (a ampliação)",
+  "js": "window.__esperar(()=>document.querySelector('.mapa-quadro')).then((q)=>q?q.style.width+' × '+q.style.height+', '+document.querySelectorAll('.mapa-rotulo').length+' rótulos, '+document.querySelectorAll('.mapa-alvos rect').length+' caixas':'sem mapa')"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "shot": "mapa-pc.png"
+ },
+ {
+  "label": "o foco no rótulo da Ala das Letras (o teclado)",
+  "js": "(()=>{const b=[...document.querySelectorAll('.mapa-rotulo')].find((x)=>/Letras/.test(x.textContent));b?.focus();return b?b.className:'sem rótulo'})()"
+ },
+ {
+  "wait": 200
+ },
+ {
+  "shot": "mapa-foco.png"
+ },
+ {
+  "label": "como no celular (o painel com 341 px)",
+  "js": "(()=>{const p=document.querySelector('.mapa-pergaminho');p.style.width='341px';return new Promise((r)=>setTimeout(()=>r(document.querySelector('.mapa-quadro').style.width),300))})()"
+ },
+ {
+  "shot": "mapa-celular.png"
+ },
+ {
+  "label": "tocar na caixa da Ala das Letras leva ao corredor dela",
+  "js": "(()=>{const p=document.querySelector('.mapa-pergaminho');p.style.width='';const r=[...document.querySelectorAll('.mapa-alvos rect')].find((x)=>/Letras/.test(x.textContent));r?.dispatchEvent(new MouseEvent('click',{bubbles:true}));return window.__esperar(()=>location.hash==='#/castelo/letras').then(()=>window.__onde())})()"
+ },
+ {
+  "wait": 500
+ },
+ {
+  "shot": "mapa-depois.png"
+ },
+ {
+  "label": "de noite (tema escuro)",
+  "js": "(()=>{localStorage.setItem('ekfrase.tema','escuro');location.hash='#/castelo';location.reload();return 'recarregando'})()"
+ },
+ {
+  "wait": 2500
+ },
+ {
+  "label": "ajudantes",
+  "js": "(async()=>{const m=await import('/src/mundo.ts');window.__m=m;const T=16;const j=()=>window.jogo;window.__esperar=(f,ms=12000)=>new Promise((ok)=>{const t0=performance.now();const v=()=>{const r=f();if(r||performance.now()-t0>ms)ok(r);else setTimeout(v,100)};v()});window.__toque=(tx,ty)=>{const g=j();const tela=document.querySelector('canvas');const r=tela.getBoundingClientRect();const cam=g.camera();const dpr=devicePixelRatio||1;const x=r.left+((tx+0.5-cam.x)*T*g.escala)/dpr;const y=r.top+((ty+0.5-cam.y)*T*g.escala)/dpr;tela.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:x,clientY:y}));return x.toFixed(0)+','+y.toFixed(0)};window.__ir=(id)=>{const g=j();const o=g.cena.objetos.find((x)=>x.id===id);if(!o)return 'sem '+id;g.irPara(o.acesso,{tipo:'objeto',objeto:o});return 'indo a '+id};window.__entrar=async()=>{const d=await window.__esperar(()=>document.querySelector('.dialogo'));if(!d)return 'sem conversa';const t=d.querySelector('h2')?.textContent;const b=d.querySelector('.principal');b?.click();return t+' → '+(b?.textContent??'sem botão')};window.__onde=()=>{const g=j();return location.hash+' '+g.cena.id+' ('+g.pos.x+','+g.pos.y+')'};return 'ok'})()"
+ },
+ {
+  "label": "no Grande Hall, de noite",
+  "js": "window.__esperar(()=>window.jogo&&window.jogo.cena.id==='castelo').then(()=>window.__onde())"
+ },
+ {
+  "label": "subir ao patamar (o mapa)",
+  "js": "window.__ir('mapa')"
+ },
+ {
+  "label": "a conversa do mapa: abrir",
+  "js": "window.__entrar()"
+ },
+ {
+  "label": "o mapa aberto, igual ao de dia (o mapa é um desenho: sem noite)",
+  "js": "window.__esperar(()=>document.querySelector('.mapa-quadro')).then((q)=>q?(q.classList.contains('noite')?'ainda tem noite!':'sem noite, '+document.querySelectorAll('.mapa-rotulo').length+' rótulos'):'sem mapa')"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "shot": "mapa-noite.png"
+ },
+ {
+  "label": "de volta ao tema claro, nos terrenos",
+  "js": "(()=>{localStorage.setItem('ekfrase.tema','claro');location.hash='#/patio';location.reload();return 'recarregando'})()"
+ },
+ {
+  "wait": 2500
+ },
+ {
+  "label": "ajudantes",
+  "js": "(async()=>{const m=await import('/src/mundo.ts');window.__m=m;const T=16;const j=()=>window.jogo;window.__esperar=(f,ms=12000)=>new Promise((ok)=>{const t0=performance.now();const v=()=>{const r=f();if(r||performance.now()-t0>ms)ok(r);else setTimeout(v,100)};v()});window.__toque=(tx,ty)=>{const g=j();const tela=document.querySelector('canvas');const r=tela.getBoundingClientRect();const cam=g.camera();const dpr=devicePixelRatio||1;const x=r.left+((tx+0.5-cam.x)*T*g.escala)/dpr;const y=r.top+((ty+0.5-cam.y)*T*g.escala)/dpr;tela.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:x,clientY:y}));return x.toFixed(0)+','+y.toFixed(0)};window.__ir=(id)=>{const g=j();const o=g.cena.objetos.find((x)=>x.id===id);if(!o)return 'sem '+id;g.irPara(o.acesso,{tipo:'objeto',objeto:o});return 'indo a '+id};window.__entrar=async()=>{const d=await window.__esperar(()=>document.querySelector('.dialogo'));if(!d)return 'sem conversa';const t=d.querySelector('h2')?.textContent;const b=d.querySelector('.principal');b?.click();return t+' → '+(b?.textContent??'sem botão')};window.__onde=()=>{const g=j();return location.hash+' '+g.cena.id+' ('+g.pos.x+','+g.pos.y+')'};return 'ok'})()"
+ },
+ {
+  "label": "nos terrenos",
+  "js": "window.__esperar(()=>window.jogo&&window.jogo.cena.id==='patio').then(()=>window.__onde())"
+ },
+ {
+  "label": "ir à placa do mapa dos terrenos",
+  "js": "window.__ir('placa-mapa')"
+ },
+ {
+  "label": "a conversa da placa: abrir",
+  "js": "window.__entrar()"
+ },
+ {
+  "label": "o mapa dos terrenos aberto (o título e os lugares)",
+  "js": "window.__esperar(()=>document.querySelector('.mapa-quadro')).then((q)=>q?document.querySelector('#mapa-titulo').textContent+': '+[...document.querySelectorAll('.mapa-rotulo')].map((b)=>b.textContent).join(', '):'sem mapa')"
+ },
+ {
+  "wait": 400
+ },
+ {
+  "shot": "mapa-terrenos.png"
+ },
+ {
+  "label": "tocar no castelo (no mapa dos terrenos) leva ao Grande Hall",
+  "js": "(()=>{const r=[...document.querySelectorAll('.mapa-alvos rect')].find((x)=>/Grande Hall/.test(x.textContent));if(!r)return 'sem caixa do castelo';r.dispatchEvent(new MouseEvent('click',{bubbles:true}));return window.__esperar(()=>window.jogo.cena.id==='castelo').then(()=>window.__onde())})()"
+ }
+]

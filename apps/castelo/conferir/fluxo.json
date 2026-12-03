@@ -1,0 +1,15 @@
+[
+ {"wait":800},
+ {"label":"abre lugares","js":"[...document.querySelectorAll('button')].find(b=>b.textContent==='Lugares').click(),'ok'"},
+ {"wait":200},
+ {"label":"levar ao maker","js":"(()=>{const li=[...document.querySelectorAll('#lugares li')].find(l=>l.textContent.includes('Maker'));[...li.querySelectorAll('button')].find(b=>b.textContent.includes('Levar')).click();return 'ok'})()"},
+ {"wait":7000},
+ {"label":"conversa da torre","js":"document.querySelector('.dialogo')?.textContent"},
+ {"shot":"chegou-maker.png"},
+ {"label":"entrar","js":"[...document.querySelectorAll('.dialogo button')].find(b=>b.textContent.includes('Entrar')).click(),location.hash"},
+ {"wait":800},
+ {"label":"vai ao globo","js":"(()=>{const m=window.jogo;m.irPara({x:4,y:10},{tipo:'objeto',objeto:{id:'globo',tipo:'globo',x:4,y:8,w:2,h:2,acesso:{x:4,y:10},endereco:'/maker/app/novo'}});return 'ok'})()"},
+ {"wait":4500},
+ {"label":"conversa do globo","js":"(()=>{const d=document.querySelector('.dialogo');return d?d.textContent+' -> '+d.querySelector('a')?.getAttribute('href'):'sem conversa'})()"},
+ {"shot":"globo.png"}
+]

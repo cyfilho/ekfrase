@@ -20,8 +20,10 @@ import { DocError, type Command } from '@ekfrase/maker-doc';
 import { BIOMES, DEFAULT_GENERATOR, GenError, type BiomeId } from '@ekfrase/maker-gen';
 import { BRUSHES, brushAvailable, layersOf, type Brush } from './brushes';
 import {
+  abrirCompartilhar,
   abrirMeusMundos,
   abrirRede,
+  guardarConviteDoEndereco,
   guardarAntesDeTrocar,
   guardarJa,
   iniciarCasca,
@@ -33,8 +35,10 @@ import {
   temNuvem,
   temPendencia,
   tr,
+  type CursorDeOutro,
+  type PresencaDoMapa,
 } from './casca';
-import { DocumentSession, randomSeed } from './document';
+import { DocumentSession, randomSeed, SoLeitura } from './document';
 import { TerrainView } from './terrain';
 import { TileLayer } from './tiles';
 import type { TileStyle } from '@ekfrase/maker-render';
@@ -219,6 +223,7 @@ function drawFrame(now: number): void {
       stroke: strokePreview,
       labels,
       selectedLabel,
+      cursors: cursores,
     },
     theme,
   );
@@ -273,6 +278,7 @@ function showError(e: unknown): void {
   if (e instanceof CoreError) showToast(t(CORE_ERROR_KEYS[e.code]));
   else if (e instanceof DocError) showToast(t(DOC_ERROR_KEYS[e.code]));
   else if (e instanceof GenError) showToast(t(GEN_ERROR_KEYS[e.code]));
+  else if (e instanceof SoLeitura) showToast(t('share.readOnly'));
   else throw e;
 }
 
@@ -577,11 +583,66 @@ async function saveDocument(): Promise<void> {
 }
 
 function undo(): void {
-  session.store.undo();
+  if (!readOnly) session.store.undo();
 }
 
 function redo(): void {
-  session.store.redo();
+  if (!readOnly) session.store.redo();
+}
+
+// ---------- X6b: o leitor e os cursores dos outros ----------
+
+/** O mundo aberto é só para ler (o leitor, ou quem foi tirado): as ferramentas somem e nada muda. */
+let readOnly = false;
+
+function setReadOnly(on: boolean): void {
+  readOnly = on;
+  session.readOnly = on;
+  document.querySelector('.app')?.classList.toggle('so-leitura', on);
+  for (const id of ['doc-name', 'world-seed', 'world-ns', 'world-ew', 'label-edit-name', 'label-edit-category']) {
+    const el = document.getElementById(id);
+    if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) el.disabled = on;
+  }
+  if (on) setMode(false);
+  renderTools();
+}
+
+let presencaDoMapa: PresencaDoMapa | null = null;
+let pararPresenca: () => void = () => undefined;
+let cursores: readonly CursorDeOutro[] = [];
+let cursorPendente: Point | null | undefined;
+let tempoCursor = 0;
+let ultimoCursor = 0;
+/** De quanto em quanto tempo o cursor vai aos outros (ms). */
+const CURSOR_MS = 200;
+
+function usarPresenca(p: PresencaDoMapa | null): void {
+  pararPresenca();
+  presencaDoMapa = p;
+  cursores = [];
+  pararPresenca = p
+    ? p.aoMudar(() => {
+        cursores = p.outros();
+        // quantos cursores estão no mapa (o roteiro `conferir/dois-aparelhos.ts` olha; o desenho é no canvas)
+        canvas.dataset['cursores'] = String(cursores.length);
+        requestDraw();
+      })
+    : () => undefined;
+  requestDraw();
+}
+
+/** O mouse andou no mapa (ou saiu dele, `null`): o ponto do mundo vai aos outros no máximo a cada 200 ms. */
+function enviarCursor(p: Point | null): void {
+  if (!presencaDoMapa) return;
+  cursorPendente = p ? screenToWorld(camera, width, height, p) : null;
+  if (tempoCursor) return;
+  const espera = Math.max(0, CURSOR_MS - (performance.now() - ultimoCursor));
+  tempoCursor = window.setTimeout(() => {
+    tempoCursor = 0;
+    ultimoCursor = performance.now();
+    if (cursorPendente !== undefined) presencaDoMapa?.definir(cursorPendente);
+    cursorPendente = undefined;
+  }, espera);
 }
 
 /**
@@ -645,6 +706,8 @@ function setupDocument(): void {
   $('doc-open').addEventListener('click', abrirMeusMundos);
   // X6: por onde o mundo anda entre os aparelhos (o botão aparece quando o Maker está no núcleo)
   $('doc-rede').addEventListener('click', abrirRede);
+  // X6b: os membros do mundo e os convites (o botão aparece quando o Maker está no núcleo)
+  $('doc-share').addEventListener('click', abrirCompartilhar);
   // o seletor de arquivo precisa do clique direto (sem esperar a nuvem): o mundo atual é guardado depois
   $('doc-import').addEventListener('click', () => {
     if (temNuvem() || confirmDiscard()) docFile.click();
@@ -719,6 +782,7 @@ function painting(): boolean {
 }
 
 function setMode(edit: boolean): void {
+  if (edit && readOnly) return;
   editMode = edit;
   if (!edit) {
     endStroke(true);
@@ -730,6 +794,7 @@ function setMode(edit: boolean): void {
 }
 
 function setTool(next: Tool): void {
+  if (readOnly && next !== 'select') return;
   tool = next;
   if (next !== 'select') editMode = true;
   if (next !== 'label') hideLabelForm();
@@ -1095,6 +1160,7 @@ canvas.addEventListener('pointerdown', (e) => {
 
 canvas.addEventListener('pointermove', (e) => {
   const p = localPoint(e);
+  enviarCursor(p);
   if (stroke && e.pointerId === stroke.pointer) {
     addStrokePoint(p);
   }
@@ -1140,7 +1206,7 @@ function endPointer(e: PointerEvent): void {
     const hit = labelAt(p);
     if (hit) {
       selectLabel(hit);
-      openLabelEditor(hit, p);
+      if (!readOnly) openLabelEditor(hit, p);
       return;
     }
     if (tool === 'label') {
@@ -1159,6 +1225,7 @@ function endPointer(e: PointerEvent): void {
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('pointerleave', () => {
+  enviarCursor(null);
   if (pointers.size === 0 && hover) {
     hover = null;
     requestDraw();
@@ -1271,6 +1338,8 @@ function resize(): void {
 
 function init(): void {
   // endereços antigos (`/maker/#/novo`) viram os novos; links `/maker/...` trocam de tela sem recarregar
+  // X6b: o link do convite (`/maker/app/convite#…`) vai para a sessionStorage e sai do endereço antes de tudo
+  guardarConviteDoEndereco();
   migrarHashAntigo('maker');
   capturarLinks(linksDoApp('maker'));
   const prefs = loadPrefs();
@@ -1379,6 +1448,8 @@ function init(): void {
     aviso: showToast,
     erro: showError,
     estadoNuvem: (texto) => ($('doc-cloud').textContent = texto),
+    somenteLeitura: setReadOnly,
+    presenca: usarPresenca,
     pronto: () => {
       pedido();
       aoMudarEndereco(pedido);

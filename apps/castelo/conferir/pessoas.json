@@ -1,0 +1,36 @@
+[
+{ "label": "de dia (tema claro)", "js": "(()=>{localStorage.setItem('ekfrase.tema','claro');location.reload();return 'recarregando'})()" },
+{ "wait": 3000 },
+{
+"label": "ajudante: o viajante ao lado da guia de cada cena, olhando para ela (A2-5)",
+"js": "(()=>{window.__guia=async(id,dx)=>{const g=window.jogo;g.irParaCena(id,null);await new Promise((ok)=>setTimeout(ok,600));const gu=window.jogo.cena.guia;if(!gu)return 'sem guia em '+id;window.jogo.posicionar({x:gu.x+dx,y:gu.y},dx>0?1:2);await new Promise((ok)=>setTimeout(ok,300));const j=window.jogo;const cam=j.camera();const r=document.querySelector('canvas').getBoundingClientRect();const e=j.escala/(devicePixelRatio||1);const X=r.left+(gu.x+dx/2+0.5-cam.x)*16*e;const Y=r.top+(gu.y-0.5-cam.y)*16*e;return id+' guia em '+gu.x+','+gu.y+' tela '+Math.round(X)+','+Math.round(Y)};return 'ok'})()"
+},
+{ "label": "o pátio: a Guardiã", "js": "window.__guia('patio',2)" },
+{ "wait": 500 },
+{ "shot": "pessoas-1-guardia.png" },
+{ "label": "o Grande Hall: o zelador", "js": "window.__guia('castelo',2)" },
+{ "wait": 500 },
+{ "shot": "pessoas-2-zelador.png" },
+{ "label": "o hall do Maker: a anfitriã", "js": "window.__guia('maker-hall',-2)" },
+{ "wait": 500 },
+{ "shot": "pessoas-3-anfitria.png" },
+{ "label": "a Biblioteca: a bibliotecária", "js": "window.__guia('biblioteca',2)" },
+{ "wait": 500 },
+{ "shot": "pessoas-4-bibliotecaria.png" },
+{ "label": "de noite (tema escuro)", "js": "(()=>{localStorage.setItem('ekfrase.tema','escuro');location.reload();return 'recarregando'})()" },
+{ "wait": 3000 },
+{
+"label": "ajudante de novo (a página recarregou)",
+"js": "(()=>{window.__guia=async(id,dx)=>{const g=window.jogo;g.irParaCena(id,null);await new Promise((ok)=>setTimeout(ok,600));const gu=window.jogo.cena.guia;if(!gu)return 'sem guia em '+id;window.jogo.posicionar({x:gu.x+dx,y:gu.y},dx>0?1:2);await new Promise((ok)=>setTimeout(ok,300));const j=window.jogo;const cam=j.camera();const r=document.querySelector('canvas').getBoundingClientRect();const e=j.escala/(devicePixelRatio||1);const X=r.left+(gu.x+dx/2+0.5-cam.x)*16*e;const Y=r.top+(gu.y-0.5-cam.y)*16*e;return id+' guia em '+gu.x+','+gu.y+' tela '+Math.round(X)+','+Math.round(Y)};return 'ok'})()"
+},
+{ "label": "o pátio de noite", "js": "window.__guia('patio',2)" },
+{ "wait": 500 },
+{ "shot": "pessoas-5-guardia-noite.png" },
+{ "label": "o Grande Hall de noite", "js": "window.__guia('castelo',2)" },
+{ "wait": 500 },
+{ "shot": "pessoas-6-zelador-noite.png" },
+{ "label": "a Biblioteca de noite", "js": "window.__guia('biblioteca',2)" },
+{ "wait": 500 },
+{ "shot": "pessoas-7-bibliotecaria-noite.png" },
+{ "label": "volta o tema do sistema", "js": "(()=>{localStorage.removeItem('ekfrase.tema');return 'ok'})()" }
+]

@@ -126,6 +126,10 @@ select {
   color: var(--topo-texto);
   border-bottom: var(--px) solid var(--topo-filete);
   box-shadow: 0 var(--px) 0 0 var(--borda);
+  /* sempre à vista ao rolar (pedido do Alcy, 02/12) */
+  position: sticky;
+  top: 0;
+  z-index: 20;
 }
 
 .marca {

@@ -232,8 +232,25 @@ A aba líder faz a troca ao abrir (e quando a ligação volta); se o servidor te
 aparelho conhece, lê tudo de novo desde o cursor 0. Depois, `docs/mudancas` a cada 2 s quando há mais alguém no espaço
 (a presença) e a cada 20 s sozinho; a presença vai no máximo a cada 5 s. O cursor fica guardado por aparelho e espaço.
 
+### 5.9 A lista de membros: `GET docs/membros?espaco=`, `POST docs/membros {espaco, entrada}`, `POST docs/convite {espaco, n, segredo}` (X6b)
+A lista em si (as entradas, as regras, o link): `../membros/README.md`. **Ela manda em quem é membro:** o `aceita` põe a
+conta de quem entrou com o papel do convite, o `papel` muda, o `sai` tira (e a presença dela no espaço some); as rotas
+de antes (§5.1) seguem o papel de cada conta.
+- `GET docs/membros?espaco=` (só membros; os outros, `espaco` 404): `{registro: [entradas em ordem], aparelhos:
+  [{certificado, revogacao}], declaracoes: [a última declaração de caixa de cada pessoa], nomes: {endereço da pessoa:
+  nome da conta}, papel}`. Os aparelhos e as declarações são das pessoas que aparecem na lista (o dono, os membros e quem
+  saiu); sem lista, só os do dono. O app confere tudo (o certificado pela pessoa da lista, a declaração pela assinatura).
+- `POST docs/membros {espaco, entrada}`: a entrada seguinte, conferida como em `../membros/README.md` §2 e §3.
+  `{n, id}`. Erros: `formato`, `certificado`, `assinatura` (400); `aparelho` 403 (o aparelho não é desta conta, ou
+  foi revogado ou tirado); `quem` 403 (as ações do dono por outra conta; o `aceita` de quem já é membro); `regra` 403;
+  `ordem` 409 (com o `n` da última: outro aparelho escreveu antes; leia de novo e assine outra vez); `muitas` 413 (1000
+  entradas); `espaco` 404; `fechado` 403 (o interruptor, §5.2).
+- `POST docs/convite {espaco, n, segredo}` (qualquer conta): o convite `n` ainda vale e o segredo bate → `{dono: a
+  entrada 1, convite: a entrada n, ultimo: {n, id}, nome: o nome da conta dona, membro: o papel desta conta ou null}`.
+  Senão (o espaço que não existe também) `convite` 404.
+
 ## 6. O que vem depois
-- A lista assinada dos membros (`docs/membros`) e o compartilhar com outra pessoa (X6, X9).
+- O convite para uma pessoa pela caixa de entrada, sem link (X9).
 - A poda: o servidor apagar os envelopes que uma base cobre (precisa saber o que ela cobre sem abri-la; com o
   Servidor Ekfrase, X13).
 - `blobs/*`: os arquivos grandes, cifrados e em pedaços.

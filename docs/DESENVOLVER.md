@@ -20,7 +20,7 @@ npm run maker | npm run biblioteca | npm run vernakula
 npm run conferir     # tipos + testes + build
 ```
 
-O servidor do ekfrase.com (contas e nuvem) não está neste repositório, então os apps rodam em **modo local**, sem conta (ver o README). As chamadas ao servidor ficam em `packages/interface/src/ponte.ts`; no site, elas vão para `ekfrase.com/api/v1/`.
+O servidor do ekfrase.com (contas e nuvem) está em `ponte/` (PHP, AGPL), mas precisa de um banco MariaDB e de segredos que nunca entram no Git; sem ele, os apps rodam em **modo local**, sem conta (ver o README). As chamadas ao servidor ficam em `packages/interface/src/ponte.ts`; no site, elas vão para `ekfrase.com/api/v1/`.
 
 ## 3. As regras (a lista que todo app cumpre)
 

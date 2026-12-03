@@ -1,0 +1,8 @@
+[
+ {"label":"dia","js":"(async()=>{const a=await import('/src/arte.ts');const m=await import('/src/mundo.ts');window.__desenhar=(noite)=>{document.getElementById('cena')?.remove();const el=document.createElement('canvas');el.width=1440;el.height=900;const x=el.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,1440,900);const t0=performance.now();const pos={patio:[0,0],maker:[805,0],vernakula:[805,330]};let info='';for(const id of ['patio','maker','vernakula']){const c=a.desenharCenario(m.CENAS[id],noite);x.drawImage(c.chao,pos[id][0],pos[id][1]);for(const f of c.figuras)x.drawImage(f.img,f.x+pos[id][0],f.y+pos[id][1]);info+=id+':'+c.figuras.length+' ';}el.id='cena';el.style.cssText='position:fixed;left:0;top:0;z-index:9999';document.body.appendChild(el);return Math.round(performance.now()-t0)+' ms '+info};return window.__desenhar(false)})()"},
+ {"wait":200},
+ {"shot":"dia.png"},
+ {"label":"noite","js":"window.__desenhar(true)"},
+ {"wait":200},
+ {"shot":"noite.png"}
+]

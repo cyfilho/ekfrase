@@ -26,7 +26,7 @@ canônico (os bits de sobra do último caractere são zero; quem lê recusa qual
 - O contexto casa com `^[a-z][a-z0-9-]{0,62}$`. Os de hoje: `certificado-aparelho`, `certificado-aparelho-posse` (a prova de
   posse, §4), `revogacao-aparelho`,
   `caixa-da-pessoa` (§9), `cofre-da-pessoa` (§10), `sessao-aparelho` (§12), `pedido-aparelho` (§13) e `envelope-doc` (os envelopes dos documentos,
-  `../envelopes/README.md`) (os próximos: a lista de membros, os pacotes).
+  `../envelopes/README.md`) `membros-espaco` (as entradas da lista de membros, `../membros/README.md`) (o próximo: os pacotes).
 - **Conferir é estrito** (RFC 8032 §5.1.7, sem as folgas do ZIP-215): `S < L`, a pública e o `R` na codificação
   canônica, nada de ponto de ordem pequena, como no `crypto_sign_verify_detached` do libsodium. Ao ler as públicas
   (§1), uma chave de assinar de ordem pequena é recusada.
@@ -189,7 +189,19 @@ refaz. Sai dos segredos das gerações da chave de caixa (§9), que todo aparelh
 - **Por que tirada, e não sorteada e guardada:** dois aparelhos que abrem a época nova ao mesmo tempo (os dois viram a
   geração nova) chegam à MESMA chave; com chaves sorteadas, uma das duas perderia e o que foi cifrado com ela não abriria
   mais nos outros aparelhos.
-- Na X6 (parte 1), os mundos do Maker são documentos só da pessoa e usam esta chave. O compartilhar (X6, parte 2) entrega a
-  quem entra a chave da época de agora (§7, a caixa) e decide como nascem as épocas seguintes (quem sai): sempre com número
-  maior que todas as de antes.
+- Na X6 (parte 1), os mundos do Maker são documentos só da pessoa e usam esta chave.
 - Casos: `da-pessoa.json` (as gerações 1 e 2 da semente `000102…0f`, o índice do `maker` e do `writer`, duas épocas).
+
+### 14.1 As épocas de um documento compartilhado (X6b)
+Depois que o dono compartilha um documento (a lista de membros, `../membros/README.md`), as épocas novas (alguém saiu, ou
+o dono revogou um aparelho dele) não seguem mais "época = geração − 1": a época dos outros tem de crescer sempre, e o dono
+tem de refazer a chave sozinho em todos os aparelhos dele.
+- **O número:** `época = g × 2²⁰ + k`, em que `g` (de 1 a 4095) é a geração da chave de caixa do dono que faz a chave e
+  `k` conta as épocas abertas na mesma geração. A época seguinte a `atual`, feita com a geração `g` (a mais nova do
+  aparelho), é `max(g × 2²⁰, atual + 1)`; se esse número pedir uma geração que o aparelho não tem (outro aparelho do dono
+  já abriu uma época numa geração mais nova), o aparelho espera a geração chegar.
+- **A geração de uma época:** abaixo de 2²⁰, `época + 1` (o §14); de 2²⁰ em diante, `⌊época / 2²⁰⌋`.
+- **A chave:** abaixo de 2²⁰, a do §14; de 2²⁰ em diante, `derivar(segredo da geração, "chave", doc + ":" + época, 32)`
+  (o `:` não aparece num id de documento, então nunca coincide com a do §14).
+- Dois aparelhos do dono que abrem a mesma época ao mesmo tempo (os dois tiram alguém) chegam ao mesmo número e à mesma
+  chave. Os membros recebem a chave pela lista (as entregas).

@@ -1,0 +1,993 @@
+# A arquitetura da família Ekfrase: o plano (X0)
+
+> 26/11/2026. O pedido do Alcy está na PRIORIDADE AGORA do `COMECAR.md`: base colaborativa em **Yjs em tudo**, mesmo antes
+> de existir servidor; **tudo plugin-based**; **os apps conversando entre si**; **sempre bastante seguro**; seguir ao máximo o
+> `docs/guia_de_arquitetura_resiliente_su_te_ekfrase.md`, **sem IA nos apps** (do §6 do guia, só o nível 2); e o **Assistente
+> de Rede**. **Este documento é só o plano: não tem código.** Ele engloba o C5 (colaboração e plugins) e responde à P8 do
+> `docs/notas/PLANO.md`.
+> Para escrever, li: o `CLAUDE.md`; o guia inteiro; o `07-motor-e-ecossistema.md` e as `DECISOES.md` (DEC-P032, P053, P057,
+> P067, P072 a P074); `docs/ATUALIZACOES.md`; os `CLAUDE.md` de `packages/maker-doc`, `writer-nucleo`, `arquivo`,
+> `interface`, `atualizacoes`, `nucleo`, da `ponte/` e da casca; o `docs/writer/PLANO.md` (§3 a §5); o `docs/notas/PLANO.md`;
+> e o `Colaboracao.php` do Histórias do Persis.
+> **Respondido em 26/11/2026:** o Alcy aceitou todas as recomendações do §19; as decisões são a DEC-P076 a P081 do
+> `DECISOES.md`. **A X1 foi feita em 26/11** (`packages/identidade`, a especificação em `docs/protocolo/identidade/`);
+> dois ajustes dela estão no §5.2 e no §13.3.
+
+---
+
+## 0. Em palavras simples (para o Alcy)
+- **Tudo mora primeiro no aparelho da pessoa.** O computador, o celular ou o pendrive guarda o original. A nuvem deixa de
+  ser "o lugar dos dados" e vira só um dos caminhos por onde eles andam. Sem internet, tudo funciona; com internet, tudo se
+  encontra.
+- **Todo dado vira um documento colaborativo (Yjs).** Cada texto, mundo, nota, anotação e turma vira um documento que duas
+  pessoas (ou dois aparelhos seus) podem mudar ao mesmo tempo, e as mudanças se juntam sozinhas, sem perder nada. O Maker
+  já funciona assim; os outros apps passam a funcionar também.
+- **A nuvem vira uma caixa de correio fechada.** A ponte da Hostinger guarda e repassa pacotes **cifrados**. Ela sabe que
+  existe um pacote, mas não sabe o que tem dentro. Nem a Ekfrase lê os seus textos.
+- **A pessoa é as suas chaves.** Cada pessoa e cada aparelho ganha um par de chaves (como uma assinatura que não se falsifica).
+  Entrar com e-mail e senha continua igual para quem usa. A diferença é que dá para usar sem conta e sem internet, e a conta
+  passa a guardar as chaves num cofre que só a pessoa abre. Quem perde a senha precisa do **kit de recuperação** (12
+  palavras) ou de outro aparelho seu (pergunta P1).
+- **Os caminhos:** o mesmo aparelho, a rede local, um servidor próprio, a nuvem, a conexão direta entre dois navegadores
+  (WebRTC), o pendrive e, no fim, o rádio (Reticulum). O app **descobre sozinho** quais existem naquela hora e usa esses. O
+  que não existe **nem aparece**: não fica botão que não funciona.
+- **Plugins em tudo.** Cada app ganha "encaixes" para plugins: temas, falas de NPC, modelos de história, pincéis do Maker,
+  exportadores. Os plugins com código rodam numa **caixa fechada**, sem internet e sem enxergar os dados dos outros apps, e
+  pedem permissão como no celular ("Este plugin poderá: …").
+- **Os apps conversam entre si** por um "correio interno", o Motor. Exemplos: o Notas pede ao Writer que crie uma ideia, e o
+  Writer pede ao Maker que escolha um lugar do mapa. Cada tipo de dado tem um dono, e ninguém mexe nos dados do outro.
+- **O Assistente de Rede** monta a rede local passo a passo, como um ajudante que pergunta e testa sozinho. Ele cobre os
+  computadores no mesmo Wi-Fi, um computador servindo os outros, dois computadores ligados por cabo e a ligação por
+  Bluetooth. Os aparelhos se pareiam com um QR code ou um código curto e conversam cifrados. Ao conectar, ele liga a
+  colaboração ao vivo, os arquivos e as contas da rede.
+- **O Motor no computador** é o Ekfrase inteiro para baixar: o castelo offline, os apps, o servidor da rede local e as
+  atualizações (as mesmas do Writer, com o lacre). Ele nasce da casca que o Writer no computador já tem.
+- **O pendrive "El Paquete":** um pendrive com o Motor, os apps, os livros, a Wikipédia (`.zim`) e as suas mudanças. Com ele,
+  outra pessoa instala e começa **sem nunca ter tido internet**.
+- **Sem IA.** Os ajudantes (o Assistente de Rede, a ajuda dos apps, as falas dos NPCs) são árvores de perguntas e regras
+  escritas à mão. Eles sempre mostram o "Por que isso?".
+- **O que você vê primeiro (no site, sem servidor novo):** tudo salvo no aparelho, os apps abertos juntos se atualizando na
+  hora, os seus aparelhos em dia pela nuvem cifrada, escrever junto quase ao vivo (com 1 a 3 segundos de atraso) e levar e
+  trazer pelo pendrive. A rede local, o cabo e o Bluetooth chegam com o Motor (a parte 2).
+- **O tamanho:** são 18 etapas, cada uma com um PR (§16). Cada etapa entrega algo que funciona sozinho, e o site nunca fica
+  quebrado no meio do caminho.
+- **As suas respostas (26/11):** todas as minhas recomendações do §19 (13 perguntas).
+
+---
+
+## 1. De onde partimos (conferido no código em 26/11/2026)
+
+| App | Onde os dados moram | Como sincroniza | Yjs | Plugins | Sem internet |
+|---|---|---|---|---|---|
+| **Maker** | IndexedDB (o rascunho, um por conta) e o `.ekfr` | nuvem `documentos`: sobe o arquivo inteiro e troca o anterior, 4 s depois | **sim** (`maker-doc`, `DocStore`, DEC-024) | `PluginRef {version, source}` dentro do documento (só a referência; nada roda) | sim (rascunho) |
+| **Writer** (web, computador, Writer OS) | IndexedDB / SQLCipher (casca) | `escrita/*`: registros com relógio HLC, campo a campo; o texto da cena que perde vira **cópia de conflito** | não | não (o "plugin" que aparece é do Vite e do CodeMirror) | sim (PWA, casca, OS) |
+| **Vernákula** | na ponte (MariaDB): escolas, cursos, turmas, matrículas, convites, textos, arquivos | o servidor decide (sessão + papéis) | não | não | não |
+| **Biblioteca** | acervo estático; onde parou e as anotações em `inventario/item` (ponte) | pedido a pedido | não | não | ler sim (PWA); anotar só com conta e rede |
+| **Castelo / conta** | `lugares.json` estático; perfil, foto, inventário na ponte | pedido a pedido | não | não | em parte |
+| **Books** | não começou (`docs/books/PLANO.md`) | — | — | — | — |
+| **Notas** | só o plano (`docs/notas/PLANO.md`) | — | — | — | — |
+
+**Peças que já servem e ficam:**
+- do `writer-nucleo`: o `uuid.ts` (UUID v7), o `hlc.ts`, o `ordem.ts` (índice fracionário) e a bateria comum de armazéns;
+- o `packages/arquivo` (o `.ekfr` e a entrega entre apps);
+- o `packages/atualizacoes` (o lacre minisign Ed25519, os Releases, o download com retomada, o manifesto);
+- da casca: o `selo.ts` (X25519 + HKDF + AES-GCM), o `banco.ts` (SQLCipher), o `cofre.ts`, o `rede.ts` (só o servidor
+  escolhido), o `servir.ts` (`app://` e a CSP) e as travas;
+- o `@noble/hashes`.
+
+**O que falta para o pedido:**
+- nenhum app colabora ao vivo;
+- a nuvem lê tudo (não há cifra de ponta a ponta);
+- a identidade é o e-mail e a senha guardados na ponte;
+- não há rede local, nem sincronia pelo pendrive, nem plugins de verdade;
+- o Motor desktop não existe, mas a casca do Writer é o embrião dele (a pasta já se chama `src/motor/`).
+
+---
+
+## 2. As regras: o guia, os pedidos do Alcy e o que cada uma decide
+
+| Regra | De onde | O que decide aqui |
+|---|---|---|
+| Zero dependência de nuvem | guia §1.1 | todo recurso essencial funciona só no aparelho; a nuvem é um transporte entre outros (§7) |
+| Sem *kill-switch*, sem telemetria | §1.2 | nada de licença online; nada sai sem a pessoa mandar (o feedback já é assim); atualização com o modo "Só quando eu mandar" (§11.4); varredura das dependências (§13.5) |
+| O aparelho é a fonte da verdade | §1.3, §3.1 | o armazém local é o original; servidor guarda cópia cifrada |
+| Degradação graciosa | §1.4 | transportes por detecção (§7.3): sem rede, o pendrive; sem servidor, o aparelho |
+| Agência cognitiva | §1.5, §2 | pontos de confirmação nas ações críticas, a origem de cada dado à vista (§8.7), registros legíveis do que foi feito |
+| CRDT | §3 | **Yjs como único CRDT** (§6.1); histórico e autoria pelo registro assinado (§6.4). Consultas locais: SQLite (SQLCipher) no computador; PGLite e LiveStore não entram (peso sem ganho agora). Nada de PowerSync/ElectricSQL |
+| Transporte agnóstico | §4.1 | a interface `Transporte` com adaptadores (§7); Reticulum/LXMF por último, como programa à parte |
+| *Sneakernet* | §4.2 | o `.ekfr` tipo `pacote` (§7.6) e o pendrive "El Paquete" (§11.5), com o começo 100% sem internet |
+| ZIM | §5 | `packages/zim` (§14.1) |
+| IA | §6 | **o nível 1 (SLM, `llama.cpp`, MLC) não entra** (Alcy, 26/11). O nível 2 entra: regras e árvores com o "Por que isso?" e a busca no ZIM (§14.2). J48 e fuzzy só quando um app pedir |
+| Módulos | §7 | os pacotes do §4 deste plano; o `ekfrase-ai-edge` não existe |
+| Pronto | §8 | o checklist adaptado (§15) |
+| Yjs em tudo, mesmo sem servidor; o que não dá hoje não aparece, mas fica pronto | Alcy, 26/11 | §6, §7.3, §10 |
+| Plugins; apps conversando; seguro | Alcy, 26/11 | §8, §13 |
+| O Assistente de Rede | Alcy, 26/11 | §9 |
+| A ordem: núcleo e apps → núcleo offline → tudo para baixar com atualizações | Alcy, 26/11 | §16 |
+
+Continuam valendo todas as regras da casa (`CLAUDE.md`): nada gerado por IA (DEC-P007), textos só pelos idiomas, celular
+primeiro, um PR por entrega, o protocolo da ponte como contrato com teste (regra 6).
+
+---
+
+## 3. O desenho
+
+```
+ ┌──────── apps: Writer · Maker · Vernákula · Biblioteca · Books · Notas · castelo · (Persis, Aqy, Tutti, Aldeia) ────────┐
+ │  telas (Preact) · cada app = um manifesto + o que ele oferece aos outros + os encaixes de plugin                       │
+ └──────────────────────────────────────┬─────────────────────────────────────────────────────────────────────────────────┘
+                                        │  ekfrase.<serviço>.<ação>(…)   (o protocolo do Motor, §8)
+ ┌──────────────────────────────────────▼─────────────────────────────────────────────────────────────────────────────────┐
+ │ packages/motor ......... serviços, donos dos dados, permissões, pedidos e eventos entre apps, plugins e a caixa      │
+ │ packages/sincronia ..... documentos Yjs, armazém local, registro assinado, bases, histórico, presença               │
+ │ packages/identidade .... pessoa e aparelhos, assinar, cifrar de ponta a ponta, kit de recuperação                   │
+ │ packages/transporte .... o mesmo envelope cifrado por qualquer caminho, ligado só quando o caminho existe:          │
+ │                          aparelho · servidor da rede · servidor próprio · nuvem (ponte) · WebRTC · pendrive · Reticulum│
+ │ packages/regras · packages/zim ..... os ajudantes sem IA e o conhecimento offline                                   │
+ └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+   onde roda: navegador (Motor web) · computador (Motor desktop) · Writer OS · servidor (Servidor Ekfrase ou ponte PHP)
+```
+
+**Quem chama quem:** app → `motor` → `sincronia` → `identidade`. O `transporte` só é chamado pela `sincronia` (e pelo
+Assistente de Rede). Nenhum app fala direto com as rotas de documentos da ponte.
+
+---
+
+## 4. Os pacotes
+
+| Pacote | Faz | No guia (§7) | Licença / público |
+|---|---|---|---|
+| `packages/identidade` | chaves da pessoa e dos aparelhos, certificados e revogação, assinar e conferir, a caixa para uma pessoa, a chave de documento por época, o kit de recuperação, o cofre de chaves com senha | `ekfrase-identity` | MPL, público |
+| `packages/sincronia` | o `Documento` (a camada fina sobre o Yjs, como o `DocStore` do Maker), os armazéns (IndexedDB, memória, SQLite pela casca), os envelopes, as bases, o histórico, a presença, o líder por aparelho | `ekfrase-sync` | MPL, público |
+| `packages/transporte` | a interface `Transporte`, os adaptadores, a detecção (`capacidade()`), o formato do pacote do pendrive | `ekfrase-transport` | MPL, público |
+| `packages/motor` | o protocolo do Motor (§8): mensagens, serviços, donos, permissões, pedidos, eventos; o anfitrião dos plugins (a caixa) e o catálogo assinado; os manifestos dos apps | o "Motor" do `07` §1 | MPL, público |
+| `packages/regras` | regras e árvores de perguntas, com o "Por que isso?" e o registro (nível 2 do §6) | `ekfrase-symbolic` | MPL, público |
+| `packages/zim` | lê `.zim` sem copiar; busca por título (e por texto no computador) | `ekfrase-zim` | MPL, público (decodificadores a conferir) |
+| `packages/interface` (existe) | ganha: a tela "Rede e aparelhos", parear (QR e código), o selo de origem, a confirmação das ações críticas, a tela "Plugins", o indicador comum | `ekfrase-ui-kit` | MPL |
+| `packages/atualizacoes` (existe) | ganha: pacotes de app e de plugin, o catálogo, outras fontes (servidor da rede, pendrive), o modo "Só quando eu mandar" | — | MPL |
+| `packages/arquivo` (existe) | ganha os tipos `pacote`, `plugin` e `app` | — | MPL |
+| `sistema/motor` | o Motor desktop (Electron), nascido da casca do Writer (§11.1) | — | MPL, público |
+| `sistema/servidor` | o **Servidor Ekfrase** (Node 24, TypeScript): o mesmo contrato da ponte + os documentos + o tempo real (WebSocket) + os apps; roda dentro do Motor (o servidor da rede local) ou sozinho (servidor próprio) | — | AGPL (como a ponte); público com o Motor v0 (revê a DEC-P055) |
+| `ponte/` (existe) | ganha as rotas `docs/*`, `chaves/*` e `blobs/*` (§7.4) | — | AGPL |
+
+**Só a `sincronia` importa o `yjs`** (a regra do `DocStore`, DEC-024, vale para todos). As exceções são o `DocStore` do
+Maker, que continua o mesmo, e a ligação do CodeMirror no Writer (`y-codemirror.next`).
+
+---
+
+## 5. Identidade por chaves (guia §4.1, §7)
+
+### 5.1 As chaves
+- **Pessoa:** um par Ed25519 (assinar) e um X25519 (cifrar), as mesmas curvas do Reticulum. Assim, uma identidade Ekfrase
+  pode virar uma identidade Reticulum sem trocar nada. O endereço é um hash de 16 bytes das chaves públicas. A chave da
+  pessoa quase não é usada: ela apresenta aparelhos novos e serve na recuperação. Fica sempre cifrada (no cofre).
+- **Aparelho:** cada navegador, computador ou pendrive tem o próprio par, com um certificado assinado pela pessoa
+  (`{pessoa, aparelho, nome do aparelho, criado}`). O dia a dia usa a chave do aparelho. Aparelho perdido é revogado: a lista
+  fica no documento `pessoal` e na ponte.
+- **Bibliotecas:** `@noble/curves`, `@noble/ciphers` e `@noble/hashes` (MIT, auditadas, JS puro). Elas funcionam também na
+  página `http://` aberta pelo servidor da rede local, onde o navegador não oferece o `crypto.subtle`.
+
+### 5.2 A conta Ekfrase vira um cofre (e continua igual para quem usa)
+- Entrar com e-mail e senha continua. A novidade é o aparelho novo: depois de entrar, a ponte devolve o **cofre de chaves**
+  (a chave da pessoa cifrada com uma chave tirada da senha por Argon2id). O aparelho abre o cofre, gera o próprio par e se
+  apresenta.
+- **A senha não pode mais ir ao servidor como vai hoje**, senão o servidor abriria o cofre. O login muda para o modelo do
+  Bitwarden: o aparelho tira da senha duas chaves diferentes. **Como ficou na X1:** um Argon2id só dá uma chave mestra, e o
+  HKDF tira dela as duas, com rótulos diferentes (uma não se deduz da outra). Dois Argon2id dariam a mesma proteção pelo
+  dobro do tempo. A **de entrar** vai à ponte, que guarda o `password_hash` dela. A **do cofre** nunca sai do aparelho.
+  Os parâmetros andam no cofre (a ponte os devolve antes do login), e o aparelho recusa os fracos demais. Nas contas de
+  hoje, a ponte confere a senha do jeito antigo uma última vez, no próximo login, e troca.
+- **Trocar a senha** recifra o cofre.
+- **Esqueci a senha (pelo e-mail):** a conta volta, mas o cofre não abre com a senha nova. Ele abre com o **kit de
+  recuperação** (as 12 palavras, ou o arquivo e o QR impressos) **ou com outro aparelho seu** que esteja aberto ("confirme
+  no outro aparelho"). Sem nenhum dos dois, os documentos cifrados se perdem (P1).
+
+### 5.3 Sem conta e sem internet
+- Quem nunca criou conta ganha a identidade no primeiro uso, em silêncio, como o "dono local" de hoje. O kit de recuperação
+  é oferecido na hora certa (ao guardar o primeiro texto, com um lembrete leve e sem insistir, guia §2).
+- Ligar à conta depois mantém a mesma identidade (o `adotar` de hoje, generalizado).
+
+### 5.4 Contas da rede (sem e-mail)
+- No servidor da rede local (§9), a pessoa entra só com o nome e o personagem. A identidade dela é o par do aparelho,
+  aprovado por quem cuida do servidor (o professor do laboratório, por exemplo). Depois ela pode ligar a identidade a uma
+  conta Ekfrase sem perder nada.
+
+### 5.5 Escolas e grupos
+- Uma escola é um **Espaço** (§6.3) com dono e administração. Os papéis do Vernákula (admin, coord_geral, coordenacao,
+  docente, discente) viram os papéis do Espaço.
+
+### 5.6 O aparelho roubado: a decisão da X2 (26/11/2026)
+O risco do §17: na X1, cada aparelho aberto guardava a chave da pessoa, e as chaves de documento eram entregues para ela.
+Quem roubasse um aparelho ficaria com tudo, inclusive com o que chegasse depois. **A decisão:**
+- **A chave da pessoa não mora em aparelho nenhum.** Ela só fica aberta por instantes: ao entrar num aparelho novo (o cofre
+  abre com a senha), ao trocar a senha, ao revogar um aparelho e ao refazer o cofre pelo kit. Depois, é apagada. Cada
+  aparelho guarda só o par dele e as **gerações da chave de caixa** que recebeu.
+- **A chave de caixa tem gerações** (como as PUK do Keybase), tiradas da semente: `HKDF(semente, "ekfrase/caixa/v1",
+  "geracao:<g>")`. O kit refaz todas, e nada se perde com ele. As entregas para a pessoa vão para a geração atual, que a
+  pessoa declara num JSON assinado. A ponte guarda a declaração, e quem manda uma chave confere a assinatura.
+- **Revogar faz nascer a geração seguinte.** Quem revoga (com a senha, que abre o cofre) a entrega aos aparelhos que ficam,
+  pela caixa de entrada de chaves. O revogado não a recebe e não consegue tirá-la, porque não tem a semente. Revogar também
+  tira as sessões dele.
+- **"Confirme no outro aparelho" pela guarda dividida** (como a recuperação por aparelho do Proton). Cada aparelho guarda a
+  semente **cifrada** com uma chave sorteada, a "guarda", e a guarda fica **só na ponte**. Nenhum dos dois sozinho abre
+  nada: quem rouba o aparelho tem a cópia cifrada; quem invade o servidor tem a guarda. Revogar apaga a guarda, e a cópia do
+  aparelho roubado vira lixo. A ponte só entrega a guarda com o cofre **trancado** (a senha foi redefinida pelo e-mail), para
+  o próprio aparelho refazer o cofre ou para atender o pedido de um aparelho novo da mesma conta. Ela avisa por e-mail a
+  cada vez. Assim, quem esqueceu a senha e não tem o kit, mas tem outro aparelho seu, recupera tudo (a promessa da P1).
+- **Quem rouba o aparelho aberto**, com a sessão, leva o que o aparelho já tinha (as gerações e as chaves de documento até
+  ali). Isso nenhum desenho evita. Mas ele não leva a chave da pessoa: sem a senha e sem o e-mail, não apresenta aparelhos,
+  não revoga os da pessoa e não troca o cofre (a ponte só aceita o cofre assinado pela pessoa). Com o e-mail da pessoa nas
+  mãos, ele conseguiria redefinir a senha e abrir a cópia. Por isso há o aviso por e-mail, e por isso vale revogar o
+  aparelho logo ("Seus aparelhos", de outro aparelho).
+- **Sem kit e sem outro aparelho:** a conta recomeça com uma pessoa nova (um kit novo); os aparelhos de antes saem, e o que
+  estava cifrado para a pessoa de antes não abre mais (a P1).
+- **Sair** tira o aparelho da conta e apaga as chaves dele do navegador: no computador da escola, nada fica.
+- **A sessão ligada ao aparelho:** o aparelho assina o desafio da sessão (`sessao-aparelho`), e a ponte liga a sessão e o
+  "lembrar" a ele. Revogado o aparelho, os dois acabam.
+- **A corrida contra quem tem o e-mail (X2c-4, 27/11/2026; M1c e M1d da revisão R2c).** Depois de redefinir a senha pelo
+  e-mail, a ponte **espera 72 horas** para entregar a guarda, aceitar um pedido de aparelho novo ou começar uma pessoa nova
+  (`espera` 409, com a data). O kit abre na hora. Nesse tempo, os aparelhos da pessoa (que ficaram sem sessão) ainda provam
+  quem são com a chave DELES: assinam um pedido sobre um desafio da ponte (contexto `pedido-aparelho`, especificação §13) e
+  - **veem o aviso** "A senha foi redefinida em <data>. Não foi você?" (o `BotaoConta` de todo app pergunta sozinho quando o
+    navegador tem as chaves de um aparelho e ninguém entrou);
+  - **cancelam a redefinição** (aprovado pelo Alcy em 27/11): a senha e os parâmetros de antes voltam (a ponte os guarda ao
+    redefinir, `id_cofres.senha_antes`/`kdf_antes`), o cofre destranca, todas as sessões e os "lembrar" caem, os links de
+    senha nova deixam de valer e sai o e-mail `redefinicao_cancelada`;
+  - **tiram outro aparelho** ("Tirar", também em "Seus aparelhos" com o cofre trancado): o tirado perde a guarda, as caixas,
+    as sessões e o "lembrar" e não se apresenta mais (`id_aparelhos.tirado_em`). A revogação de verdade (a geração nova da
+    chave de caixa, que o tirado não recebe) o app faz sozinho quando o cofre abrir.
+  O limite: quem tem o e-mail **e** um aparelho da pessoa ainda não tirado também assina (tira os outros, cancela). Os dois
+  correm; quem tem o kit ganha. Por isso vale tirar logo o aparelho perdido.
+- A especificação está em `docs/protocolo/identidade/` §9 a §13, com os casos em `geracoes.json`. A ponte confere tudo com
+  o `sodium` (as rotas `chaves/*`, `ponte/src/Chaves.php`).
+
+---
+
+## 6. Os documentos em Yjs (guia §3)
+
+### 6.1 Um CRDT só: o Yjs
+- **Por quê:**
+  - o Maker já usa;
+  - é o melhor para texto ao vivo (o `y-codemirror.next` traz os cursores dos outros);
+  - é pequeno;
+  - funciona sem servidor.
+- **E o Automerge?** O guia o prefere quando se quer o histórico num grafo endereçado por hash. Aqui o **registro assinado**
+  (§6.4) faz esse papel: cada mudança tem autor, número e o hash da anterior do mesmo aparelho. O histórico legível fica nas
+  bases e nas versões (§6.5). Dois CRDTs dobrariam o código e os erros.
+
+### 6.2 O que vira um documento
+Um `Documento` é um Y.Doc com id (UUID v7), tipo, Espaço e a versão do esquema do app.
+
+| App | Documentos |
+|---|---|
+| Writer | `historia` (a árvore: capítulos, cenas sem o texto, personagens, as ideias da história, a ordem por índice fracionário) · `cena` (o texto, em Y.Text, e os comentários ancorados) · `ideias` (as soltas, da pessoa) |
+| Notas | `caderno` (pastas e lista) · `nota` (Y.Text) |
+| Maker | `mundo` (o de hoje, inteiro) |
+| Biblioteca / Books | `leitura` por livro (onde parou, anotações) · `estante` (Books) |
+| Conta / castelo | `pessoal` (preferências, aparelhos, revogações, o que é só da pessoa) |
+| Vernákula | `escola` (a estrutura) · `turma` (mural, materiais, aulas) · `caderno` (aluno × turma) |
+
+**A cena fica separada da história** por dois motivos. Carrega só a cena aberta (um romance não pesa). E permite **acesso
+por capítulo**, que o Histórias do Persis tem, porque cada documento tem a sua chave.
+
+### 6.3 Espaços, membros e papéis
+- Um **Espaço** diz quem participa e com que papel: dono, escritor, editor, comentador ou leitor; na escola, os papéis do
+  Vernákula. Os documentos de um Espaço usam a lista dele, e um documento pode restringir mais (um capítulo só para
+  alguns).
+- **A lista de membros** é um registro que só cresce e é assinado. Cada entrada diz quem adicionou quem e com que papel, com a
+  assinatura de um aparelho de quem pode fazer isso. Quando dois administradores mudam a lista ao mesmo tempo, vale uma regra
+  fixa: a ordem pelo relógio lógico e, no empate, o dono vence. É um risco anotado no §17.
+- **Quem não pode escrever não escreve.** O Yjs sozinho não tem permissão nenhuma: ela vem daqui. Todo aparelho confere a
+  assinatura e o papel do autor antes de aplicar uma mudança, e a mudança de um leitor é recusada (o servidor nem a aceita).
+- **Tirar alguém** gera uma chave nova do documento (uma época nova), entregue só a quem fica. O que a pessoa já tinha visto
+  continua com ela, porque não dá para "desver", e a tela diz isso.
+- **Convidar** tem dois jeitos:
+  - (a) **uma pessoa:** a chave do documento vai cifrada para a chave dela, pela caixa de entrada de chaves da ponte ou do
+    servidor;
+  - (b) **um link:** a chave vai depois do `#` do endereço, que o navegador nunca manda ao servidor. O link tem papel e
+    validade, e o papel padrão é leitor.
+
+### 6.4 O registro de mudanças (o que viaja)
+Cada mudança Yjs vira um **envelope**:
+
+```
+{ v, doc, época, aparelho, seq (do aparelho: 1, 2, 3…), anterior (hash do envelope anterior do mesmo aparelho),
+  tipo: atualizacao | base | membros | presenca,
+  cifrado (XChaCha20-Poly1305 com a chave da época; o cabeçalho entra como dado associado),
+  assinatura (Ed25519 do aparelho) }
+```
+
+- **O servidor guarda e repassa sem abrir** (uma caixa postal cega). Ele confere só a assinatura e se o aparelho é de um
+  membro, para ninguém encher a caixa de lixo.
+- **O mesmo envelope anda por qualquer transporte** (§7). Por isso o pendrive, a rede local e a nuvem nunca divergem no
+  formato.
+- **Agrupar:** as mudanças seguidas viram um envelope só (a cada ~300 ms digitando, ou ao parar). O conteúdo é comprimido
+  antes de cifrar.
+- **Formato:** binário e compacto (o LoRa pede, §7.7). Pela ponte PHP, ele vai dentro de JSON em base64.
+- **Especificação para outras linguagens**, como a do Writer: `docs/protocolo/`, com casos em JSON e um teste de
+  conformidade. Serve ao futuro Writer Lite e a quem quiser fazer um app compatível.
+
+### 6.5 Bases, histórico e versões
+- **Base:** de tempos em tempos, um aparelho manda o estado inteiro cifrado ("base até o envelope N"). O servidor pode então
+  apagar os envelopes cobertos por ela, depois de 30 dias. Quem chega novo baixa a base e o que veio depois dela.
+- **Histórico:** no aparelho ficam as versões, que são o estado em momentos marcados: ao fechar a cena, a cada 10 minutos de
+  escrita e antes de uma mistura grande. É como as `versoes_cena` de hoje (até 50 por cena). Com o registro assinado, a tela
+  "Alterações" mostra quem mudou o quê e quando, como no Histórias do Persis.
+- **Mistura grande:** dois aparelhos escreveram muito no mesmo trecho sem se ver. O Yjs mistura sem perder letra, mas o
+  resultado pode sair estranho. Antes de aplicar, o aparelho guarda a versão de antes e avisa "Misturei as duas versões; ver
+  as duas". É o ponto de confirmação do guia §2 (P4).
+
+### 6.6 Presença (quem está onde, os cursores)
+- Pelo `y-protocols/awareness` (MIT), cifrada como o resto, mas **nunca guardada**. Na ponte, ela fica numa linha que vale
+  30 s; no servidor da rede, só na memória.
+
+### 6.7 O armazém local
+- **Navegador:** o IndexedDB `ekfrase-docs:<pessoa>`, um banco por pessoa, como o "um armazém = um dono" do Writer, com
+  `navigator.storage.persist()`.
+  - **Um líder por aparelho:** todas as abas e todos os apps de `ekfrase.com` ficam no mesmo endereço. Uma aba ganha a trava
+    (`navigator.locks`) e cuida da rede por todas; as outras recebem as mudanças pelo `BroadcastChannel`. Não depende do
+    `SharedWorker`, que nem todo navegador de celular tem. Assim, dez abas abertas não fazem dez consultas à ponte.
+- **Computador e Writer OS:** o SQLCipher (o `banco.ts` da casca) ganha as tabelas de envelopes e bases. A página fala com
+  ele pela ponte da casca, como o `ArmazemPonte` de hoje.
+- **O app quase não muda.** A interface `Armazem` e o domínio `Escrita` do Writer continuam sendo a cara do app, agora por
+  cima do `Documento`.
+
+---
+
+## 7. O transporte (guia §4)
+
+### 7.1 A interface
+```
+Transporte { id, capacidade() → { disponivel, porque }, abrir(espaco), enviar(envelopes), aoReceber(f),
+             presenca(envelope), fechar() }
+```
+A sincronia troca "o que eu tenho" (o vetor de estado de cada documento) e manda só o que falta. Tudo o que chega passa pela
+mesma conferência (§6.3), venha de onde vier.
+
+### 7.2 Os adaptadores
+
+| Adaptador | Onde funciona | Como | Liga quando |
+|---|---|---|---|
+| `aparelho` | todos | `BroadcastChannel` + IndexedDB (web); IPC (Motor) | sempre |
+| `ponte` | web, Motor, Writer OS | HTTPS, consultas curtas à ponte PHP (`docs/*`, §7.4) | há internet e conta |
+| `servidor` | Motor, Writer OS; o navegador aberto pelo endereço do servidor | WebSocket ao Servidor Ekfrase (rede local ou próprio), canal cifrado com as chaves dos aparelhos | há um servidor pareado e alcançável |
+| `webrtc` | web, Motor | canal de dados direto; a apresentação (sinalização) passa por qualquer outro caminho: a ponte, o servidor ou um QR | os dois lados têm um caminho para se apresentar |
+| `pacote` | todos | o `.ekfr` tipo `pacote` (pendrive, cartão, e-mail, o que for) | sempre (pela tela Arquivos) |
+| `reticulum` | Motor, Writer OS | o `rnsd` (Reticulum, Python) como programa à parte; mensagens LXMF | o plugin está instalado e há interface (Wi-Fi, serial, LoRa) |
+
+### 7.3 Detectar e escolher
+- Cada adaptador diz se existe naquela hora (`capacidade()`) e o porquê: "sem internet", "nenhum servidor pareado", "este
+  navegador não tem WebRTC". A tela "Rede e aparelhos" mostra a lista. **O que não existe não aparece nas telas dos apps.**
+- **Ordem de preferência:** aparelho → servidor da rede → servidor próprio → nuvem → WebRTC → pendrive (quando a pessoa
+  pede) → Reticulum. Usar vários ao mesmo tempo é normal: o CRDT ignora o que chega repetido.
+- **O indicador do Writer vira o de todos os apps:** salvo no aparelho · em dia com a rede local · em dia com a nuvem ·
+  esperando o pendrive.
+
+### 7.4 A ponte PHP (o que dá na Hostinger): as rotas novas
+- `GET docs/mudancas?espaco=&desde=`: os envelopes depois do cursor, por espaço. A página fecha em 500 envelopes ou 4 MB.
+- `POST docs/enviar`: até 200 envelopes. Confere a assinatura com o `sodium` do PHP (confirmar
+  `extension_loaded('sodium')` na Hostinger) e a lista de membros. Responde `aceito` ou `recusado` para cada um.
+- `GET/POST docs/base`: em pedaços de até 1 MB, por causa do `max_allowed_packet` (ver `docs/writer/STATUS.md`).
+- `GET/POST docs/presenca`: cada linha vale 30 s.
+- `POST docs/membros`: as entradas assinadas da lista de membros.
+- `GET/POST chaves/*`: as chaves públicas dos aparelhos, o cofre de chaves e a caixa de entrada de chaves dos convites.
+  **Como ficou na X2** (ponte 0.10.0): `conta/parametros` (antes do login), `chaves/eu`, `chaves/migrar`, `chaves/cofre`,
+  `chaves/pessoa`, `chaves/kit`, `chaves/aparelhos` (+ `/revogar`), `chaves/caixa` (+ `/apagar`), `chaves/pedidos`
+  (+ `/<id>/recusar`) e `chaves/guarda`; e `conta/entrar`, `criar`, `senha`, `redefinir`, `perfil` e `excluir` sem a senha
+  (a chave de entrar e o pacote das chaves). As tabelas `id_*` e a `id_pedidos` (os pedidos do "confirme no outro aparelho").
+  **Na X4c-3** (ponte 0.15.0, 02/12/2026; R2e M4): o certificado de um aparelho NOVO (no pacote das chaves de `conta/entrar`,
+  `criar`, `chaves/migrar` e em `POST chaves/aparelhos`) tem de ser a versão 2, com a prova de posse
+  (`docs/protocolo/identidade/README.md` §4); sem ela, `versao`. A versão 1 só vale para o aparelho que já estava registrado
+  naquela conta, e nunca no lugar de um certificado que já tem a posse; a 2 troca o guardado. **Um aparelho, uma conta:** o
+  endereço do aparelho é único no servidor inteiro; o de outra conta dá `aparelho_alheio` 409.
+- `blobs/*`: os arquivos grandes, cifrados e em pedaços (anexos, imagens, os livros do Books só entre os aparelhos da
+  pessoa, DEC-P067).
+- **Tabelas novas** (no `esquema.sql`, que só acrescenta; a ponte aplica sozinha): `doc_espacos`, `doc_membros`,
+  `doc_envelopes` (espaço, seq do servidor, aparelho, bytes), `doc_bases`, `doc_presenca`, `id_pessoas`, `id_aparelhos`,
+  `id_cofres`, `id_caixa_chaves` e `blob_pedacos`.
+- A regra 6 vale: cada rota com teste em `tests/ponte.test.ts`. O mesmo contrato serve ao Servidor Ekfrase.
+- **Como ficou na X4** (ponte 0.12.0, 27/11/2026; especificação em `docs/protocolo/transporte/README.md` §5): `docs/espacos`,
+  `docs/enviar`, `docs/mudancas` (com as bases novas no trecho), `docs/fronteira` (a troca "o que eu tenho": o maior `seq` e
+  quantos de cada aparelho, com os números quando há buraco), `docs/base` (em pedaços de até 1 MiB ou do `max_allowed_packet`)
+  e `docs/presenca`; as tabelas `doc_espacos`, `doc_membros`, `doc_envelopes`, `doc_bases`, `doc_base_pedacos` e `doc_presenca`.
+  O espaço nasce no primeiro envio e só a dona é membro (os aparelhos da pessoa se encontram); `docs/membros` vem com o
+  compartilhar (X6/X9) e `blobs/*`, quando um app precisar. **A base sozinha:** o aparelho faz uma quando uma mudança passa
+  do pedaço do servidor (a base a cobre). A poda (o servidor apagar o que uma base cobre) fica para o Servidor Ekfrase (X13).
+- **O que a ponte vê** (metadados): quem é membro de qual espaço, os tamanhos e as horas. Está no §13.
+
+### 7.5 Ao vivo: as opções (o item 2 do C5)
+
+| Opção | Atraso | Custo | Limite | Recomendação |
+|---|---|---|---|---|
+| Ponte PHP por consultas curtas | ~1 a 3 s quando há mais alguém no documento; 15 a 30 s sozinho | já pago | a Hostinger compartilhada não mantém WebSocket; as consultas são rápidas e a resposta vazia sai cedo; com centenas de pessoas ao mesmo tempo, mede-se | **agora** |
+| Servidor Ekfrase (WebSocket) num VPS | na hora | um VPS pequeno, na faixa de R$ 25 a 60 por mês (preço a conferir na hora) | mais uma máquina para cuidar (atualizações de segurança) | quando a colaboração pela internet crescer (P6) |
+| Servidor Ekfrase na rede local ou num servidor próprio | na hora | zero | só quem está naquela rede | **com o Motor** (X13) |
+| WebRTC direto | na hora | zero; mas pela internet precisa de um servidor STUN (os públicos são de big techs) e às vezes de TURN (pago) | falha em algumas redes (NAT difícil) | na rede local, sim; pela internet, como opção (P7) |
+| Serviços prontos (Cloudflare Durable Objects, Liveblocks…) | na hora | grátis no começo | big tech; o guia proíbe depender disso | não |
+
+### 7.6 O pendrive (o "El Paquete" do guia)
+- **O pacote de sincronia** é um `.ekfr` tipo `pacote`, assinado pelo aparelho, com:
+  - `envelopes/<espaço>/<doc>/<aparelho>-<seq>.env` (**na X4** o documento entrou no caminho: o `seq` é de cada documento);
+  - `vetores.json` (o que este aparelho sabe);
+  - `membros/`;
+  - se pedido, `pacotes/` (apps e plugins assinados) e `conhecimento/` (ZIM).
+- **Só o que falta:** o aparelho lembra o que já mandou a cada outro aparelho ou pendrive e põe só a diferença. Sem saber,
+  põe tudo (o CRDT ignora o repetido).
+- **Onde se usa:**
+  - "Levar para o pendrive" e "Trazer do pendrive" na tela Arquivos de todo app e na "Rede e aparelhos";
+  - no Writer OS, ao pôr um pendrive (a pergunta do espelho já existe), a sincronia é oferecida também.
+
+### 7.7 Banda estreita (rádio, LoRa)
+- Envelopes pequenos (binários e comprimidos). Arquivos grandes não vão, só a referência deles. A presença fica desligada e
+  as bases nunca vão (só as mudanças). Cada adaptador tem um limite configurável. O teste simula 1,2 kbit/s com 5 s de atraso
+  (§15).
+
+### 7.8 Reticulum e LXMF
+- Não há uma implementação madura em JavaScript; a de referência é em Python (`rnsd`). No Motor e no Writer OS ela roda como
+  **programa à parte** (o Motor conversa com ela por uma porta local) e entra como plugin opcional. As identidades já são do
+  mesmo tipo (§5.1).
+- A licença do Reticulum tem cláusulas além da MIT: conferir antes da etapa. Por isso ele fica fora do nosso código, como
+  programa à parte.
+- É o último da fila (X18), e o teste com rádio LoRa pede hardware (P11).
+
+---
+
+## 8. O Motor, os plugins e a conversa entre os apps
+
+### 8.1 O protocolo do Motor (o `07` §1.6, detalhado)
+- **A mensagem:** `{ v: 1, id, de: "app:notas", para: "app:writer" | "nucleo:documentos", tipo: "pedido" | "resposta" | "evento",
+  acao: "writer.ideias.criar", dados }`.
+- **Três implementações:**
+  - o **Motor web**: a biblioteca em cada página, mais o líder do aparelho (§6.7);
+  - o **Motor desktop** (§11);
+  - o **servidor**, só na parte de rede.
+- **Os serviços da versão 0** (os do `07`): `conta`, `documentos` (a sincronia), `arquivos` (os blobs), `pedidos`, `eventos`,
+  `plugins`, `atualizacao`, `idiomas` e `tema`. Entram mais dois: `rede` (as capacidades e o Assistente) e `conhecimento`
+  (o ZIM).
+- **Um dono por tipo de dado** (`07` §1.4): o Writer é o dono de `historia`, `cena` e `ideias`; o Notas, de `nota`. Os outros
+  apps pedem ao dono. Exemplos:
+  - o Notas pede `writer.ideias.criar` ("virar ideia");
+  - o castelo pede `notas.abrir` (sentar nos bancos);
+  - o Maker oferece `maker.lugares.escolher`, para o Writer ligar uma cena a um lugar do mapa;
+  - o Books pede `biblioteca.livro.abrir`.
+- **`apiVersion`:** cada app e cada plugin declara a sua. O Motor atende a versão atual e a anterior (um ano de convivência).
+
+### 8.2 Os apps também têm manifesto
+- **O `ekfrase.app.json` traz:**
+  - id, nome, versão e `apiVersion`;
+  - os tipos de dado de que o app é dono;
+  - os serviços que ele oferece e os que pede;
+  - os tipos `.ekfr` (sai a linha escrita à mão no `REGISTRO`);
+  - o lugar no castelo (ala, sala, balcão);
+  - os encaixes de plugin.
+- O castelo e o Motor montam tudo a partir dos manifestos. O castelo offline mostra os apps instalados.
+
+### 8.3 Três tipos de plugin
+
+| Tipo | O que é | Exemplos | Onde roda |
+|---|---|---|---|
+| **De dados** (sem código) | JSON conferido por esquema; é o mais seguro e deve ser a maioria | temas, falas e rotinas de NPC, regras do Assistente e da ajuda, modelos de estrutura de história, estilos e pincéis do Maker, listas de vocabulário, traduções | no próprio app |
+| **De lógica** (código sem tela) | código que transforma dados | geradores do Maker, exportadores do Writer, conversores de arquivo | na caixa, num Worker |
+| **De tela** (código com tela) | um painel a mais num app | um painel de estatísticas, um mapa da trama | na caixa, numa moldura dentro da tela |
+
+### 8.4 A caixa (onde roda o código de plugin)
+- **O que é:** uma página própria (`/motor/caixa.html`; no Motor, `app://caixa/`) aberta num `iframe sandbox="allow-scripts"`,
+  sem `allow-same-origin`. O plugin roda numa origem vazia e **não enxerga nada do `ekfrase.com`**: nem o IndexedDB, nem os
+  cookies, nem as chaves.
+- **Sem rede:** a CSP vem no cabeçalho (`connect-src 'none'`, sem script de fora).
+- **Conversa:** só por `postMessage` com o anfitrião, que confere cada pedido contra as permissões.
+- **Por que não no endereço do site:** todos os apps moram em `ekfrase.com`, e um código de terceiro ali leria os textos de
+  todos eles.
+- **Limites:** tempo e memória (o anfitrião fecha a caixa que travou) e um plugin por caixa.
+- Os apps da Ekfrase rodam no endereço normal, porque são parte do site. O QuickJS (que o `07` citou para o Aqy) fica para o
+  Aqy, se ele precisar de roteiros dentro da simulação.
+
+### 8.5 Permissões
+- **Pedidas no manifesto** (ex.: `documentos.ler:mundo`, `writer.ideias.criar`, `rede:<domínio>`), mostradas ao instalar ("Este
+  plugin poderá: …") e com confirmação. Dá para tirar depois, na tela "Plugins".
+- **Dados sensíveis** (no futuro, a saúde, as finanças e o diário do Persis) pedem confirmação à parte a cada uso novo.
+- **`rede` vem desligada.** O plugin que pede internet mostra os endereços em vermelho; no Writer OS, nunca recebe.
+- **Cada plugin tem o seu cantinho de dados**, e o dono dele é o próprio plugin.
+
+### 8.6 Assinatura e catálogo
+- **O pacote:** um plugin é um `.ekfr` tipo `plugin` (o manifesto e os arquivos), com o sha256 no **catálogo assinado** (o
+  lacre minisign de sempre).
+- **Plugin de outra pessoa:** assinado com a chave da identidade dela. Aparece "de <autor>, não conferido pela Ekfrase" (P8).
+- **O Maker:** o `PluginRef {version, source}` que já está no documento passa a apontar para o catálogo (`id@versão`). A
+  "chave de compatibilidade" do `DocStore` vira o aperto de mão entre os aparelhos: "este mundo pede o plugin X 1.2;
+  instalar?".
+
+### 8.7 A origem de cada coisa (guia §2)
+- **O selo de origem**, pequeno e discreto, diz de onde veio cada coisa:
+  - "Ana, no notebook, 14:02, pela rede local";
+  - "do pendrive";
+  - "do arquivo wikipedia_pt.zim, artigo Y";
+  - "regra 12 do Assistente".
+- **As ações críticas pedem confirmação clara:** apagar um espaço, tirar alguém, instalar plugin, dar permissão sensível,
+  aplicar uma mistura grande.
+
+---
+
+## 9. O Assistente de Rede (pedido do Alcy, 26/11)
+
+### 9.1 O que é
+- Uma tela passo a passo, em linguagem simples, nos apps de computador (o Motor e o Writer OS). Ele pergunta o que a pessoa
+  tem ("Vocês estão no mesmo Wi-Fi?", "Há um cabo de rede?"), testa sozinho, diz o que está fazendo e por quê e, ao fim, liga
+  o que der. Ninguém digita endereço, porta ou máscara.
+- É feito com o `packages/regras`, o nível 2 do guia: uma árvore de decisão com o "Por que isso?" e o registro do que ele fez.
+  Sem IA.
+
+### 9.2 Os caminhos
+
+| Situação | O que ele faz | Precisa de |
+|---|---|---|
+| 1. **Mesmo Wi-Fi** (o comum) | o Motor de cada computador se anuncia na rede (mDNS `_ekfrase._tcp`, com um aviso por UDP quando o roteador bloqueia o mDNS); os outros aparecem na lista; parear (§9.3) | que o Wi-Fi não seja "de convidados" com os aparelhos isolados (ele detecta e explica) |
+| 2. **Um computador como servidor da rede** | "Este computador será o servidor": liga o Servidor Ekfrase dentro do Motor; os outros (e os celulares) entram por ele, que guarda as cópias cifradas e repassa, como a nuvem | no Windows, a pergunta do firewall (ele diz onde clicar); se a rede estiver como "Pública", ele mostra como passar a "Privada"; o computador ligado enquanto usam |
+| 3. **Dois computadores por cabo** | ligados direto pelo cabo de rede, os dois tomam um endereço sozinhos (169.254…); ele confere e segue como no 1 | um cabo de rede comum (as placas de hoje não pedem o cabo cruzado) |
+| 4. **Bluetooth** | guia o parear do sistema (Windows e Linux) e a "rede pessoal" (PAN) do Bluetooth; depois, segue como no 1; avisa que é lento (texto vai bem, arquivo grande não) | Bluetooth nos dois |
+| 5. **Celulares e tablets** | o servidor mostra um QR code; o celular abre o app pelo servidor da rede, no navegador | o servidor (caminho 2) |
+| 6. **Sem nada disso** | oferece o pendrive (§7.6) | um pendrive |
+| 7. **Mais tarde** | o ponto de acesso criado pelo Writer OS ou pelo Linux (o NetworkManager faz); o rádio pelo Reticulum | — |
+
+### 9.3 Parear (o código e a cifra)
+- **O aparelho que recebe mostra duas coisas, válidas por 5 minutos:**
+  - um **QR code**, com o endereço, a chave do aparelho e um segredo de uso único (é o caminho mais seguro);
+  - um **código curto** (8 letras e números). Digitado no outro aparelho, ele entra numa troca do tipo PAKE (CPace ou SPAKE2,
+    a escolher na etapa), que não deixa ninguém de fora adivinhar o código.
+- **Os dois lados confirmam:** cada aparelho mostra "Conectar com 'Notebook da Ana'?", e as chaves só ficam guardadas depois
+  da confirmação nos dois lados.
+- **Depois de pareados**, os aparelhos se reconhecem sozinhos (sem código de novo) e todo o tráfego vai cifrado e assinado:
+  os envelopes do §6.4, por um canal cifrado com as chaves dos aparelhos (padrão Noise).
+- **Desparear** fica na "Rede e aparelhos" (inclusive tirar um aparelho do servidor da rede).
+
+### 9.4 O que liga ao conectar
+- **A colaboração ao vivo** nos Espaços em que as duas pessoas já estão, ou ao convidar ali mesmo ("Convidar a Ana para 'O
+  livro de nós dois'?").
+- **Os arquivos:** a pasta da rede (P5), os anexos e os blobs entre os aparelhos, e o "um baixa, todos recebem": o servidor
+  da rede guarda as atualizações dos apps e dos plugins para os outros (economiza a internet da escola).
+- **As contas da rede** (§5.4): quem não tem conta entra com o nome e o personagem.
+- **No futuro, o castelo junto** (DEC-P074): ver os outros andando, só com gestos.
+- **Nunca liga sozinho:** compartilhar um documento que a pessoa não compartilhou (P5).
+
+### 9.5 No navegador
+- O site não enxerga a rede local (é um limite do navegador). A versão do Assistente no site explica isso, oferece baixar o
+  Motor e lê o QR code do servidor da rede.
+- O app aberto pelo servidor da rede (`http://<endereço>:<porta>`) não é "seguro" para o navegador, porque não tem HTTPS:
+  fica sem service worker e sem `crypto.subtle`. Por isso a cifra usa o `@noble` (§5.1). Funciona enquanto o aparelho estiver
+  na rede.
+- Ficou de fora o truque do certificado por um domínio da Ekfrase que aponta para o endereço local (como o Plex faz): ele
+  depende de internet e de um servidor central na hora de montar.
+
+### 9.6 No Writer OS
+- É o mesmo Assistente, com o NetworkManager que o OS já usa (`nmcli`). O servidor da rede fica desligado até a pessoa ligar
+  e só aceita aparelhos pareados. As travas do PLANO §7 continuam: abre uma porta só, e só na rede local.
+
+---
+
+## 10. O que já funciona no site, sem servidor novo
+
+| O quê | Como | Etapa |
+|---|---|---|
+| Tudo salvo no aparelho, sem internet, em todos os apps | IndexedDB + PWA (o Writer já faz; passa a valer para todos) | X3 em diante |
+| Os apps abertos no mesmo aparelho se atualizam juntos (o Notas no castelo e no Writer) | `aparelho` (`BroadcastChannel`) | X3 |
+| Os seus aparelhos em dia pela nuvem, cifrado | `ponte` | X4 |
+| Escrever junto quase ao vivo (1 a 3 s), com os cursores | `ponte` + presença | X4, X6, X9 |
+| Levar e trazer pelo pendrive | `pacote` | X4 |
+| Plugins de dados e a caixa | `packages/motor` | X5 |
+| Ler um `.zim` do cartão ou do pendrive, sem copiar | `packages/zim` | X17 |
+| WebRTC entre dois navegadores (com a apresentação pela ponte) | `webrtc` | X15 |
+
+**O que espera o Motor ou o servidor:** a rede local, o servidor da rede, o cabo, o Bluetooth, o Reticulum, o castelo offline
+instalado e o servidor próprio.
+
+---
+
+## 11. O núcleo offline para baixar (o Motor desktop, DEC-P032 e DEC-P057)
+
+### 11.1 De onde ele nasce
+- A casca do Writer já é um Motor pequeno:
+  - `src/motor/`: a janela travada, o `rede.ts`, o `banco.ts` (SQLCipher), o `cofre.ts`, o `servir.ts` (CSP e `app://`) e o
+    `selo.ts`;
+  - `src/writer/`: o que é só do Writer.
+- O Motor desktop (`sistema/motor`) nasce dela: o `motor/` vira a parte comum e o Writer vira o primeiro app dentro. O
+  instalador "só o Writer" passa a ser o Motor com o Writer (P9).
+- O Writer OS continua: ele é o Motor em modo OS, com só o Writer (e o Notas).
+
+### 11.2 O que vem dentro
+- **O castelo:** a mesma build de `apps/castelo`, servida por `app://castelo/` e montada pelos manifestos dos apps instalados
+  (§8.2). O app que não está instalado aparece com o balcão "Instalar".
+- **O gerenciador de apps e plugins:** instalar, tirar, atualizar, voltar versão.
+- **O armazém SQLCipher de tudo**, com a identidade e o cofre (P10).
+- **O Servidor Ekfrase**, desligado até o Assistente ligar.
+- **As atualizações** (§11.4).
+- **Opcionais:** o Reticulum e o leitor completo de ZIM.
+
+### 11.3 Os pacotes dos apps
+- Cada app vira um pacote assinado (`.ekfr` tipo `app`: a build web e o manifesto), servido por `app://<app>/`. O mesmo pacote
+  serve à web e ao Motor (`07` §3).
+- O Motor guarda a versão anterior e volta para ela sozinho se a nova não abrir (`07` §1.4).
+
+### 11.4 As atualizações (o `packages/atualizacoes` cresce)
+- **Fontes, todas conferidas pelo lacre e nunca para trás:**
+  - os Releases do público (como hoje);
+  - `ekfrase.com/motor/catalogo.json` (cópia);
+  - o servidor da rede ("um baixa, todos recebem");
+  - o pendrive (a pasta `Ekfrase/pacotes/`).
+- **O catálogo assinado** lista os apps e os plugins, com a versão, o canal, o sha256 e a `apiVersion`.
+- **Modos:** "Automáticas (recomendado)" e "Perguntar antes" (os de hoje), mais o **"Só quando eu mandar"**, que não procura
+  sozinho (o guia pede que nada fale com servidor sem a pessoa querer).
+- **Como cada um se atualiza:**
+  - a casca do Motor, como a do Writer (NSIS/AppImage, U2);
+  - o Writer OS, pelas duas cópias A/B (U1);
+  - na web, o service worker avisa "Versão nova pronta" e ela vale ao recarregar.
+
+### 11.5 O pendrive "El Paquete" e o começo sem internet
+- **Uma pasta padronizada:**
+  - `Ekfrase/LEIA-ME.txt`;
+  - `Ekfrase/instaladores/` (o Motor para Windows e Linux);
+  - `Ekfrase/pacotes/` (apps e plugins, com o `catalogo.json` e o `.minisig`);
+  - `Ekfrase/conhecimento/` (os `.zim`, com fichas de categoria, idioma e data, à moda das categorias do *El Paquete*);
+  - `Ekfrase/sincronia/` (os pacotes do §7.6).
+- **O Motor monta e lê esse pendrive** ("Fazer um pendrive para outra pessoa"). Dá para instalar o Motor por ele, criar a
+  identidade, instalar os apps e ler o conhecimento, tudo sem internet. É o onboarding offline do guia §4.2.
+- **No navegador não dá** para instalar sem internet da primeira vez (é um limite da web). Sem internet, só pelo Motor ou pelo
+  servidor da rede.
+
+### 11.6 Servidor próprio
+- **Duas formas, que passam no mesmo contrato** (`tests/ponte.test.ts`):
+  - (a) a ponte PHP (AGPL), em qualquer hospedagem PHP (a da Hostinger é ela);
+  - (b) o Servidor Ekfrase sozinho (Node 24; um executável ou Docker), num computador, num Raspberry Pi ou num VPS.
+- O "Servidor: Outro…" da casca já existe e vira "Rede e aparelhos → Servidores".
+- **O CORS:** na web, um servidor que não é o `ekfrase.com` esbarra no CORS (já anotado no `writer-nucleo`). A ponte e o
+  Servidor Ekfrase passam a mandar os cabeçalhos CORS só para as origens configuradas. Com os envelopes cifrados, o risco é
+  menor.
+
+### 11.7 O repositório público
+- Os pacotes novos vão ao público (MPL).
+- O Servidor Ekfrase e o castelo entram com o Motor v0. Isso revê a DEC-P055, como a DEC-P057 já previa.
+
+---
+
+## 12. Como cada app migra, sem perder nada
+
+### 12.1 As regras de toda migração
+1. **Nada é apagado antes de a cópia nova estar conferida** (ler de volta e comparar). A velha fica 30 dias no aparelho e no
+   servidor (P2).
+2. **A migração acontece no aparelho**, porque o servidor não lê o que está cifrado.
+3. **A base é determinística.** O problema: se dois aparelhos migrarem o mesmo registro cada um por conta própria (sem
+   internet), cada um cria a sua inserção, e o texto apareceria **duas vezes** ao se juntarem. Como se evita:
+   - a base de cada registro migrado usa um `clientID` tirado do id do registro, da versão e do hash do conteúdo, e entra
+     num passo único de inserção;
+   - **conteúdo igual gera a mesma mudança**, e o Yjs ignora a repetida;
+   - **conteúdo diferente gera documentos irmãos**, e vale a regra do Writer de hoje: o de versão maior fica e o outro vira
+     cópia de conflito, sem perder nada;
+   - depois da base, cada aparelho volta ao `clientID` aleatório.
+4. **Com nuvem, um aparelho migra e os outros recebem.** A ponte guarda a marca "esta conta já migrou o Writer". O segundo
+   aparelho baixa o que já foi migrado e aplica por cima só o que ele tinha de novo (a diferença de texto vira operações
+   Yjs).
+5. **Os arquivos antigos continuam abrindo** (o `.ekfrase` e o `.ekfr` `historia` versão 1), e importar converte. Os testes
+   ganham arquivos de referência congelados, como o `v1.0.0` do `maker-doc`.
+6. **O protocolo antigo continua respondendo por um ano** (só leitura depois que a conta migrou). Isso cobre um Writer velho,
+   como o de um Writer OS sem internet, que recebe o aviso para atualizar.
+
+### 12.2 App por app
+
+| App | Hoje | Depois | Como migra | Etapa |
+|---|---|---|---|---|
+| **Maker** | Yjs + o arquivo inteiro na nuvem (`documentos`), 4 s depois | o mundo é um documento do núcleo; sincroniza por envelopes, ao vivo pela ponte; dá para compartilhar um mundo, com os cursores no mapa | o primeiro aparelho sobe o estado do arquivo como base (o id do documento é o id do mundo); o `documentos` fica só leitura; o rascunho do IndexedDB vira o armazém | X6 |
+| **Writer** (web, computador, OS) | registros v1 (HLC) no IndexedDB / SQLCipher e em `wri_registros` | `historia` + `cena` + `ideias` em Yjs; o CodeMirror com o `y-codemirror.next`; a interface `Escrita` continua | regras 3 e 4; o SQLite da casca ganha as tabelas novas na mesma pasta cifrada; as versões de cena viram versões do documento; os dados v1 ficam 30 dias | X8 (os dados), X9 (escrever junto) |
+| **Notas** | só o plano | nasce no núcleo (P3). Responde à P8 do plano dele: o texto de cada nota é Y.Text desde o começo | — | X7 |
+| **Biblioteca** | onde parou e as anotações no `inventario/item` | `leitura` por livro (cifrado) | lê o item da ponte, cria o documento e confere | X10 |
+| **Castelo / conta** | perfil, foto e inventário na ponte | o perfil continua na ponte (é público: aparece para os outros); o inventário também (a contagem pública dos livros precisa dele); as preferências e o que é só da pessoa vão para o `pessoal` | sem migração pesada | X10 |
+| **Books** | não começou | nasce no núcleo (`estante`, `leitura`); os arquivos dos livros ficam só nos aparelhos (DEC-P067) e andam entre eles, nunca pela nuvem | — | depois do X10 (o prompt do L muda) |
+| **Vernákula** | tudo na ponte; o servidor decide | (a) primeiro: uma cópia para ler sem internet e o conteúdo das turmas (mural, materiais, aulas, cadernos) em documentos; (b) depois: a escola como Espaço com os papéis assinados, para funcionar no servidor da rede da escola sem a nuvem | (a) sem mexer nas tabelas; (b) a ponte espelha os papéis de hoje no registro assinado, e a escola confirma | X11 |
+| **Persis, Aqy, Tutti, Aldeia** | não estão aqui | nascem no núcleo | — | — |
+
+**Como ficou a X6, parte 1 (02/12/2026; `apps/maker/CLAUDE.md`):** cada mundo é um documento `mundo` (id UUID v4 sorteado) num
+espaço só dele; a lista dos mundos é o documento-índice `maker-mundos`, só da pessoa, cujo id, espaço e chaves saem das
+gerações da chave de caixa (identidade §14), como as chaves dos mundos (época = geração − 1: dois aparelhos nunca chegam a
+chaves diferentes, e revogar um aparelho abre a época seguinte sozinho). Um sincronizador por espaço aberto, cada um com a
+sua trava de líder entre as abas. A migração (`migracao.ts`) refaz cada mundo antigo pelo `DocStore.fromSnapshot` com o
+cliente deste aparelho; o índice guarda `migrados` (um aparelho migra, os outros recebem; o rascunho com mudanças vira um
+mundo à parte quando outro aparelho já migrou a cópia da nuvem). O Maker só passa ao núcleo quando a ponte diz `grava`
+(o interruptor `docs_para_todos`); antes disso, o caminho de antes. **Sair apaga os documentos do núcleo do navegador**
+(o estado mora em claro no IndexedDB; "no computador da escola, nada fica"): o que não chegou à nuvem se perde.
+**Como ficou a X6b, parte 1 (02/12/2026, noite; `docs/protocolo/membros/`):** a lista de membros de um espaço é um registro
+de entradas JSON assinadas (contexto `membros-espaco`, o certificado dentro, presas pelo SHA-256), que a ponte põe em ordem
+e segue em `doc_membros` (`docs/membros`, `docs/convite`; ponte 0.17.0). Só o dono muda a lista; quem tem o link do convite
+assina o próprio `aceita`. As épocas novas de um documento compartilhado são `g × 2²⁰ + k`, com a chave tirada da geração
+`g` do dono (identidade §14.1): o dono nunca recebe entrega, os membros recebem cada época numa caixa. O
+`PorteiroDoEspaco` (`packages/sincronia`) lê a lista com a interface do porteiro; o papel é o da época do envelope (quem
+saiu vale no que escreveu antes). O tipo de envelope `membros` continua reservado (a ponte precisa ler a lista).
+**Como ficou a X6b-2 (02/12/2026, noite):** o Maker liga tudo isso (`apps/maker/src/nucleo.ts`): cada mundo aberto usa o
+`PorteiroDoEspaco` com a lista (`GET docs/membros`, guardada no navegador e lida de novo ao aparecer um aparelho desconhecido) e o
+chaveiro do espaço; o índice guarda o dono de cada mundo; a tela "Compartilhar" (os membros, o papel, tirar, os convites), o link
+`/maker/app/convite#…` (o `#` só na sessionStorage), o leitor em só leitura e os cursores pela presença (`render.ts`). O dono
+completa as chaves de quem entrou por um link antigo e abre a época nova quando revoga um aparelho.
+
+
+### 12.3 O Writer escrevendo junto (os itens 1 e 3 do C5)
+- **Membros e papéis** (dono, escritor, editor, comentador, leitor) e **acesso por capítulo**, como no Histórias do Persis
+  (`Colaboracao.php`): o Espaço da história, com uma chave por capítulo.
+- **Duas pessoas na mesma cena ao mesmo tempo**, como no Google Docs: o `y-codemirror.next`, com os cursores e as seleções
+  coloridas (a presença). O Google Docs usa OT, que depende do servidor; o Yjs chega ao mesmo resultado e funciona também sem
+  internet.
+- **Comentários e sugestões ancorados no texto** (`Y.RelativePosition`: o comentário acompanha o trecho quando o texto muda).
+  Aplicar uma sugestão é uma mudança assinada.
+- **Mensagens** (a conversa dos autores): um documento `conversa` no Espaço.
+- **Presença:** quem está em qual cena. O Persis usa 90 s; aqui são 30 s pela ponte e na hora pela rede local.
+- **Alterações:** a tela lê o registro assinado (quem, quando, quanto).
+- **O que muda na ponte e no esquema:** o §7.4 (as tabelas `doc_*`). Nada muda nas `his_*`: o Persis antigo continua, e a
+  importação dele é da etapa 4 do roteiro.
+
+---
+
+## 13. Segurança
+
+### 13.1 O que protegemos
+Os textos (Writer, Notas), os mundos, as anotações, os dados das escolas (com menores de idade: LGPD e ECA) e, no futuro, os
+dados de saúde, finanças e diário do Persis. Também as chaves e a conta.
+
+### 13.2 As ameaças e as respostas
+
+| Ameaça | Resposta |
+|---|---|
+| Invadem a Hostinger (ou o servidor de alguém) | cifra de ponta a ponta: lá só há envelopes cifrados e metadados; as chaves nunca vão em claro (o cofre é cifrado com a chave que não sai do aparelho, §5.2) |
+| Alguém na mesma rede (Wi-Fi público, a rede da escola) | tudo cifrado e assinado; parear por QR ou código com PAKE; aparelho desconhecido não entra |
+| Um plugin mal-intencionado | a caixa sem rede e sem acesso ao site (§8.4), as permissões, a assinatura e o catálogo; código de terceiros só com aviso (P8) |
+| Um colaborador que estraga o texto | a assinatura mostra quem foi; o histórico volta atrás; os papéis (leitor não escreve); tirar a pessoa troca a chave |
+| Aparelho roubado | no computador e no Writer OS, o SQLCipher com senha; revogar o aparelho na "Rede e aparelhos" (de outro aparelho); no navegador, quem protege é a conta do computador, e a tela diz isso |
+| Perder as chaves | o kit de recuperação e os outros aparelhos (§5.2) |
+| Código malicioso no site (XSS) ou numa dependência | CSP rígida no site; nenhum código de terceiro no endereço do site; poucas dependências, conferidas (licença, manutenção, nada que telefone para casa); a trava do `package-lock`; `npm audit` |
+| Atualização falsa | o lacre minisign (já existe), nunca para trás (já existe), o catálogo assinado |
+| O servidor da rede aberto demais | desligado até a pessoa ligar; escuta só na rede local, nunca na internet; só aparelhos pareados; limite de pedidos |
+| Metadados (quem colabora com quem, quando, tamanhos) | o servidor vê; dito na página de Privacidade; ids aleatórios; tamanhos arredondados (opcional) |
+| Crianças | sem conversa livre entre pessoas no castelo (DEC-P074); na escola, só nos Espaços da turma, com os professores |
+
+### 13.3 A cifra (as escolhas)
+- **As peças:**
+  - assinar: Ed25519;
+  - combinar chaves: X25519;
+  - cifrar os documentos: XChaCha20-Poly1305 (o nonce aleatório de 24 bytes não corre o risco de se repetir);
+  - derivar chaves: HKDF-SHA-256;
+  - senha: Argon2id. **Como ficou na X1:** 19 MiB, 2 passadas e 1 faixa, o mínimo da OWASP. O "~0,5 s num celular" não
+    cabe em JavaScript puro sem ficar abaixo disso. Medido no notebook do Alcy: 0,6 s no navegador; com a CPU freada
+    como num celular, ~1,5 s (médio) a ~3 s (simples). Mostra uma barra de progresso, e isso só acontece ao abrir o cofre.
+    Se um celular de verdade ficar lento demais, um Argon2id em WebAssembly dá o mesmo resultado, sem mudar parâmetro
+    nenhum. O `argon2` do `@noble/hashes` ficou fora da auditoria dele, por isso o teste confere o nosso contra o
+    `sodium` do PHP;
+  - hash: SHA-256 / BLAKE2b;
+  - caixa para uma pessoa (convites): **como ficou na X1:** o HPKE do RFC 9180 (X25519, HKDF-SHA256, ChaCha20-Poly1305),
+    o padrão da IETF para isso, com vetores oficiais e implementações em outras linguagens. É a mesma ideia do `selo.ts`
+    (chave de uso único, X25519, HKDF), agora padronizada.
+  - o que se assina: o JSON canônico (`docs/protocolo/identidade/` §3), que o PHP refaz igual.
+- **Entre aparelhos:** o padrão Noise (XX na primeira vez; depois IK, com as chaves guardadas).
+- **Nada de inventar cifra:** só se combinam peças conhecidas. **Antes de anunciar "cifrado de ponta a ponta" ao público, uma
+  revisão de fora.** A R2 do `COMECAR.md` cresce para cobrir isto, e uma revisão profissional vem quando houver dinheiro.
+  **A parte das chaves (R2c) foi feita em 26/11/2026:** `docs/revisao/seguranca-chaves.md` (os consertos são a X2c-1 a X2c-4).
+  **A dos envelopes e do transporte (R2e) em 27/11/2026:** `docs/revisao/seguranca-envelopes.md` (os consertos são a X4c-1 a X4c-3;
+  a X4c-1, na ponte, antes da X5; as outras duas antes da X6).
+
+### 13.4 Assinatura dos plugins e dos apps
+- O catálogo oficial usa a chave minisign da Ekfrase (a mesma das atualizações, `2B28FD813F9BFCDC`).
+- Os plugins de terceiros usam a chave da identidade do autor. O Motor guarda, por pessoa, "confio neste autor".
+
+### 13.5 Sem telemetria (guia §1.2 e §8)
+- O `npm run conformidade` (§15) varre a build:
+  - nenhum endereço externo além da lista (o servidor escolhido; os Releases para as atualizações, quando a pessoa deixa);
+  - nenhuma fonte nem script de CDN;
+  - nenhuma biblioteca que telefona para casa.
+- O feedback continua indo só quando a pessoa manda.
+
+### 13.6 Confiar no portal: o site no repositório público (etapa XP; conversa com o Alcy, 27/11/2026)
+**A pergunta do Alcy:** os apps baixados são fáceis de conferir (o código está no público, o lacre minisign confere o que se
+baixa). Mas como confiar no `ekfrase.com`? E é seguro pôr o portal inteiro no público?
+
+**Abrir é seguro, se a segurança não depender do código ser segredo** (e não depende: os segredos ficam fora do Git, DEC-P012; a
+ponte já é AGPL; o servidor é cego, §13.2). Três condições antes de abrir:
+1. **Os consertos conhecidos primeiro:** o código aberto mostra os defeitos também a quem ataca. A XP vem depois da X4c-1 a X4c-3
+   (e de qualquer achado sério aberto de uma revisão).
+2. **Nenhum segredo no histórico:** um segredo que entrou num commit antigo e saiu depois continua no histórico. O portal vai a um
+   repositório **novo, sem o histórico** do privado, depois de uma varredura de segredos (gitleaks ou parecido) no que vai.
+3. **O que fica de fora é escolha do Alcy, não segurança:** os arquivos internos (`CLAUDE.md`, `COMECAR*`, `STATUS`, decisões,
+   planos) continuam fora, como hoje (DEC-P055), salvo se ele decidir outra coisa; a arte do castelo é marca (o código é livre, o
+   nome e o castelo não: `espelho/TRADEMARK.md`), e a licença dos desenhos vai escrita.
+
+**Abrir não basta para confiar:** o código pode estar certo no público e o site entregar outra coisa (quem invade a Hostinger, ou um
+arquivo trocado só para uma pessoa). Como a ponte só guarda envelopes cifrados, o que resta confiar é **o código que o navegador
+recebe**. As camadas, da mais simples à mais forte:
+1. **A montagem conferível:** quem montar o site a partir do público chega aos **mesmos bytes** que o `ekfrase.com` entrega (a
+   mesma versão do Node, o `package-lock`, nada de data ou caminho dentro dos arquivos). O CI do público monta e compara com o ramo
+   `publicar`.
+2. **A lista assinada:** a cada publicação, um `manifesto.json` com o SHA-256 de cada arquivo do site, assinado com a chave minisign
+   da Ekfrase (a mesma das atualizações, §13.4) e guardado também no público (cada versão fica registrada: trocar um arquivo para
+   uma pessoa só deixa rastro). Um `npm run conferir-site` (e uma página "Conferir este site") baixa o site, refaz os hashes e
+   confere a lista e a assinatura.
+3. **O mais forte, não precisar do site:** o app baixado e conferido uma vez (o Motor da X12, os apps offline da X16). Para quem
+   quer a garantia máxima, a resposta é "use o app baixado"; o site é o caminho prático. É o que o guia pede (local-first).
+
+**Feita em 02/12/2026 (etapa XP, DEC-P082).** O que o Alcy decidiu: o portal foi ao público de hoje (`cyfilho/ekfrase`, que já nasceu sem o histórico do privado), ampliado com o castelo, a ponte, a pasta `publicar`, a montagem, todos os textos, o `package-lock` e o `.ekfrase-fonte` (o commit de onde saiu); os internos continuam fora, menos este documento e o guia; as ferramentas só do computador do Alcy também; o código do castelo é MPL-2.0 e o visual é marca (`TRADEMARK.md`: um portal próprio pode usá-lo com o crédito "Feito com o Ekfrase", sem se apresentar como o ekfrase.com nem usar o nome e a logo como seus). Como ficou: o `publicar-local.ts` gera o `manifesto.json` (o SHA-256 de cada arquivo) e o assina (`manifesto.json.minisig`, o assinador minisign em JS de `packages/atualizacoes/src/assinar.ts`); uma cópia de cada publicação vai ao ramo `publicacoes` do público; o workflow `site.yml` de lá monta o site a partir do público e compara byte a byte com o manifesto da mesma fonte, confere o site no ar (`npm run conferir-site`) e roda o gitleaks em todo o histórico; a página `ekfrase.com/conferir` faz a conferência no navegador e diz o limite dela (vem do próprio site). Daqui em diante, toda publicação do site atualiza também o público.
+
+---
+
+## 14. Conhecimento offline (ZIM) e os ajudantes sem IA
+
+### 14.1 ZIM (guia §5)
+- **O leitor:** o `packages/zim` é um leitor nosso em TypeScript, feito pelo formato aberto do openZIM (o cabeçalho, as listas
+  de endereços e de títulos, os grupos comprimidos em zstd ou xz). O `fzstd` é do mesmo autor do `fflate`, que já usamos; o
+  decodificador de xz é a conferir.
+- **Sem copiar:** ele lê o arquivo pedaço a pedaço. No navegador, pelo seletor de arquivo (o Chrome e o Edge lembram o arquivo
+  do cartão ou do pendrive); no Motor, pelo caminho.
+- **A busca:**
+  - por título, em todo lugar;
+  - por texto inteiro, no computador. O índice dos `.zim` é Xapian, que não roda bem no navegador, então o Motor usa um
+    programa à parte (o `kiwix-serve` ou a `libzim`). A licença deles é GPL e pede que fiquem como programa separado: conferir
+    na etapa.
+- **Onde aparece:** a Biblioteca e o Books (abrir um `.zim` como livro de consulta), o Writer (pesquisar ao lado da cena), o
+  Vernákula (dicionários), a ajuda e os NPCs (§14.2). Sempre com a origem: "do arquivo X, artigo Y".
+- **Ideia:** publicar o acervo da Biblioteca também como `.zim`, para quem usa o Kiwix ler sem o Ekfrase (P12).
+
+### 14.2 Os ajudantes sem IA (o nível 2 do §6 do guia)
+- **O que é:** o `packages/regras`: regras "se… então…" e árvores de perguntas guardadas como dados (plugins de dados), com o
+  "Por que isso?" (as regras que dispararam) e o registro do que foi feito.
+- **Quem usa:**
+  - o Assistente de Rede (§9);
+  - a ajuda de cada app (as perguntas frequentes em árvore, mais a busca na ajuda e no ZIM);
+  - os NPCs do castelo (as falas por período e por onde a pessoa esteve, na A3).
+- **Não entram:** SLM, `llama.cpp`, MLC, nenhuma IA de borda (Alcy, 26/11). Árvores treinadas (J48) e lógica fuzzy ficam
+  para quando um app pedir; nenhum dos de hoje pede.
+
+---
+
+## 15. O "pronto" (o checklist do §8 do guia, adaptado)
+
+| Teste | Como se confere | Onde |
+|---|---|---|
+| Modo avião absoluto | com a rede desligada, o app abre, cria a identidade, faz a tarefa principal e guarda (Playwright com `setOffline` na web; o Motor sem rede) | `npm run conformidade` |
+| Pendrive | A e B editam sem rede, trocam os pacotes nas duas direções e terminam iguais, sem perder nada | teste da `sincronia` + roteiro |
+| Banda estreita | a sincronia completa num transporte simulado de 1,2 kbit/s, com 5 s de atraso e pacotes de 500 bytes | teste do `transporte` |
+| Conhecimento estático | abre e busca um `.zim` de teste sem rede | teste do `zim` |
+| Hardware restrito (relido sem IA) | os ajudantes (regras + ZIM) funcionam com a CPU limitada e sem rede | roteiro |
+| Fricção e auditoria | a origem aparece; as ações críticas pedem confirmação; o "Por que isso?" existe | roteiro |
+| Dependências | a varredura do §13.5 e as licenças | `npm run conformidade` |
+| (nosso) Segurança | um leitor não escreve; um aparelho revogado não entra; o plugin na caixa não alcança a rede nem o IndexedDB | testes |
+| (nosso) Migração | os dados de antes (os arquivos congelados de cada versão) abrem iguais depois | testes |
+
+O `npm run conformidade` nasce na X3 e cresce a cada etapa. Uma etapa só é dada como pronta com ele verde no que ela toca.
+
+---
+
+## 16. As etapas (um PR cada, contra o `main`)
+A ordem do Alcy: (1) o núcleo e cada app em Yjs e plugins; (2) o núcleo offline; (3) tudo para baixar, com as atualizações.
+
+| Etapa | O quê | Pronto quando | Modelo |
+|---|---|---|---|
+| **Parte 1: o núcleo e os apps (tudo funciona no site)** | | | |
+| **X1** (**feita em 26/11**) | `packages/identidade`: chaves, aparelhos, certificados, assinar, cifrar, a chave de documento por época, o kit de recuperação, o cofre com senha (ainda sem tela) | testes com vetores conhecidos; o teste da recuperação | Opus, Extra High |
+| **X2** (**feita em 26/11**: a ponte e as telas) | a conta e as chaves na ponte (`chaves/*`, o login que não revela a senha, a troca das contas de hoje no próximo login), a tela "Seus aparelhos" e o kit | `tests/ponte.test.ts`; uma conta antiga entra e troca; "esqueci a senha" + kit abre o cofre | Opus, Extra High |
+| **X3** (**feita em 27/11**) | `packages/sincronia`: `Documento`, armazéns (IndexedDB, memória, a interface do SQLite), envelopes assinados, bases, histórico, presença, o líder por aparelho; o `npm run conformidade` | a bateria comum de armazéns; dois "aparelhos" em memória convergem; abas juntas | Opus, alto |
+| **X4** (**feita em 27/11**; `blobs/*` ficou para quando um app precisar) | `packages/transporte` (`aparelho`, `ponte`, `pacote`) + as rotas `docs/*` e `blobs/*` na ponte + a tela "Rede e aparelhos" (o estado) + a especificação `docs/protocolo/` com casos | o teste do pendrive; o de banda estreita; o contrato da ponte | Opus, alto |
+| **X5** (**feita em 28/11 e 02/12**) | `packages/motor`: mensagens, serviços, donos, permissões, pedidos, eventos; os manifestos dos apps; plugins de dados; a caixa; o catálogo assinado; a tela "Plugins" | um plugin na caixa não alcança a rede nem o site; um pedido sem permissão é recusado | Opus, alto |
+| **XP** (**feita em 02/12**; DEC-P082) | o portal no repositório público (§13.6): a varredura de segredos, o repositório novo sem histórico (ou o espelho ampliado), a montagem conferível, o `manifesto.json` assinado a cada publicação e o `npm run conferir-site` com a página "Conferir este site" | o site montado do público dá os mesmos bytes do `ekfrase.com`; um arquivo trocado no site faz o `conferir-site` acusar; a varredura não acha segredo | Opus, alto |
+| **X6** (**parte 1 feita em 02/12**) | o Maker no núcleo: o mundo sincroniza por envelopes; compartilhar um mundo; os cursores no mapa; os mundos da nuvem migrados | os mundos antigos abrem iguais; dois navegadores editam o mesmo mundo | Opus, alto |
+| **X7** | o Notas no núcleo (se a P3 for sim: a N1 e a N2 do `docs/notas/PLANO.md` refeitas sobre o núcleo) | o "pronto" do plano do Notas | Opus, alto |
+| **X8** | o Writer: os dados no Yjs (a migração do §12, o `y-codemirror.next`, as versões; web, computador e Writer OS) | a migração com os arquivos congelados; dois aparelhos sem rede migram e se juntam sem duplicar; `npm run teclado` | Opus, Extra High |
+| **X9** | o Writer: escrever junto (§12.3) | duas pessoas na mesma cena; o leitor não escreve; o capítulo fechado não chega a quem não pode | Opus, alto |
+| **X10** | a Biblioteca, o castelo e a conta (as leituras, as anotações, o `pessoal`; o castelo pelos manifestos) | as anotações de antes estão lá | Sonnet, médio (com este plano à mão) |
+| **X11** | o Vernákula: (a) ler sem internet e o conteúdo das turmas em documentos; (b) a escola como Espaço | o teste com o Centro de Línguas | Opus, alto |
+| **Parte 2: o núcleo offline** | | | |
+| **X12** | o Motor desktop v0 (`sistema/motor`, da casca do Writer): os pacotes dos apps, o castelo offline, o gerenciador, as atualizações dos pacotes; o Writer dentro; os instaladores pelo público | instala sem internet a partir de uma pasta; o castelo mostra só os instalados; a atualização de um app chega e volta se falhar | Opus, alto |
+| **X13** | o Servidor Ekfrase (`sistema/servidor`): o contrato da ponte que os apps usam + `docs/*` + WebSocket + os apps; dentro do Motor e sozinho | `tests/ponte.test.ts` passa contra a ponte e contra ele | Opus, alto |
+| **X14** | o Assistente de Rede (§9) + `packages/regras` | os caminhos 1, 2 e 3 em duas máquinas virtuais (CI do público) e no notebook do Alcy; o 4 com prints | Opus, alto |
+| **X15** | o WebRTC | dois navegadores se falam, com a apresentação pela ponte e, na rede local, pelo servidor | Opus, alto |
+| **Parte 3: tudo para baixar** | | | |
+| **X16** | "No computador" em todo app (o Motor com o app), o pendrive "El Paquete", o servidor próprio empacotado, as fontes de atualização (servidor da rede e pendrive), o "Só quando eu mandar" | o começo 100% sem internet a partir do pendrive | Opus, alto (as partes de página podem ir em Sonnet, médio) |
+| **X17** | o ZIM (§14.1) | o teste de conhecimento estático | Opus, alto |
+| **X18** | o Reticulum/LXMF (§7.8) | duas máquinas trocam um pacote pelo Reticulum; com rádio, se houver | Opus, alto |
+
+**Observações:**
+- A X17 não depende das outras e pode vir antes, se você quiser.
+- Depois da X2 e da X4, a revisão de segurança (a R2 crescida), em Opus, Extra High.
+- **Efeito no resto do `COMECAR.md`:**
+  - a arte (A2-11 em diante, C3) continua esperando, como diz a PRIORIDADE AGORA;
+  - a N1 do Notas é refeita sobre o núcleo na X7 (a P3 foi sim);
+  - o Books (L) passa a nascer no núcleo, depois da X10;
+  - o C5 entrou aqui.
+
+---
+
+## 17. Riscos e respostas
+
+| Risco | Resposta |
+|---|---|
+| O tamanho: 18 etapas é muito para uma pessoa com IA | cada etapa entrega algo que funciona sozinho; o site nunca fica quebrado no meio; dá para parar em qualquer ponto com ganho |
+| A Hostinger com muitas consultas | consultas curtas só quando há mais alguém no documento; um líder por aparelho; medir na X4; um VPS se precisar (P6) |
+| A senha esquecida apagar textos (pela cifra de ponta a ponta) | o kit, os outros aparelhos e avisos claros (P1) |
+| Permissões num CRDT (dois administradores ao mesmo tempo) | uma regra fixa e simples (o dono vence), com revisões; é assunto ainda pesquisado (Ink & Switch, "Keyhive"), então o desenho fica simples de propósito |
+| A mistura estranha de um texto escrito muito tempo sem rede | a versão de antes guardada e o aviso (§6.5) |
+| Migrar o Writer errado | as regras do §12.1, os arquivos congelados, os 30 dias de cópia e a bateria de testes que já existe |
+| O navegador da rede local sem HTTPS | o `@noble` no lugar do `crypto.subtle`; sem service worker ali (funciona só na rede), e a tela diz isso |
+| O firewall e a rede "Pública" do Windows | o Assistente detecta e mostra onde clicar; prints na etapa |
+| O Bluetooth PAN muda entre as versões do Windows | conferir com prints na X14; se não der, o pendrive |
+| Licenças (o ZIM em GPL, o Reticulum) | programas à parte; conferir antes de cada etapa |
+| O desempenho do Yjs num romance grande | um documento por cena; base periódica; medir com um romance de 150 mil palavras |
+| Dependências novas | poucas e conferidas (licença, manutenção, sem telemetria), na trava do `package-lock` |
+| Um aparelho roubado guarda a chave de cifrar da pessoa, e as entregas de chave vão para ela (X1) | **decidido na X2 (§5.6):** a chave da pessoa não mora em aparelho nenhum; a chave de caixa tem gerações tiradas da semente (uma nova a cada revogação, entregue só aos que ficam; o kit refaz todas); a guarda dividida para o "confirme no outro aparelho", apagada ao revogar |
+| O Argon2id do `@noble/hashes` ficou fora da auditoria dele (X1) | os vetores do RFC 9106 e a conferência com o `sodium` do PHP no teste; um Argon2id em WebAssembly ou nativo dá o mesmo resultado |
+
+---
+
+## 18. As decisões (gravadas no `DECISOES.md` em 26/11, já com as respostas do §19)
+- **DEC-P076 — A arquitetura do núcleo:**
+  - local-first, com o Yjs como único CRDT;
+  - documentos cifrados de ponta a ponta;
+  - os servidores como caixas postais cegas;
+  - os pacotes `identidade`, `sincronia`, `transporte`, `motor`, `regras` e `zim`;
+  - nenhuma IA de borda (só o nível 2 do §6 do guia).
+- **DEC-P077 — Identidade por chaves:** a pessoa e os aparelhos, a conta como cofre, o login que não revela a senha e o kit de
+  recuperação.
+- **DEC-P078 — Transporte por adaptadores com detecção:**
+  - agora, a ponte por consultas curtas;
+  - o Servidor Ekfrase na rede local e no servidor próprio;
+  - o pendrive;
+  - o Reticulum por último.
+- **DEC-P079 — Plugins:**
+  - três tipos;
+  - a caixa sem rede e as permissões;
+  - a assinatura e o catálogo assinado;
+  - os apps também com manifesto.
+- **DEC-P080 — O Assistente de Rede:** Wi-Fi, servidor da rede, cabo e Bluetooth; parear por QR ou código; os ajudantes sem
+  IA.
+- **DEC-P081 — O Motor desktop nasce da casca do Writer**, e o Writer OS é o Motor em modo OS.
+
+(A DEC-P075 está reservada para o Notas, no plano dele.)
+
+---
+
+## 19. As perguntas para o Alcy (cada uma com a minha recomendação)
+**Respostas do Alcy (26/11/2026): todas as recomendações.** P1 (a) cifra para todos, com o kit e avisos; P2 sim; P3
+sim (o Notas é o piloto, X7); P4 (a) mistura e guarda a versão de antes; P5 (a); P6 (a) a ponte agora; P7 (a) sem STUN
+público; P8 sim; P9 sim (o Writer no computador vira o Motor); P10 (a) uma senha ao abrir; P11 sim; P12 a Wikipédia e o
+Wikcionário em português, e o acervo em `.zim` depois da X17; P13 sim (Mac e celular só pelo site).
+
+- **P1. A cifra e a senha esquecida.** Com a cifra de ponta a ponta, nem a Ekfrase lê os seus textos. Mas, se a pessoa
+  esquecer a senha **e** não tiver o kit de recuperação **e** não tiver outro aparelho aberto, os textos cifrados se perdem:
+  a Ekfrase não consegue devolver. Opções:
+  - (a) cifra para todos, com o kit e avisos claros (**recomendo**);
+  - (b) cifra só para quem ligar;
+  - (c) sem cifra de ponta a ponta, como hoje.
+- **P2.** Depois de migrar e cifrar, apagar do servidor a cópia antiga sem cifra (a do Writer e a do Maker) 30 dias depois?
+  **Recomendo sim**: senão, a cifra não protege os textos antigos.
+- **P3.** O Notas como o primeiro app feito no núcleo novo? A N1 do plano dele passaria a esperar as etapas X1 a X5.
+  **Recomendo sim**: assim ele não é feito duas vezes.
+- **P4.** Duas pessoas (ou dois aparelhos seus) escreveram muito na mesma cena sem se ver. O Ekfrase:
+  - (a) mistura as duas e guarda a versão de antes, com um aviso (**recomendo**);
+  - (b) faz como hoje (uma vira cópia de conflito)?
+- **P5.** Ao conectar pela rede local:
+  - (a) liga o caminho, e cada documento só vai para quem foi convidado nele (**recomendo**);
+  - (b) cria também uma "pasta da rede", que todos da rede veem sozinhos (o que for posto nela)?
+
+  Dá para fazer as duas: o caminho sempre, e a pasta da rede como opção ao ligar o servidor.
+- **P6.** Colaboração ao vivo pela internet:
+  - (a) ficar com a ponte da Hostinger (de graça, 1 a 3 s de atraso) (**recomendo agora**);
+  - (b) pagar um VPS pequeno (na faixa de R$ 25 a 60 por mês, a conferir) para ficar na hora?
+- **P7.** O WebRTC pela internet precisa de um servidor "STUN", e os gratuitos são do Google e afins (eles só veem o endereço
+  IP).
+  - (a) usar só na rede local e pela ponte (**recomendo**);
+  - (b) ligar os públicos como opção nos ajustes?
+- **P8.** Plugins de outras pessoas: no começo, só os da Ekfrase e os de dados (**recomendo**); os de código de terceiros
+  depois, com o aviso "não conferido pela Ekfrase"?
+- **P9.** O Writer no computador vira o Motor? Seria um instalador com o castelo e os apps; quem baixa o Writer recebe o Motor
+  com o Writer já instalado (**recomendo**). Ou continua existindo um instalador só do Writer?
+- **P10.** O Motor no computador:
+  - (a) uma senha para todos os apps, pedida ao abrir, como o Writer hoje (**recomendo**);
+  - (b) abrir direto, com a chave guardada pelo Windows ou pelo Linux, e a senha como opção?
+- **P11.** O rádio LoRa (Reticulum) no fim da fila, com a compra de dois rádios de teste só nessa hora (uns R$ 100 a 200 cada,
+  a conferir)? **Recomendo sim.**
+- **P12.** ZIM:
+  - quais arquivos interessam primeiro (a Wikipédia em português, o Wikcionário, livros técnicos)?
+  - e publicar o acervo da Biblioteca também como `.zim`?
+
+  **Recomendo** a Wikipédia e o Wikcionário em português, e sim ao acervo em `.zim`, depois da X17.
+- **P13.** Mac e celular: por enquanto, só o site (a PWA, que já instala no celular), sem app de Mac (o certificado da Apple
+  custa US$ 99 por ano) nem app de loja? **Recomendo sim.**
