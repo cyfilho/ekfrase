@@ -65,7 +65,8 @@ describe('modelo, UUID v7, relógio e palavras', () => {
     expect(Object.keys(padroes('historias')).sort()).toEqual(['capa', 'formato', 'genero', 'logline', 'meta_palavras', 'ponto_vista', 'publico', 'sinopse', 'subtitulo', 'tema', 'tempo_verbal', 'titulo']);
     expect(Object.keys(padroes('capitulos')).sort()).toEqual(['historia', 'ordem', 'resumo', 'titulo']);
     for (const campo of ['historia', 'capitulo', 'titulo', 'resumo', 'objetivo', 'conflito', 'desfecho', 'texto', 'palavras', 'meta_palavras', 'status', 'ordem']) expect(padroes('cenas')).toHaveProperty(campo);
-    expect(Object.keys(padroes('ideias')).sort()).toEqual(['etiquetas', 'fixada', 'historia', 'texto', 'tipo', 'titulo', 'virou_id', 'virou_tipo']);
+    // `de_nota`: a nota de onde a ideia veio (X7-3)
+    expect(Object.keys(padroes('ideias')).sort()).toEqual(['de_nota', 'etiquetas', 'fixada', 'historia', 'texto', 'tipo', 'titulo', 'virou_id', 'virou_tipo']);
     expect(Object.keys(padroes('personagens')).sort()).toEqual(['desejo', 'historia', 'medo', 'necessidade', 'nome', 'notas', 'papel']);
   });
 

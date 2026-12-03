@@ -5,14 +5,14 @@
  * `/notas/app/<id>` uma nota · `/notas/app/lixeira` a lixeira. Padrão dos endereços: docs/ENDERECOS.md.
  *
  * As telas são as do pacote (`@ekfrase/notas/tela`); aqui fica a casca (o topo, o rodapé, a entrada) e o núcleo ligado
- * no navegador (`nucleo-navegador.ts`): com a conta, as notas da pessoa (na nuvem quando a ponte grava; senão só aqui);
+ * no navegador (`@ekfrase/notas/navegador`, o mesmo do Writer): com a conta, as notas da pessoa (na nuvem quando a ponte grava; senão só aqui);
  * sem conta, "Usar sem conta" guarda as notas só neste aparelho, e entrar depois as leva para a conta.
  */
 import { AcoesTopo, EntradaApp, RodapeEkfrase, aoMudarEndereco, chaves, entradaPedida, irPara, jogo, limparEntradaPedida, noApp, telaNoApp, useConta } from '@ekfrase/interface';
 import { IconeNotaNova, TelaDasNotas, type Vista } from '@ekfrase/notas/tela';
 import { useEffect, useState } from 'preact/hooks';
 import logo from './img/logo-notas.png';
-import { levarParaAConta, ligarDaConta, ligarSemConta, temNotasSemConta, type NotasLigadas } from './nucleo-navegador.ts';
+import { levarParaAConta, ligarDaConta, ligarSemConta, temNotasSemConta, type NotasLigadas } from '@ekfrase/notas/navegador';
 import { t, tr } from './textos.ts';
 
 const SEM_CONTA = 'ekfrase.notas.sem-conta';
@@ -30,6 +30,9 @@ function useVista(): Vista {
   useEffect(() => aoMudarEndereco(() => setV(vistaDoEndereco())), []);
   return v;
 }
+
+/** A ideia que uma nota virou mora no Writer (o "virar ideia" só existe lá, X7-3). */
+const linkDaIdeia = (ideia: string): string => `${noApp('writer', 'ideias')}?ideia=${encodeURIComponent(ideia)}`;
 
 function ir(v: Vista, trocar = false): void {
   const resto = v.tela === 'nota' ? `/${v.id}` : v.tela === 'lixeira' ? '/lixeira' : '';
@@ -164,7 +167,7 @@ export function App() {
           </p>
         )}
         {ligado ? (
-          <TelaDasNotas t={t} idioma={tr.idioma()} notas={ligado.notas} vista={vista} ir={ir} aviso={aviso} />
+          <TelaDasNotas t={t} idioma={tr.idioma()} notas={ligado.notas} vista={vista} ir={ir} aviso={aviso} linkDaIdeia={linkDaIdeia} />
         ) : falhou ? (
           <p class="ekf-erro" role="alert">
             {t('notas.erro.ligar')}

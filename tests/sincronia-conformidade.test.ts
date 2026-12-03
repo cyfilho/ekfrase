@@ -19,7 +19,9 @@ import {
   clienteDe,
   ArmazemIndexedDB,
   ArmazemMemoria,
+  ArmazemPelaPonte,
   ArmazemSQL,
+  servirArmazemDeDocs,
   conferirEnvelope,
   lerConteudoDeBase,
   lerConteudoDeMudanca,
@@ -91,6 +93,16 @@ export const ADAPTADORES: readonly Adaptador[] = [
   { nome: 'ArmazemIndexedDB', abrir: (l) => ArmazemIndexedDB.abrir(l), persiste: true },
   // as abas do computador falam com o processo principal, que tem uma conexão só: dois armazéns sobre o mesmo banco
   { nome: 'ArmazemSQL (SQLite cifrado da casca)', abrir: (l) => ArmazemSQL.abrir(banco(l)), persiste: true },
+  // X7-3: a página da casca fala com o `ArmazemSQL` do processo principal pela ponte (o IPC copia tudo pelo
+  // "structured clone"; aqui o `structuredClone` faz o mesmo, nos dois sentidos)
+  {
+    nome: 'ArmazemPelaPonte (a página da casca)',
+    abrir: async (l) => {
+      const sql = await ArmazemSQL.abrir(banco(l));
+      return new ArmazemPelaPonte({ chamar: async (m, a) => structuredClone(await servirArmazemDeDocs(sql, m, structuredClone(a))), fechar: () => undefined });
+    },
+    persiste: true,
+  },
 ];
 
 // --- ajudantes ------------------------------------------------------------------------------------------------------

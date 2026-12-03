@@ -131,5 +131,9 @@
   "tranca.erro.vazia": "Type the password.",
   "tranca.erro.diferentes": "The two passwords don't match.",
   "tranca.erro.entendi": "Check that you understood the warning.",
-  "tranca.erro.errada": "Wrong password."
+  "tranca.erro.errada": "Wrong password.",
+  "ideia.virar": "Turn into a Writer idea",
+  "ideia.vazia": "The note is empty: write something before turning it into an idea.",
+  "ideia.erro": "Couldn't create the idea. Try again.",
+  "ideia.virou": "It became an idea in Writer's idea bank. The note stays here."
 }

@@ -7,7 +7,7 @@
   "donoDe": ["notas"],
   "oferece": [],
   "emite": [],
-  "pede": [],
+  "pede": ["writer.ideias.criar"],
   "ekfr": ["notas"],
   "castelo": "notas",
   "encaixes": [

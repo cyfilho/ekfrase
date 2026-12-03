@@ -1499,6 +1499,12 @@ a.linha-titulo:hover {
   border-top-color: var(--destaque);
 }
 
+/* a ideia que uma nota virou, aberta pelo link da nota (`?ideia=<id>`, X7-3) */
+.cartao-ideia.marcada {
+  outline: 3px solid var(--destaque);
+  outline-offset: 2px;
+}
+
 .cartao-topo {
   display: flex;
   align-items: center;
@@ -1705,6 +1711,33 @@ a.linha-titulo:hover {
 
 .resultado-importar {
   white-space: pre-line;
+}
+
+/* ---------- as notas (X7-3; as telas são as do pacote, @ekfrase/notas/tela) ---------- */
+.tela-notas {
+  display: grid;
+  align-content: start;
+  gap: 0.6rem;
+  min-height: 60vh;
+}
+.tela-notas .nt-aviso {
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--borda);
+  background: var(--papel-forte);
+  color: var(--tinta);
+  font-size: 0.92rem;
+}
+.tela-notas .nt-abrindo {
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--tinta-suave);
+}
+.abrir-notas-lista {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 0.5rem 0 1rem;
+  padding-left: 1.2rem;
 }
 
 /* ---------- paleta e atalhos ---------- */

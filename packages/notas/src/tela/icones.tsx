@@ -47,6 +47,8 @@ const VOLTAR: readonly Px[] = [[5, 1, 1, 1], [4, 2, 1, 1], [3, 3, 1, 1], [2, 4, 
 const NOVA: readonly Px[] = [[0, 1, 7, 1], [0, 2, 1, 10], [0, 11, 10, 1], [9, 6, 1, 5], [9, 0, 2, 2], [8, 2, 2, 2], [7, 4, 2, 2], [6, 6, 2, 1], [5, 7, 1, 1]];
 // prettier-ignore
 const ARQUIVO: readonly Px[] = [[1, 0, 7, 1], [1, 1, 1, 11], [8, 1, 1, 1], [9, 2, 1, 1], [10, 3, 1, 9], [1, 11, 10, 1], [3, 5, 5, 1], [3, 7, 5, 1], [3, 9, 3, 1]];
+// prettier-ignore
+const LAMPADA: readonly Px[] = [[4, 0, 4, 1], [3, 1, 6, 1], [2, 2, 8, 4], [3, 6, 6, 1], [4, 7, 4, 1], [4, 9, 4, 1], [5, 11, 2, 1]];
 
 export const IconeNegrito = (p: P) => <Pixels px={NEGRITO} {...p} />;
 export const IconeItalico = (p: P) => <Pixels px={ITALICO} {...p} />;
@@ -63,3 +65,5 @@ export const IconeMais = (p: P) => <Pixels px={MAIS} {...p} />;
 export const IconeVoltar = (p: P) => <Pixels px={VOLTAR} {...p} />;
 export const IconeNotaNova = (p: P) => <Pixels px={NOVA} {...p} />;
 export const IconeArquivo = (p: P) => <Pixels px={ARQUIVO} {...p} />;
+/** "Virar ideia" (a mesma lâmpada da ideia rápida do Writer). */
+export const IconeLampada = (p: P) => <Pixels px={LAMPADA} {...p} />;

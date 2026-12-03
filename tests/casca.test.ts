@@ -18,7 +18,10 @@ import { destinoDaApi } from '../sistema/writer-os/casca/src/motor/destino.ts';
 import { escolherLuz, estadoDoCabo, lerConsulta, lerLinhaInstalar, SistemaSimulado } from '../sistema/writer-os/casca/src/motor/sistema.ts';
 import { teclaProibida } from '../sistema/writer-os/casca/src/motor/teclas.ts';
 import { lerEfi } from '../sistema/writer-os/casca/src/writer/agente-teste.ts';
-import { DadosDoWriter, NOME_DA_PASTA } from '../sistema/writer-os/casca/src/writer/dados.ts';
+import { arquivoDosDocs, DadosDoWriter, NOME_DA_PASTA } from '../sistema/writer-os/casca/src/writer/dados.ts';
+import { apresentarAparelho, chaveDeCaixa, identidadeDaSemente, novoAparelho } from '@ekfrase/identidade';
+import { NotasNoNucleo } from '@ekfrase/notas';
+import { ArmazemPelaPonte, PorteiroSimples, type MetodoDocs } from '@ekfrase/sincronia';
 import { ARQUIVO_DO_SELO, dadosSimulados, passoDaTecla, WriterOS } from '../sistema/writer-os/casca/src/writer/os.ts';
 import type { Pagina } from '../sistema/writer-os/casca/src/writer/pagina.ts';
 import { abrirSelado, novoPar, publicaDaPrivada, selar } from '../sistema/writer-os/casca/src/motor/selo.ts';
@@ -182,6 +185,82 @@ describe('dados do Writer: pasta → senha → espelho', { timeout: 60_000 }, ()
   it('a pasta escolhida vira a pasta do app (ou já é ela)', () => {
     expect(pastaDoApp(join('x', 'Documentos'), NOME_DA_PASTA)).toBe(join('x', 'Documentos', NOME_DA_PASTA));
     expect(pastaDoApp(join('x', NOME_DA_PASTA), NOME_DA_PASTA)).toBe(join('x', NOME_DA_PASTA));
+  });
+});
+
+describe('as notas no SQLite cifrado da pasta (X7-3: os documentos do núcleo na casca)', { timeout: 60_000 }, () => {
+  const novo = (base: string) =>
+    new DadosDoWriter({
+      lembrado: join(base, 'perfil', 'casca.json'),
+      sugerida: join(base, 'Documentos'),
+      servidor: () => ({ base: 'https://ekfrase.com/api/v1/', padrao: true }),
+      atrasoDoEspelho: 0,
+    });
+  // a pessoa sem conta, como o `@ekfrase/notas/navegador` faz
+  const semente = new Uint8Array(16).fill(7);
+  const pessoa = identidadeDaSemente(semente);
+  const aparelho = novoAparelho().identidade;
+  const geracoes = new Map([[1, chaveDeCaixa(semente, 1).segredo]]);
+  /** O caderno sobre o `ArmazemPelaPonte`, com o "structured clone" do IPC no meio. */
+  const ligar = async (d: DadosDoWriter) => {
+    const alca = await d.abrirDocs(pessoa.endereco);
+    const armazem = new ArmazemPelaPonte({ chamar: async (m: MetodoDocs, a: unknown[]) => structuredClone(await d.chamarDocs(alca, m, structuredClone(a))), fechar: () => d.fecharAlcaDocs(alca) });
+    const porteiro = new PorteiroSimples();
+    porteiro.apresentar(apresentarAparelho(pessoa, aparelho, 'local'));
+    porteiro.definirPapel(pessoa.endereco, 'dono');
+    return NotasNoNucleo.ligar({ pessoa: pessoa.endereco, identidade: aparelho, geracoes: () => geracoes, armazem, porteiro, canal: null, caminhos: () => [], lider: () => null });
+  };
+
+  it('gravam cifradas, voltam com a senha, e trancar solta o banco', async () => {
+    const base = temp();
+    const d = novo(base);
+    await d.usarPasta(d.estado().sugerida);
+    await d.criarSenha('senha dos testes');
+    const notas = await ligar(d);
+    const doc = await notas.criarNota();
+    doc.mudar((y) => y.getText('texto').insert(0, 'Lista do mercado secreta\n- [ ] pão'));
+    await doc.descarregar();
+    notas.tocar(doc.id);
+    await notas.fecharNota(doc.id);
+    await notas.fechar();
+    const arquivo = join(d.pastaDoApp!, 'dados', arquivoDosDocs(pessoa.endereco));
+    expect(existsSync(arquivo)).toBe(true);
+    await d.trancar();
+    // nada em claro no disco (o banco, o WAL)
+    for (const f of todos(join(d.pastaDoApp!, 'dados'))) expect(readFileSync(f).includes(Buffer.from('mercado secreta')), f).toBe(false);
+    // trancada, a pasta não abre os documentos
+    await expect(d.abrirDocs(pessoa.endereco)).rejects.toMatchObject({ codigo: 'sem-senha' });
+
+    // outra vez, com a senha: a nota volta
+    const d2 = novo(base);
+    expect(await d2.abrir('senha dos testes')).toMatchObject({ ok: true });
+    const de2 = await ligar(d2);
+    expect(de2.notas().map((n) => n.titulo)).toEqual(['Lista do mercado secreta']);
+    const aberta = await de2.abrirNota(doc.id);
+    expect(aberta.y.getText('texto').toString()).toContain('- [ ] pão');
+    await de2.fecharNota(doc.id);
+    await de2.fechar();
+
+    // apagar (as notas sem conta levadas à conta): o arquivo sai, e a alça antiga não serve mais
+    const alca = await d2.abrirDocs(pessoa.endereco);
+    await d2.apagarDocs(pessoa.endereco);
+    expect(existsSync(arquivo)).toBe(false);
+    expect(await d2.chamarDocs(alca, 'documentos', [])).toMatchObject({ ok: false, codigo: 'fechado' });
+    await d2.trancar();
+  });
+
+  it('só um endereço de pessoa vira arquivo, e só os métodos do armazém passam', async () => {
+    const base = temp();
+    const d = novo(base);
+    await d.usarPasta(d.estado().sugerida);
+    await d.criarSenha('senha dos testes');
+    for (const ruim of ['../../fora', 'ABC', '', 'a'.repeat(31)]) await expect(d.abrirDocs(ruim)).rejects.toThrow();
+    const alca = await d.abrirDocs(pessoa.endereco);
+    expect(await d.chamarDocs(alca, 'fechar', [])).toMatchObject({ ok: false, codigo: 'metodo' });
+    expect(await d.chamarDocs(alca, 'constructor', [])).toMatchObject({ ok: false, codigo: 'metodo' });
+    expect(await d.chamarDocs('docs:outra#1', 'documentos', [])).toMatchObject({ ok: false, codigo: 'fechado' });
+    expect(await d.chamarDocs(alca, 'documentos', [])).toEqual({ ok: true, valor: [] });
+    await d.trancar();
   });
 });
 

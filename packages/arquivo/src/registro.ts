@@ -13,6 +13,11 @@ export interface TipoDeDocumento {
   readonly tipo: string;
   /** A versão maior do formato que o app sabe abrir (as menores mais novas também abrem). */
   readonly maior: number;
+  /**
+   * O app que grava este tipo, quando não é o próprio (um app que abre o arquivo de outro, como o Writer abre as notas
+   * do Notas, X7-3). O roteador continua mandando o arquivo ao app que o gravou (`quemAbre`).
+   */
+  readonly de?: string;
 }
 
 export interface AppNoRegistro {
@@ -32,6 +37,8 @@ export const REGISTRO: readonly AppNoRegistro[] = [
     abre: [
       { tipo: 'historia', maior: 1 },
       { tipo: 'ideias', maior: 1 },
+      // X7-3: as notas do Notas (mostra e oferece "levar para as minhas notas")
+      { tipo: 'notas', maior: 1, de: 'notas' },
     ],
   },
   // X7 (DEC-P083): o Ekfrase Notas (`apps/notas`); o formato está no núcleo (`packages/notas/src/arquivo.ts`)
@@ -54,17 +61,23 @@ export type Veredito =
 
 /** O app `id` consegue abrir este envelope? Se não, por quê (e quem abre). */
 export function podeAbrir(id: string, envelope: Envelope): Veredito {
+  // o tipo de outro app que este também abre (`de`)
+  const deOutro = envelope.app !== id ? appDoRegistro(id)?.abre.find((t) => t.de === envelope.app && t.tipo === envelope.tipo) : undefined;
+  if (deOutro) return maior(envelope.formato) > deOutro.maior ? { abre: false, motivo: 'versao-nova' } : { abre: true };
   if (envelope.app !== id) {
     const outro = appDoRegistro(envelope.app);
     return outro ? { abre: false, motivo: 'outro-app', app: outro } : { abre: false, motivo: 'app-desconhecido' };
   }
-  const tipo = appDoRegistro(id)?.abre.find((t) => t.tipo === envelope.tipo);
+  const tipo = appDoRegistro(id)?.abre.find((t) => t.tipo === envelope.tipo && (t.de === undefined || t.de === id));
   if (!tipo) return { abre: false, motivo: 'tipo-desconhecido' };
   if (maior(envelope.formato) > tipo.maior) return { abre: false, motivo: 'versao-nova' };
   return { abre: true };
 }
 
 /** Quem abre este envelope (o roteador do site e do Motor): o app, ou o motivo de ninguém abrir. */
+/** Os tipos que o app `id` grava (os do registro sem `de`). */
+export const tiposDoApp = (id: string): string[] => (appDoRegistro(id)?.abre ?? []).filter((t) => t.de === undefined || t.de === id).map((t) => t.tipo);
+
 export function quemAbre(envelope: Envelope): { app: AppNoRegistro } | { app: null; motivo: 'app-desconhecido' | 'tipo-desconhecido' | 'versao-nova' } {
   const app = appDoRegistro(envelope.app);
   if (!app) return { app: null, motivo: 'app-desconhecido' };

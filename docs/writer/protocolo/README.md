@@ -54,7 +54,7 @@ campos desconhecidos são preservados e mesclados como os outros):
 | `historias` | `titulo`, `subtitulo`, `genero`, `formato`, `logline`, `sinopse`, `tema`, `publico`, `ponto_vista`, `tempo_verbal` (texto, `""`); `meta_palavras` (inteiro, `0`); `capa` (objeto ou `null`) |
 | `capitulos` | `historia` (id); `titulo`, `resumo` (texto); `ordem` (§6) |
 | `cenas` | `historia` (id); `capitulo` (id ou `null` = cena solta, fora de capítulo); `titulo`, `resumo`, `objetivo`, `conflito`, `desfecho` (texto); `texto` (Markdown); `palavras`, `meta_palavras` (inteiro); `status` (`ideia`, `planejada`, `rascunho`, `escrita`, `revisada`, `final`; padrão `rascunho`); `ordem` (§6); `conflito_de` (id ou `null`), `conflito_aparelho` (8 hex ou `null`), `conflito_em` (ms ou `null`): só nas cópias de conflito (§5) |
-| `ideias` | `historia` (id ou `null`); `tipo` (`premissa`, `personagem`, `cena`, `dialogo`, `cenario`, `titulo`, `reviravolta`, `imagem`, `outro`); `titulo`, `texto`; `etiquetas` (lista de textos); `fixada` (booleano); `virou_tipo` (`historia`, `cena`, `personagem` ou `null`); `virou_id` (id ou `null`) |
+| `ideias` | `historia` (id ou `null`); `tipo` (`premissa`, `personagem`, `cena`, `dialogo`, `cenario`, `titulo`, `reviravolta`, `imagem`, `outro`); `titulo`, `texto`; `etiquetas` (lista de textos); `fixada` (booleano); `virou_tipo` (`historia`, `cena`, `personagem` ou `null`); `virou_id` (id ou `null`); `de_nota` (o id da nota do Notas de onde a ideia veio, ou `null`; X7-3) |
 | `personagens` | `historia` (id); `nome`, `papel`, `desejo`, `necessidade`, `medo`, `notas` (texto) |
 
 O histórico de versões de uma cena e as palavras escritas por dia **não** são sincronizados: ficam

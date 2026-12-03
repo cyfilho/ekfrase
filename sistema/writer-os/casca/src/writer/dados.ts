@@ -7,11 +7,16 @@
  *
  * Fluxo: pasta (a sugerida ou outra) → senha (criar, numa pasta nova; abrir, numa com textos) →
  * pergunta do espelho (a cada pasta aberta, menos quando a resposta foi "sempre neste") → o app.
+ *
+ * **Os documentos do núcleo** (X7-3: as notas do Notas): um `ArmazemSQL` do `@ekfrase/sincronia` por pessoa, no arquivo
+ * `dados/docs-<pessoa>.db` da mesma pasta, cifrado com a mesma senha; a página fala com ele pelo `ArmazemPelaPonte`.
  */
 import { Escrita, servirArmazem, type DestinoOS, type EscolhaEspelho, type EstadoCasca, type MetodoArmazem, type Mudanca, type RespostaArmazem, type RespostaCasca, type SituacaoEspelho, SENHA_MINIMA, DONO_LOCAL } from '@ekfrase/writer-nucleo';
-import { existsSync } from 'node:fs';
+import { ArmazemSQL, servirArmazemDeDocs, type RespostaDocs } from '@ekfrase/sincronia';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { ErroDoBanco } from '../motor/banco.ts';
+import { abrirBanco, ErroDoBanco, type Banco } from '../motor/banco.ts';
+import { bancoSQL } from '../motor/banco-sql.ts';
 import { Cofre } from '../motor/cofre.ts';
 import { EspelhoDePasta } from '../motor/espelho.ts';
 import { ehPasta, FORMATO, gravarLembrado, gravarMarcador, lerLembrado, lerMarcador, pastaDoApp, pastaGravavel, type Lembrado } from '../motor/pastas.ts';
@@ -43,6 +48,17 @@ interface Aberto {
   parar: () => void;
 }
 
+interface DocsAbertos {
+  banco: Banco;
+  armazem: ArmazemSQL;
+  alcas: Set<string>;
+}
+
+/** O endereço de uma pessoa do núcleo (`@ekfrase/identidade`: 32 letras hex) vira o nome do arquivo. */
+const PESSOA = /^[0-9a-f]{32}$/;
+/** O arquivo dos documentos de uma pessoa, dentro de `dados/`. */
+export const arquivoDosDocs = (pessoa: string): string => `docs-${pessoa}.db`;
+
 /** A pasta do espelho de cada dono, dentro da pasta do app. */
 export const pastaDoEspelho = (dono: string): string => (dono === DONO_LOCAL ? 'espelho' : `espelho-conta-${dono.replace(/[^A-Za-z0-9_-]/g, '_')}`);
 
@@ -58,6 +74,8 @@ export class DadosDoWriter {
   private readonly agendados = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly escrevendo = new Map<string, Promise<void>>();
   private espelhoEmDia = true;
+  private readonly docs = new Map<string, DocsAbertos>();
+  private readonly alcasDocs = new Map<string, string>();
 
   constructor(o: OpcoesDados) {
     this.o = o;
@@ -168,6 +186,7 @@ export class DadosDoWriter {
       this.abertos.delete(dono);
     }
     this.alcas.clear();
+    this.fecharDocs();
     this.cofre?.fechar();
     this.cofre = null;
     this.espelho = 'perguntar';
@@ -237,6 +256,68 @@ export class DadosDoWriter {
     if (!a || !disco) return;
     a.alcas.delete(alca);
     // o banco fica aberto até trancar: abrir de novo (trocar de conta e voltar) é imediato
+  }
+
+  // ---------- os documentos do núcleo (X7-3) ----------
+
+  /** Abre os documentos de uma pessoa (cria o arquivo na primeira vez); devolve a alça. */
+  async abrirDocs(pessoa: string): Promise<string> {
+    if (!this.cofre?.aberto || !this.pasta) throw new ErroDoBanco('sem-senha');
+    if (typeof pessoa !== 'string' || !PESSOA.test(pessoa)) throw new Error('pessoa');
+    let d = this.docs.get(pessoa);
+    if (!d) {
+      const banco = abrirBanco(join(this.cofre.pastaDosBancos, arquivoDosDocs(pessoa)), this.cofre.senha, this.o.nativo ? { nativo: this.o.nativo } : {});
+      try {
+        d = { banco, armazem: await ArmazemSQL.abrir(bancoSQL(banco), `SQL ${pessoa.slice(0, 8)}`), alcas: new Set() };
+      } catch (e) {
+        banco.close();
+        throw e;
+      }
+      this.docs.set(pessoa, d);
+    }
+    const alca = `docs:${pessoa}#${++this.seq}`;
+    d.alcas.add(alca);
+    this.alcasDocs.set(alca, pessoa);
+    return alca;
+  }
+
+  async chamarDocs(alca: string, metodo: unknown, args: unknown[]): Promise<RespostaDocs> {
+    const pessoa = this.alcasDocs.get(alca);
+    const d = pessoa ? this.docs.get(pessoa) : undefined;
+    if (!d) return { ok: false, codigo: 'fechado', mensagem: 'armazém fechado' };
+    return servirArmazemDeDocs(d.armazem, metodo, args);
+  }
+
+  fecharAlcaDocs(alca: string): void {
+    const pessoa = this.alcasDocs.get(alca);
+    this.alcasDocs.delete(alca);
+    if (pessoa) this.docs.get(pessoa)?.alcas.delete(alca);
+    // o banco fica aberto até trancar (como os do Writer)
+  }
+
+  /** Apaga os documentos de uma pessoa (as notas sem conta, depois de levadas à conta). */
+  async apagarDocs(pessoa: string): Promise<void> {
+    if (!this.cofre?.aberto || typeof pessoa !== 'string' || !PESSOA.test(pessoa)) return;
+    const d = this.docs.get(pessoa);
+    if (d) {
+      for (const a of d.alcas) this.alcasDocs.delete(a);
+      d.banco.close();
+      this.docs.delete(pessoa);
+    }
+    const arquivo = join(this.cofre.pastaDosBancos, arquivoDosDocs(pessoa));
+    for (const f of [arquivo, `${arquivo}-wal`, `${arquivo}-shm`]) rmSync(f, { force: true });
+  }
+
+  private fecharDocs(): void {
+    for (const d of this.docs.values()) {
+      try {
+        d.banco.close();
+      } catch {
+        // já fechado
+      }
+    }
+    this.docs.clear();
+    this.alcasDocs.clear();
   }
 
   // ---------- o rascunho de emergência ----------

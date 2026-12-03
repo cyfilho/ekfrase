@@ -6,7 +6,7 @@
  * caixinha para anotar sem sair do que se está fazendo; já nasce ligada à história aberta.
  */
 import { TIPOS_IDEIA, type Historia, type Ideia, type TipoIdeia, type Virou } from '@ekfrase/writer-nucleo';
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { semAcento, useComandos } from './comandos.ts';
 import { useSessao, useVivo } from './estado.ts';
 import { IconeAlfinete, IconeMais } from './icones.tsx';
@@ -21,23 +21,8 @@ const falhou = (e: unknown) => avisar(textoDoErro((e as { codigo?: string }).cod
 /** As etiquetas digitadas ("magia, norte , ") viram lista limpa e sem repetir. */
 export const lerEtiquetas = (texto: string): string[] => [...new Set(texto.split(',').map((e) => e.trim()).filter(Boolean))];
 
-/**
- * As "letras" de um texto como a pessoa vê: um emoji (mesmo os de várias partes, como 👩‍💻 ou
- * 👍🏽) é uma letra só. Cortar por unidade UTF-16 deixava meio emoji solto no título.
- */
-export function letras(texto: string): string[] {
-  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') return [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(texto)].map((s) => s.segment);
-  return Array.from(texto);
-}
-
-/** A primeira linha vira o título (até 80 letras); o resto, o texto. */
-export function dividirIdeia(bruto: string): { titulo: string; texto: string } {
-  const limpo = bruto.trim();
-  const [primeira = '', ...resto] = limpo.split('\n');
-  const ls = letras(primeira);
-  if (ls.length <= 80) return { titulo: primeira.trim(), texto: resto.join('\n').trim() };
-  return { titulo: `${ls.slice(0, 77).join('').trimEnd()}…`, texto: limpo };
-}
+export { dividirIdeia, letras } from './ideia-texto.ts';
+import { dividirIdeia } from './ideia-texto.ts';
 
 export function IdeiaRapida({ fechar }: { fechar: () => void }) {
   const s = useSessao();
@@ -214,6 +199,15 @@ export function Ideias({ historia }: { historia?: string }) {
   const [tipo, setTipo] = useState<TipoIdeia | ''>('');
   const [editar, setEditar] = useState<Ideia | 'nova' | null>(null);
   const [escolher, setEscolher] = useState<{ ideia: Ideia; em: Virou } | null>(null);
+  // `?ideia=<id>` (o "virou ideia" de uma nota, X7-3): a ideia fica marcada e o foco vai até ela
+  const [marcada] = useState(() => new URLSearchParams(location.search).get('ideia'));
+  useEffect(() => {
+    if (!marcada || !dados) return;
+    const el = document.getElementById(`ideia-${marcada}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center' });
+    el.focus({ preventScroll: true });
+  }, [marcada, Boolean(dados)]);
 
   const nomeDaHistoria = (id: string | null) => (id ? (dados?.historias.find((h) => h.id === id)?.titulo ?? '') : '');
   const lista = useMemo(() => {
@@ -294,7 +288,7 @@ export function Ideias({ historia }: { historia?: string }) {
       )}
       <ul class="cartoes" data-teste="cartoes-ideias">
         {lista.map((i) => (
-          <li key={i.id} class={`cartao-ideia${i.fixada ? ' fixada' : ''}`} data-teste="cartao-ideia">
+          <li key={i.id} id={`ideia-${i.id}`} tabIndex={i.id === marcada ? -1 : undefined} class={`cartao-ideia${i.fixada ? ' fixada' : ''}${i.id === marcada ? ' marcada' : ''}`} data-teste="cartao-ideia">
             <div class="cartao-topo">
               <span class="selo-tipo">{t(`writer.tipo.${i.tipo}`)}</span>
               <button
@@ -332,6 +326,11 @@ export function Ideias({ historia }: { historia?: string }) {
             <p class="cartao-pe">
               {i.historia && !historia && <a href={noApp('writer', `historia/${i.historia}`)}>{nomeDaHistoria(i.historia) || t('writer.historia.sem-titulo')}</a>}
               {i.virou_tipo && i.virou_id && <VirouEm ideia={i} />}
+              {i.de_nota && (
+                <a class="selo-virou" href={noApp('writer', `notas/${i.de_nota}`)} data-teste="ideia-de-nota">
+                  {t('writer.ideia.de-nota')}
+                </a>
+              )}
             </p>
           </li>
         ))}

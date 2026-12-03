@@ -34,3 +34,31 @@ export function useHistoriaDeAgora(id: string | null | undefined): void {
     };
   }, [id]);
 }
+
+// ---------- a nota nova (Alt+N, X7-3) ----------
+
+let notaNovaPendente = false;
+const ouvintesDaNota = new Set<() => void>();
+
+/**
+ * "Nota nova" (Alt+N, a paleta): a tela Notas aberta cria na hora; senão, o pedido espera a tela abrir. Devolve se a
+ * tela já estava aberta (senão, quem pediu leva a pessoa até ela).
+ */
+export function pedirNotaNova(): boolean {
+  if (ouvintesDaNota.size) {
+    for (const f of [...ouvintesDaNota]) f();
+    return true;
+  }
+  notaNovaPendente = true;
+  return false;
+}
+
+/** A tela Notas ouve os pedidos de nota nova (e recebe na hora o que esperava por ela). */
+export function aoNotaNova(f: () => void): () => void {
+  ouvintesDaNota.add(f);
+  if (notaNovaPendente) {
+    notaNovaPendente = false;
+    f();
+  }
+  return () => ouvintesDaNota.delete(f);
+}

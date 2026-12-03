@@ -81,7 +81,7 @@ export interface HistoriaImportada {
 }
 
 /** Os campos que NÃO vêm de fora: ligações, ordem, contagens e marcas que o núcleo calcula. */
-const SO_DO_NUCLEO = new Set(['historia', 'capitulo', 'ordem', 'palavras', 'virou_tipo', 'virou_id', 'conflito_de', 'conflito_aparelho', 'conflito_em']);
+const SO_DO_NUCLEO = new Set(['historia', 'capitulo', 'ordem', 'palavras', 'virou_tipo', 'virou_id', 'de_nota', 'conflito_de', 'conflito_aparelho', 'conflito_em']);
 
 /** Do que veio de um arquivo, só os campos conhecidos e com o tipo certo (o resto é ignorado). */
 export function camposConfiaveis<C extends Colecao>(colecao: C, bruto: Record<string, unknown>): Partial<Campos[C]> {

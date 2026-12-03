@@ -5,10 +5,10 @@
   "versao": "0.1.0",
   "apiVersion": 1,
   "donoDe": ["historia", "ideias"],
-  "oferece": [],
+  "oferece": ["writer.ideias.criar"],
   "emite": [],
   "pede": [],
-  "ekfr": ["historia", "ideias"],
+  "ekfr": ["historia", "ideias", "notas"],
   "castelo": "writer",
   "encaixes": [
     { "id": "temas", "tipo": "dados", "esquema": "tema" },

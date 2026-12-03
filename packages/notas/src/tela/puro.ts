@@ -2,8 +2,23 @@
 
 /**
  * As contas do editor que não precisam do navegador (testadas em `test/tela.test.ts`): a mudança do Yjs vira mudança do
- * CodeMirror, a caixinha que se marca, a hora curta da lista e o nome do arquivo exportado.
+ * CodeMirror, a caixinha que se marca, a hora curta da lista, o nome do arquivo exportado e o que vira ideia.
  */
+import { tituloDe } from '../texto.ts';
+
+/**
+ * "Virar ideia" (P3): o título e o texto da ideia, da nota inteira ou só do trecho selecionado. O título é o da nota (ou
+ * do trecho: a primeira linha com algo); o texto é o resto, sem a linha do título quando ela abre o texto.
+ */
+export function paraIdeia(texto: string, trecho = ''): { titulo: string; texto: string } {
+  const base = trecho.trim() ? trecho : texto;
+  const titulo = tituloDe(base);
+  const limpo = base.trim();
+  const fim = limpo.indexOf('\n');
+  const primeira = fim < 0 ? limpo : limpo.slice(0, fim);
+  const resto = titulo && tituloDe(primeira) === titulo ? (fim < 0 ? '' : limpo.slice(fim + 1)) : limpo;
+  return { titulo, texto: resto.trim() };
+}
 
 /** Um pedaço do `delta` do `Y.Text` (o que chegou de outro aparelho ou de outra aba). */
 export type PedacoDoDelta = { readonly retain?: number; readonly insert?: unknown; readonly delete?: number };
