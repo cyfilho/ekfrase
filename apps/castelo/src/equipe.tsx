@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * A área da equipe do Ekfrase (`ekfrase.com/equipe`): só quem cuida do site vê. Três abas:
+ * A área da equipe do Ekfrase (`ekfrase.com/equipe`): só quem cuida do site vê. Quatro abas:
  * o feedback recebido (feedback.tsx), os pedidos de cadastro de escola (aprovar ou recusar, com
- * e-mail para quem pediu: DEC-P059) e as escolas do site (arquivar ou trazer de volta).
+ * e-mail para quem pediu: DEC-P059), as escolas do site (arquivar ou trazer de volta) e o painel (P1: as contas, sem
+ * data, IP nem aparelho de ninguém).
  */
 import { ponte, useConta, type T } from '@ekfrase/interface';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
-export type AbaEquipe = 'feedback' | 'pedidos' | 'escolas';
-const ABAS: readonly AbaEquipe[] = ['feedback', 'pedidos', 'escolas'];
+export type AbaEquipe = 'feedback' | 'pedidos' | 'escolas' | 'painel';
+const ABAS: readonly AbaEquipe[] = ['feedback', 'pedidos', 'escolas', 'painel'];
 
 /** As abas da área da equipe (links: o Voltar do navegador funciona). */
 export function AbasEquipe({ t, aba }: { t: T; aba: AbaEquipe }) {
@@ -205,6 +206,173 @@ function Escolas({ t }: { t: T }) {
           </li>
         ))}
       </ul>
+    </main>
+  );
+}
+
+// ---------------------------------------------------------------- painel: as contas (P1)
+
+interface ResumoContas {
+  total: number;
+  meses: { mes: string; contas: number }[];
+}
+interface ContaDoPainel {
+  nome: string;
+  email: string;
+  apps: string[];
+  armazenamento: number;
+  partes: Record<'documentos' | 'escrita' | 'nucleo' | 'perfil', number>;
+}
+interface PaginaDeContas {
+  total: number;
+  pagina: number;
+  paginas: number;
+  contas: ContaDoPainel[];
+}
+
+/** O painel da equipe (`/equipe/painel`): o crescimento do portal, sem dado sensível de ninguém (`COMECAR.md` §P). */
+export function PainelContas({ t }: { t: T }) {
+  return (
+    <SoEquipe t={t}>
+      <Contas t={t} />
+    </SoEquipe>
+  );
+}
+
+const lingua = () => document.documentElement.lang || 'pt-BR';
+
+/** "2026-12" → "dezembro de 2026". */
+const nomeDoMes = (mes: string) => {
+  const [a, m] = mes.split('-').map(Number);
+  return new Date(a!, m! - 1, 1).toLocaleDateString(lingua(), { month: 'long', year: 'numeric' });
+};
+
+/** Bytes em B, kB, MB ou GB. */
+export function tamanhoLegivel(bytes: number): string {
+  const unidades = ['byte', 'kilobyte', 'megabyte', 'gigabyte'] as const;
+  let n = bytes;
+  let i = 0;
+  while (n >= 1024 && i < unidades.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return new Intl.NumberFormat(lingua(), { style: 'unit', unit: unidades[i], unitDisplay: 'short', maximumFractionDigits: i ? 1 : 0 }).format(n);
+}
+
+function Contas({ t }: { t: T }) {
+  const [resumo, setResumo] = useState<ResumoContas | null>(null);
+  const [lista, setLista] = useState<PaginaDeContas | null>(null);
+  const [busca, setBusca] = useState('');
+  const [pagina, setPagina] = useState(1);
+  const [erro, setErro] = useState('');
+
+  useEffect(() => {
+    void ponte.pedir<ResumoContas>('GET', 'equipe/contas/resumo').then((r) => (r.ok ? setResumo(r) : setErro(textoDoErro(t, r.erro))));
+  }, []);
+  useEffect(() => {
+    const q = new URLSearchParams({ pagina: String(pagina) });
+    if (busca) q.set('busca', busca);
+    void ponte.pedir<PaginaDeContas>('GET', `equipe/contas?${q}`).then((r) => (r.ok ? setLista(r) : setErro(textoDoErro(t, r.erro))));
+  }, [busca, pagina]);
+
+  const buscar = (e: Event) => {
+    e.preventDefault();
+    const campo = (e.currentTarget as HTMLFormElement).elements.namedItem('busca') as HTMLInputElement;
+    setBusca(campo.value.trim());
+    setPagina(1);
+  };
+  const maior = Math.max(1, ...(resumo?.meses ?? []).map((m) => m.contas));
+
+  return (
+    <main class="portal feedback-painel painel-contas">
+      <h1>{t('castelo.equipe.titulo')}</h1>
+      <AbasEquipe t={t} aba="painel" />
+      <p class="dica">{t('castelo.equipe.painel.explicacao')}</p>
+      {erro && <p class="erro">{erro}</p>}
+
+      {resumo && (
+        <section class="painel" aria-labelledby="painel-resumo">
+          <h2 id="painel-resumo">{t('castelo.equipe.painel.total', { count: resumo.total })}</h2>
+          <h3>{t('castelo.equipe.painel.por_mes')}</h3>
+          {resumo.meses.length === 0 ? (
+            <p>{t('castelo.equipe.painel.nenhuma')}</p>
+          ) : (
+            <ul class="meses">
+              {resumo.meses.map((m) => (
+                <li key={m.mes}>
+                  <span class="mes">{nomeDoMes(m.mes)}</span>
+                  <span class="barra" aria-hidden="true">
+                    <span style={{ width: `${(m.contas / maior) * 100}%` }} />
+                  </span>
+                  <span class="numero">{t('castelo.equipe.painel.novas', { count: m.contas })}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      <form class="buscar-contas" role="search" onSubmit={buscar}>
+        <label>
+          {t('castelo.equipe.painel.buscar')}
+          <input type="search" name="busca" maxLength={190} autoComplete="off" />
+        </label>
+        <button type="submit" class="botao">{t('castelo.equipe.painel.buscar_botao')}</button>
+      </form>
+
+      {lista && (
+        <>
+          <p class="dica">
+            {busca ? t('castelo.equipe.painel.achadas', { count: lista.total, busca }) : t('castelo.equipe.painel.todas', { count: lista.total })}
+          </p>
+          <ul class="feedback-lista contas">
+            {lista.contas.map((c) => (
+              <li key={c.email} class="painel">
+                <header>
+                  <strong>{c.nome}</strong>
+                  <a href={`mailto:${c.email}`}>{c.email}</a>
+                </header>
+                <dl>
+                  <dt>{t('castelo.equipe.painel.apps')}</dt>
+                  <dd>
+                    {c.apps.length ? (
+                      <ol class="apps-da-conta">
+                        {c.apps.map((a) => (
+                          <li key={a}>{t(`castelo.lugar.${a}.nome`)}</li>
+                        ))}
+                      </ol>
+                    ) : (
+                      t('castelo.equipe.painel.sem_apps')
+                    )}
+                  </dd>
+                  <dt>{t('castelo.equipe.painel.armazenamento')}</dt>
+                  <dd
+                    title={t('castelo.equipe.painel.partes', {
+                      documentos: tamanhoLegivel(c.partes.documentos),
+                      escrita: tamanhoLegivel(c.partes.escrita),
+                      nucleo: tamanhoLegivel(c.partes.nucleo),
+                      perfil: tamanhoLegivel(c.partes.perfil),
+                    })}
+                  >
+                    {tamanhoLegivel(c.armazenamento)}
+                  </dd>
+                </dl>
+              </li>
+            ))}
+          </ul>
+          {lista.paginas > 1 && (
+            <nav class="acoes paginas" aria-label={t('castelo.equipe.painel.paginas')}>
+              <button type="button" class="botao pequeno" disabled={lista.pagina <= 1} onClick={() => setPagina(lista.pagina - 1)}>
+                {t('castelo.equipe.painel.anterior')}
+              </button>
+              <span>{t('castelo.equipe.painel.pagina', { pagina: lista.pagina, paginas: lista.paginas })}</span>
+              <button type="button" class="botao pequeno" disabled={lista.pagina >= lista.paginas} onClick={() => setPagina(lista.pagina + 1)}>
+                {t('castelo.equipe.painel.proxima')}
+              </button>
+            </nav>
+          )}
+        </>
+      )}
     </main>
   );
 }

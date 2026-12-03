@@ -90,6 +90,7 @@ export function eu(forcar = false): Promise<EstadoConta> {
     pedido = bruto<{ conta: Conta | null }>('GET', 'conta/eu').then((r) => {
       const novo: EstadoConta = r.ok ? { carregando: false, conta: r.conta } : { carregando: false, conta: null, erro: r.erro };
       mudar(novo);
+      if (r.ok && r.conta) avisarAppAberto(r.conta.id);
       return novo;
     });
   }
@@ -97,10 +98,35 @@ export function eu(forcar = false): Promise<EstadoConta> {
 }
 
 /**
+ * Os apps que contam no painel da equipe (P1; os mesmos de `Painel::APPS` na ponte). O app é a pasta do endereço
+ * (`ekfrase.com/<app>/…`); no castelo e nas páginas do site, nada vai.
+ */
+const APPS_CONTADOS = ['vernakula', 'maker', 'biblioteca', 'writer', 'notas'];
+
+/**
+ * Diz à ponte que a pessoa abriu este app (uma vez por aba e por conta). A ponte guarda só a ORDEM dos apps de cada
+ * pessoa (um contador), nunca quando: o painel da equipe mostra os apps que ela usa, o último primeiro.
+ */
+function avisarAppAberto(conta: number): void {
+  if (typeof location === 'undefined' || typeof sessionStorage === 'undefined') return;
+  const app = location.pathname.split('/')[1] ?? '';
+  if (!APPS_CONTADOS.includes(app)) return;
+  const marca = `ekfrase.app-aberto.${app}`;
+  try {
+    if (sessionStorage.getItem(marca) === String(conta)) return;
+    sessionStorage.setItem(marca, String(conta));
+  } catch {
+    return;
+  }
+  void pedir('POST', 'conta/app', { app });
+}
+
+/**
  * A conta mudou por outro caminho (entrar, criar conta e redefinir são do `chaves.ts`, X2: a senha não vai à ponte).
  */
 export function mudarConta(conta: Conta | null): void {
   mudar({ carregando: false, conta });
+  if (conta) avisarAppAberto(conta.id);
 }
 
 /**

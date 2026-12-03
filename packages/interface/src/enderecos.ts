@@ -36,6 +36,7 @@ export const site = {
   equipe: '/equipe',
   pedidos: '/equipe/pedidos',
   escolas: '/equipe/escolas',
+  painel: '/equipe/painel',
   pagina: (p: string): string => `/${p.replace(/^\/+/, '')}`,
 };
 

@@ -29,8 +29,9 @@ require_once $base . '/src/Escolas.php';
 require_once $base . '/src/Escrita.php';
 require_once $base . '/src/Sincronia.php';
 require_once $base . '/src/Membros.php';
+require_once $base . '/src/Painel.php';
 
-const VERSAO = '0.18.0';
+const VERSAO = '0.19.0';
 
 ini_set('display_errors', '0');
 date_default_timezone_set('America/Sao_Paulo');
@@ -49,6 +50,7 @@ $rotas = [
     'POST conta/perfil' => [Conta::class, 'perfil'],
     'POST conta/senha' => [Conta::class, 'senha'],
     'POST conta/excluir' => [Conta::class, 'excluir'],
+    'POST conta/app' => [Painel::class, 'appAberto'],
     'POST conta/esqueci' => [Conta::class, 'esqueci'],
     'POST conta/redefinir' => [Conta::class, 'redefinir'],
     'POST conta/criar' => [Conta::class, 'criar'],
@@ -94,6 +96,8 @@ $rotas = [
     'GET escolas/pedidos' => [Escolas::class, 'meusPedidos'],
     'GET equipe/pedidos' => [Escolas::class, 'listarPedidos'],
     'GET equipe/escolas' => [Escolas::class, 'listarEscolas'],
+    'GET equipe/contas' => [Painel::class, 'listar'],
+    'GET equipe/contas/resumo' => [Painel::class, 'resumo'],
     'GET equipe/banco' => [Migracoes::class, 'rotaVer'],
     'POST equipe/banco/atualizar' => [Migracoes::class, 'rotaAtualizar'],
     'GET convites/ver' => [Escolas::class, 'ver'],
