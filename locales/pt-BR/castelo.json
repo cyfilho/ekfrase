@@ -1,6 +1,6 @@
 {
   "canvas.rotulo": "O castelo do Ekfrase: todos os apps moram dentro dele. Para navegar sem andar, use o botão do alfinete (lugares), no alto.",
-  "ajuda": "Toque num lugar para ir até lá · teclado: setas para andar, Enter para entrar",
+  "ajuda": "Toque num lugar para ir até lá · teclado: setas para andar, Enter para entrar ou sentar, N para as notas",
   "lugares.titulo": "Lugares do castelo",
   "lugares.entrar": "Entrar",
   "lugares.levar": "Levar até lá",
@@ -515,5 +515,8 @@
   "obj.notas.escrivaninha.abrir": "Abrir as notas",
   "obj.notas.bau.nome": "Baú das folhas soltas",
   "obj.notas.bau.texto": "As notas jogadas fora esperam aqui 30 dias antes de sumir de vez. Dá para tirar uma de volta.",
-  "obj.notas.bau.abrir": "Abrir a lixeira"
+  "obj.notas.bau.abrir": "Abrir a lixeira",
+  "notas.titulo": "Notas",
+  "notas.levantar": "Levantar",
+  "notas.fechar": "Fechar"
 }

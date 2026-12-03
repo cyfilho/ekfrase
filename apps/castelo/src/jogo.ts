@@ -12,8 +12,9 @@ import { T, desenharCenario, type Cenario } from './arte';
 import { desenharChamas } from './fogo';
 import { LUAR_DENTRO } from './chao';
 import { PORTA_CASTELO, QUADROS_DA_PORTA, portaAbrindo } from './castelo-fora';
-import { CENAS, altura, caminho, ladrilho, largura, livre, maisPerto, naEscada, objetoEm, type Cena, type Objeto, type Ponto } from './mundo';
-import { ANFITRIA, BIBLIOTECARIA, GUARDIA, PE_X, PE_Y, QH, QW, VIAJANTE, ZELADOR, quadros, sombraDaPessoa, type Direcao, type Roupa } from './pessoas';
+import { CENAS, TIPOS_DE_ASSENTO, altura, assentoEm, assentosDe, caminho, ladrilho, largura, livre, maisPerto, naEscada, objetoEm, type Assento, type Cena, type Objeto, type Ponto } from './mundo';
+import { ANFITRIA, BIBLIOTECARIA, GUARDIA, PE_X, PE_Y, QH, QW, VIAJANTE, ZELADOR, quadros, quadrosSentado, sombraDaPessoa, type Direcao, type Roupa } from './pessoas';
+import type { Figura } from './arte';
 
 /**
  * Qual dos 6 quadros de `pessoas.ts` desenhar. Andando: o ciclo 1-2-3-4 (com `prefers-reduced-motion`, só 1-0-3-0:
@@ -107,6 +108,14 @@ export function objetoPeloDesenho(c: Cena, x: number, y: number): Objeto | undef
 }
 
 export type Encontro ={ tipo: 'objeto'; objeto: Objeto } | { tipo: 'guia' };
+/** O que fazer ao chegar: abrir a conversa, ou sentar (X7-4). */
+type AoChegar = Encontro | { tipo: 'sentar'; assento: Assento };
+
+/** As teclas que não são do jogo: as de um campo, de um botão, do editor (CodeMirror) ou de dentro da janela do Notas. */
+const FORA_DO_JOGO = 'input, select, textarea, button, a, [contenteditable], .janela-notas';
+
+/** O tempo do deslize do ladrilho ao assento (s). */
+const TEMPO_DE_SENTAR = 0.18;
 
 const VELOCIDADE = 8; // ladrilhos por segundo (FB-0034: era 5,5, devagar demais)
 /** Quanto tempo a porta do castelo leva para abrir (s). */
@@ -124,7 +133,7 @@ export class Jogo {
   private vy: number;
   private dir: Direcao = 3;
   private rota: Ponto[] = [];
-  private aoChegar: Encontro | null = null;
+  private aoChegar: AoChegar | null = null;
   private teclas = new Set<string>();
   private passo = 0;
   private ultimo = 0;
@@ -144,6 +153,19 @@ export class Jogo {
   /** A porta do castelo: 0 fechada … 1 aberta (abre quando a pessoa pisa na escadaria) e os quadros dela, já pintados. */
   private abertura = 0;
   private quadrosDaPorta = new Map<number, HTMLCanvasElement>();
+  /** X7-4: o lugar em que a pessoa está sentada, o deslize até ele (0 → 1) e os quadros sentados (4 direções × 2). */
+  private sentado: Assento | null = null;
+  private deslize = 1;
+  private sentadoQ: HTMLCanvasElement[][] = [];
+  /** O pedaço do móvel que volta por cima de quem senta (o encosto da cadeira), achado ao sentar. */
+  private figuraDaFrente: Figura | null = null;
+  /** Quanto da tela a janela do Notas cobre (px de tela, à direita no PC e embaixo no celular): a pessoa fica no resto. */
+  private margemTela = { direita: 0, embaixo: 0 };
+  /** O toque com a pessoa sentada: só levanta ao soltar o dedo (dois dedos são a pinça, não um passo). */
+  private toqueSentado: { id: number; x: number; y: number } | null = null;
+  /** X7-4: a casca abre a janela do Notas (sentou, ou a tecla N) e a fecha quando a pessoa levanta. */
+  aoNotas: ((sentado: boolean) => void) | null = null;
+  aoLevantar: (() => void) | null = null;
 
   constructor(
     private tela: HTMLCanvasElement,
@@ -180,8 +202,10 @@ export class Jogo {
     this.cobertos = new Set(this.cena.objetos.filter((o) => o.tipo === 'torre' && o.acesso && this.tapeteCoberto(o)).map((o) => o.id));
     const luar = this.cena.id === 'patio' ? 1 : LUAR_DENTRO;
     this.viajante = quadros(this.roupa, this.escuro, luar);
+    this.sentadoQ = quadrosSentado(this.roupa, this.escuro, luar);
     this.guardia = quadros(roupaDaGuia(this.cena), this.escuro, luar);
     this.quadrosDaPorta.clear();
+    this.figuraDaFrente = this.sentado ? this.acharFrente(this.sentado) : null;
   }
 
   /** Veste o personagem da conta (ou volta ao viajante, com null). */
@@ -189,7 +213,9 @@ export class Jogo {
     const nova = r ?? VIAJANTE;
     if (JSON.stringify(nova) === JSON.stringify(this.roupa)) return;
     this.roupa = nova;
-    this.viajante = quadros(nova, this.escuro, this.cena.id === 'patio' ? 1 : LUAR_DENTRO);
+    const luar = this.cena.id === 'patio' ? 1 : LUAR_DENTRO;
+    this.viajante = quadros(nova, this.escuro, luar);
+    this.sentadoQ = quadrosSentado(nova, this.escuro, luar);
   }
 
   parar(): void {
@@ -214,6 +240,7 @@ export class Jogo {
   irParaCena(id: string, chegada: Ponto | null): void {
     const c = CENAS[id];
     if (!c || c === this.cena) return;
+    this.levantar();
     this.cena = c;
     this.pos = { ...(chegada ?? c.inicio) };
     this.vx = this.pos.x;
@@ -234,6 +261,7 @@ export class Jogo {
   recarregarCena(id: string): void {
     const c = CENAS[id];
     if (!c || this.cena.id !== id) return;
+    this.levantar();
     this.cena = c;
     if (!livre(c, this.pos.x, this.pos.y)) {
       this.pos = { ...c.inicio };
@@ -256,6 +284,7 @@ export class Jogo {
 
   /** Põe a pessoa num ladrilho na hora (só para conferir a arte em desenvolvimento). */
   posicionar(p: Ponto, dir: Direcao = 0): void {
+    this.levantar();
     this.pos = { ...p };
     this.vx = p.x;
     this.vy = p.y;
@@ -263,8 +292,65 @@ export class Jogo {
     this.dir = dir;
   }
 
+  /**
+   * Senta (X7-4): a pessoa vai do ladrilho de acesso ao assento num deslize curto, troca para o quadro sentado e a casca
+   * abre a janela do Notas (`aoNotas`). Os NPCs não sentam (A3).
+   */
+  sentar(a: Assento): void {
+    this.rota = [];
+    this.aoChegar = null;
+    this.teclas.clear();
+    this.pos = { ...a.acesso };
+    this.vx = a.acesso.x;
+    this.vy = a.acesso.y;
+    this.parado = true;
+    this.sentado = a;
+    this.dir = a.dir;
+    this.deslize = this.movimento ? 0 : 1;
+    this.figuraDaFrente = this.acharFrente(a);
+    this.encontrou(null);
+    this.guardar();
+    this.aoNotas?.(true);
+  }
+
+  /** Levanta (uma seta, um toque fora do banco, a janela que fechou): volta ao ladrilho de acesso, em pé. */
+  levantar(): void {
+    const a = this.sentado;
+    if (!a) return;
+    this.sentado = null;
+    this.figuraDaFrente = null;
+    this.toqueSentado = null;
+    this.pos = { ...a.acesso };
+    this.vx = a.acesso.x;
+    this.vy = a.acesso.y;
+    this.guardar();
+    this.aoLevantar?.();
+  }
+
+  /** Está sentada? (a casca diz "Levantar" ou "Fechar" na janela) */
+  get estaSentado(): boolean {
+    return this.sentado !== null;
+  }
+
+  /** Quanto da tela a janela do Notas cobre (px de tela): a câmera põe a pessoa no resto. */
+  margem(m: { direita: number; embaixo: number }): void {
+    this.margemTela = { direita: Math.max(0, m.direita), embaixo: Math.max(0, m.embaixo) };
+  }
+
+  /** A figura do móvel que tem o pedaço que volta por cima de quem senta (o encosto da cadeira da mesa de leitura). */
+  private acharFrente(a: Assento): Figura | null {
+    const f = a.frente;
+    if (!f || !this.cenario) return null;
+    let melhor: Figura | null = null;
+    for (const g of this.cenario.figuras) {
+      if (g.base > a.base || g.x > f.x || g.y > f.y || g.x + g.w < f.x + f.w || g.y + g.h < f.y + f.h) continue;
+      if (!melhor || g.base >= melhor.base) melhor = g;
+    }
+    return melhor;
+  }
+
   /** Vai até um lugar (usado também pela lista de lugares: "levar até lá"). */
-  irPara(alvo: Ponto, encontro: Encontro | null): void {
+  irPara(alvo: Ponto, encontro: AoChegar | null): void {
     // o castelo dos terrenos não conversa: a pessoa sobe a escadaria até a soleira e entra sozinha (A2-6b)
     const o = encontro?.tipo === 'objeto' ? encontro.objeto : undefined;
     if (o?.escada && o.cena) {
@@ -272,7 +358,8 @@ export class Jogo {
       encontro = null;
     }
     if (alvo.x === this.pos.x && alvo.y === this.pos.y) {
-      this.encontrou(encontro);
+      if (encontro?.tipo === 'sentar') this.sentar(encontro.assento);
+      else this.encontrou(encontro);
       return;
     }
     const rota = caminho(this.cena, this.pos, alvo);
@@ -291,15 +378,39 @@ export class Jogo {
       this.pinca = this.distanciaDosDedos();
       this.rota = [];
       this.aoChegar = null;
+      this.toqueSentado = null;
       return;
     }
+    // sentada, a pessoa só levanta quando o dedo sai sem ter virado pinça (`soltarDedo`)
+    if (this.sentado) {
+      this.toqueSentado = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+      return;
+    }
+    this.tocarEm(ev.clientX, ev.clientY);
+  };
+
+  /** O toque num ponto da tela: vai até lá (o objeto, a guia, o banco para sentar, o chão). */
+  private tocarEm(cx: number, cy: number): void {
     const r = this.tela.getBoundingClientRect();
     const cam = this.camera();
     const dpr = devicePixelRatio || 1;
-    const x = Math.floor(((ev.clientX - r.left) * dpr) / this.escala / T + cam.x);
-    const y = Math.floor(((ev.clientY - r.top) * dpr) / this.escala / T + cam.y);
-    const o = objetoEm(this.cena, x, y) ?? this.objetoPeloDesenho(x, y);
+    const ax = ((cx - r.left) * dpr) / this.escala + cam.x * T;
+    const ay = ((cy - r.top) * dpr) / this.escala + cam.y * T;
+    const x = Math.floor(ax / T);
+    const y = Math.floor(ay / T);
+    const o = objetoEm(this.cena, x, y) ?? this.objetoPeloDesenho(x, y) ?? this.assentoPeloDesenho(ax, ay);
+    if (this.sentado) {
+      // tocar no próprio banco não levanta; noutro lugar, levanta e vai
+      if (o?.id === this.sentado.objeto) return;
+      this.levantar();
+    }
     if (o?.acesso) return this.irPara(o.acesso, { tipo: 'objeto', objeto: o });
+    if (o && TIPOS_DE_ASSENTO.includes(o.tipo)) {
+      // um banco, uma carteira, a mesa de leitura: o lugar mais perto do toque
+      const lugares = assentosDe(this.cena, o);
+      const a = lugares.sort((p, q) => Math.hypot(p.x - ax, p.y - 16 - ay) - Math.hypot(q.x - ax, q.y - 16 - ay))[0];
+      if (a) return this.irPara(a.acesso, { tipo: 'sentar', assento: a });
+    }
     const g = this.cena.guia;
     if (g && x === g.x && (y === g.y || y === g.y - 1)) {
       const perto = maisPerto(this.cena, g, this.pos);
@@ -311,7 +422,12 @@ export class Jogo {
       const perto = maisPerto(this.cena, { x, y }, this.pos);
       if (perto) this.irPara(perto, null);
     }
-  };
+  }
+
+  /** O móvel de sentar cujo desenho sobe acima do pé (o encosto do banco, o tampo da carteira) no ponto (px de arte). */
+  private assentoPeloDesenho(ax: number, ay: number): Objeto | undefined {
+    return this.cena.objetos.find((o) => TIPOS_DE_ASSENTO.includes(o.tipo) && !o.acesso && ax >= o.x * T && ax < (o.x + o.w) * T && ay >= o.y * T - 12 && ay < o.y * T);
+  }
 
   private distanciaDosDedos(): number {
     const [a, b] = [...this.dedos.values()];
@@ -336,6 +452,11 @@ export class Jogo {
   private soltarDedo = (ev: PointerEvent): void => {
     this.dedos.delete(ev.pointerId);
     if (this.dedos.size < 2) this.pinca = 0;
+    const t = this.toqueSentado;
+    if (t && t.id === ev.pointerId) {
+      this.toqueSentado = null;
+      if (Math.hypot(ev.clientX - t.x, ev.clientY - t.y) < 12) this.tocarEm(t.x, t.y);
+    }
   };
 
   /** A rodinha do mouse (e a pinça do touchpad, que chega como rodinha com Ctrl): para baixo afasta. */
@@ -392,12 +513,20 @@ export class Jogo {
   }
 
   private tecla = (ev: KeyboardEvent): void => {
-    if ((ev.target as HTMLElement | null)?.closest?.('input, select, textarea, button, a')) return;
+    // o editor do Notas é `contenteditable`: sem isto, o W/A/S/D andaria e o preventDefault comeria a escrita
+    if ((ev.target as HTMLElement | null)?.closest?.(FORA_DO_JOGO)) return;
     const k = ev.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(k)) {
       ev.preventDefault();
+      // sentada, uma seta levanta (e, segurando, anda)
+      this.levantar();
       this.teclas.add(k);
       this.rota = [];
+    } else if (k === 'n' && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !document.querySelector('.dialogo')) {
+      // N: a janela do Notas (sentada ou em pé)
+      if (!this.aoNotas) return;
+      ev.preventDefault();
+      this.aoNotas(Boolean(this.sentado));
     } else if (k === '+' || k === '=' || k === '-' || k === '_') {
       // + aproxima, - afasta (o = e o _ são as mesmas teclas sem Shift e com ele)
       ev.preventDefault();
@@ -409,6 +538,13 @@ export class Jogo {
       if (e) {
         ev.preventDefault();
         this.encontrou(e);
+        return;
+      }
+      // na frente de um banco (ou de uma carteira): senta
+      const a = !this.sentado && this.parado ? assentoEm(this.cena, this.pos) : undefined;
+      if (a) {
+        ev.preventDefault();
+        this.sentar(a);
       }
     }
   };
@@ -434,14 +570,25 @@ export class Jogo {
     return null;
   }
 
+  /**
+   * A câmera (em ladrilhos): a pessoa no meio do que está à vista. Com a janela do Notas aberta (`margem`), o "à vista" é
+   * o que ela não cobre: a pessoa fica à esquerda dela (PC) ou acima (celular); a cena pode passar da borda por baixo da janela.
+   */
   private camera(): Ponto {
     const vw = this.tela.width / this.escala / T;
     const vh = this.tela.height / this.escala / T;
+    const k = (devicePixelRatio || 1) / this.escala / T;
+    const uw = Math.max(1, vw - this.margemTela.direita * k);
+    const uh = Math.max(1, vh - this.margemTela.embaixo * k);
     const L = largura(this.cena);
     const A = altura(this.cena);
-    const cx = Math.min(Math.max(this.vx + 0.5 - vw / 2, 0), Math.max(0, L - vw));
-    const cy = Math.min(Math.max(this.vy + 0.5 - vh / 2, 0), Math.max(0, A - vh));
-    return { x: L < vw ? (L - vw) / 2 : cx, y: A < vh ? (A - vh) / 2 : cy };
+    // sentada, o meio é o do quadro sentado (o mesmo ponto do corpo que o de pé: 6 px acima do pé)
+    const a = this.sentado;
+    const tx = a ? a.x / T : this.vx + 0.5;
+    const ty = a ? (a.y - 6) / T : this.vy + 0.5;
+    const cx = Math.min(Math.max(tx - uw / 2, 0), Math.max(0, L - uw));
+    const cy = Math.min(Math.max(ty - uh / 2, 0), Math.max(0, A - uh));
+    return { x: L < uw ? (L - uw) / 2 : cx, y: A < uh ? (A - uh) / 2 : cy };
   }
 
   private laco = (agora: number): void => {
@@ -453,6 +600,12 @@ export class Jogo {
   };
 
   private mover(dt: number): void {
+    if (this.sentado) {
+      // sentada: só o deslize até o assento (as teclas de andar levantam antes, em `tecla`)
+      this.deslize = Math.min(1, this.deslize + dt / TEMPO_DE_SENTAR);
+      this.abertura = 0;
+      return;
+    }
     // a porta do castelo abre quando a pessoa pisa na escadaria e fecha quando ela desce (sem animar, com menos movimento)
     const subindo = this.escadaAqui();
     const alvo = subindo?.cena ? 1 : 0;
@@ -507,9 +660,13 @@ export class Jogo {
         this.parado = true;
         this.guardar();
         if (this.aoChegar) {
-          if (this.aoChegar.tipo === 'objeto') this.dir = 3;
-          this.encontrou(this.aoChegar);
+          const e = this.aoChegar;
           this.aoChegar = null;
+          if (e.tipo === 'sentar') this.sentar(e.assento);
+          else {
+            if (e.tipo === 'objeto') this.dir = 3;
+            this.encontrou(e);
+          }
         }
       }
     }
@@ -563,14 +720,32 @@ export class Jogo {
       c.drawImage(sombra, Math.round(px - sombra.width / 2), Math.round(py - sombra.height / 2));
       c.drawImage(q, Math.round(px - PE_X), Math.round(py - PE_Y));
     };
-    const px = this.vx * T + 8;
-    const py = this.vy * T + 14;
     const agora = performance.now() / 1000;
     const q = quadroDaPessoa(this.parado, this.passo, agora, this.movimento);
+    const s = this.sentado;
+    // sentada: do ladrilho ao assento num deslize (o pé do quadro sentado vai ao ponto do assento)
+    const ease = s ? 1 - (1 - this.deslize) ** 2 : 1;
+    const px = s ? this.vx * T + 8 + (s.x - this.vx * T - 8) * ease : this.vx * T + 8;
+    const py = s ? this.vy * T + 14 + (s.y - this.vy * T - 14) * ease : this.vy * T + 14;
+    const eu = s ? this.sentadoQ[s.dir]![q === 5 ? 1 : 0]! : this.viajante[this.dir]![q]!;
     // na escadaria do castelo a pessoa fica NA FRENTE dele (o pé do castelo é mais embaixo), com a porta entre os dois
-    const castelo = this.escadaAqui() ?? this.cena.objetos.find((o) => naEscada(o, Math.round(this.vx), Math.floor(this.vy)));
-    const baseDela = castelo ? (castelo.y + castelo.h) * T - 1 + 0.5 : this.vy * T + T - 1 + 0.5;
-    pessoas.push({ base: baseDela, desenhar: () => pessoa(this.viajante[this.dir]![q]!, px, py) });
+    const castelo = s ? undefined : (this.escadaAqui() ?? this.cena.objetos.find((o) => naEscada(o, Math.round(this.vx), Math.floor(this.vy))));
+    const baseDela = s ? s.base : castelo ? (castelo.y + castelo.h) * T - 1 + 0.5 : this.vy * T + T - 1 + 0.5;
+    const frente = s?.frente && this.figuraDaFrente;
+    pessoas.push({
+      base: baseDela,
+      desenhar: () => {
+        pessoa(eu, px, py);
+        if (!frente || !s?.frente) return;
+        // o encosto da cadeira volta por cima das costas
+        c.save();
+        c.beginPath();
+        c.rect(s.frente.x, s.frente.y, s.frente.w, s.frente.h);
+        c.clip();
+        c.drawImage(frente.img, frente.x, frente.y);
+        c.restore();
+      },
+    });
     const quadroDaPorta = Math.ceil(this.abertura * QUADROS_DA_PORTA - 1e-6);
     if (quadroDaPorta > 0) {
       for (const o of this.cena.objetos) {
@@ -601,7 +776,7 @@ export class Jogo {
     // o nome de cada tapete vai por cima de tudo (nada o cobre); a pessoa que encosta no nome, por cima dele
     if (this.tapetes(cam, true, { x: px - PE_X, y: py - PE_Y, w: QW, h: QH })) {
       mundo();
-      pessoa(this.viajante[this.dir]![q]!, px, py);
+      pessoa(eu, px, py);
       c.restore();
     }
     this.placas(cam);

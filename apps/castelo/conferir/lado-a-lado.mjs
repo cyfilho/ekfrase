@@ -15,6 +15,10 @@
  *   cena=<id>@x,y,w,h         um pedaço de uma cena, em ladrilhos (ex.: cena=castelo@0,0,40,12)
  *   pessoa=<ROUPA>            a folha de uma pessoa de `pessoas.ts` (ex.: pessoa=VIAJANTE, pessoa=ZELADOR): 4 fileiras
  *                             (baixo, cima, esquerda, direita, a ordem das referências) × 6 quadros, com a sombra
+ *   sentado=<ROUPA>           X7-4: em cima, a pessoa em pé (baixo, cima, esquerda, direita) e sentada (as mesmas 4
+ *                             direções, parada e respirando); embaixo, ela sentada nos assentos de verdade (`assentosDe`):
+ *                             a carteira e o banco da sala do Notas, os bancos de lado e de frente da praça, o de pedra
+ *                             dos jardins, o de veludo do Grande Hall e a mesa de leitura da Biblioteca (com o encosto)
  *   entrada[=<largura>]       a imagem do alto de ekfrase.com (`entrada.ts`, PI-1) com essa largura em pixels de arte
  *                             (padrão 480; 180 = o que o celular de 360 px mostra), no instante `--quadro`
  * `--recorte` (pixels da referência) recorta a referência antes de pôr ao lado. `--quadro=<segundos>` escolhe o
@@ -103,6 +107,79 @@ const pagina = `(async () => {
           g.drawImage(sombra, x + pessoas.PE_X - sombra.width / 2, y + pessoas.PE_Y - sombra.height / 2);
           g.drawImage(q[d][k], x, y);
         }
+      });
+      return t;
+    }
+    const sentado = PECA.match(/^sentado=([A-Z]+)$/)?.[1];
+    if (sentado) {
+      const roupa = pessoas[sentado];
+      if (!roupa) throw new Error('roupa desconhecida: ' + sentado);
+      const luarDe = (id) => (id === 'patio' ? 1 : 0.62);
+      const sombra = pessoas.sombraDaPessoa(noite);
+      const CW = 38, CH = 56;
+      // em cima: em pé (4) | sentada parada (4) | sentada respirando (4)
+      const pe = pessoas.quadros(roupa, noite, 1);
+      const se = pessoas.quadrosSentado(roupa, noite, 1);
+      const folha = [...[0, 3, 1, 2].map((d) => pe[d][0]), ...[0, 3, 1, 2].map((d) => se[d][0]), ...[0, 3, 1, 2].map((d) => se[d][1])];
+      // embaixo: os assentos de verdade (cena, objeto, quantos ladrilhos em volta)
+      const EXEMPLOS = [['notas', 'carteira-3'], ['notas', 'banco-1'], ['patio', 'banco-lado-0'], ['patio', 'banco-lado-1'], ['patio', 'banco-faixa-0'], ['patio', 'banco-arvore-oeste'], ['castelo', 'banco-1'], ['castelo-retratos', 'banco-2'], ['biblioteca', 'escrivaninha-1']];
+      const PW = 80, PH = 72;
+      const t = document.createElement('canvas');
+      t.width = Math.max(CW * 12, PW * 5);
+      t.height = CH + 8 + PH * 2;
+      const g = t.getContext('2d');
+      g.fillStyle = noite ? '#1d2230' : '#f6f5f0';
+      g.fillRect(0, 0, t.width, t.height);
+      folha.forEach((q, k) => {
+        const x = k * CW + 3, y = 4;
+        g.drawImage(sombra, x + pessoas.PE_X - sombra.width / 2, y + pessoas.PE_Y - sombra.height / 2);
+        g.drawImage(q, x, y);
+      });
+      const cenarios = {};
+      EXEMPLOS.forEach(([id, obj], i) => {
+        const cena = mundo.CENAS[id] ?? central.CENAS_CENTRAIS[id];
+        const o = cena?.objetos.find((x) => x.id === obj);
+        if (!o) throw new Error('assento não achado: ' + id + ' ' + obj);
+        const a = mundo.assentosDe(cena, o)[0];
+        if (!a) throw new Error('sem lugar livre: ' + id + ' ' + obj);
+        const c = (cenarios[id] ??= arte.desenharCenario(cena, noite));
+        const q = pessoas.quadrosSentado(roupa, noite, luarDe(id))[a.dir][0];
+        const bx = (i % 5) * PW, by = CH + 8 + Math.floor(i / 5) * PH;
+        g.save();
+        g.beginPath();
+        g.rect(bx, by, PW, PH);
+        g.clip();
+        g.translate(Math.round(bx + PW / 2 - a.x), Math.round(by + PH * 0.62 - a.y));
+        g.drawImage(c.chao, 0, 0);
+        fogo.desenharChamas(g, c.fogo, 0, 0, QUADRO);
+        let pos = false;
+        const eu = () => {
+          g.drawImage(sombra, Math.round(a.x - sombra.width / 2), Math.round(a.y - sombra.height / 2));
+          g.drawImage(q, a.x - pessoas.PE_X, a.y - pessoas.PE_Y);
+          if (a.frente) {
+            const f = c.figuras.filter((f) => f.base <= a.base && f.x <= a.frente.x && f.y <= a.frente.y && f.x + f.w >= a.frente.x + a.frente.w && f.y + f.h >= a.frente.y + a.frente.h).sort((x, y) => y.base - x.base)[0];
+            if (f) {
+              g.save();
+              g.beginPath();
+              g.rect(a.frente.x, a.frente.y, a.frente.w, a.frente.h);
+              g.clip();
+              g.drawImage(f.img, f.x, f.y);
+              g.restore();
+            }
+          }
+        };
+        for (const f of c.figuras) {
+          if (!pos && f.base > a.base) {
+            eu();
+            pos = true;
+          }
+          g.drawImage(f.img, f.x, f.y);
+          f.anim?.(g, QUADRO);
+        }
+        if (!pos) eu();
+        g.restore();
+        g.strokeStyle = noite ? '#3a4058' : '#cfc8b8';
+        g.strokeRect(bx + 0.5, by + 0.5, PW - 1, PH - 1);
       });
       return t;
     }

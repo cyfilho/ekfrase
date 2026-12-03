@@ -94,6 +94,7 @@ export type TipoObjeto =
   | 'banco-veludo'
   | 'lareira-grande'
   | 'bloco';
+// (onde dá para sentar: `assentosDe`, no fim deste arquivo)
 
 /** Um objeto da cena. `tipo` escolhe o desenho; `w`×`h` ladrilhos sólidos a partir de (x, y). */
 export interface Objeto {
@@ -584,6 +585,94 @@ export function caminho(c: Cena, de: Ponto, para: Ponto): Ponto[] {
   const rota: Ponto[] = [];
   for (let k = chave(para); k !== chave(de); k = veio.get(k)!) rota.unshift({ x: k % L, y: Math.floor(k / L) });
   return rota;
+}
+
+// ---------- os assentos (X7-4: sentar abre a janela do Notas; `docs/notas/PLANO.md` §10.5) ----------
+
+/** Para onde a pessoa sentada olha: 0 para nós, 1 para a esquerda, 2 para a direita, 3 de costas (para a mesa, a lousa). */
+export type Olhar = 0 | 1 | 2 | 3;
+
+/** Um lugar para sentar num móvel. */
+export interface Assento {
+  /** O id do móvel na cena. */
+  readonly objeto: string;
+  /** O ladrilho de onde a pessoa senta e para onde levanta (chão livre). */
+  readonly acesso: Ponto;
+  /** Onde vai o pé do quadro sentado (`PE_X`, `PE_Y` de `pessoas.ts`), em pixels de arte da cena. */
+  readonly x: number;
+  readonly y: number;
+  readonly dir: Olhar;
+  /** A linha do pé na ordem do desenho: a pessoa vem logo depois do móvel (e antes do que está na frente dele). */
+  readonly base: number;
+  /** O pedaço do desenho do móvel que volta por cima da pessoa (o encosto da cadeira da mesa de leitura). */
+  readonly frente?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+}
+
+/** Os tipos em que se senta (a `mesa` do professor e a `poltrona` ficam de fora; a escrivaninha só sem `acesso`). */
+export const TIPOS_DE_ASSENTO: readonly TipoObjeto[] = ['banco', 'banco-pedra', 'banco-veludo', 'carteira', 'escrivaninha'];
+
+const TA = 16; // o ladrilho, em pixels de arte (o `T` de `chao.ts`; aqui sem puxar o desenho)
+/** A linha do pé de um ladrilho (a base de quem está nele). */
+const baseDoLadrilho = (y: number): number => y * TA + TA - 1 + 0.5;
+
+/**
+ * Os lugares de um móvel (medidos nos desenhos: `banco` em `objetos.ts` e `bancoDaPraca` em `praca.ts`, `bancoDePedra` em
+ * `jardim.ts`, `bancoVeludo` em `grande-hall.ts`, `carteira` e `escrivaninha` em `moveis.ts`); só os que têm o `acesso`
+ * em chão livre. Os bancos: um lugar por ladrilho, de frente; o de lado (1 × 2) olha para o eixo da praça. A carteira:
+ * um lugar, de costas, na cadeira embaixo do tampo. A mesa de leitura (a escrivaninha sem `acesso`): a cadeira de costas,
+ * com o encosto por cima da pessoa (`frente`).
+ */
+export function assentosDe(c: Cena, o: Objeto): Assento[] {
+  const pe = (o.y + o.h) * TA - 1;
+  const lugares: Assento[] = [];
+  const lugar = (a: Omit<Assento, 'objeto' | 'base'> & { base?: number }) => {
+    if (livre(c, a.acesso.x, a.acesso.y)) lugares.push({ ...a, objeto: o.id, base: Math.max(a.base ?? 0, baseDoLadrilho(a.acesso.y)) });
+  };
+  const deFrente = (y: number) => {
+    for (let k = 0; k < o.w; k++) lugar({ acesso: { x: o.x + k, y: o.y + o.h }, x: o.x * TA + 8 + 16 * k, y, dir: 0 });
+  };
+  switch (o.tipo) {
+    case 'banco':
+      if (c.tipo === 'patio' && o.h > o.w) {
+        // o banco de lado da praça (20 × 42 px, o assento nas tábuas de x 7 a 15), virado para o eixo (coluna 32,5)
+        const leste = o.x * TA + 8 < 32.5 * TA;
+        for (let k = 0; k < o.h; k++) {
+          lugar({ acesso: { x: o.x + (leste ? 1 : -1), y: o.y + k }, x: o.x * TA + (leste ? 10 : 6), y: o.y * TA + 13 + 13 * k, dir: leste ? 2 : 1, base: (o.y + o.h) * TA - 1 + 0.5 });
+        }
+      } else deFrente(c.tipo === 'patio' ? o.y * TA + 13 : o.y * TA + 16);
+      break;
+    case 'banco-pedra':
+      deFrente(o.y * TA + 13);
+      break;
+    case 'banco-veludo':
+      deFrente(pe - 3);
+      break;
+    case 'carteira':
+      lugar({ acesso: { x: o.x, y: o.y + 1 }, x: o.x * TA + 16, y: pe + 1, dir: 3 });
+      break;
+    case 'escrivaninha': {
+      if (o.acesso) break;
+      // a cadeira de costas para nós: as últimas 12 linhas do desenho, de x W/2 − 6 a W/2 + 6
+      const meio = o.x * TA + (o.w * TA) / 2;
+      const frente = { x: meio - 6, y: pe - 11, w: 12, h: 12 };
+      for (const ax of [o.x + o.w / 2 - 1, o.x + o.w / 2]) {
+        if (lugares.length) break;
+        lugar({ acesso: { x: Math.floor(ax), y: o.y + o.h }, x: meio, y: pe - 1, dir: 3, frente });
+      }
+      break;
+    }
+  }
+  return lugares;
+}
+
+/** Todos os lugares de uma cena (os testes e o toque). */
+export function assentosDaCena(c: Cena): Assento[] {
+  return c.objetos.filter((o) => TIPOS_DE_ASSENTO.includes(o.tipo)).flatMap((o) => assentosDe(c, o));
+}
+
+/** O lugar cujo acesso é este ladrilho (Enter ou Espaço na frente do banco). */
+export function assentoEm(c: Cena, p: Ponto): Assento | undefined {
+  return assentosDaCena(c).find((a) => a.acesso.x === p.x && a.acesso.y === p.y);
 }
 
 /** O ladrilho livre mais perto de um ponto (para tocar num lugar sólido: árvore, muralha, a guia). */

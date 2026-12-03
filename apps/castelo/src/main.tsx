@@ -35,7 +35,7 @@ import {
   useConta,
 } from '@ekfrase/interface';
 import './castelo.css';
-import { render } from 'preact';
+import { render, type ComponentType } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { ACEITA, enderecoDaEntrega, entregar, identificar, quemAbre } from '@ekfrase/arquivo';
 import { ConversaBiblioteca, PainelInventario } from './biblioteca';
@@ -51,6 +51,7 @@ import { AREAS, noPatio } from './central';
 import { MapaDoCastelo, type QualMapa } from './mapa';
 import { CENAS, TORRES, atualizarBiblioteca, formasDe, hallDe, type Cena, type Objeto, type Ponto } from './mundo';
 import { roupaDoAvatar } from './pessoas';
+import type { PropsDaJanela } from './janela-notas';
 
 const tr = criarTradutor(montarCatalogo(import.meta.glob('../../../locales/*/*.json', { eager: true, import: 'default' })));
 const t = tr.t;
@@ -474,6 +475,10 @@ function useFaixa(): [boolean, (v: boolean) => void] {
 /** O jogo aberto agora (os botões de zoom do topo, que moram fora do `Passeio`, falam com ele). */
 let jogoAberto: Jogo | null = null;
 
+/** A janela do Notas (X7-4) chega só quando a pessoa senta ou aperta N: o Yjs e o CodeMirror ficam fora do pacote do castelo. */
+let janelaDasNotas: Promise<ComponentType<PropsDaJanela>> | null = null;
+const carregarJanelaDasNotas = () => (janelaDasNotas ??= import('./janela-notas').then((m) => m.JanelaDasNotas));
+
 function Passeio({ cena, lista, setLista }: { cena: string; lista: boolean; setLista: (v: boolean) => void }) {
   const tela = useRef<HTMLCanvasElement>(null);
   const jogo = useRef<Jogo | null>(null);
@@ -485,6 +490,27 @@ function Passeio({ cena, lista, setLista }: { cena: string; lista: boolean; setL
   const { conta, carregando } = useConta();
   const escuro = useTema();
   const c = CENAS[cena]!;
+  // X7-4: a janela do Notas (sentada: uma nota nova a cada vez que senta; em pé, pela tecla N: a lista)
+  const [notas, setNotas] = useState<{ sentado: boolean; nova: number } | null>(null);
+  const [JanelaNotas, setJanelaNotas] = useState<ComponentType<PropsDaJanela> | null>(null);
+  const novas = useRef(0);
+  const abrirNotas = (sentado: boolean) => {
+    void carregarJanelaDasNotas().then(
+      (J) => setJanelaNotas(() => J),
+      () => setNotas(null),
+    );
+    if (sentado) setNotas({ sentado: true, nova: ++novas.current });
+    else
+      setNotas((n) => {
+        // já aberta: o N leva o foco para ela
+        if (n) document.querySelector<HTMLElement>('.janela-notas')?.focus();
+        return n ?? { sentado: false, nova: 0 };
+      });
+  };
+  const fecharNotas = () => {
+    setNotas(null);
+    jogo.current?.levantar();
+  };
 
   // salas sem login: volta ao hall e já mostra a porta (com o formulário de entrar); a Biblioteca é livre
   useEffect(() => {
@@ -529,6 +555,9 @@ function Passeio({ cena, lista, setLista }: { cena: string; lista: boolean; setL
       // as placas: a classe da CDD nas estantes da Biblioteca, o nome do app nas portas do hall dela
       (o) => (o.classe ? `${o.classe} ${t(`biblioteca.cdd.${o.classe}.curto`)}` : o.porta ? t(`castelo.porta.${o.porta}.nome`) : placaDoCastelo(o)),
     );
+    j.aoNotas = abrirNotas;
+    // levantou (uma seta, um toque fora do banco, trocou de cena): a janela de quem estava sentado fecha (a nota grava)
+    j.aoLevantar = () => setNotas((n) => (n?.sentado ? null : n));
     jogo.current = j;
     jogoAberto = j;
     // para conferir a arte (scripts/browser-check.mjs): só no servidor de desenvolvimento
@@ -636,6 +665,18 @@ function Passeio({ cena, lista, setLista }: { cena: string; lista: boolean; setL
       )}
 
       {mapa && <MapaDoCastelo t={t} nomeApp={nomeTorre} ir={irPara} fechar={() => setMapa(null)} qual={mapa} />}
+
+      {notas && JanelaNotas && (
+        <JanelaNotas
+          t={t}
+          idioma={tr.idioma()}
+          conta={conta ? String(conta.id) : null}
+          sentado={notas.sentado}
+          nova={notas.nova}
+          fechar={fecharNotas}
+          aoMedir={(m) => jogo.current?.margem(m)}
+        />
+      )}
 
       {lista && c.tipo === 'patio' && (
         <nav id="lugares" class="lugares painel" aria-labelledby="lugares-titulo">

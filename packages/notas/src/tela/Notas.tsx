@@ -70,6 +70,11 @@ export interface PropsDasNotas {
   readonly linkDaIdeia?: (ideia: string) => string;
   /** As ações da nota aberta (`null` = nenhuma aberta), para o app pôr na paleta. */
   readonly aoNota?: (acoes: AcoesDaNota | null) => void;
+  /**
+   * Numa janela estreita (X7-4: a janela do castelo): uma coluna sempre, como no celular (a lista ou a nota, com a seta de
+   * voltar à lista), e a altura de quem a contém.
+   */
+  readonly estreita?: boolean;
 }
 
 /** O que vai para o dono das ideias. */
@@ -92,6 +97,16 @@ const MD = 'text/markdown;charset=utf-8';
 
 /** As notas que "Nota nova" criou nesta página: se saírem vazias, somem (P2). */
 const recemCriadas = new Set<string>();
+
+/** O que as notas que a tela fechou ainda estão fazendo (gravar, tirar a nova vazia). */
+const fechando = new Set<Promise<unknown>>();
+/**
+ * Espera as notas que a tela acabou de fechar (X7-4): quem fecha o caderno logo depois de desmontar a tela (a janela do
+ * castelo, ao levantar) chama isto antes do `fechar()`, para a nota gravar e a nova vazia sair.
+ */
+export async function esperarAsNotas(): Promise<void> {
+  await Promise.all([...fechando]);
+}
 
 type Filtro = { readonly tipo: 'todas' } | { readonly tipo: 'pasta'; readonly id: string | null };
 
@@ -182,7 +197,7 @@ export function TelaDasNotas(p: PropsDasNotas) {
   });
 
   return (
-    <div class="nt-notas" data-vista={p.vista.tela}>
+    <div class={p.estreita ? 'nt-notas nt-estreita' : 'nt-notas'} data-vista={p.vista.tela}>
       <div class="nt-lado">
         {p.aviso}
         {p.vista.tela === 'lixeira' ? <Lixeira c={ctx} /> : <Lista c={ctx} filtro={filtro} setFiltro={setFiltro} novaNota={novaNota} pastaDaNova={pastaDaNova} />}
@@ -532,10 +547,12 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
       if (pausa) clearTimeout(pausa);
       fecharVista();
       if (!abriu) return;
-      void (async () => {
+      const p = (async () => {
         await notas.fecharNota(id);
         if (recemCriadas.delete(id)) await notas.descartarSeVazia(id);
-      })();
+      })().catch(() => undefined);
+      fechando.add(p);
+      void p.finally(() => fechando.delete(p));
     };
   }, [id, vez]);
 
