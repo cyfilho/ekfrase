@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * O Maker no núcleo, no navegador (X6, parte 1): monta as `Dependencias` do `nucleo.ts` com o que é do navegador (as
- * chaves deste aparelho, o IndexedDB da pessoa, a ponte, o canal e as travas entre as abas).
+ * O Maker no núcleo, no navegador (X6): monta as `Dependencias` do `nucleo.ts` com o que é do navegador (as chaves deste
+ * aparelho, o IndexedDB da pessoa, a ponte, o canal e as travas entre as abas; na X6b, as rotas da lista de membros e a
+ * lista guardada no `localStorage`).
  *
  * **Quando liga:** com a conta com chaves aberta aqui, o IndexedDB e a geração 1; e só quando a ponte diz que esta conta
  * grava documentos (`docs/espacos` → `grava`: o interruptor do site) ou quando este navegador já passou ao núcleo antes
@@ -12,7 +13,7 @@ import { conferirCertificado } from '@ekfrase/identidade';
 import { chaves, ponte } from '@ekfrase/interface';
 import { ArmazemIndexedDB, canalDoNavegador, Lider, nomeDasAbas, PorteiroSimples, type Porteiro } from '@ekfrase/sincronia';
 import { TransportePonte, type Lembranca, type PedirAPonte } from '@ekfrase/transporte';
-import { MakerNoNucleo } from './nucleo';
+import { lerListaDaPonte, MakerNoNucleo, type ConviteDaPonte, type Guardado, type PonteDosMembros } from './nucleo';
 
 const PASSOU = 'ekfrase.maker.nucleo.';
 const CURSOR = 'ekfrase.docs.cursor.';
@@ -42,6 +43,37 @@ function enderecoDoCertificado(c: unknown): string {
 /** O cursor de cada espaço na ponte, guardado no navegador (o mesmo para todas as abas). */
 const lembranca: Lembranca = { ler: (c) => ler(CURSOR + c), gravar: (c, v) => gravar(CURSOR + c, v) };
 
+/** A lista de membros de cada mundo, guardada no navegador (abrir sem internet). */
+const guardado: Guardado = {
+  ler,
+  gravar: (c, v) => {
+    if (v !== null) return gravar(c, v);
+    try {
+      localStorage.removeItem(c);
+    } catch {
+      // barrado
+    }
+  },
+};
+
+/** As rotas da lista de membros na ponte (`docs/membros`, `docs/convite`). */
+const membros: PonteDosMembros = {
+  listar: async (espaco) => {
+    const r = await ponte.pedir('GET', `docs/membros?espaco=${encodeURIComponent(espaco)}`);
+    if (!r.ok) return r.erro === 'espaco' ? 'fora' : null;
+    return lerListaDaPonte(r);
+  },
+  escrever: async (espaco, entrada) => {
+    const r = await ponte.pedir('POST', 'docs/membros', { espaco, entrada });
+    return r.ok ? { ok: true } : { ok: false, erro: r.erro };
+  },
+  convite: async (espaco, n, segredo) => {
+    const r = await ponte.pedir<Partial<ConviteDaPonte>>('POST', 'docs/convite', { espaco, n, segredo });
+    if (!r.ok || !r.ultimo || typeof r.nome !== 'string') return null;
+    return { dono: r.dono, convite: r.convite, ultimo: r.ultimo, nome: r.nome, membro: typeof r.membro === 'string' ? r.membro : null };
+  },
+};
+
 export interface NucleoNoNavegador {
   readonly nucleo: MakerNoNucleo;
   /** Os nomes dos aparelhos da conta (endereço → nome), para a "Rede e aparelhos". */
@@ -55,7 +87,8 @@ export async function ligarNoNavegador(): Promise<NucleoNoNavegador | null> {
   try {
     if ((await chaves.verChaves()).ok === false && !chaves.estadoDasChaves()) return null;
     const ap = chaves.aparelhoParaDocumentos();
-    if (!ap) return null;
+    const publicas = chaves.estadoDasChaves()?.pessoa;
+    if (!ap || !publicas) return null;
     const jaPassou = ler(PASSOU + ap.pessoa) !== null;
     if (!jaPassou) {
       const r = await ponte.pedir<{ grava?: boolean }>('GET', 'docs/espacos');
@@ -105,7 +138,9 @@ export async function ligarNoNavegador(): Promise<NucleoNoNavegador | null> {
     };
     nucleo = await MakerNoNucleo.ligar({
       pessoa: ap.pessoa,
+      publicas: { assinar: publicas.assinar, cifrar: publicas.cifrar },
       identidade: ap.identidade,
+      certificado: ap.certificado,
       geracoes: () => chaves.geracoesDesteAparelho(),
       armazem,
       porteiro,
@@ -126,6 +161,8 @@ export async function ligarNoNavegador(): Promise<NucleoNoNavegador | null> {
       lider: (nome) => new Lider(nome),
       apagarEspaco: async (espaco) => (await ponte.pedir('POST', 'docs/apagar', { espaco })).ok,
       conflitos: () => simples.conflitos(),
+      membros,
+      guardado,
     });
     gravar(PASSOU + ap.pessoa, String(Date.now()));
     if (aprendeuCedo) void nucleo.trocarDeNovo().catch(() => undefined);

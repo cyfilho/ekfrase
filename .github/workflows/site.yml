@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: MPL-2.0
+# O ekfrase.com é este código? (docs/ARQUITETURA.md §13.6)
+# 1) Monta o site a partir deste repositório e compara, byte a byte, com o manifesto ASSINADO da publicação do mesmo
+#    código (o ramo `publicacoes`, achado pelo `.ekfrase-fonte`). 2) Baixa o ekfrase.com de agora e confere cada arquivo
+#    contra o manifesto assinado que o site serve. 3) Procura segredos (gitleaks) em todo o histórico.
+name: Site
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  montagem:
+    name: a montagem dá os mesmos bytes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run publicar
+      - name: o manifesto da publicação deste código
+        id: manifesto
+        run: |
+          FONTE=$(cat .ekfrase-fonte)
+          echo "Código: $FONTE"
+          git fetch --quiet --depth=1 origin publicacoes || { echo "Ainda não há o ramo publicacoes."; exit 0; }
+          ARQ=$(git grep -l "\"fonte\": \"$FONTE\"" FETCH_HEAD -- 'publicacoes/*.json' | head -n 1 | sed 's/^FETCH_HEAD://')
+          if [ -z "$ARQ" ]; then
+            echo "::notice::Este código ainda não foi publicado no ekfrase.com (nenhum manifesto com a fonte $FONTE)."
+            exit 0
+          fi
+          git show "FETCH_HEAD:$ARQ" > "$RUNNER_TEMP/manifesto.json"
+          git show "FETCH_HEAD:$ARQ.minisig" > "$RUNNER_TEMP/manifesto.json.minisig"
+          echo "arquivo=$RUNNER_TEMP/manifesto.json" >> "$GITHUB_OUTPUT"
+          echo "Publicação: $ARQ"
+      - name: comparar com a montagem
+        if: steps.manifesto.outputs.arquivo != ''
+        run: npm run conferir-site -- --manifesto "${{ steps.manifesto.outputs.arquivo }}" --montagem publicacao
+      - name: os hashes desta montagem (para comparar à mão)
+        if: always()
+        run: node scripts/manifesto-site.ts publicacao > hashes-da-montagem.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hashes-da-montagem
+          path: hashes-da-montagem.json
+
+  no-ar:
+    name: o ekfrase.com confere com o manifesto assinado
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run conferir-site
+
+  segredos:
+    name: nenhum segredo (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        env:
+          VERSAO: 8.30.1
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v$VERSAO/gitleaks_${VERSAO}_linux_x64.tar.gz"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner -v .

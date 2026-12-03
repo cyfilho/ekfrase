@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: MPL-2.0
+# Raiz de ekfrase.com (public_html). Montado por scripts/montar-publicacao.ts.
+Options -Indexes
+RewriteEngine On
+
+# Sempre HTTPS, e sem "www" (um endereço só: cookies e login valem em todo o site).
+RewriteCond %{HTTPS} off [OR]
+RewriteCond %{HTTP_HOST} ^www\. [NC]
+RewriteCond %{HTTP_HOST} ^(?:www\.)?(.+)$ [NC]
+RewriteRule ^ https://%1%{REQUEST_URI} [L,R=301]
+
+# O padrão dos endereços (DEC-P070, docs/ENDERECOS.md): modo normal = caminho limpo (ekfrase.com/conta,
+# ekfrase.com/writer/app/ideias); modo jogo = o castelo, depois do # (ekfrase.com/#/writer). O # nunca chega ao
+# servidor: só os caminhos limpos precisam destas regras.
+# As páginas do site na raiz são do castelo (o index.html da raiz). A lista é PAGINAS_DO_SITE em
+# packages/interface/src/enderecos.ts (o teste cobra que as duas fiquem iguais).
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(apps|conta|equipe|feedback|sobre|contato|privacidade|termos|redefinir|cadastro|conferir)(/.*)?$ /index.html [L]
+
+# Cada app mora na sua subpasta (ekfrase.com/vernakula). Endereço interno do app
+# que não é arquivo cai no index.html dele.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^vernakula/ /vernakula/index.html [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^maker/ /maker/index.html [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^biblioteca/ /biblioteca/index.html [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^writer/ /writer/index.html [L]
+
+# Os livros da Biblioteca, para baixar com o tipo certo.
+AddType application/epub+zip .epub
+AddType application/vnd.openxmlformats-officedocument.wordprocessingml.document .docx
+AddType "text/plain; charset=utf-8" .txt
+# O manifest dos apps que se instalam (PWA: Vernákula, Writer).
+AddType application/manifest+json .webmanifest
+
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  # So https (1 ano). Sem "preload": so quando todo subdominio tiver https (seguranca-chaves.md, A3).
+  Header always set Strict-Transport-Security "max-age=31536000"
+  # A regra de onde o site aceita codigo (A3, ARQUITETURA 13.2): so deste endereco, nada de eval.
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+  # A caixa dos plugins (/motor/, ARQUITETURA 8.4): uma CSP propria, mais fechada que a do site. Sem rede nenhuma
+  # (connect-src 'none'), so o caixa.js deste endereco e o Worker do plugin (blob:), aberta so dentro do site.
+  # So vale aqui: o resto do site segue com a regra de cima.
+  <If "%{REQUEST_URI} =~ m#^/motor/#">
+    Header always set Content-Security-Policy "default-src 'none'; script-src 'self'; worker-src blob:; connect-src 'none'; img-src 'none'; style-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+    Header set Cache-Control "no-cache"
+  </If>
+  # Arquivos com hash no nome (assets/) nunca mudam: o navegador guarda por 1 ano.
+  <FilesMatch "\.(js|css|woff2?|png|webp)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  # A página e o service worker nunca ficam velhos.
+  <FilesMatch "(index\.html|sw\.js|\.webmanifest)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>

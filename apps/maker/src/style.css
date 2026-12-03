@@ -39,6 +39,15 @@
   --relief-light: #f4efe2;
   --coast: rgba(43, 42, 51, 0.7);
 
+  /* X6b: os cursores de quem está no mundo (as mesmas nos dois temas: cada pessoa manda a sua; a letra é clara) */
+  --cursor-0: #b03a6f;
+  --cursor-1: #1d6fa5;
+  --cursor-2: #8a4fb8;
+  --cursor-3: #b5561c;
+  --cursor-4: #227a4b;
+  --cursor-5: #9c6a00;
+  --cursor-ink: #ffffff;
+
   --font-ui: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
   --font-mono: ui-monospace, 'Cascadia Mono', Consolas, 'SF Mono', Menlo, monospace;
@@ -241,6 +250,37 @@ body {
 
 .mundos small {
   color: var(--tinta-suave);
+}
+
+/* X6b: compartilhar um mundo (a janela) */
+.compartilhar {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.compartilhar h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.compartilhar .link-do-convite {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+
+/* X6b: o leitor de um mundo compartilhado (e quem foi tirado): as ferramentas somem */
+.so-leitura #mode-edit,
+.so-leitura #toolbar,
+.so-leitura #doc-save,
+.so-leitura #doc-undo,
+.so-leitura #doc-redo,
+.so-leitura #world-apply,
+.so-leitura #world-use-basic,
+.so-leitura #mark-swatches,
+.so-leitura #label-delete,
+.so-leitura #label-form {
+  display: none !important;
 }
 
 /* Barra do topo */

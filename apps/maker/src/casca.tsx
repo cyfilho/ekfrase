@@ -20,8 +20,9 @@ import '@fontsource/atkinson-hyperlegible-next/latin-400.css';
 import '@fontsource/atkinson-hyperlegible-next/latin-700.css';
 import '@ekfrase/nucleo/estilo/tokens.css';
 import { aplicarTema, criarTradutor, iniciarIdioma, montarCatalogo, temaAtual } from '@ekfrase/nucleo';
-import { AcoesTopo, EntradaApp, Janela, RedeEAparelhos, RodapeEkfrase, jogo, entradaPedida, limparEntradaPedida, pluginsInstalados, ponte, site, type Documento } from '@ekfrase/interface';
+import { AcoesTopo, EntradaApp, Janela, RedeEAparelhos, RodapeEkfrase, jogo, entradaPedida, limparEntradaPedida, noApp, pluginsInstalados, ponte, site, telaNoApp, type Documento } from '@ekfrase/interface';
 import { DocStore, loadFile, missingPlugins } from '@ekfrase/maker-doc';
+import type { Documento as DocDoNucleo, Papel } from '@ekfrase/sincronia';
 import type { EstadoDaRede } from '@ekfrase/transporte';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
@@ -30,7 +31,7 @@ import { correioDoMaker } from './correio';
 import { blankWorld } from './document';
 import { formatNumber, getLocale, isLocale, onLocaleChange, setLocale, t } from './i18n';
 import { migrar } from './migracao';
-import { ErroDoMaker, type MundoNoIndice } from './nucleo';
+import { DIAS_DO_CONVITE, ErroDoMaker, type MembrosDoMundo, type MundoNoIndice } from './nucleo';
 import { lembrarUltimoMundo, ligarNoNavegador, marcarRascunhoMigrado, rascunhoMigrado, ultimoMundo, type NucleoNoNavegador } from './nucleo-navegador';
 import { gravarRascunho, lerRascunho } from './rascunho';
 
@@ -61,6 +62,26 @@ export interface Editor {
   nomeNovo(): string;
   /** Passa a usar um mundo do núcleo (X6); `avisar` mostra "Aberto: …". */
   usar(store: DocStore, avisar?: boolean): void;
+  /** X6b: o mundo aberto é só para ler (o leitor, quem foi tirado): as ferramentas somem. */
+  somenteLeitura(sim: boolean): void;
+  /** X6b: a presença no mundo aberto (os cursores); `null` = nenhuma. */
+  presenca(p: PresencaDoMapa | null): void;
+}
+
+/** O cursor de outra pessoa no mapa (o que o editor desenha). */
+export interface CursorDeOutro {
+  readonly x: number;
+  readonly y: number;
+  readonly nome: string;
+  /** A cor que passou pela regra `paraATela` (`#rrggbb`); `null` = a cor padrão. */
+  readonly cor: string | null;
+}
+
+/** A presença no mundo aberto, para o editor: o próprio cursor vai (no espaço do mundo), os dos outros chegam. */
+export interface PresencaDoMapa {
+  definir(cursor: { readonly x: number; readonly y: number } | null): void;
+  outros(): CursorDeOutro[];
+  aoMudar(f: () => void): () => void;
 }
 
 let editor: Editor | null = null;
@@ -213,6 +234,8 @@ async function restaurar(conta: number | null, nuvem: boolean): Promise<void> {
     nucleo = await ligarNoNavegador();
     if (nucleo) return restaurarNoNucleo(conta);
   }
+  // o convite de um mundo compartilhado precisa do núcleo (a conta com chaves aqui)
+  if (tirarConviteGuardado()) e.aviso(t('share.error.core'));
   comNuvem = nuvem;
   const r = await lerRascunho(conta);
   const abrir = (bytes: Uint8Array, id: number | null): boolean => {
@@ -254,8 +277,8 @@ async function restaurar(conta: number | null, nuvem: boolean): Promise<void> {
 async function restaurarNoNucleo(conta: number): Promise<void> {
   const e = editor!;
   const n = nucleo!.nucleo;
-  const rede = document.getElementById('doc-rede');
-  if (rede) rede.hidden = false;
+  const botoes = document.getElementById('doc-nucleo');
+  if (botoes) botoes.hidden = false;
   e.estadoNuvem(t('cloud.core.migrating'));
   const r = rascunhoMigrado(n.pessoa) ? null : await lerRascunho(conta);
   const m = await migrar(n, {
@@ -274,7 +297,12 @@ async function restaurarNoNucleo(conta: number): Promise<void> {
   if (!alvo || !(await abrirNoEditor(alvo, false))) await novoNoNucleo(false);
   n.aoMudarRede(() => mostrarEstado());
   mostrarEstado();
+  // a página voltou a ficar à vista: a lista de membros do mundo aberto de novo (um papel, uma época)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void n.atualizarMembros();
+  });
   e.pronto();
+  await aceitarConviteGuardado();
 }
 
 /** A linha da nuvem no painel, no núcleo: salvo aqui e se a nuvem está ligada (ou por que não). */
@@ -304,6 +332,7 @@ async function abrirNoEditor(id: string, avisar = true): Promise<boolean> {
     const store = DocStore.attach(doc.y);
     e.usar(store, avisar);
     mundoAberto = id;
+    ligarAoEditor(doc);
     lembrarUltimoMundo(n.pessoa, id);
     avisarPlugins(store);
     return true;
@@ -325,6 +354,7 @@ async function novoNoNucleo(avisar: boolean, arquivo?: Uint8Array): Promise<void
   const store = retrato ? DocStore.fromSnapshot(retrato, { doc: doc.y }) : DocStore.create(blankWorld(e.nomeNovo()), { doc: doc.y });
   e.usar(store, avisar);
   mundoAberto = doc.id;
+  ligarAoEditor(doc);
   n.tocar(doc.id, store.getMeta().name);
   lembrarUltimoMundo(n.pessoa, doc.id);
   if (retrato) avisarPlugins(store);
@@ -348,6 +378,295 @@ export async function mundoDoArquivo(bytes: Uint8Array): Promise<void> {
   esquecerNuvem();
   // o mundo importado ainda não está na nuvem: o salvamento automático o leva
   editor.marcarSujo();
+}
+
+// ---------- X6b: compartilhar um mundo, o leitor e os cursores ----------
+
+const CONVITE = 'ekfrase.maker.convite';
+
+/**
+ * O link do convite (`/maker/app/convite#<o convite>`): o que veio depois do `#` vai só para a sessionStorage (esta aba;
+ * nunca ao servidor nem ao histórico) e o endereço volta a `/maker/app`. Sem conta, a entrada pede para entrar e depois
+ * o convite continua (`aceitarConviteGuardado`). Chamado antes de qualquer outra coisa da página.
+ */
+export function guardarConviteDoEndereco(): void {
+  if (telaNoApp('maker')?.[0] !== 'convite') return;
+  if (location.hash.length > 1) {
+    try {
+      sessionStorage.setItem(CONVITE, location.hash.slice(1));
+    } catch {
+      // barrado: o convite se perde (a pessoa abre o link de novo)
+    }
+  }
+  history.replaceState(null, '', noApp('maker') + location.search);
+}
+
+function tirarConviteGuardado(): string | null {
+  try {
+    const c = sessionStorage.getItem(CONVITE);
+    sessionStorage.removeItem(CONVITE);
+    return c;
+  } catch {
+    return null;
+  }
+}
+
+const ERROS_DE_COMPARTILHAR: Readonly<Record<ErroDoMaker['codigo'], string>> = {
+  'sem-geracao': 'share.error.keys',
+  'nao-existe': 'share.error.noWorld',
+  'nao-chegou': 'cloud.core.notArrived',
+  'sem-rede': 'share.error.network',
+  'so-dono': 'share.error.onlyOwner',
+  link: 'share.error.link',
+  convite: 'share.error.invite',
+  proprio: 'share.error.own',
+  recusado: 'share.error.refused',
+};
+const erroDeCompartilhar = (x: unknown): string => t(x instanceof ErroDoMaker ? ERROS_DE_COMPARTILHAR[x.codigo] : 'share.error.refused');
+
+const PAPEIS: Readonly<Record<Papel, string>> = {
+  dono: 'share.role.owner',
+  editor: 'share.role.editor',
+  leitor: 'share.role.reader',
+  escritor: 'share.role.editor',
+  comentador: 'share.role.reader',
+};
+const papelTexto = (p: Papel | null): string => t(p ? PAPEIS[p] : 'share.role.none');
+
+/** Entra no mundo do convite guardado (depois de entrar na conta) e o abre. */
+async function aceitarConviteGuardado(): Promise<void> {
+  const texto = tirarConviteGuardado();
+  const n = nucleo?.nucleo;
+  const e = editor;
+  if (!texto || !n || !e) return;
+  e.estadoNuvem(t('share.joining'));
+  try {
+    const id = await n.aceitarConvite(texto);
+    await guardarAntesDeTrocar();
+    if (await abrirNoEditor(id, false)) e.aviso(t('share.joined', { owner: n.mundo(id)?.donoNome || t('share.someone') }));
+  } catch (x) {
+    e.aviso(erroDeCompartilhar(x));
+  } finally {
+    mostrarEstado();
+  }
+}
+
+/** A cor do cursor desta pessoa (uma das `--cursor-*` do style.css, pelo endereço dela). */
+function corDaPessoa(pessoa: string): string | null {
+  const i = parseInt(pessoa.slice(0, 2), 16) % 6;
+  const v = getComputedStyle(document.documentElement).getPropertyValue(`--cursor-${i}`).trim();
+  return /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null;
+}
+
+const ehPonto = (c: unknown): c is { x: number; y: number } =>
+  typeof c === 'object' && c !== null && Number.isFinite((c as { x: unknown }).x) && Number.isFinite((c as { y: unknown }).y);
+
+/** A presença do mundo aberto para o editor: o nome da conta, a cor e o cursor; os outros pela regra `paraATela`. */
+function presencaDe(doc: DocDoNucleo, pessoa: string): PresencaDoMapa {
+  const c = ponte.contaAtual();
+  const nome = (!c.carregando && c.conta ? c.conta.nome : '').slice(0, 60);
+  const cor = corDaPessoa(pessoa);
+  return {
+    definir: (cursor) => doc.presenca.definir({ nome, ...(cor ? { cor } : {}), cursor: cursor ? { x: cursor.x, y: cursor.y } : null }),
+    outros: () =>
+      doc.presenca.outros().flatMap((p) => {
+        const cur = p.estado['cursor'];
+        return ehPonto(cur) ? [{ x: cur.x, y: cur.y, nome: p.tela.nome ?? '', cor: p.tela.cor }] : [];
+      }),
+    aoMudar: (f) => doc.presenca.aoMudar(f),
+  };
+}
+
+/** A linha do painel com o dono e o papel ("Mundo de Ana · você é leitor"). */
+function mostrarPapel(m: MembrosDoMundo | null): void {
+  const el = document.getElementById('doc-papel');
+  if (!el) return;
+  let texto = '';
+  if (m && !m.souDono) texto = m.fora ? t('share.line.removed', { owner: m.membros[0]?.nome || t('share.someone') }) : t('share.line.member', { owner: m.membros[0]?.nome || t('share.someone'), role: papelTexto(m.papel) });
+  else if (m?.compartilhado && m.membros.length > 1) texto = t('share.line.shared', { count: m.membros.length - 1 });
+  el.textContent = texto;
+  el.hidden = texto === '';
+}
+
+let pararMundo: Array<() => void> = [];
+let reabrindo = false;
+
+/**
+ * Liga o mundo aberto ao editor: só leitura para quem não escreve (ou foi tirado), a presença (os cursores) e, se uma
+ * mudança local for recusada (o leitor que mexeu no Y.Doc por baixo), o mundo abre de novo do armazém para não divergir.
+ */
+function ligarAoEditor(doc: DocDoNucleo): void {
+  for (const f of pararMundo) f();
+  const n = nucleo!.nucleo;
+  const e = editor!;
+  const ver = () => {
+    const m = n.membrosDoAberto();
+    e.somenteLeitura(!doc.podeEscrever || !!m?.fora);
+    mostrarPapel(m);
+  };
+  ver();
+  e.presenca(presencaDe(doc, n.pessoa));
+  pararMundo = [
+    n.aoMudarMembros(ver),
+    doc.aoRecusarLocal(() => {
+      if (reabrindo) return;
+      reabrindo = true;
+      queueMicrotask(() => {
+        void abrirNoEditor(doc.id, false).finally(() => (reabrindo = false));
+      });
+    }),
+  ];
+}
+
+/** "Compartilhar": os membros do mundo aberto e os convites (só o dono muda). */
+export function abrirCompartilhar(): void {
+  const lugar = document.getElementById('janelas')!;
+  const fechar = () => render(null, lugar);
+  render(<Compartilhar fechar={fechar} />, lugar);
+}
+
+function Compartilhar({ fechar }: { fechar: () => void }) {
+  const n = nucleo?.nucleo ?? null;
+  const [m, setM] = useState<MembrosDoMundo | null>(n?.membrosDoAberto() ?? null);
+  const [papel, setPapel] = useState<'editor' | 'leitor'>('editor');
+  const [dias, setDias] = useState<(typeof DIAS_DO_CONVITE)[number]>(7);
+  const [link, setLink] = useState('');
+  const [erro, setErro] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const [, setV] = useState(0);
+  useEffect(() => onLocaleChange(() => setV((x) => x + 1)), []);
+  useEffect(() => {
+    if (!n) return undefined;
+    const parar = n.aoMudarMembros(() => setM(n.membrosDoAberto()));
+    void n.atualizarMembros();
+    return parar;
+  }, []);
+  if (!n || !m) {
+    return (
+      <Janela titulo={t('share.title')} t={tn} fechar={fechar}>
+        <p>{t('share.error.noWorld')}</p>
+      </Janela>
+    );
+  }
+  const fazer = async (f: () => Promise<void>) => {
+    setOcupado(true);
+    setErro('');
+    try {
+      await f();
+    } catch (x) {
+      setErro(erroDeCompartilhar(x));
+    } finally {
+      setOcupado(false);
+      setM(n.membrosDoAberto());
+    }
+  };
+  const convidar = () =>
+    fazer(async () => {
+      const frag = await n.convidar(papel, dias);
+      setLink(`${location.origin}${noApp('maker', 'convite')}#${frag}`);
+    });
+  const copiar = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      editor?.aviso(t('share.copied'));
+    } catch {
+      // sem a área de transferência: o campo fica para copiar à mão
+    }
+  };
+  const tirar = (x: MembrosDoMundo['membros'][number]) => {
+    if (!confirm(t('share.confirmRemove', { name: x.nome || t('share.someone') }))) return;
+    void fazer(() => n.tirar(x.endereco));
+  };
+  return (
+    <Janela titulo={t('share.title')} t={tn} fechar={fechar}>
+      <div class="compartilhar">
+        {m.fora && <p role="status">{t('share.removed')}</p>}
+        <h3>{t('share.members')}</h3>
+        <ul class="mundos">
+          {m.membros.map((x) => (
+            <li key={x.endereco}>
+              <div>
+                <strong>{x.endereco === n.pessoa ? t('share.you', { name: x.nome || t('share.someone') }) : x.nome || t('share.someone')}</strong>
+                <small>{papelTexto(x.papel)}</small>
+              </div>
+              {m.souDono && x.papel !== 'dono' && (
+                <div class="ekf-linha">
+                  <button type="button" class="ekf-botao" disabled={ocupado} onClick={() => void fazer(() => n.mudarPapel(x.endereco, x.papel === 'editor' ? 'leitor' : 'editor'))}>
+                    {x.papel === 'editor' ? t('share.makeReader') : t('share.makeEditor')}
+                  </button>
+                  <button type="button" class="ekf-botao" disabled={ocupado} onClick={() => tirar(x)}>
+                    {t('share.remove')}
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+        {m.souDono && (
+          <>
+            <p class="muted small">{t('share.seenStays')}</p>
+            <h3>{t('share.invite')}</h3>
+            <label class="field">
+              <span>{t('share.role')}</span>
+              <select value={papel} onChange={(ev) => setPapel(ev.currentTarget.value === 'leitor' ? 'leitor' : 'editor')}>
+                <option value="editor">{t('share.role.editor')}</option>
+                <option value="leitor">{t('share.role.reader')}</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>{t('share.valid')}</span>
+              <select value={String(dias)} onChange={(ev) => setDias(ev.currentTarget.value === '1' ? 1 : 7)}>
+                {DIAS_DO_CONVITE.map((d) => (
+                  <option key={d} value={String(d)}>
+                    {t('share.days', { count: d })}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div class="ekf-linha">
+              <button type="button" class="ekf-botao principal" disabled={ocupado} onClick={() => void convidar()}>
+                {t('share.createLink')}
+              </button>
+            </div>
+            {link && (
+              <>
+                <input class="link-do-convite" readOnly value={link} aria-label={t('share.link')} onFocus={(ev) => ev.currentTarget.select()} />
+                <div class="ekf-linha">
+                  <button type="button" class="ekf-botao" onClick={() => void copiar()}>
+                    {t('share.copy')}
+                  </button>
+                </div>
+                <p class="muted small">{t('share.linkHint')}</p>
+              </>
+            )}
+            {m.convites.length > 0 && (
+              <>
+                <h3>{t('share.openInvites')}</h3>
+                <ul class="mundos">
+                  {m.convites.map((c) => (
+                    <li key={c.n}>
+                      <div>
+                        <strong>{papelTexto(c.papel)}</strong>
+                        <small>{t('share.until', { date: new Date(c.ate).toLocaleString(getLocale()) })}</small>
+                      </div>
+                      <div class="ekf-linha">
+                        <button type="button" class="ekf-botao" disabled={ocupado} onClick={() => void fazer(() => n.cancelarConvite(c.n))}>
+                          {t('share.cancel')}
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </>
+        )}
+        {!m.souDono && !m.fora && <p class="muted small">{t('share.onlyOwner')}</p>}
+        <p class="muted small">{t('share.privacy')}</p>
+        {erro && <p role="alert">{erro}</p>}
+      </div>
+    </Janela>
+  );
 }
 
 /** "Rede e aparelhos": por onde o mundo anda entre os aparelhos da pessoa, e os avisos. */
@@ -530,7 +849,8 @@ function MundosDoNucleo({ fechar }: { fechar: () => void }) {
     if (await abrirNoEditor(w.id)) fechar();
   };
   const apagar = async (w: MundoNoIndice) => {
-    if (!confirm(t('cloud.core.confirmDelete', { name: w.nome || t('doc.untitled') }))) return;
+    const nome = w.nome || t('doc.untitled');
+    if (!confirm(w.dono === n.pessoa ? t('cloud.core.confirmDelete', { name: nome }) : t('share.confirmLeave', { name: nome }))) return;
     const eraOAberto = w.id === mundoAberto;
     await n.apagarMundo(w.id);
     setLista(n.mundos());
@@ -549,6 +869,7 @@ function MundosDoNucleo({ fechar }: { fechar: () => void }) {
             <li key={w.id} class={w.id === mundoAberto ? 'aberto' : ''}>
               <div>
                 <strong>{w.nome || t('doc.untitled')}</strong>
+                {w.dono !== n.pessoa && <small>{t('share.from', { owner: w.donoNome || t('share.someone') })}</small>}
                 <small>{w.id === mundoAberto ? t('cloud.core.open') : t('cloud.core.changed', { date: new Date(w.mudou).toLocaleString(getLocale()) })}</small>
               </div>
               <div class="ekf-linha">
@@ -556,7 +877,7 @@ function MundosDoNucleo({ fechar }: { fechar: () => void }) {
                   {t('cloud.open')}
                 </button>
                 <button type="button" class="ekf-botao" onClick={() => void apagar(w)}>
-                  {t('cloud.delete')}
+                  {w.dono === n.pessoa ? t('cloud.delete') : t('share.leave')}
                 </button>
               </div>
             </li>

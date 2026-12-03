@@ -51,7 +51,16 @@ export {
   receberChave,
   type ChaveDeDocumento,
 } from './documento.ts';
-export { chaveDaPessoa, chaveiroDaPessoa, indiceDaPessoa } from './da-pessoa.ts';
+export {
+  chaveDaPessoa,
+  chaveDoDono,
+  chaveiroDaPessoa,
+  EPOCAS_POR_GERACAO,
+  epocaSeguinte,
+  GERACAO_MAXIMA_COMPARTILHADA,
+  geracaoDaEpoca,
+  indiceDaPessoa,
+} from './da-pessoa.ts';
 export { idiomaDoKit, lerKit, novoKit, palavrasDaSemente, separarPalavras, type ErroDoKit, type IdiomaDoKit, type Kit, type KitLido } from './kit.ts';
 export {
   abrirCofre,

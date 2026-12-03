@@ -518,7 +518,8 @@ export class Documento {
       return recusa(ap.erro);
     }
     if (!conferirEnvelope(e, ap.publicas.assinar)) return recusa('assinatura');
-    const papel = this.#o.porteiro.papel(ap.pessoa, this.id);
+    // o papel NA ÉPOCA do envelope (X6b): quem saiu continua valendo no que escreveu antes de sair
+    const papel = this.#o.porteiro.papel(ap.pessoa, this.id, e.epoca);
     const papeis = e.tipo === 'base' ? PAPEIS_QUE_FAZEM_BASE : e.tipo === 'atualizacao' ? PAPEIS_QUE_ESCREVEM : null;
     if (papel === null || (papeis && !papeis.has(papel))) return recusa('sem-permissao');
     const chave = this.#o.chaveiro.daEpoca(e.epoca);

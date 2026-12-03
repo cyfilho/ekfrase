@@ -53,6 +53,44 @@ export function chaveDaPessoa(segredoDaGeracao: Uint8Array, doc: string, epoca: 
 }
 
 /**
+ * AS ÉPOCAS DE UM DOCUMENTO COMPARTILHADO (X6b; especificação §14.1). Quando o dono tira alguém (ou revoga um aparelho
+ * dele), nasce uma época nova com número `≥ 2²⁰`: `época = g × 2²⁰ + k`, em que `g` é a geração da chave de caixa do
+ * dono que faz a chave dela e `k` conta as épocas nascidas na mesma geração. A chave é
+ * `derivar(segredo da geração g, "chave", doc + ":" + época, 32)`: todo aparelho do dono a refaz sozinho, e dois aparelhos
+ * dele que abrem a mesma época ao mesmo tempo chegam à mesma chave. As épocas abaixo de 2²⁰ são as do §14 (época = g − 1).
+ */
+export const EPOCAS_POR_GERACAO = 2 ** 20;
+/** A maior geração que ainda faz época compartilhada (a época cabe em 4 bytes). */
+export const GERACAO_MAXIMA_COMPARTILHADA = 4095;
+
+/** A geração do dono que faz a chave da época (`null` = época inválida). */
+export function geracaoDaEpoca(epoca: number): number | null {
+  if (!Number.isSafeInteger(epoca) || epoca < 0 || epoca > 0xffffffff) return null;
+  if (epoca < EPOCAS_POR_GERACAO) return epoca + 1 <= GERACAO_MAXIMA ? epoca + 1 : null;
+  const g = Math.floor(epoca / EPOCAS_POR_GERACAO);
+  return g <= GERACAO_MAXIMA_COMPARTILHADA ? g : null;
+}
+
+/** A chave do dono para a época, com o segredo da geração dela (`geracaoDaEpoca`). */
+export function chaveDoDono(segredoDaGeracao: Uint8Array, doc: string, epoca: number) {
+  const g = geracaoDaEpoca(epoca);
+  if (g === null) throw new RangeError(`época inválida: ${epoca}`);
+  if (epoca < EPOCAS_POR_GERACAO) return chaveDaPessoa(segredoDaGeracao, doc, epoca);
+  return chaveDeDocumento(doc, epoca, derivar(segredoDaGeracao, 'chave', `${doc}:${epoca}`, 32));
+}
+
+/**
+ * O número da época que nasce depois de `atual`, feita com a geração `g` (a mais nova do aparelho):
+ * `max(g × 2²⁰, atual + 1)`. `null` quando esse número precisaria de uma geração que o aparelho ainda não tem (outro
+ * aparelho do dono já abriu uma época numa geração mais nova) ou passaria do teto.
+ */
+export function epocaSeguinte(atual: number, g: number): number | null {
+  if (!Number.isSafeInteger(g) || g < 1 || g > GERACAO_MAXIMA_COMPARTILHADA) return null;
+  const e = Math.max(g * EPOCAS_POR_GERACAO, atual + 1);
+  return geracaoDaEpoca(e) === g ? e : null;
+}
+
+/**
  * O chaveiro de um documento só da pessoa, com uma época para cada geração que este aparelho tem (a atual é a da geração
  * mais nova). Sem geração nenhuma, vazio (o documento abre e não manda nada: `sem-chave`).
  */

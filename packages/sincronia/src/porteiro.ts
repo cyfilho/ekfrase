@@ -41,8 +41,11 @@ export type AparelhoDoPorteiro =
 export interface Porteiro {
   /** O aparelho pelo endereço: de que pessoa é e com que chave assina, ou por que não vale. */
   aparelho(endereco: string): AparelhoDoPorteiro;
-  /** O papel da pessoa (endereço) no documento; `null` = não é membro. */
-  papel(pessoa: string, doc: string): Papel | null;
+  /**
+   * O papel da pessoa (endereço) no documento; `null` = não é membro. Com a `epoca` (a do envelope que chegou), o papel
+   * que ela tinha quando aquela época valia: quem saiu de um espaço (X6b) continua valendo no que escreveu antes.
+   */
+  papel(pessoa: string, doc: string, epoca?: number): Papel | null;
 }
 
 export class PorteiroSimples implements Porteiro {

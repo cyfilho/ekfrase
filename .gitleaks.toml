@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MPL-2.0
+# A varredura de segredos (gitleaks; o workflow "Site" roda em todo o histórico). As regras de sempre, com uma
+# exceção estreita: nos textos dos apps (locales/), o NOME de uma chave (ex.: inicio.seguranca.caminho.1) ao lado da
+# palavra "password" parece uma chave de API para a regra genérica. Só esse formato, só ali.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "nomes das chaves de texto em locales/, não segredos"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)locales/[^/]+/[^/]+\.json$''']
+regexTarget = "secret"
+regexes = ['''^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$''']
+
+# Os manifestos do site (o ramo publicacoes e o manifesto.json): cada linha é "<arquivo>": "<SHA-256>", uma impressão
+# digital pública, que a regra genérica toma por chave de API. Só um SHA-256 (64 hexadecimais), só nesses arquivos.
+[[allowlists]]
+description = "os SHA-256 dos manifestos do site, não segredos"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)publicacoes/[^/]+\.json$''', '''(^|/)manifesto\.json$''']
+regexTarget = "secret"
+regexes = ['''^[0-9a-f]{64}$''']

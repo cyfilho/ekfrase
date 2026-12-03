@@ -1,6 +1,6 @@
 # Política de Marca do Ekfrase
 
-O código do Ekfrase é livre: qualquer pessoa pode ler, usar, copiar e modificar, dentro das licenças dele (MPL-2.0 nos apps e pacotes; AGPL-3.0-or-later na ponte). **Essas licenças tratam do código. Elas não cedem o nome, a logo nem a identidade visual.** Este documento explica o que se pode e o que não se pode fazer com eles.
+O código do Ekfrase é livre: qualquer pessoa pode ler, usar, copiar e modificar, dentro das licenças dele (MPL-2.0 nos apps, nos pacotes e no castelo; AGPL-3.0-or-later na ponte). **Essas licenças tratam do código. Elas não cedem o nome, a logo nem a identidade visual.** Este documento explica o que se pode e o que não se pode fazer com eles.
 
 ## O que é a marca Ekfrase
 
@@ -40,13 +40,20 @@ O código do Ekfrase é livre: qualquer pessoa pode ler, usar, copiar e modifica
 4. Se quiser, diga no rodapé ou no README: "baseado no Ekfrase (ekfrase.com)", em texto simples.
 5. Deixe claro que a sua versão **não é** o Ekfrase oficial.
 
+## O castelo num portal seu
+
+O castelo da página inicial e do modo jogo (`apps/castelo`) é desenhado por código, e **esse código é MPL-2.0 como o resto**. O que ele desenha (o castelo da logo, os terrenos, as torres, as pessoas), quando aparece como a cara de um serviço, é parte da identidade visual do Ekfrase. Por isso:
+
+- **Pode, sem pedir:** montar um portal próprio (para a sua escola, grupo ou projeto) com o código do Ekfrase, **inclusive o castelo**, desde que dê crédito em lugar visível, por exemplo no rodapé: **"Feito com o Ekfrase"**, com o link para ekfrase.com ou para este repositório.
+- **Não pode:** apresentar o seu portal como o ekfrase.com ou como parte dele; usar o nome Ekfrase ou a logo (o castelo de cinco torres no topo, no ícone e nos e-mails) como nome ou logo do seu portal, que precisa de nome e logo próprios; usar um domínio, perfil ou nome que se confunda com os do Ekfrase.
+
 ## Escolas, instituições e uso pelo titular
 
 Quem usa a plataforma oficial em `ekfrase.com` pode dizer que a usa. Quem instala o Ekfrase por conta própria usa o código, não a marca. Parcerias e implantações com apoio do titular podem ter uma autorização de uso do nome, dada por escrito, para um fim e um prazo definidos.
 
 ## Como pedir permissão ou avisar de uso indevido
 
-Use a página de contato do site: **ekfrase.com/#/contato**. Diga quem você é, o que pretende fazer e onde vai aparecer o nome ou a logo. A resposta é por escrito; a permissão vale só para o que ficou combinado e pode ser retirada se o uso mudar.
+Use a página de contato do site: **ekfrase.com/contato**. Diga quem você é, o que pretende fazer e onde vai aparecer o nome ou a logo. A resposta é por escrito; a permissão vale só para o que ficou combinado e pode ser retirada se o uso mudar.
 
 O titular pode pedir a retirada de usos que confundam o público ou sugiram vínculo que não existe, e tomar as medidas que a lei permitir.
 
@@ -54,4 +61,4 @@ O titular pode pedir a retirada de usos que confundam o público ou sugiram vín
 
 - Esta política não restringe nenhum direito que a lei dá a todos, como a citação, a crítica e o uso do nome só para dizer a verdade sobre o projeto.
 - Esta política não restringe as liberdades que as licenças do código dão. O código fica livre; o que se protege é o nome e a logo.
-- Versão de 15/11/2026. Pode mudar; a versão em vigor é a do repositório.
+- Versão de 02/12/2026 (a anterior, de 15/11/2026, não tratava do castelo num portal próprio). Pode mudar; a versão em vigor é a do repositório.

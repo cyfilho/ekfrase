@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: MPL-2.0
+# O código da ponte nunca é servido pelo navegador: só o api/index.php o usa.
+Require all denied
