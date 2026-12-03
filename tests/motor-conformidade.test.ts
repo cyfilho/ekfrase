@@ -52,7 +52,9 @@ describe('os manifestos ekfrase.app.json dos apps', () => {
 
   it('os tipos .ekfr batem com o REGISTRO, nos dois sentidos', () => {
     for (const { m } of lidos) expect([...m.ekfr].sort(), m.id).toEqual((REGISTRO.find((r) => r.id === m.id)?.abre.map((t) => t.tipo) ?? []).sort());
-    for (const r of REGISTRO) expect(lidos.map((l) => l.m.id), r.id).toContain(r.id);
+    // o app a caminho (o Notas até a X7-2 criar apps/notas; a mesma lista do tests/arquivo.test.ts) ainda não tem manifesto
+    const aCaminho = (id: string) => ['notas'].includes(id) && !existsSync(new URL(`apps/${id}/package.json`, RAIZ));
+    for (const r of REGISTRO) if (!aCaminho(r.id)) expect(lidos.map((l) => l.m.id), r.id).toContain(r.id);
   });
 
   it('o lugar no castelo existe e os encaixes de dados usam esquemas que existem', () => {

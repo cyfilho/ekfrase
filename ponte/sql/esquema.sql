@@ -605,3 +605,14 @@ CREATE TABLE IF NOT EXISTS doc_registro (
   PRIMARY KEY (espaco_id, n),
   CONSTRAINT fk_doc_registro_espaco FOREIGN KEY (espaco_id) REFERENCES doc_espacos (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- X7-1b (ponte 0.18.0): os documentos que a dona apagou de um espaço (docs/apagar com doc). Os envelopes, as bases e a
+-- presença deles saem; fica só a marca, para que um aparelho atrasado não mande o documento de volta (`apagado`). O
+-- nome de um documento apagado nunca volta a valer naquele espaço.
+CREATE TABLE IF NOT EXISTS doc_apagados (
+  espaco_id INT UNSIGNED NOT NULL,
+  doc VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  apagado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (espaco_id, doc),
+  CONSTRAINT fk_doc_apagados_espaco FOREIGN KEY (espaco_id) REFERENCES doc_espacos (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

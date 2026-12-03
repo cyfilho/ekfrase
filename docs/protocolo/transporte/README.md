@@ -168,13 +168,23 @@ pode gravar documentos agora (um servidor pode deixar só uma parte das contas g
 A dona apaga o espaço inteiro: os envelopes, as bases, a presença e os membros vão junto, e a cota volta. `{ok: true}`. Quem
 é só membro: `dono` 403; quem não é membro: `espaco` 404. O mesmo nome pode nascer de novo depois (vazio).
 
+### 5.2.2 `POST docs/apagar {espaco, doc}` (X7-1b, ponte 0.18.0)
+A dona apaga **um documento** do espaço: os envelopes, as bases (e os pedaços delas) e a presença dele saem, e a cota
+volta. `{ok: true}`, também para um documento já apagado ou que o servidor nunca viu. Os erros de quem pede são os do
+§5.2.1; o `doc` que não vale: `dados`. **Fica a marca:** daí em diante `docs/enviar` e `docs/base` recusam qualquer
+envelope desse documento (`recusado`, motivo `apagado`) e `docs/presenca` responde `apagado` 410, para que um aparelho
+atrasado não mande o documento de volta. O nome de um documento apagado nunca volta a valer naquele espaço (o app usa um
+id novo: a nota trancada é um documento novo). Quem recebe `apagado` não manda aquele envelope de novo. As marcas saem
+junto com o espaço (§5.2.1). O servidor guarda sempre a marca de um documento que ele tinha; a de um que nunca viu, só
+até 100 000 por espaço.
+
 ### 5.3 `POST docs/enviar {espaco, sal?, envelopes: [b64u…]}`
 De 1 a 200 envelopes (`vazio`, `muitos`), até 4 MiB somados (`grande` 413), a cota do espaço (`cota` 413, com
 `cota_mb`). Só **atualizações** (a base vai por `docs/base`, a presença por `docs/presenca`: `tipo`). Cada envelope até
 o `pedaco` do servidor (`grande`). Responde `{resultados: […]}`, um por envelope, na ordem:
 `{r: "aceito", id, seq}` (o `seq` do servidor), `{r: "repetido", id, seq}` ou `{r: "recusado", motivo}` com o motivo
-`formato`, `tipo`, `grande`, `desconhecido`, `revogado`, `assinatura`, `sem-permissao`, `bifurcacao`, `seq`, `documentos`
-ou `cota` (a cota conferida de novo com o espaço travado). E os limites da conta (§5.1): `espacos`, `cota`, `devagar`;
+`formato`, `tipo`, `grande`, `desconhecido`, `revogado`, `assinatura`, `sem-permissao`, `bifurcacao`, `seq`, `documentos`,
+`apagado` (o documento que a dona apagou, §5.2.2) ou `cota` (a cota conferida de novo com o espaço travado). E os limites da conta (§5.1): `espacos`, `cota`, `devagar`;
 e o nome que não é da pessoa (§5.1): `espaco-alheio` 403.
 
 ### 5.4 `GET docs/mudancas?espaco=&desde=&limite=`
@@ -202,7 +212,7 @@ o aparelho manda tudo daquele aparelho de novo, e o repetido não faz mal (casos
 A base vai **em pedaços** (`partes` de 1 a 64, cada pedaço até `pedaco`; `id` = o id do envelope inteiro). Enquanto
 falta pedaço: `{completa: false}`. Com o último, o envelope inteiro tem de ter o SHA-256 `id` e passa pela conferência
 de um envelope, com o tipo base: `{completa: true, r: "aceito" | "repetido", id}` ou `{completa: true, r: "recusado",
-motivo}` (também `seq`, `documentos` e `cota`, como em §5.3). **Uma base por documento e por aparelho:** ela passa a
+motivo}` (também `seq`, `documentos`, `apagado` e `cota`, como em §5.3). **Uma base por documento e por aparelho:** ela passa a
 ser a base daquele aparelho no documento, e só os pedaços da de antes **do mesmo aparelho** saem (a de outro aparelho
 fica: a mudança grande que só ela tem não se perde). **O pedaço de uma base já guardada não muda:** o igual é
 `{completa: true, r: "repetido"}`, outro é `recusado` `formato`, e a base continua inteira. Os pedaços de uma base
@@ -225,7 +235,7 @@ traz de um terceiro mais do que este aparelho já tem espera os envelopes que fa
 ### 5.7 `POST docs/presenca {espaco, envelope}` e `GET docs/presenca?espaco=`
 O aviso de presença (até 16 KiB) vale 30 s: `{vale: 30}`; o GET devolve os que valem, `{presenca: [{doc, aparelho,
 b}]}` (até 500). Cada aparelho fica em até 10 documentos ao mesmo tempo (o 11º: `muitos` 429, até um vencer). Erros:
-`formato`, `tipo` (400) e os do aparelho (403).
+`formato`, `tipo` (400), os do aparelho (403) e `apagado` (410: o documento que a dona apagou, §5.2.2).
 
 ### 5.8 Como o app usa (as consultas curtas)
 A aba líder faz a troca ao abrir (e quando a ligação volta); se o servidor tem o que falta aqui num documento que o

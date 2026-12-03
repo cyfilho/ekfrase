@@ -34,6 +34,8 @@ export const REGISTRO: readonly AppNoRegistro[] = [
       { tipo: 'ideias', maior: 1 },
     ],
   },
+  // X7 (DEC-P083): o app nasce na X7-2 (`apps/notas`); o formato já está no núcleo (`packages/notas/src/arquivo.ts`)
+  { id: 'notas', endereco: '/notas/', abre: [{ tipo: 'notas', maior: 1 }] },
 ];
 
 export const appDoRegistro = (id: string): AppNoRegistro | undefined => REGISTRO.find((a) => a.id === id);

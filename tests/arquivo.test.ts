@@ -68,13 +68,18 @@ describe('o arquivo .ekfr', () => {
   });
 });
 
+/** Os apps do registro cujo `apps/<id>` ainda não existe (sai daqui quando existir). */
+const A_CAMINHO: readonly string[] = ['notas'];
+
 describe('o registro (quem abre o quê)', () => {
   it('cada app do registro existe em apps/<id> e mora em /<id>/', () => {
     const ids = new Set<string>();
     for (const a of REGISTRO) {
       expect(ids.has(a.id), a.id).toBe(false);
       ids.add(a.id);
-      expect(existsSync(join(raiz, 'apps', a.id, 'package.json')), a.id).toBe(true);
+      // o app que ainda está a caminho tem o núcleo pronto em packages/<id> (o Notas até a X7-2 criar apps/notas)
+      const aCaminho = A_CAMINHO.includes(a.id) && !existsSync(join(raiz, 'apps', a.id, 'package.json'));
+      expect(existsSync(join(raiz, aCaminho ? 'packages' : 'apps', a.id, 'package.json')), a.id).toBe(true);
       expect(a.endereco).toBe(`/${a.id}/`);
       expect(a.abre.length).toBeGreaterThan(0);
     }
@@ -94,6 +99,10 @@ describe('o registro (quem abre o quê)', () => {
     expect(podeAbrir('writer', e({ app: 'writer', tipo: 'historia' }))).toEqual({ abre: true });
     expect(podeAbrir('writer', e({ app: 'writer', tipo: 'ideias' }))).toEqual({ abre: true });
     expect(podeAbrir('maker', e({ app: 'writer', tipo: 'historia' }))).toMatchObject({ abre: false, motivo: 'outro-app', app: { id: 'writer', endereco: '/writer/' } });
+    // o Notas (X7-1b): o tipo notas
+    expect(podeAbrir('notas', e({ app: 'notas', tipo: 'notas' }))).toEqual({ abre: true });
+    expect(podeAbrir('notas', e({ app: 'notas', tipo: 'notas', formato: '2.0.0' }))).toEqual({ abre: false, motivo: 'versao-nova' });
+    expect(quemAbre(e({ app: 'notas', tipo: 'notas' }))).toMatchObject({ app: { id: 'notas', endereco: '/notas/' } });
   });
 
   // o roteador fica no castelo (o site), que só existe no repositório da plataforma

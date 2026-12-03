@@ -1,0 +1,19 @@
+{
+  "name": "@ekfrase/notas",
+  "version": "0.1.0",
+  "private": true,
+  "description": "O Ekfrase Notas no núcleo: o caderno e as notas em documentos Yjs, as pastas, a lixeira, a busca sem acento, as tabelas do Markdown e as notas trancadas com senha",
+  "license": "MPL-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ekfrase/arquivo": "0.1.0",
+    "@ekfrase/identidade": "0.1.0",
+    "@ekfrase/sincronia": "0.1.0",
+    "@ekfrase/transporte": "0.1.0",
+    "@noble/hashes": "2.4.0",
+    "fflate": "0.8.3"
+  }
+}

@@ -449,8 +449,15 @@ export class TransportePonte implements Transporte {
     const ir = async () => {
       if (lote.length === 0) return;
       const r = await this.#pedir('POST', 'docs/enviar', { espaco, ...(e.sal ? { sal: e.sal } : {}), envelopes: lote.map((b) => paraBase64url(b)) });
-      const resultados = Array.isArray(r['resultados']) ? (r['resultados'] as Array<{ r?: unknown; id?: unknown }>) : [];
-      for (const x of resultados) if ((x.r === 'aceito' || x.r === 'repetido') && typeof x.id === 'string') e.mandados.add(x.id);
+      const resultados = Array.isArray(r['resultados']) ? (r['resultados'] as Array<{ r?: unknown; id?: unknown; motivo?: unknown }>) : [];
+      resultados.forEach((x, i) => {
+        if ((x.r === 'aceito' || x.r === 'repetido') && typeof x.id === 'string') e.mandados.add(x.id);
+        // o documento que a dona apagou (X7-1b): a nuvem nunca vai aceitar; não sobe de novo a cada volta
+        else if (x.r === 'recusado' && x.motivo === 'apagado') {
+          const b = lote[i];
+          if (b) e.mandados.add(idDoEnvelope(b));
+        }
+      });
       lote = [];
       soma = 0;
     };
@@ -479,7 +486,7 @@ export class TransportePonte implements Transporte {
     const partes = Math.max(1, Math.ceil(b.length / tamanho));
     for (let p = 0; p < partes; p++) {
       const r = await this.#pedir('POST', 'docs/base', { espaco, ...(e.sal ? { sal: e.sal } : {}), id, parte: p, partes, b: paraBase64url(b.subarray(p * tamanho, (p + 1) * tamanho)) });
-      if (r['completa'] === true && (r['r'] === 'aceito' || r['r'] === 'repetido')) e.mandados.add(id);
+      if (r['completa'] === true && (r['r'] === 'aceito' || r['r'] === 'repetido' || r['motivo'] === 'apagado')) e.mandados.add(id);
     }
   }
 

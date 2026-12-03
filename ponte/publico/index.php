@@ -30,7 +30,7 @@ require_once $base . '/src/Escrita.php';
 require_once $base . '/src/Sincronia.php';
 require_once $base . '/src/Membros.php';
 
-const VERSAO = '0.17.0';
+const VERSAO = '0.18.0';
 
 ini_set('display_errors', '0');
 date_default_timezone_set('America/Sao_Paulo');
