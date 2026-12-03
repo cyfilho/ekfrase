@@ -505,5 +505,15 @@
   "conferir.comando": "Ou, no seu computador (com o Node.js), baixe o código e confira o site:",
   "conferir.baixado": "A garantia mais forte é não depender do site: os apps para baixar são conferidos pela mesma chave quando você os instala.",
   "inicio.seguranca.7": "O site conferível: qualquer pessoa pode checar que o site no ar é o mesmo código que está no GitHub.",
-  "inicio.seguranca.conferir": "Conferir este site"
+  "inicio.seguranca.conferir": "Conferir este site",
+  "lugar.notas.nome": "Notas",
+  "lugar.notas.texto": "Notas rápidas, com listas, caixinhas e tabelas; pastas, lixeira e notas trancadas com senha.",
+  "hall.notas.guia.1": "Boas-vindas ao Notas! Aqui se anota o que passa pela cabeça: listas de compras, ideias soltas, uma tabela de horários.",
+  "hall.notas.guia.2": "No balcão você escolhe como usar o Notas. Pela porta grande fica a sala: com a sua conta, as notas aparecem em todos os seus aparelhos; sem conta, ficam só neste.",
+  "obj.notas.escrivaninha.nome": "Escrivaninha",
+  "obj.notas.escrivaninha.texto": "Um bloco aberto, um lápis bem apontado e um pote de clipes. Tudo o que você anotou está aqui.",
+  "obj.notas.escrivaninha.abrir": "Abrir as notas",
+  "obj.notas.bau.nome": "Baú das folhas soltas",
+  "obj.notas.bau.texto": "As notas jogadas fora esperam aqui 30 dias antes de sumir de vez. Dá para tirar uma de volta.",
+  "obj.notas.bau.abrir": "Abrir a lixeira"
 }

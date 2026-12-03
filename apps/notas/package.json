@@ -1,0 +1,26 @@
+{
+  "name": "@ekfrase/notas-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ekfrase Notas: notas rápidas com listas, caixinhas e tabelas, pastas, lixeira e notas trancadas com senha; no núcleo (Yjs), com ou sem conta",
+  "license": "MPL-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@ekfrase/identidade": "0.1.0",
+    "@ekfrase/interface": "0.1.0",
+    "@ekfrase/notas": "0.1.0",
+    "@ekfrase/nucleo": "0.1.0",
+    "@ekfrase/sincronia": "0.1.0",
+    "@ekfrase/transporte": "0.1.0",
+    "@fontsource/atkinson-hyperlegible-next": "5.3.0",
+    "@fontsource/cinzel": "5.3.0",
+    "@fontsource/cormorant-garamond": "5.3.0",
+    "@noble/hashes": "2.4.0",
+    "preact": "11.1.0"
+  }
+}

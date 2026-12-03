@@ -48,7 +48,7 @@ const APPS = dados.torres as readonly AppDados[];
  * Apps que já têm o "passeio do app" (DEC-P040): a porta do corredor leva ao HALL (`<id>-hall`: o balcão de baixar o
  * app, a anfitriã que explica, a porta da sala) e dali à SALA (`<id>`, pede login; a da Biblioteca é livre).
  */
-export const INTERIORES_COM_CENA: readonly string[] = ['maker', 'vernakula', 'writer', 'biblioteca'];
+export const INTERIORES_COM_CENA: readonly string[] = ['maker', 'vernakula', 'writer', 'notas', 'biblioteca'];
 export const hallDe = (app: string) => `${app}-hall`;
 
 export const estadoDoApp = (app: string): Estado => (APPS.find((t) => t.id === app)?.estado === 'aberta' ? 'aberta' : 'obras');

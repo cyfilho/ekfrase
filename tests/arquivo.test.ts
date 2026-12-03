@@ -69,7 +69,7 @@ describe('o arquivo .ekfr', () => {
 });
 
 /** Os apps do registro cujo `apps/<id>` ainda não existe (sai daqui quando existir). */
-const A_CAMINHO: readonly string[] = ['notas'];
+const A_CAMINHO: readonly string[] = [];
 
 describe('o registro (quem abre o quê)', () => {
   it('cada app do registro existe em apps/<id> e mora em /<id>/', () => {

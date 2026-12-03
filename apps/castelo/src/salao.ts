@@ -558,6 +558,7 @@ function urnaPequena(p: Pincel, o: Objeto): void {
 const SIMBOLOS: Readonly<Record<string, readonly string[]>> = {
   biblioteca: ['        ', '##    ##', '# #  # #', '#  ##  #', '#  ##  #', '#  ##  #', '########', '        '],
   writer: ['      ##', '     ###', '    ### ', '   ###  ', '  ###   ', ' ##     ', '#       ', '        '],
+  notas: ['######  ', '#    #  ', '# ## # #', '#    ## ', '# ## #  ', '#    #  ', '######  ', '        '],
   vernakula: ['#####   ', '#   #   ', '##### ##', ' #  #  #', '    ####', '      # ', '        ', '        '],
   maker: ['   #    ', '   #    ', '  ###   ', '#######', '  ###   ', '   #    ', '   #    ', '        '],
   persis: ['   #    ', '  ###   ', '   #    ', '  ###   ', '  ###   ', '  ###   ', ' #####  ', '        '],
@@ -996,6 +997,7 @@ function passagem(p: Pincel, o: Objeto): void {
 const GEMAS: Readonly<Record<string, string>> = {
   biblioteca: '#e8a030',
   writer: '#a060d0',
+  notas: '#e2b93b',
   vernakula: '#3a7ad8',
   maker: '#3a7ad8',
   persis: '#a060d0',
@@ -1237,6 +1239,39 @@ function pintura(b: Buf, app: string, x0: number, y0: number, w: number, hh: num
       R(w - 10, 37, 7, 2, OU[3]!);
       vela(w - 8, 24, 13);
       cortinas(rgb('#6a3a1c'), 5, 34);
+      break;
+    }
+    case 'notas': {
+      // o Notas: o bloco de capa verde-oliva com o arame, as caixinhas (a primeira marcada) e o lápis amarelo na mesa
+      fundo(madeira, 2.2, 1.2);
+      mesa(42);
+      R(10, 20, 24, 24, rgb('#3e4a1d'));
+      R(8, 18, 24, 24, rgb('#fffaea'));
+      R(29, 18, 3, 24, rgb('#ece2bd'));
+      R(8, 40, 24, 2, rgb('#cdbf8e'));
+      for (let x = 10; x < 30; x += 4) {
+        R(x, 15, 2, 5, rgb('#c9c3b0'));
+        R(x + 1, 16, 1, 4, rgb('#7d7766'));
+      }
+      for (let k = 0; k < 3; k++) {
+        const y = 23 + k * 6;
+        R(11, y, 4, 4, rgb('#3b3a2a'));
+        R(12, y + 1, 2, 2, rgb('#fffaea'));
+        R(17, y + 2, k === 2 ? 7 : 11, 1, rgb('#9a8f6a'));
+      }
+      P(12, 25, rgb('#5d6b2f'));
+      P(13, 26, rgb('#5d6b2f'));
+      P(14, 25, rgb('#5d6b2f'));
+      P(15, 24, rgb('#5d6b2f'));
+      // o lápis deitado na mesa, na diagonal
+      for (let t = 0; t <= 1; t += 0.02) {
+        const x = Math.round(14 + t * 20);
+        const y = Math.round(50 - t * 6);
+        const c = t < 0.08 ? rgb('#2f2d1f') : t < 0.18 ? rgb('#e8c99a') : t > 0.9 ? rgb('#d07a8c') : rgb('#e2b93b');
+        P(x, y, c);
+        P(x, y + 1, t >= 0.18 && t <= 0.9 ? rgb('#b88d1e') : c);
+      }
+      cortinas(rgb('#5d6b2f'), 5, 34);
       break;
     }
     case 'vernakula': {

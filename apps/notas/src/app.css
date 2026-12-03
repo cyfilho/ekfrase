@@ -1,0 +1,40 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+
+/* A casca do app (as telas do Notas têm o CSS delas, no pacote: @ekfrase/notas/tela). */
+
+.conteudo-notas {
+  flex: 1;
+  width: 100%;
+  max-width: 82rem;
+  margin: 0 auto;
+  padding: 1rem;
+  box-sizing: border-box;
+  display: grid;
+  align-content: start;
+  gap: 0.6rem;
+}
+
+@media (max-width: 51.25rem) {
+  .conteudo-notas {
+    padding: 0;
+  }
+}
+
+.nt-aviso {
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--borda);
+  background: var(--frio-claro);
+  color: var(--tinta);
+  font-size: 0.92rem;
+}
+
+.nt-aviso-ok {
+  background: var(--papel-forte);
+}
+
+.nt-abrindo {
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--tinta-suave);
+}

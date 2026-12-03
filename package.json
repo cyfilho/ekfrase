@@ -28,9 +28,9 @@
     "chave": "node scripts/chave.ts",
     "conformidade": "vitest run tests/sincronia-conformidade.test.ts tests/transporte-conformidade.test.ts tests/motor-conformidade.test.ts tests/membros-conformidade.test.ts",
     "arte": "node scripts/arte/gerar.mjs",
-    "typecheck": "tsc -p packages/nucleo --noEmit && tsc -p packages/interface --noEmit && tsc -p packages/arquivo --noEmit && tsc -p packages/maker-core --noEmit && tsc -p packages/maker-doc --noEmit && tsc -p packages/maker-gen --noEmit && tsc -p packages/maker-render --noEmit && tsc -p packages/writer-nucleo --noEmit && tsc -p packages/atualizacoes --noEmit && tsc -p packages/identidade --noEmit && tsc -p packages/sincronia --noEmit && tsc -p packages/transporte --noEmit && tsc -p packages/motor --noEmit && tsc -p apps/castelo --noEmit && tsc -p apps/vernakula --noEmit && tsc -p apps/maker --noEmit && tsc -p apps/biblioteca --noEmit && tsc -p apps/writer --noEmit && tsc -p tsconfig.tests.json --noEmit",
+    "typecheck": "tsc -p packages/nucleo --noEmit && tsc -p packages/interface --noEmit && tsc -p packages/arquivo --noEmit && tsc -p packages/maker-core --noEmit && tsc -p packages/maker-doc --noEmit && tsc -p packages/maker-gen --noEmit && tsc -p packages/maker-render --noEmit && tsc -p packages/writer-nucleo --noEmit && tsc -p packages/atualizacoes --noEmit && tsc -p packages/identidade --noEmit && tsc -p packages/sincronia --noEmit && tsc -p packages/transporte --noEmit && tsc -p packages/motor --noEmit && tsc -p apps/castelo --noEmit && tsc -p apps/vernakula --noEmit && tsc -p apps/maker --noEmit && tsc -p apps/biblioteca --noEmit && tsc -p apps/writer --noEmit && tsc -p apps/notas --noEmit && tsc -p tsconfig.tests.json --noEmit",
     "test": "vitest run",
-    "build": "npm run build -w @ekfrase/castelo && npm run build -w @ekfrase/vernakula && npm run build -w @ekfrase/maker && npm run build -w @ekfrase/biblioteca && npm run build -w @ekfrase/writer",
+    "build": "npm run build -w @ekfrase/castelo && npm run build -w @ekfrase/vernakula && npm run build -w @ekfrase/maker && npm run build -w @ekfrase/biblioteca && npm run build -w @ekfrase/writer && npm run build -w @ekfrase/notas-app",
     "conferir": "npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {

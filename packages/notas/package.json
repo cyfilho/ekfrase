@@ -2,18 +2,26 @@
   "name": "@ekfrase/notas",
   "version": "0.1.0",
   "private": true,
-  "description": "O Ekfrase Notas no núcleo: o caderno e as notas em documentos Yjs, as pastas, a lixeira, a busca sem acento, as tabelas do Markdown e as notas trancadas com senha",
+  "description": "O Ekfrase Notas no núcleo: o caderno e as notas em documentos Yjs, as pastas, a lixeira, a busca sem acento, as tabelas do Markdown e as notas trancadas com senha; e as telas (Preact, CodeMirror 6)",
   "license": "MPL-2.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./tela": "./src/tela/index.ts"
   },
   "dependencies": {
+    "@codemirror/commands": "6.11.1",
+    "@codemirror/lang-markdown": "6.5.2",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.15",
     "@ekfrase/arquivo": "0.1.0",
     "@ekfrase/identidade": "0.1.0",
+    "@ekfrase/interface": "0.1.0",
     "@ekfrase/sincronia": "0.1.0",
     "@ekfrase/transporte": "0.1.0",
     "@noble/hashes": "2.4.0",
-    "fflate": "0.8.3"
+    "fflate": "0.8.3",
+    "preact": "11.1.0"
   }
 }

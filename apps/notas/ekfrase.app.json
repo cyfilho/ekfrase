@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "id": "notas",
+  "nome": "nucleo.app.notas",
+  "versao": "0.1.0",
+  "apiVersion": 1,
+  "donoDe": ["notas"],
+  "oferece": [],
+  "emite": [],
+  "pede": [],
+  "ekfr": ["notas"],
+  "castelo": "notas",
+  "encaixes": [
+    { "id": "temas", "tipo": "dados", "esquema": "tema" }
+  ]
+}

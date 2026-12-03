@@ -22,7 +22,7 @@ import { RAIZ } from './raiz.ts';
 
 const SAIDA = join(RAIZ, 'publicacao');
 /** Os apps publicados: cada um na sua subpasta de ekfrase.com. App novo = uma linha aqui e uma no .htaccess. */
-const APPS = ['vernakula', 'maker', 'biblioteca', 'writer'] as const;
+const APPS = ['vernakula', 'maker', 'biblioteca', 'writer', 'notas'] as const;
 for (const app of [...APPS, 'castelo']) {
   if (!existsSync(join(RAIZ, 'apps', app, 'dist', 'index.html'))) {
     console.error(`Falta o build de apps/${app}: rode "npm run build" antes.`);
