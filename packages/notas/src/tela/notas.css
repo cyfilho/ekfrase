@@ -54,6 +54,34 @@
   }
 }
 
+/* Numa janela estreita (X7-4, a janela do castelo: o prop `estreita`): uma tela de cada vez, como no celular, com a seta
+   de voltar à lista, e a altura de quem a contém (a lista e a nota rolam por dentro). */
+.nt-notas.nt-estreita {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  height: 100%;
+  border: 0;
+}
+
+.nt-estreita[data-vista='nota'] .nt-lado,
+.nt-estreita:not([data-vista='nota']) .nt-folha {
+  display: none;
+}
+
+.nt-estreita .nt-lado {
+  border-right: 0;
+}
+
+.nt-estreita .nt-lado,
+.nt-estreita .nt-folha {
+  min-height: 0;
+  overflow: auto;
+}
+
+.nt-notas.nt-estreita .nt-so-celular {
+  display: inline-flex !important;
+}
+
 .nt-escondido {
   position: absolute;
   width: 1px;

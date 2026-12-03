@@ -1,0 +1,197 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+
+/*
+ * A janela do Notas no castelo (X7-4, `janela-notas.tsx`). No celular, a folha de baixo (62% da altura: a pessoa sentada
+ * fica à vista em cima); no PC, à direita (a pessoa à esquerda). A paleta do Notas vale só aqui dentro: as MESMAS
+ * variáveis de `apps/notas/src/tema.css`, claro e escuro (o `tests/castelo-notas.test.ts` confere que não se afastam).
+ */
+
+.janela-notas {
+  --ceu-alto: #f3eedb;
+  --ceu-baixo: #ddd3b0;
+  --silhueta: #b9ae86;
+  --silhueta-perto: #8f845e;
+  --papel: #fffaea;
+  --papel-forte: #f1e9cc;
+  --tinta: #2f2d1f;
+  --tinta-suave: #66614a;
+  --borda: #3b3a2a;
+  --sombra: rgba(59, 58, 42, 0.3);
+  --topo: #3b3a2a;
+  --topo-texto: #f6efd6;
+  --topo-filete: #e2b93b;
+  --destaque: #5d6b2f;
+  --destaque-texto: #fffaea;
+  --frio: #2f6f8f;
+  --frio-claro: #f3e2a8;
+  --nota-amarelo: #e2b93b;
+  --nota-verde: #6f9a45;
+  --nota-azul: #4f86b0;
+  --nota-rosa: #d07a8c;
+  --nota-roxo: #8a6bb8;
+  --nota-cinza: #8b877a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema='claro']) .janela-notas {
+    --ceu-alto: #15140d;
+    --ceu-baixo: #2a281c;
+    --silhueta: #1c1b13;
+    --silhueta-perto: #0f0e09;
+    --papel: #22211a;
+    --papel-forte: #2d2b21;
+    --tinta: #f4ecd2;
+    --tinta-suave: #c4bb98;
+    --borda: #0b0a06;
+    --sombra: rgba(0, 0, 0, 0.5);
+    --topo: #15140d;
+    --topo-texto: #f6efd6;
+    --topo-filete: #e2b93b;
+    --destaque: #e2b93b;
+    --destaque-texto: #1e1c12;
+    --frio: #8fc3df;
+    --frio-claro: #4a4220;
+    --nota-amarelo: #e8c552;
+    --nota-verde: #94bd68;
+    --nota-azul: #79aad0;
+    --nota-rosa: #e59aaa;
+    --nota-roxo: #ad93d6;
+    --nota-cinza: #a9a596;
+  }
+}
+
+:root[data-tema='escuro'] .janela-notas {
+  --ceu-alto: #15140d;
+  --ceu-baixo: #2a281c;
+  --silhueta: #1c1b13;
+  --silhueta-perto: #0f0e09;
+  --papel: #22211a;
+  --papel-forte: #2d2b21;
+  --tinta: #f4ecd2;
+  --tinta-suave: #c4bb98;
+  --borda: #0b0a06;
+  --sombra: rgba(0, 0, 0, 0.5);
+  --topo: #15140d;
+  --topo-texto: #f6efd6;
+  --topo-filete: #e2b93b;
+  --destaque: #e2b93b;
+  --destaque-texto: #1e1c12;
+  --frio: #8fc3df;
+  --frio-claro: #4a4220;
+  --nota-amarelo: #e8c552;
+  --nota-verde: #94bd68;
+  --nota-azul: #79aad0;
+  --nota-rosa: #e59aaa;
+  --nota-roxo: #ad93d6;
+  --nota-cinza: #a9a596;
+}
+
+/* ---------- a janela ---------- */
+
+.janela-notas {
+  position: absolute;
+  z-index: 6;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 62%;
+  display: flex;
+  flex-direction: column;
+  background: var(--papel);
+  color: var(--tinta);
+  border-top: var(--px, 2px) solid var(--borda);
+  box-shadow: 0 -0.3rem 1.2rem var(--sombra);
+  outline: none;
+}
+
+@media (min-width: 52rem) {
+  .janela-notas {
+    left: auto;
+    top: 0.8rem;
+    right: 0.8rem;
+    bottom: 0.8rem;
+    height: auto;
+    width: min(46rem, 60vw);
+    border: var(--px, 2px) solid var(--borda);
+    box-shadow: 0 0.4rem 1.6rem var(--sombra);
+  }
+}
+
+.janela-notas > header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem 0.35rem 0.8rem;
+  background: var(--topo);
+  color: var(--topo-texto);
+  border-bottom: var(--px, 2px) solid var(--topo-filete);
+}
+
+.janela-notas > header h2 {
+  flex: 1;
+  margin: 0;
+  font-family: var(--fonte-titulo);
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+
+.jn-fechar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  padding: 0 0.7rem;
+  font: inherit;
+  font-weight: 700;
+  color: var(--topo-texto);
+  background: transparent;
+  border: var(--px, 2px) solid var(--topo-filete);
+  cursor: pointer;
+}
+
+.jn-fechar:hover,
+.jn-fechar:focus-visible {
+  background: var(--topo-filete);
+  color: var(--topo);
+}
+
+.jn-fechar:focus-visible {
+  outline: 3px solid var(--topo-texto);
+  outline-offset: 2px;
+}
+
+.jn-corpo {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.jn-corpo > .nt-notas {
+  flex: 1;
+}
+
+/* os avisos como no app do Notas (`apps/notas/src/app.css`), com folga da borda */
+.janela-notas .nt-aviso {
+  margin: 0.6rem 0.75rem 0;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--borda);
+  background: var(--frio-claro);
+  color: var(--tinta);
+  font-size: 0.92rem;
+}
+
+.janela-notas .nt-aviso-ok {
+  margin-bottom: 0.6rem;
+  background: var(--papel-forte);
+}
+
+.jn-corpo > .nt-abrindo {
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--tinta-suave);
+}
+
+.jn-corpo > .ekf-erro {
+  margin: 0.6rem 0.75rem;
+}

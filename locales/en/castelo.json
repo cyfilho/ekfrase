@@ -1,6 +1,6 @@
 {
   "canvas.rotulo": "The Ekfrase castle: every app lives inside it. To get around without walking, use the pin button (places) at the top.",
-  "ajuda": "Tap a place to walk there · keyboard: arrows to walk, Enter to go in",
+  "ajuda": "Tap a place to walk there · keyboard: arrows to walk, Enter to go in or sit down, N for notes",
   "lugares.titulo": "Castle places",
   "lugares.entrar": "Go in",
   "lugares.levar": "Walk there",
@@ -515,5 +515,8 @@
   "obj.notas.escrivaninha.abrir": "Open the notes",
   "obj.notas.bau.nome": "Chest of loose pages",
   "obj.notas.bau.texto": "Discarded notes wait here for 30 days before they're gone for good. You can take one back.",
-  "obj.notas.bau.abrir": "Open the trash"
+  "obj.notas.bau.abrir": "Open the trash",
+  "notas.titulo": "Notes",
+  "notas.levantar": "Stand up",
+  "notas.fechar": "Close"
 }

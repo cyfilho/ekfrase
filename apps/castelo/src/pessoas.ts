@@ -102,6 +102,26 @@ export const PE_Y = 46;
 /** Quadros por direção: o parado, os quatro do passo e o respirar. */
 export const QUADROS = 6;
 
+/**
+ * Os quadros SENTADOS (X7-4): [direção][0 parado, 1 respirando]. O mesmo quadro de 32 × 48 e o pé em (16, 46): de frente, o
+ * tronco e a cabeça descem `SENTA` px, o colo (a barra da túnica sobre as coxas), os joelhos, as botas um pouco abertas e
+ * as mãos juntas no colo; de costas, o corpo acaba no assento (as pernas somem embaixo da mesa); de lado, a coxa na
+ * horizontal, a canela na vertical, a mão de perto na coxa. Nenhuma referência tem gente sentada: segue as de pé.
+ */
+export function quadrosSentado(r: Roupa, noite: boolean, luar = 1): HTMLCanvasElement[][] {
+  const out: HTMLCanvasElement[][] = [];
+  for (let d = 0; d < 4; d++) out.push([0, 5].map((q) => desenhar(r, d as Direcao, q, noite, luar, true).tela()));
+  return out;
+}
+
+/** Um quadro sentado pintado (sem virar canvas: os testes e a conferência usam). */
+export function pintarSentado(r: Roupa, dir: Direcao, q: number, noite = false, luar = 1): Buf {
+  return desenhar(r, dir, q, noite, luar, true);
+}
+
+/** Quanto o tronco e a cabeça descem sentados. */
+const SENTA = 6;
+
 /** Os quadros de uma pessoa: [direção][quadro]. */
 export function quadros(r: Roupa, noite: boolean, luar = 1): HTMLCanvasElement[][] {
   const out: HTMLCanvasElement[][] = [];
@@ -454,6 +474,8 @@ interface Pose {
   /** De lado: o braço de perto (+1 à frente, -1 atrás). */
   bal: number;
   anda: boolean;
+  /** Sentada (X7-4): o tronco e a cabeça descem `SENTA`; as pernas, os braços e a capa mudam. */
+  senta?: boolean;
 }
 
 function poseDe(q: number): Pose {
@@ -478,10 +500,16 @@ export function pintarPessoa(r: Roupa, dir: Direcao, q: number, noite = false, l
   return desenhar(r, dir, q, noite, luar);
 }
 
-function desenhar(r: Roupa, dir: Direcao, q: number, noite: boolean, luar: number): Buf {
+function desenhar(r: Roupa, dir: Direcao, q: number, noite: boolean, luar: number, senta = false): Buf {
   const P = new Pintor();
   const m = materiais(r);
-  const po = poseDe(q);
+  // sentada, nada se leva nas mãos (a vassoura, os livros, a lança ficam de fora) e as pernas não andam
+  if (senta) {
+    const { leva, ...sem } = r;
+    void leva;
+    r = sem;
+  }
+  const po: Pose = senta ? { ...poseDe(q === 5 ? 5 : 0), senta: true } : poseDe(q);
   if (dir === 0) frente(P, r, m, po, q);
   else if (dir === 3) costas(P, r, m, po, q);
   else {
@@ -506,16 +534,23 @@ const capaDoCapuz = (m: Mat): Tinta => m.capa ?? m.roupa;
 // ---------------------------------------------------------------------------------------------------------------
 
 function frente(P: Pintor, r: Roupa, m: Mat, po: Pose, q: number): void {
+  // sentada, tudo do quadril para cima desce `SENTA` (o `u` continua sendo o respirar)
+  const S = po.senta ? SENTA : 0;
   const u = po.sobe;
   const chapeu = chapeuDe(r);
   // o que fica atrás de tudo: o cabelo comprido e a capa pendendo dos ombros
-  P.dy = u;
+  P.dy = u + S;
   if (comprido(r)) {
     const fundo = penteado(r) === 'longo' ? 32 : 26;
     P.poligono([[8, 12], [24, 12], [25, fundo], [7, fundo]], escuro(m.cabelo, 0.5), 'cabelo-tras');
   }
   if (r.guarda) P.ret(13, 18, 6, 14, escuro(m.cabelo, 0.3), 'tranca');
-  if (m.capa) {
+  if (m.capa && po.senta) {
+    // sentada, a capa cai dos ombros e se assenta no banco, dos dois lados do quadril
+    P.poligono([[8, 23], [24, 23], [27.5, 33], [28, 35.5 - u], [25, 36.5 - u], [7, 36.5 - u], [4, 35.5 - u], [4.5, 33]], escuro(m.capa, 0.7), 'capa-tras');
+    P.vinco(5, 30, 5, 35 - u, 0.8);
+    P.vinco(27, 30, 27, 35 - u, -0.6);
+  } else if (m.capa) {
     P.poligono([[8, 23], [24, 23], [28.5, 39 - u], [24.5, 40 - u], [7.5, 40 - u], [3.5, 39 - u]], escuro(m.capa, 0.7), 'capa-tras');
     P.vinco(5, 33, 4, 38 - u, 0.8);
     P.vinco(27, 33, 28, 38 - u, -0.6);
@@ -523,10 +558,11 @@ function frente(P: Pintor, r: Roupa, m: Mat, po: Pose, q: number): void {
 
   // as pernas, as botas (ou os sapatos sob a saia)
   P.dy = 0;
-  pernasFrente(P, r, m, po, false);
+  if (po.senta) pernasSentadas(P, r, m);
+  else pernasFrente(P, r, m, po, false);
 
   // o tronco
-  P.dy = u;
+  P.dy = u + S;
   tronco(P, r, m, po, false, u);
 
   // os braços (com o que leva)
@@ -551,8 +587,42 @@ function frente(P: Pintor, r: Roupa, m: Mat, po: Pose, q: number): void {
   }
 
   // a cabeça
-  P.dy = u;
+  P.dy = u + S;
   cabecaFrente(P, r, m, chapeu);
+}
+
+/**
+ * As pernas sentada, de frente (X7-4): as coxas vistas de cima ficam sob a barra da túnica (o `tronco` com `senta`); daqui
+ * saem os joelhos e as canelas com as botas até o chão, um pouco abertas. Vestido: só os sapatos sob a saia.
+ */
+function pernasSentadas(P: Pintor, r: Roupa, m: Mat): void {
+  for (const k of [0, 1] as const) {
+    const x0 = k === 0 ? 8.5 : 18.5;
+    const bota = k === 1 ? escuro(m.bota, 0.25) : m.bota;
+    if (r.vestido) {
+      P.fileiras([[43, x0 + 0.5, x0 + 4.5], [44, x0, x0 + 5], [45, x0, x0 + 5], [46, x0 + 0.5, x0 + 4.5]], bota, 'sapato' + k);
+      P.vinco(x0, 46, x0 + 5, 46, -1.2);
+      continue;
+    }
+    // o joelho: a ponta da coxa, redonda, saindo da barra
+    const xj = k === 0 ? 9 : 17;
+    P.fileiras([[38, xj + 0.5, xj + 5.5], [39, xj, xj + 6], [40, xj, xj + 6], [41, xj, xj + 6], [42, xj + 0.5, xj + 5.5]], { ...(k === 1 ? escuro(m.calca, 0.3) : m.calca), forma: 'esfera', luz: 2.4 }, 'joelho' + k);
+    // a bota de cano alto até o joelho: o cano com a dobra clara, a bota e a sola
+    P.fileiras(
+      [
+        [42, x0 - 0.5, x0 + 5.5],
+        [43, x0, x0 + 5],
+        [44, x0, x0 + 5],
+        [45, x0 - 0.5, x0 + 5.5],
+        [46, x0, x0 + 5],
+      ],
+      bota,
+      'bota' + k,
+    );
+    P.tom([[x0, 42], [x0 + 1, 42], [x0 + 2, 42], [x0 + 3, 42], [x0 + 4, 42]], 1);
+    P.tom([[x0, 46], [x0 + 1, 46], [x0 + 2, 46], [x0 + 3, 46], [x0 + 4, 46]], -1.3);
+    P.tom([[x0 + 1, 43], [x0 + 1, 44]], 0.8);
+  }
 }
 
 /** As pernas e as botas de frente ou de costas (vestido: só os sapatos). */
@@ -589,16 +659,25 @@ function pernasFrente(P: Pintor, r: Roupa, m: Mat, po: Pose, cost: boolean): voi
 
 /** O tronco (túnica, vestido ou tabardo), o cinto, o avental e a bolsa; de frente ou de costas. */
 function tronco(P: Pintor, r: Roupa, m: Mat, po: Pose, cost: boolean, u: number): void {
+  // sentada: a túnica (a saia) acaba no colo, sobre as coxas; de costas, no assento
+  const fim = po.senta ? (r.vestido && !cost ? 38 - u : cost ? 34 - u : 33 - u) : 0;
   if (r.vestido) {
     // o corpete e a saia (a barra fica no chão; balança para o pé da frente)
     const dx = po.anda ? (po.pe[1] - po.pe[0]) * 0.5 : 0;
     P.poligono([[10, 22], [22, 22], [22.5, 31], [9.5, 31]], m.roupa, 'tronco');
-    P.poligono([[9.5, 30], [22.5, 30], [25 + dx, 42 - u], [7 + dx, 42 - u]], m.roupa, 'saia');
-    for (const x of [11, 14, 18, 21]) P.vinco(x, 33, x + Math.round(dx), 40 - u, x < 16 ? 0.7 : -0.9);
-    P.vinco(7 + Math.round(dx), 41 - u, 25 + Math.round(dx), 41 - u, -0.8);
+    if (po.senta) {
+      // a saia no colo: abre dos quadris aos joelhos e cai um pouco na frente
+      P.poligono([[9.5, 30], [22.5, 30], [24.5, 34], [25, fim], [7, fim], [7.5, 34]], m.roupa, 'saia');
+      for (const x of [11, 15, 19]) P.vinco(x, 33, x + (x < 16 ? -1 : 1), fim - 1, x < 16 ? 0.7 : -0.9);
+      P.vinco(7, fim - 1, 25, fim - 1, -0.8);
+    } else {
+      P.poligono([[9.5, 30], [22.5, 30], [25 + dx, 42 - u], [7 + dx, 42 - u]], m.roupa, 'saia');
+      for (const x of [11, 14, 18, 21]) P.vinco(x, 33, x + Math.round(dx), 40 - u, x < 16 ? 0.7 : -0.9);
+      P.vinco(7 + Math.round(dx), 41 - u, 25 + Math.round(dx), 41 - u, -0.8);
+    }
     if (m.avental) {
       if (!cost) {
-        P.poligono([[11.5, 31], [20.5, 31], [21.5 + dx, 40 - u], [10.5 + dx, 40 - u]], m.avental, 'avental');
+        P.poligono([[11.5, 31], [20.5, 31], [21.5 + dx, (po.senta ? fim - 1 : 40 - u)], [10.5 + dx, (po.senta ? fim - 1 : 40 - u)]], m.avental, 'avental');
         P.poligono([[12.5, 23], [19.5, 23], [19.5, 31], [12.5, 31]], m.avental, 'peitilho');
         P.vinco(14, 33, 14 + Math.round(dx), 39 - u, -0.7);
         P.vinco(18, 33, 18 + Math.round(dx), 39 - u, -0.7);
@@ -610,8 +689,8 @@ function tronco(P: Pintor, r: Roupa, m: Mat, po: Pose, cost: boolean, u: number)
       } else {
         // o laço do avental nas costas, com as pontas caindo
         P.ret(9.5, 30, 13, 1.5, m.avental, 'fita');
-        P.linha(15, 32, 13, 38, m.avental, 'pontas');
-        P.linha(17, 32, 19, 38, m.avental, 'pontas');
+        P.linha(15, 32, 13, po.senta ? fim : 38, m.avental, 'pontas');
+        P.linha(17, 32, 19, po.senta ? fim : 38, m.avental, 'pontas');
         P.elipse(13.2, 30.5, 2.6, 1.8, { ...m.avental, forma: 'esfera' }, 'laco');
         P.elipse(18.8, 30.5, 2.6, 1.8, { ...m.avental, forma: 'esfera' }, 'laco2');
         P.tom([[13, 30], [19, 30]], -1.4);
@@ -627,10 +706,11 @@ function tronco(P: Pintor, r: Roupa, m: Mat, po: Pose, cost: boolean, u: number)
   }
   if (r.guarda) {
     // a cota de malha e o tabardo vermelho com o losango e a barra dourada
-    P.poligono([[10, 22], [22, 22], [23, 38], [9, 38]], m.malha, 'tronco');
-    P.poligono([[11, 22], [21, 22], [21.5, 39], [10.5, 39]], m.roupa, 'tabardo');
-    P.ret(10.5, 38, 11, 1, m.ouro, 'tabardo');
-    P.vinco(16, 32, 16, 38, -0.8);
+    const pe = po.senta ? fim : 38;
+    P.poligono([[10, 22], [22, 22], [23.5, pe], [8.5, pe]], m.malha, 'tronco');
+    P.poligono([[11, 22], [21, 22], [21.5, pe + 1], [10.5, pe + 1]], m.roupa, 'tabardo');
+    P.ret(10.5, pe, 11, 1, m.ouro, 'tabardo');
+    P.vinco(16, 32, 16, pe, -0.8);
     if (!cost) {
       const losango: [number, number][] = [];
       for (let y = 24; y < 32; y++) for (let x = 12; x < 20; x++) if (Math.abs(x + 0.5 - 16) + Math.abs(y + 0.5 - 28) <= 4) losango.push([x, y]);
@@ -641,22 +721,42 @@ function tronco(P: Pintor, r: Roupa, m: Mat, po: Pose, cost: boolean, u: number)
     return;
   }
   // a túnica: alarga nos quadris, a barra com friso dourado, a abertura no meio
-  P.poligono([[10, 22], [22, 22], [22.5, 30], [22, 32], [24, 38], [8, 38], [10, 32], [9.5, 30]], m.roupa, 'tronco');
-  if (!cost) {
-    P.vinco(16, 33, 16, 37, -1.6);
-    P.vinco(15, 34, 15, 37, 0.6);
-    P.vinco(12, 34, 11, 37, -0.7);
-    P.vinco(20, 34, 21, 37, -0.7);
+  if (po.senta) {
+    // sentada: a aba da túnica deita no colo (de frente, as coxas por baixo, mais largas; de costas, o assento)
+    if (cost) P.poligono([[10, 22], [22, 22], [22.5, 30], [23, 32], [25, fim - 1], [24.5, fim], [7.5, fim], [7, fim - 1], [9, 32], [9.5, 30]], m.roupa, 'tronco');
+    // de frente, a barra cai um pouco entre as coxas
+    else P.poligono([[10, 22], [22, 22], [22.5, 30], [23, 32], [24.5, fim - 1], [24, fim], [17, fim], [16, fim + 1], [15, fim], [8, fim], [7.5, fim - 1], [9, 32], [9.5, 30]], m.roupa, 'tronco');
+    if (!cost) {
+      P.vinco(16, 33, 16, fim - 1, -1.6);
+      P.vinco(15, 33, 15, fim - 1, 0.6);
+      P.vinco(10, 33, 9, fim - 1, -0.7);
+      P.vinco(22, 33, 23, fim - 1, -0.7);
+    } else {
+      P.vinco(13, 25, 12, 30, -0.6);
+      P.vinco(19, 25, 20, 30, -0.6);
+      P.vinco(8, fim - 1, 24, fim - 1, -0.9);
+    }
+    P.fileiras(cost ? [[fim, 7.5, 24.5]] : [[fim, 8, 15], [fim + 1, 15, 17], [fim, 17, 24]], m.ouro, 'friso', false);
+    if (!cost) P.fileiras([[33, 15, 16]], m.ouro, 'friso', false);
   } else {
-    P.vinco(13, 25, 12, 30, -0.6);
-    P.vinco(19, 25, 20, 30, -0.6);
+    P.poligono([[10, 22], [22, 22], [22.5, 30], [22, 32], [24, 38], [8, 38], [10, 32], [9.5, 30]], m.roupa, 'tronco');
+    if (!cost) {
+      P.vinco(16, 33, 16, 37, -1.6);
+      P.vinco(15, 34, 15, 37, 0.6);
+      P.vinco(12, 34, 11, 37, -0.7);
+      P.vinco(20, 34, 21, 37, -0.7);
+    } else {
+      P.vinco(13, 25, 12, 30, -0.6);
+      P.vinco(19, 25, 20, 30, -0.6);
+    }
+    P.fileiras([[37, 8, 24]], m.ouro, 'friso', false);
+    if (!cost) P.fileiras([[33, 15, 16], [34, 15, 16], [35, 15, 16], [36, 15, 16]], m.ouro, 'friso', false);
   }
-  P.fileiras([[37, 8, 24]], m.ouro, 'friso', false);
-  if (!cost) P.fileiras([[33, 15, 16], [34, 15, 16], [35, 15, 16], [36, 15, 16]], m.ouro, 'friso', false);
   // o avental de couro (o zelador): do peito ao joelho; de costas, as alças cruzadas
   if (m.avental) {
+    const fa = po.senta ? fim : 40;
     if (!cost) {
-      P.poligono([[11.5, 25], [20.5, 25], [21, 31], [22.5, 40], [9.5, 40], [11, 31]], m.avental, 'avental');
+      P.poligono([[11.5, 25], [20.5, 25], [21, 31], [22.5, fa], [9.5, fa], [11, 31]], m.avental, 'avental');
       P.linha(11.5, 22, 11.5, 25, m.avental, 'alca');
       P.linha(20.5, 22, 20.5, 25, m.avental, 'alca');
       P.ret(13, 33, 6, 3, escuro(m.avental, 0.4), 'bolso');
@@ -665,7 +765,7 @@ function tronco(P: Pintor, r: Roupa, m: Mat, po: Pose, cost: boolean, u: number)
     } else {
       P.linha(11, 22, 20, 31, m.avental, 'alca');
       P.linha(21, 22, 12, 31, m.avental, 'alca');
-      P.poligono([[9, 31], [23, 31], [23.5, 40], [8.5, 40]], escuro(m.avental, 0.3), 'avental');
+      P.poligono([[9, 31], [23, 31], [23.5, fa], [8.5, fa]], escuro(m.avental, 0.3), 'avental');
     }
   }
   // o cinto com a fivela dourada
@@ -677,13 +777,14 @@ function tronco(P: Pintor, r: Roupa, m: Mat, po: Pose, cost: boolean, u: number)
     P.cor([[14, 29]], rgb('#fff0b0'));
   }
   // um pano verde pendurado no cinto (o zelador)
-  if (r.arregacado) P.poligono([[19.5, 31], [22.5, 31], [23, 37], [21, 38], [19.5, 36]], { r: rampa('#4f7f78'), pano: 0.5 }, 'pano');
+  if (r.arregacado) P.poligono([[19.5, 31], [22.5, 31], [23, po.senta ? fim : 37], [21, po.senta ? fim : 38], [19.5, po.senta ? fim : 36]], { r: rampa('#4f7f78'), pano: 0.5 }, 'pano');
 }
 
 /** Os braços de frente (ou de costas): manga, luva ou antebraço, mão; o que leva nas mãos. */
 function bracosFrente(P: Pintor, r: Roupa, m: Mat, po: Pose, cost: boolean, q: number): void {
   const manga = r.guarda ? m.malha : m.roupa;
   const mao = m.luvas ?? m.pele;
+  if (po.senta) return bracosSentada(P, r, m, cost);
   const segura = !cost ? r.leva : undefined;
   if (segura === 'livros') {
     // os braços descem dos ombros e dobram para segurar a pilha por baixo
@@ -746,6 +847,41 @@ function bracosFrente(P: Pintor, r: Roupa, m: Mat, po: Pose, cost: boolean, q: n
   }
   if (segura === 'vassoura') vassouraFrente(P, m, q);
   if (r.guarda && !cost) lancaFrente(P, m);
+}
+
+/**
+ * Os braços sentada (X7-4). De frente: descem dos ombros e dobram para dentro, as duas mãos juntas no colo. De costas: só
+ * os braços até o cotovelo (as mãos, na frente, ficam escondidas pelo corpo).
+ */
+function bracosSentada(P: Pintor, r: Roupa, m: Mat, cost: boolean): void {
+  const manga = r.guarda ? m.malha : m.roupa;
+  const mao = m.luvas ?? m.pele;
+  const espelho = (pts: readonly (readonly [number, number])[]) => pts.map(([x, y]) => [QW - x, y] as const);
+  for (const k of [0, 1] as const) {
+    const tom = k === 1 ? 0.35 : 0;
+    const lado = (pts: readonly (readonly [number, number])[]) => (k === 0 ? pts : espelho(pts));
+    if (cost) {
+      P.poligono(lado([[6, 23], [10.5, 23], [10.5, 29], [9.5, 31], [6.5, 31], [5, 28]]), escuro(manga, tom), 'manga' + k);
+      P.elipse(k === 0 ? 8 : 24, 24.5, 2.5, 2, escuro(manga, tom - 0.2), 'manga' + k);
+      if (r.arregacado) P.ret(k === 0 ? 5.5 : 21.5, 27, 5, 1.5, escuro(manga, tom - 0.6), 'dobra' + k);
+      continue;
+    }
+    // o braço: do ombro ao cotovelo, do lado do corpo, e o antebraço deitado para o meio do colo
+    P.poligono(lado([[6.5, 23], [10.5, 23], [11, 27.5], [14.5, 30], [13.5, 32.5], [8.5, 31], [5.5, 28]]), escuro(manga, tom), 'manga' + k);
+    P.elipse(k === 0 ? 8.5 : 23.5, 24.5, 2.5, 2, escuro(manga, tom - 0.2), 'manga' + k);
+    P.vinco(k === 0 ? 7 : 25, 28, k === 0 ? 10 : 22, 30, -0.7);
+    if (r.arregacado) {
+      P.poligono(lado([[7.5, 28.5], [11, 28], [14.5, 30], [13.5, 32.5], [9, 31]]), escuro(m.pele, tom), 'antebraco' + k);
+      P.ret(k === 0 ? 5.5 : 21.5, 27, 5, 1.5, escuro(manga, tom - 0.6), 'dobra' + k);
+    } else if (m.luvas) {
+      // o cano da luva, mais largo, com a dobra clara
+      P.poligono(lado([[11, 29], [14.5, 30], [13.5, 32.5], [10.5, 31.5]]), escuro(m.luvas, tom), 'luva' + k);
+    }
+  }
+  // as mãos juntas no colo: a da direita da imagem por cima da outra
+  P.fileiras([[31, 12, 16.5], [32, 11.5, 16.5], [33, 12, 16]], { ...mao, forma: 'esfera' }, 'mao0');
+  P.fileiras([[31, 15.5, 20], [32, 15.5, 20.5], [33, 16, 20]], { ...escuro(mao, 0.3), forma: 'esfera' }, 'mao1');
+  P.vinco(16, 31, 16, 33, -0.7);
 }
 
 function vassouraFrente(P: Pintor, m: Mat, q: number): void {
@@ -984,26 +1120,35 @@ function elmoFrente(P: Pintor, m: Mat): void {
 // ---------------------------------------------------------------------------------------------------------------
 
 function costas(P: Pintor, r: Roupa, m: Mat, po: Pose, q: number): void {
+  // sentada (X7-4): o corpo acaba no assento (as pernas ficam na frente, escondidas pelo corpo e embaixo da mesa)
+  const S = po.senta ? SENTA : 0;
   const u = po.sobe;
   const chapeu = chapeuDe(r);
   P.dy = 0;
-  pernasFrente(P, r, m, { ...po, pe: [po.pe[0], po.pe[1]] }, true);
-  P.dy = u;
+  if (!po.senta) pernasFrente(P, r, m, { ...po, pe: [po.pe[0], po.pe[1]] }, true);
+  P.dy = u + S;
   tronco(P, r, m, po, true, u);
   bracosFrente(P, r, m, po, true, q);
   // a capa cobrindo as costas, com dobras, e a barra balançando
-  if (m.capa) {
+  if (m.capa && po.senta) {
+    // sentada, a capa cai reta até o assento e abre um pouco nele
+    P.poligono([[10, 22], [22, 22], [22.5, 31], [25.5, 34.5 - u], [25, 35 - u], [7, 35 - u], [6.5, 34.5 - u], [9.5, 31]], m.capa, 'capa');
+    for (const [x, d] of [[11, 0.8], [14, -0.9], [18, -0.9], [21, -1]] as const) P.vinco(x, 27, x + (x < 16 ? -1 : 1), 34 - u, d);
+    P.vinco(8, 34 - u, 24, 34 - u, -0.8);
+  } else if (m.capa) {
     const dx = po.anda ? (po.pe[0] - po.pe[1]) * 0.5 : 0;
     P.poligono([[10, 22], [22, 22], [22, 31], [24.5 + dx, 39 - u], [7.5 + dx, 39 - u], [10, 31]], m.capa, 'capa');
     for (const [x, d] of [[11, 0.8], [14, -0.9], [18, -0.9], [21, -1]] as const) P.vinco(x, 27, x + Math.round(dx) + (x < 16 ? -1 : 1), 38 - u, d);
     P.vinco(7 + Math.round(dx), 38 - u, 25 + Math.round(dx), 38 - u, -0.8);
   }
-  // a bolsa no quadril esquerdo, com a alça cruzando as costas
+  // a bolsa no quadril esquerdo, com a alça cruzando as costas (sentada, ela pousa no assento, ao lado)
   if (r.bolsa && !r.vestido) {
     P.linha(22, 21, 11, 31, m.couro, 'alca-bolsa');
+    if (po.senta) P.dy = u + S - 2;
     P.fileiras([[31, 5.5, 11.5], [32, 4.5, 12.5], [33, 4, 12.5], [34, 4, 12.5], [35, 4, 12.5], [36, 4.5, 12], [37, 5.5, 11]], { ...m.couro, forma: 'esfera' }, 'bolsa');
     P.fileiras([[31, 5.5, 11.5], [32, 4.5, 12.5], [33, 5, 12]], escuro(m.couro, -0.5), 'aba');
     P.cor([[8, 34]], rgb('#e2c46a'));
+    P.dy = u + S;
   }
   if (r.leva === 'vassoura') {
     const bal = [0, 2, 1, -2, -1, 0][q] ?? 0;
@@ -1013,11 +1158,11 @@ function costas(P: Pintor, r: Roupa, m: Mat, po: Pose, q: number): void {
     P.dy = u;
   }
   if (r.leva === 'livros') P.fileiras([[27, 24.5, 26], [28, 24.5, 26], [29, 24.5, 26]], { r: rampa('#5a3a2a'), luz: 1.8 }, 'livros');
-  if (r.guarda) {
+  if (r.guarda && !po.senta) {
     P.dy = 0;
     P.linha(5, 6, 5, 46, { r: rampa('#6b4a2b'), luz: 2.2 }, 'haste');
     P.poligono([[5.5, 0], [7.5, 4], [6.5, 6.5], [4.5, 6.5], [3.5, 4]], { r: rampa(ACO), luz: 2.8, forma: 'plano' }, 'ponta');
-    P.dy = u;
+    P.dy = u + S;
   }
   // a cabeça de costas
   if (chapeu === 'capuz') {
@@ -1079,12 +1224,18 @@ function costas(P: Pintor, r: Roupa, m: Mat, po: Pose, q: number): void {
 // ---------------------------------------------------------------------------------------------------------------
 
 function lado(P: Pintor, r: Roupa, m: Mat, po: Pose, q: number): void {
+  // sentada (X7-4): o tronco e a cabeça descem `SENTA`; a coxa vai na horizontal e a canela desce até o chão
+  const S = po.senta ? SENTA : 0;
   const u = po.sobe;
   const chapeu = chapeuDe(r);
   const vento = po.anda ? (q % 2 ? 3 : 2) : 0;
   // atrás de tudo: a capa esvoaçando, o cabelo comprido
-  P.dy = u;
-  if (m.capa) {
+  P.dy = u + S;
+  if (m.capa && po.senta) {
+    // sentada, a capa desce pelas costas e pousa no assento, atrás do quadril
+    P.poligono([[16, 20], [10, 22], [7.5, 29], [6, 34.5 - u], [7, 35.5 - u], [13, 35.5 - u], [15, 33]], escuro(m.capa, 0.3), 'capa-tras');
+    P.vinco(10, 27, 8, 34 - u, -0.9);
+  } else if (m.capa) {
     P.poligono([[16, 20], [10, 22], [7 - vento, 29], [4 - vento, 38 - u], [6 - vento, 40 - u], [12, 40 - u], [15, 38]], escuro(m.capa, 0.3), 'capa-tras');
     P.vinco(10 - vento, 27, 7 - vento, 38 - u, -0.9);
     P.vinco(8 - vento, 28, 6 - vento, 33, 1);
@@ -1104,7 +1255,8 @@ function lado(P: Pintor, r: Roupa, m: Mat, po: Pose, q: number): void {
   }
   // as pernas: a de longe, mais escura, e a de perto
   P.dy = 0;
-  if (r.vestido) {
+  if (po.senta) pernasDeLado(P, r, m);
+  else if (r.vestido) {
     for (const [pe, k] of [[po.longe, 1], [po.perto, 0]] as const) {
       const sola = 46 - pe.ar;
       const x0 = 14 + Math.round(pe.x * 0.75);
@@ -1116,8 +1268,18 @@ function lado(P: Pintor, r: Roupa, m: Mat, po: Pose, q: number): void {
     perna(P, m, po.perto, false);
   }
   // o tronco
-  P.dy = u;
-  if (r.vestido) {
+  P.dy = u + S;
+  // sentada: onde a roupa acaba (no colo, sobre a coxa)
+  const fim = 34 - u;
+  if (r.vestido && po.senta) {
+    // a saia no colo: do quadril ao joelho, e caindo um pouco à frente da canela
+    P.poligono([[12, 22], [20, 22], [20.5, 31], [11.5, 31]], m.roupa, 'tronco');
+    P.poligono([[11.5, 30], [20.5, 30], [25.5, 31.5], [26.5, 34], [26, 38 - u], [21, 38 - u], [20, fim], [9.5, fim]], m.roupa, 'saia');
+    P.vinco(13, 32, 11, fim - 1, -0.8);
+    P.vinco(21, 32, 24, 36 - u, -0.8);
+    if (m.avental) P.poligono([[17.5, 23], [20.5, 23], [20.5, 30.5], [25, 32], [25.5, 35 - u], [18, fim]], m.avental, 'avental');
+    P.ret(11.5, 30, 9, 2, escuro(m.roupa, 0.9), 'faixa');
+  } else if (r.vestido) {
     const dx = q === 1 || q === 3 ? 1 : 0;
     P.poligono([[12, 22], [20, 22], [20.5, 31], [11.5, 31]], m.roupa, 'tronco');
     P.poligono([[11.5, 30], [20.5, 30], [23.5 + dx, 42 - u], [9 - dx, 42 - u]], m.roupa, 'saia');
@@ -1134,10 +1296,25 @@ function lado(P: Pintor, r: Roupa, m: Mat, po: Pose, q: number): void {
     }
     P.ret(11.5, 30, 9, 2, r.guarda ? m.ouro : escuro(m.roupa, 0.9), 'faixa');
   } else if (r.guarda) {
-    P.poligono([[12, 22], [20, 22], [21, 38], [11, 38]], m.malha, 'tronco');
-    P.poligono([[13, 22], [20, 22], [20.5, 39], [12.5, 39]], m.roupa, 'tabardo');
-    P.ret(12.5, 38, 8, 1, m.ouro, 'tabardo');
+    const pe = po.senta ? fim : 38;
+    P.poligono([[12, 22], [20, 22], [21, pe], [11, pe]], m.malha, 'tronco');
+    P.poligono([[13, 22], [20, 22], [20.5, pe + 1], [12.5, pe + 1]], m.roupa, 'tabardo');
+    P.ret(12.5, pe, 8, 1, m.ouro, 'tabardo');
     P.ret(11.5, 32, 9.5, 2, m.couro, 'cinto');
+  } else if (po.senta) {
+    // a túnica: a aba de trás no assento, a da frente deitada sobre a coxa
+    P.poligono([[12, 22], [20, 22], [20.5, 30], [21, 32], [20.5, fim], [10.5, fim], [11, 32], [11, 30]], m.roupa, 'tronco');
+    P.vinco(18, 33, 19, fim - 1, -0.8);
+    P.vinco(13, 33, 12, fim - 1, -0.6);
+    P.fileiras([[fim, 10.5, 20.5]], m.ouro, 'friso', false);
+    if (m.avental) {
+      P.poligono([[17, 25], [20.5, 25], [21, 31], [21.5, fim], [16, fim], [16.5, 31]], m.avental, 'avental');
+      P.linha(17, 22, 17, 25, m.avental, 'alca');
+      P.linha(13, 22, 17, 25, escuro(m.avental, 0.5), 'alca');
+    }
+    P.ret(11, 30, 10, 2, m.couro, 'cinto');
+    P.vinco(11, 30, 20, 30, 0.8);
+    P.fileiras([[30, 19.5, 21.5], [31, 19.5, 21.5]], m.ouro, 'fivela');
   } else {
     P.poligono([[12, 22], [20, 22], [20.5, 30], [20, 32], [22, 38], [10, 38], [11.5, 32], [11, 30]], m.roupa, 'tronco');
     P.vinco(18, 33, 20, 37, -0.8);
@@ -1153,15 +1330,27 @@ function lado(P: Pintor, r: Roupa, m: Mat, po: Pose, q: number): void {
     P.fileiras([[30, 19.5, 21.5], [31, 19.5, 21.5]], m.ouro, 'fivela');
     if (r.arregacado) P.poligono([[10.5, 31], [13, 31], [13, 37], [11, 38], [10, 36]], { r: rampa('#4f7f78'), pano: 0.5 }, 'pano');
   }
-  // a bolsa no quadril de trás, a alça cruzando o peito
+  // a bolsa no quadril de trás, a alça cruzando o peito (sentada, ela pousa no assento, atrás)
   if (r.bolsa && !r.vestido) {
     P.linha(19, 22, 11, 32, m.couro, 'alca-bolsa');
+    if (po.senta) P.dy = u + S - 4;
     P.fileiras([[32, 5.5, 11.5], [33, 4.5, 12], [34, 4, 12], [35, 4, 12], [36, 4, 12], [37, 4, 12], [38, 4.5, 11.5], [39, 5.5, 10.5]], { ...m.couro, forma: 'esfera' }, 'bolsa');
     P.fileiras([[32, 5.5, 11.5], [33, 4.5, 12], [34, 5, 12]], escuro(m.couro, -0.5), 'aba');
     P.cor([[8, 35]], rgb('#e2c46a'));
+    P.dy = u + S;
   }
   // o braço de perto, com o que leva
-  if (r.leva === 'livros') {
+  if (po.senta) {
+    // o braço desce do ombro e a mão pousa na coxa, à frente
+    P.poligono([[13.5, 22.5], [18.5, 22.5], [19, 27], [21.5, 30], [21, 32.5], [17, 31.5], [14.5, 28.5]], manga, 'braco');
+    P.vinco(16, 27, 18, 30, -0.7);
+    if (r.arregacado) {
+      P.poligono([[15, 28.5], [18.5, 27.5], [21.5, 30], [21, 32.5], [17, 31.5]], m.pele, 'antebraco');
+      P.ret(13.5, 27, 5, 1.5, escuro(manga, -0.6), 'dobra');
+    } else if (m.luvas) P.poligono([[18, 28.5], [21.5, 30], [21, 32.5], [17.5, 31.5]], m.luvas, 'luva');
+    P.fileiras([[31, 19.5, 23], [32, 19.5, 23.5], [33, 20, 23]], { ...mao, forma: 'esfera' }, 'mao');
+    P.vinco(20.5, 32, 22.5, 32, -0.6);
+  } else if (r.leva === 'livros') {
     P.poligono([[13.5, 22.5], [18.5, 22.5], [19, 29], [16, 31], [14, 28]], manga, 'manga');
     for (const [y, alto, dx, cor] of [[24, 2, 0.5, '#8a5a2a'], [26, 2, -0.5, '#5a6a2a'], [28, 2, 0.5, '#2c4a78'], [30, 3, 0, '#7e2e26']] as const) {
       const f: Fileira[] = [];
@@ -1197,7 +1386,7 @@ function lado(P: Pintor, r: Roupa, m: Mat, po: Pose, q: number): void {
     P.fileiras([[hy, hx - 0.5, hx + 4.5], [hy + 1, hx - 0.5, hx + 4.5], [hy + 2, hx, hx + 4]], mao, 'mao');
     P.vinco(Math.round(hx) + 1, hy + 1, Math.round(hx) + 3, hy + 1, -0.6);
   }
-  if (r.guarda) {
+  if (r.guarda && !po.senta) {
     P.dy = 0;
     P.linha(23, 6, 23, 46, { r: rampa('#6b4a2b'), luz: 2.6 }, 'haste');
     P.poligono([[23.5, 0], [25.5, 4], [24.5, 6.5], [22.5, 6.5], [21.5, 4]], { r: rampa(ACO), luz: 2.8, forma: 'plano' }, 'ponta');
@@ -1215,6 +1404,45 @@ function lado(P: Pintor, r: Roupa, m: Mat, po: Pose, q: number): void {
   if (m.lenco) P.poligono([[15, 21], [21, 21], [21.5, 23.5], [16, 24]], m.lenco, 'lenco');
   // a cabeça
   cabecaLado(P, r, m, chapeu);
+}
+
+/**
+ * As pernas sentada, de lado (X7-4; olhando para a direita): a coxa na horizontal, do quadril ao joelho, e a canela na
+ * vertical até o pé no chão; a de longe, mais escura, um pouco atrás. Vestido: só os sapatos sob a saia.
+ */
+function pernasDeLado(P: Pintor, r: Roupa, m: Mat): void {
+  for (const longe of [true, false]) {
+    const dx = longe ? -1.5 : 0;
+    const bota = longe ? escuro(m.bota, 0.45) : m.bota;
+    const nome = longe ? 'perna-longe' : 'perna';
+    if (r.vestido) {
+      P.fileiras([[43, 20.5 + dx, 25 + dx], [44, 20.5 + dx, 25.5 + dx], [45, 20 + dx, 26.5 + dx], [46, 20 + dx, 26.5 + dx]], bota, 'sapato' + nome);
+      P.vinco(20 + dx, 46, 26 + dx, 46, -1.2);
+      continue;
+    }
+    const calca = longe ? escuro(m.calca, 0.45) : m.calca;
+    // a coxa (o quadril atrás, o joelho redondo na frente)
+    const em = longe ? -1 : 0;
+    P.poligono([[11.5, 36 + em], [22.5 + dx, 36 + em], [25 + dx, 37 + em], [26 + dx, 39.5], [25.5 + dx, 41.5], [20 + dx, 41.5], [11.5, 41.5]], { ...calca, forma: 'cilindro' }, nome);
+    P.vinco(13, 37 + em, 22 + dx, 37 + em, 0.7);
+    // a canela coberta pela bota de cano alto, com a dobra clara, e o pé à frente
+    const x0 = 20.5 + dx;
+    P.fileiras(
+      [
+        [41, x0 - 0.5, x0 + 5.5],
+        [42, x0, x0 + 5],
+        [43, x0, x0 + 5],
+        [44, x0, x0 + 5.5],
+        [45, x0, x0 + 7],
+        [46, x0, x0 + 7],
+      ],
+      bota,
+      'bota-' + nome,
+    );
+    P.tom([[Math.round(x0), 41], [Math.round(x0) + 1, 41], [Math.round(x0) + 2, 41], [Math.round(x0) + 3, 41], [Math.round(x0) + 4, 41]], 1);
+    P.vinco(Math.round(x0) + 1, 46, Math.round(x0) + 6, 46, -1.3);
+    P.tom([[Math.round(x0) + 5, 44]], 1);
+  }
 }
 
 function perna(P: Pintor, m: Mat, pe: { x: number; ar: number }, longe: boolean): void {
