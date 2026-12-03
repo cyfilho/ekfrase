@@ -10,6 +10,7 @@
  * - Maker: o mapa em pergaminho, enrolado dos dois lados, com a ilha (mata,
  *   serra nevada, rio), a rota tracejada até o X e a rosa dos ventos.
  * - Writer: a folha de papel marfim com o canto dobrado e a pena azul-noite.
+ * - Notas: o bloco de capa verde-oliva com o arame, as caixinhas e o lápis amarelo.
  * - Cantoneiras de metal da "folha de papel" e o horizonte do fundo (máscaras).
  *
  * Luz vinda do alto à esquerda; contorno automático; fundo transparente.
@@ -382,6 +383,60 @@ export function logoWriter() {
   return a;
 }
 
+// ---------------------------------------------------------------- Notas
+export const N = {
+  papel: '#fffaea',
+  papelS: '#ece2bd',
+  papelE: '#cdbf8e',
+  capa: '#5d6b2f',
+  capaC: '#7a8a43',
+  capaE: '#3e4a1d',
+  arame: '#c9c3b0',
+  arameE: '#7d7766',
+  linha: '#9a8f6a',
+  caixa: '#3b3a2a',
+  certo: '#5d6b2f',
+  lapis: '#e2b93b',
+  lapisE: '#b88d1e',
+  madeira: '#e8c99a',
+  grafite: '#2f2d1f',
+  borracha: '#d07a8c',
+  tinta: '#1e1c12',
+};
+
+/** O bloco de notas de capa verde-oliva com o arame em cima, três linhas com caixinhas (uma marcada) e o lápis amarelo. */
+export function logoNotas() {
+  const a = new Arte(64, 64);
+  // a capa por trás, aparecendo embaixo e à direita
+  a.ret(9, 12, 50, 60, (x, y) => (y > 57 ? N.capaE : x > 47 ? N.capaE : N.capa));
+  // a folha (luz do alto à esquerda)
+  a.ret(7, 10, 47, 57, (x, y) => (y > 54 ? N.papelE : x > 44 ? N.papelS : N.papel));
+  // o arame: as argolas no alto
+  for (let x = 11; x <= 43; x += 6) {
+    a.ret(x, 5, x + 2, 13, N.arame);
+    a.ret(x + 2, 6, x + 2, 13, N.arameE);
+    a.ret(x, 12, x + 2, 13, N.arameE);
+  }
+  // as três linhas com caixinha (a primeira marcada)
+  for (const [i, y] of [[0, 21], [1, 32], [2, 43]]) {
+    a.ret(12, y, 18, y + 6, N.caixa);
+    a.ret(13, y + 1, 17, y + 5, N.papel);
+    if (i === 0) {
+      a.linha(13, y + 3, 15, y + 5, N.certo);
+      a.linha(15, y + 5, 19, y - 1, N.certo);
+      a.linha(14, y + 3, 15, y + 4, N.certo);
+    }
+    a.ret(22, y + 3, i === 2 ? 32 : 40, y + 3, N.linha);
+  }
+  // o lápis na diagonal, por cima da folha
+  a.poligono([[33, 56], [55, 22], [60, 25], [38, 59]], (x, y) => (x * 3 + y * 2 > 205 ? N.lapisE : N.lapis));
+  a.poligono([[55, 22], [57, 19], [62, 22], [60, 25]], N.borracha);
+  a.poligono([[33, 56], [38, 59], [31, 62]], N.madeira);
+  a.ret(31, 61, 32, 62, N.grafite);
+  a.contorno(N.tinta);
+  return a;
+}
+
 // ---------------------------------------------------------------- cantoneiras e horizonte
 function cantoneira() {
   const c = { lat: '#b8954f', latC: '#ecd08f', latE: '#6e5426', rebite: '#3d2f17' };
@@ -451,6 +506,10 @@ const writer = logoWriter();
 const WR = join(RAIZ, 'apps', 'writer');
 gravar(join(WR, 'src', 'img'), 'logo-writer.png', writer.png(4));
 gravar(join(WR, 'public'), 'icone-64.png', writer.png(1, { margem: 0 }));
+const notas = logoNotas();
+const NO = join(RAIZ, 'apps', 'notas');
+gravar(join(NO, 'src', 'img'), 'logo-notas.png', notas.png(4));
+gravar(join(NO, 'public'), 'icone-64.png', notas.png(1, { margem: 0 }));
 for (const t of [192, 512]) {
   // Ícone de instalar no celular: precisa de fundo (o Android recorta as bordas), com folga.
   gravar(join(VK, 'public', 'icones'), `icone-${t}.png`, vernakula.png(t / 96, { fundo: V.petroleoE, lado: 96 }));

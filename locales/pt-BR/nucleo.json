@@ -297,5 +297,6 @@
   "rede.aviso.dica_este": "É este aparelho. Isso acontece quando ele volta de uma cópia antiga; se não foi isso, troque a senha e tire os aparelhos que você não reconhece.",
   "rede.aviso.dica_alheio": "Não é um aparelho seu: o que ele assinou com problema ficou de fora. Se continuar, avise quem divide o documento com você.",
   "rede.aviso.tirar": "Tirar este aparelho",
-  "rede.aviso.dica_certificado": "Alguém mandou um certificado que diz que este aparelho é de outra pessoa. Nada mudou: ele continua de quem era. Se repetir, confira os seus aparelhos e troque a senha."
+  "rede.aviso.dica_certificado": "Alguém mandou um certificado que diz que este aparelho é de outra pessoa. Nada mudou: ele continua de quem era. Se repetir, confira os seus aparelhos e troque a senha.",
+  "app.notas": "Notas"
 }

@@ -345,6 +345,7 @@ const BIBLIOTECA_PORTA: Ponto = { x: 6, y: 3 };
 const ESTILO_MAKER: Estilo = { chao: 'q', parede: 'pedra', janelas: [6, 19], tapete: ['#7a2a32', '#d9a441', '#3d1a24'] };
 const ESTILO_VERNAKULA: Estilo = { chao: 't', parede: 'reboco', janelas: [6, 23], tapete: ['#2f4f7a', '#e8d9b0', '#1d3354'] };
 const ESTILO_WRITER: Estilo = { chao: 't', parede: 'reboco', janelas: [13, 20], tapete: ['#1b2440', '#e6c98a', '#7a4a21'] };
+const ESTILO_NOTAS: Estilo = { chao: 't', parede: 'reboco', janelas: [6, 22], tapete: ['#3e4a1d', '#e2b93b', '#2f2d1f'] };
 const ESTILO_BIBLIOTECA: Estilo = { chao: 't', parede: 'pedra', janelas: [14], tapete: ['#2f5d50', '#e0c172', '#173a31'] };
 
 /**
@@ -422,6 +423,7 @@ const cenas: Record<string, Cena> = {
   'maker-hall': hall('maker', ESTILO_MAKER),
   'vernakula-hall': hall('vernakula', ESTILO_VERNAKULA),
   'writer-hall': hall('writer', ESTILO_WRITER),
+  'notas-hall': hall('notas', ESTILO_NOTAS),
   'biblioteca-hall': hallBiblioteca(ESTILO_BIBLIOTECA),
   biblioteca: montarBiblioteca(CLASSES_DO_ACERVO),
   // o salão do cartógrafo
@@ -494,6 +496,32 @@ const cenas: Record<string, Cena> = {
       enfeite('bau', 'bau', 1, 16),
       enfeite('vaso-1', 'vaso', 28, 3),
       enfeite('vaso-2', 'vaso', 1, 11),
+      enfeite('vaso-3', 'vaso', 28, 17),
+      enfeite('caixote', 'caixote', 27, 16),
+    ],
+  ),
+  // a sala do Notas (X7-2), ao lado do escritório do Writer: a escrivaninha (as notas), o baú (a lixeira), bancos e
+  // carteiras para sentar e anotar (o sentar é a X7-4), estantes e a lareira
+  notas: interior(
+    'notas',
+    ESTILO_NOTAS,
+    [[9, 7, 12, 6], [14, 14, 2, 5]],
+    [
+      usavel('escrivaninha', 'escrivaninha', 13, 8, 4, 2, { x: 14, y: 10 }, '/notas/app'),
+      usavel('bau', 'bau', 25, 15, 1, 1, { x: 25, y: 16 }, '/notas/app/lixeira'),
+      enfeite('relogio', 'relogio', 14, 0, 1, 2),
+      enfeite('lareira', 'lareira', 22, 3, 3),
+      enfeite('poltrona-1', 'poltrona', 21, 5),
+      enfeite('poltrona-2', 'poltrona', 25, 5),
+      enfeite('mesinha', 'mesinha', 23, 6),
+      enfeite('estante-1', 'estante', 1, 3, 2),
+      enfeite('estante-2', 'estante', 3, 3, 2),
+      enfeite('estante-3', 'estante', 8, 3, 2),
+      ...[3, 6, 21, 24].map((x) => enfeite(`carteira-${x}`, 'carteira', x, 11, 2, 1)),
+      enfeite('banco-1', 'banco', 3, 16, 2, 1),
+      enfeite('banco-2', 'banco', 6, 16, 2, 1),
+      enfeite('vaso-1', 'vaso', 28, 3),
+      enfeite('vaso-2', 'vaso', 1, 12),
       enfeite('vaso-3', 'vaso', 28, 17),
       enfeite('caixote', 'caixote', 27, 16),
     ],

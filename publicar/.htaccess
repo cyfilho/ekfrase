@@ -32,6 +32,9 @@ RewriteRule ^biblioteca/ /biblioteca/index.html [L]
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^writer/ /writer/index.html [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^notas/ /notas/index.html [L]
 
 # Os livros da Biblioteca, para baixar com o tipo certo.
 AddType application/epub+zip .epub

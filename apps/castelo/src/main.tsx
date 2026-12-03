@@ -62,7 +62,7 @@ const nomeDaCena = (c: Cena): string =>
 const rotuloVoltar = (para: string): string =>
   para === 'patio' ? 'castelo.voltar' : para === 'castelo' ? 'castelo.voltar_grande_hall' : para.startsWith('castelo-') ? 'castelo.voltar_corredor' : 'castelo.voltar_hall';
 /** Quem chega pelo hall pode criar a própria conta? No Vernákula, quem cria é a escola. */
-const PODE_CRIAR: Readonly<Record<string, boolean>> = { maker: true, vernakula: false, writer: true };
+const PODE_CRIAR: Readonly<Record<string, boolean>> = { maker: true, vernakula: false, writer: true, notas: true };
 
 // ---------- endereços ----------
 

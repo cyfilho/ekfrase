@@ -29,9 +29,9 @@ describe('os manifestos ekfrase.app.json dos apps', () => {
     return { pasta: a, m: l.valor };
   });
 
-  it('todo app do site tem o seu (vernakula, maker, biblioteca, writer, castelo)', () => {
+  it('todo app do site tem o seu (vernakula, maker, biblioteca, writer, notas, castelo)', () => {
     // No repositório público o castelo não vai (é do site): confere os que estão aqui.
-    const aqui = ['biblioteca', 'castelo', 'maker', 'vernakula', 'writer'].filter((a) => existsSync(new URL(`apps/${a}/package.json`, RAIZ)));
+    const aqui = ['biblioteca', 'castelo', 'maker', 'notas', 'vernakula', 'writer'].filter((a) => existsSync(new URL(`apps/${a}/package.json`, RAIZ)));
     expect(aqui.length).toBeGreaterThanOrEqual(4);
     expect(apps.sort()).toEqual(expect.arrayContaining(aqui));
   });
@@ -52,9 +52,7 @@ describe('os manifestos ekfrase.app.json dos apps', () => {
 
   it('os tipos .ekfr batem com o REGISTRO, nos dois sentidos', () => {
     for (const { m } of lidos) expect([...m.ekfr].sort(), m.id).toEqual((REGISTRO.find((r) => r.id === m.id)?.abre.map((t) => t.tipo) ?? []).sort());
-    // o app a caminho (o Notas até a X7-2 criar apps/notas; a mesma lista do tests/arquivo.test.ts) ainda não tem manifesto
-    const aCaminho = (id: string) => ['notas'].includes(id) && !existsSync(new URL(`apps/${id}/package.json`, RAIZ));
-    for (const r of REGISTRO) if (!aCaminho(r.id)) expect(lidos.map((l) => l.m.id), r.id).toContain(r.id);
+    for (const r of REGISTRO) expect(lidos.map((l) => l.m.id), r.id).toContain(r.id);
   });
 
   it('o lugar no castelo existe e os encaixes de dados usam esquemas que existem', () => {

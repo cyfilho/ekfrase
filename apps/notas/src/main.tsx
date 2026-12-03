@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: MPL-2.0
+
+import '@fontsource/cormorant-garamond/latin-600.css';
+import '@fontsource/cormorant-garamond/latin-700.css';
+import '@fontsource/cinzel/latin-700.css';
+import '@fontsource/atkinson-hyperlegible-next/latin-400.css';
+import '@fontsource/atkinson-hyperlegible-next/latin-400-italic.css';
+import '@fontsource/atkinson-hyperlegible-next/latin-700.css';
+import '@fontsource/atkinson-hyperlegible-next/latin-700-italic.css';
+import '@ekfrase/nucleo/estilo/tokens.css';
+import '@ekfrase/nucleo/estilo/base.css';
+import './tema.css';
+import './app.css';
+import { aplicarTema, iniciarIdioma, temaAtual } from '@ekfrase/nucleo';
+import { capturarLinks, chegouAgora, entradaPedida, linksDoApp, migrarHashAntigo } from '@ekfrase/interface';
+import { render } from 'preact';
+import { App } from './App.tsx';
+import { tr } from './textos.ts';
+
+// marca a visita já ao abrir (ir do castelo para cá não conta como chegar por link direto)
+chegouAgora();
+// o sinal `?inicio` (o botão do modo jogo) é lido e apagado do endereço
+entradaPedida();
+migrarHashAntigo('notas');
+capturarLinks(linksDoApp('notas'));
+iniciarIdioma(tr);
+aplicarTema(temaAtual());
+render(<App />, document.getElementById('app')!);

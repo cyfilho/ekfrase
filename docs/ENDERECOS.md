@@ -54,6 +54,7 @@ o e-mail e de trocar o e-mail, X2c-2; de todo app que não tem tema de e-mail pr
 | Vernákula | `/vernakula` | `/vernakula/entrar`, `/vernakula/criar`, `/vernakula/esqueci`, `/vernakula/redefinir/<código>`, `/vernakula/convite/<código>`, `/vernakula/cadastro/<código>` | `/vernakula/app` (a tela principal), `/vernakula/app/conta`, `/vernakula/app/textos`, `/vernakula/app/escolas`, `/vernakula/app/pedir`, `/vernakula/app/admin` |
 | Maker | `/maker` | (nenhuma) | `/maker/app` (o editor), `/maker/app/novo`, `/maker/app/mapa`, `/maker/app/satelite`, `/maker/app/editar`, `/maker/app/abrir/<chave>` |
 | Biblioteca | `/biblioteca` | (nenhuma) | `/biblioteca/app` (o acervo), `/biblioteca/app/livro/<id>`, `/biblioteca/app/ler/<id>[/<capítulo>]` |
+| Notas | `/notas` | (nenhuma) | `/notas/app` (a lista), `/notas/app/<id>` (uma nota), `/notas/app/lixeira` |
 
 O `/<app>/app/abrir/<chave>` é o mesmo em todo app que abre arquivo `.ekfr` de outro app (`packages/arquivo`).
 

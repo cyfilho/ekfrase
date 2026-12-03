@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/**
+ * O Notas no núcleo, no navegador (X7-2; `docs/notas/PLANO.md` §10.2): monta as `Dependencias` do `NotasNoNucleo` com o
+ * que é do navegador, como o Maker (`apps/maker/src/nucleo-navegador.ts`).
+ *
+ * - **Com a conta** (as chaves abertas aqui): o IndexedDB da pessoa, o porteiro com os aparelhos da conta (que pergunta
+ *   de novo à ponte ao ver um aparelho desconhecido), as abas e a `TransportePonte`, **só se a ponte diz `grava`** (o
+ *   interruptor `docs_para_todos`) ou se este navegador já gravou antes. Sem isso, as notas ficam só no aparelho, com o
+ *   aviso; quando o interruptor ligar, vão à nuvem sozinhas (a mesma pessoa, os mesmos documentos).
+ * - **Sem conta:** uma identidade SÓ DESTE APARELHO (uma pessoa e um aparelho sorteados aqui, guardados no
+ *   `localStorage`), sem caminho nenhum para fora. Ao entrar na conta, `levarParaAConta` copia as notas daqui para o
+ *   caderno da conta (`copiarPara`, os mesmos ids) e apaga a cópia daqui.
+ */
+import { apresentarAparelho, chaveDeCaixa, conferirCertificado, identidadeDaSemente, novaSementeDeAparelho } from '@ekfrase/identidade';
+import { chaves, ponte } from '@ekfrase/interface';
+import { NotasNoNucleo } from '@ekfrase/notas';
+import { ArmazemIndexedDB, canalDoNavegador, Lider, nomeDasAbas, PorteiroSimples, type Porteiro } from '@ekfrase/sincronia';
+import { TransportePonte, type Lembranca, type PedirAPonte } from '@ekfrase/transporte';
+import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils.js';
+
+/** Onde as notas moram agora: na nuvem (e aqui), só neste aparelho (com conta, sem o `grava`), sem conta. */
+export type Onde = 'nuvem' | 'aparelho' | 'sem-conta';
+
+export interface NotasLigadas {
+  readonly notas: NotasNoNucleo;
+  readonly onde: Onde;
+}
+
+const GRAVOU = 'ekfrase.notas.grava.';
+const LOCAL = 'ekfrase.notas.local';
+const CURSOR = 'ekfrase.docs.cursor.';
+
+function ler(chave: string): string | null {
+  try {
+    return localStorage.getItem(chave);
+  } catch {
+    return null;
+  }
+}
+
+function gravar(chave: string, valor: string | null): void {
+  try {
+    if (valor === null) localStorage.removeItem(chave);
+    else localStorage.setItem(chave, valor);
+  } catch {
+    // barrado: segue sem lembrar
+  }
+}
+
+const lembranca: Lembranca = { ler: (c) => ler(CURSOR + c), gravar: (c, v) => gravar(CURSOR + c, v) };
+
+function enderecoDoCertificado(c: unknown): string {
+  const x = conferirCertificado(c);
+  return x.ok ? x.aparelho : '';
+}
+
+/** Liga as notas da conta, ou `null` (sem conta, ou as chaves da conta não estão abertas aqui). Nunca lança. */
+export async function ligarDaConta(): Promise<NotasLigadas | null> {
+  try {
+    if ((await chaves.verChaves()).ok === false && !chaves.estadoDasChaves()) return null;
+    const ap = chaves.aparelhoParaDocumentos();
+    if (!ap) return null;
+    let grava = ler(GRAVOU + ap.pessoa) !== null;
+    if (!grava) {
+      const r = await ponte.pedir<{ grava?: boolean }>('GET', 'docs/espacos');
+      grava = r.ok && r.grava === true;
+    }
+    const armazem = await ArmazemIndexedDB.abrir(ap.pessoa);
+    const simples = new PorteiroSimples();
+    simples.apresentar(ap.certificado);
+    const conta = await chaves.aparelhosDaConta(ap.pessoa);
+    for (const c of conta.certificados) simples.apresentar(c);
+    for (const r of conta.revogacoes) simples.revogar(r);
+    simples.definirPapel(ap.pessoa, 'dono');
+    // o aparelho que a pessoa apresentou depois que esta página abriu: pergunta de novo à ponte (no máximo a cada 10 s)
+    let notas: NotasNoNucleo | null = null;
+    let ultimaVez = 0;
+    const aprender = async () => {
+      if (Date.now() - ultimaVez < 10_000) return;
+      ultimaVez = Date.now();
+      const novo = await chaves.aparelhosDaConta(ap.pessoa);
+      let aprendeu = false;
+      for (const c of novo.certificados) {
+        const antes = simples.aparelho(enderecoDoCertificado(c)).ok;
+        if (simples.apresentar(c) && !antes) aprendeu = true;
+      }
+      for (const r of novo.revogacoes) simples.revogar(r);
+      if (aprendeu) {
+        notas?.olharAvisos();
+        await notas?.sincronizarAgora().catch(() => undefined);
+      }
+    };
+    const porteiro: Porteiro = {
+      aparelho: (e) => {
+        const r = simples.aparelho(e);
+        if (!r.ok && r.erro === 'desconhecido') void aprender();
+        return r;
+      },
+      papel: (p, d) => simples.papel(p, d),
+    };
+    const daPessoa = (a: string) => {
+      const x = porteiro.aparelho(a);
+      return x.ok && x.pessoa === ap.pessoa;
+    };
+    notas = await NotasNoNucleo.ligar({
+      pessoa: ap.pessoa,
+      identidade: ap.identidade,
+      geracoes: () => chaves.geracoesDesteAparelho(),
+      armazem,
+      porteiro,
+      canal: canalDoNavegador(nomeDasAbas(ap.pessoa)),
+      caminhos: () =>
+        grava
+          ? [
+              new TransportePonte({
+                pedir: ponte.pedir as PedirAPonte,
+                eu: ap.identidade.endereco,
+                temConta: () => {
+                  const c = ponte.contaAtual();
+                  return !c.carregando && c.conta !== null;
+                },
+                online: () => navigator.onLine !== false,
+                lembranca,
+                daPessoa,
+              }),
+            ]
+          : [],
+      lider: (nome) => new Lider(nome),
+      apagarDoc: ponte.apagarDocDoNucleo,
+      conflitos: () => simples.conflitos(),
+    });
+    if (grava) gravar(GRAVOU + ap.pessoa, String(Date.now()));
+    return { notas, onde: grava ? 'nuvem' : 'aparelho' };
+  } catch {
+    return null;
+  }
+}
+
+// ---------- sem conta: uma identidade só deste aparelho ----------
+
+interface Local {
+  readonly v: 1;
+  /** A semente da pessoa daqui (16 bytes, hex). */
+  readonly pessoa: string;
+  /** A semente do aparelho (32 bytes, hex). */
+  readonly aparelho: string;
+  readonly criado: number;
+}
+
+function lerLocal(): Local | null {
+  try {
+    const o = JSON.parse(ler(LOCAL) ?? 'null') as Partial<Local> | null;
+    if (o?.v !== 1 || typeof o.pessoa !== 'string' || !/^[0-9a-f]{32}$/.test(o.pessoa)) return null;
+    if (typeof o.aparelho !== 'string' || !/^[0-9a-f]{64}$/.test(o.aparelho) || typeof o.criado !== 'number') return null;
+    return o as Local;
+  } catch {
+    return null;
+  }
+}
+
+/** Já há notas sem conta neste navegador? */
+export const temNotasSemConta = (): boolean => lerLocal() !== null;
+
+async function ligarLocal(l: Local): Promise<NotasLigadas> {
+  const semente = hexToBytes(l.pessoa);
+  const pessoa = identidadeDaSemente(semente);
+  const aparelho = identidadeDaSemente(hexToBytes(l.aparelho));
+  const geracoes = new Map([[1, chaveDeCaixa(semente, 1).segredo]]);
+  const porteiro = new PorteiroSimples();
+  porteiro.apresentar(apresentarAparelho(pessoa, aparelho, 'local', l.criado));
+  porteiro.definirPapel(pessoa.endereco, 'dono');
+  const armazem = await ArmazemIndexedDB.abrir(pessoa.endereco);
+  const notas = await NotasNoNucleo.ligar({
+    pessoa: pessoa.endereco,
+    identidade: aparelho,
+    geracoes: () => geracoes,
+    armazem,
+    porteiro,
+    canal: canalDoNavegador(nomeDasAbas(pessoa.endereco)),
+    caminhos: () => [],
+    lider: (nome) => new Lider(nome),
+  });
+  return { notas, onde: 'sem-conta' };
+}
+
+/** Liga as notas sem conta (cria a identidade deste aparelho na primeira vez). */
+export async function ligarSemConta(): Promise<NotasLigadas> {
+  let l = lerLocal();
+  if (!l) {
+    l = { v: 1, pessoa: bytesToHex(randomBytes(16)), aparelho: bytesToHex(novaSementeDeAparelho()), criado: Date.now() };
+    gravar(LOCAL, JSON.stringify(l));
+  }
+  return ligarLocal(l);
+}
+
+/**
+ * Entrou na conta: as notas de sem conta (se houver) vão para o caderno da conta, e a cópia daqui sai (o banco e a
+ * identidade). Devolve quantas foram; 0 se não havia nada.
+ */
+export async function levarParaAConta(conta: NotasNoNucleo): Promise<number> {
+  const l = lerLocal();
+  if (!l) return 0;
+  const local = await ligarLocal(l);
+  let n: number;
+  try {
+    n = await local.notas.copiarPara(conta);
+    await conta.descarregar();
+  } finally {
+    await local.notas.fechar();
+  }
+  // só depois de copiar tudo (se a cópia falhou, as notas daqui ficam para a próxima vez)
+  await ArmazemIndexedDB.apagarBanco(local.notas.pessoa).catch(() => undefined);
+  gravar(LOCAL, null);
+  return n;
+}
