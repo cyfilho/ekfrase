@@ -306,12 +306,12 @@ final class Feedback
     /** GET feedback?situacao=&tipo=: a lista da equipe e a contagem por situação. */
     public static function listar(): void
     {
-        $eu = Conta::exigirEquipe();
+        $eu = self::equipeOuToken();
         $linhas = self::itens((string) ($_GET['situacao'] ?? ''), (string) ($_GET['tipo'] ?? ''));
         $historico = self::historicos(array_map(static fn (array $l): int => (int) $l['id'], $linhas));
         $itens = array_map(static fn (array $l): array => [
             'id' => (int) $l['id'],
-            'meu' => $l['conta_id'] !== null && (int) $l['conta_id'] === $eu,
+            'meu' => $eu !== null && $l['conta_id'] !== null && (int) $l['conta_id'] === $eu,
             'historico' => $historico[(int) $l['id']] ?? [],
             'numero' => self::numero((int) $l['id']),
             'app' => (string) $l['app'],
@@ -322,8 +322,9 @@ final class Feedback
             'aparelho' => $l['aparelho'],
             'instalado' => (int) $l['instalado'] === 1,
             'tela' => $l['tela'],
-            'autor' => $l['autor'],
-            'contato' => $l['contato'],
+            // pelo token (o Claude), sem nome nem contato de quem mandou, como no .zip
+            'autor' => $eu === null ? null : $l['autor'],
+            'contato' => $eu === null ? null : $l['contato'],
             'criado_em' => (string) $l['criado_em'],
             'imagens' => array_map(static fn (array $i): array => [
                 'papel' => (string) $i['papel'],
@@ -426,25 +427,52 @@ final class Feedback
     }
 
     /**
-     * POST feedback/solucionar {numeros: ["FB-0045"…], comentario?}: quem corrigiu (o Claude) marca
-     * como solucionado, sem conta: o cabeçalho `X-Ekfrase-Token` tem de bater com
-     * `segredos[token_claude]` (mín. 32 caracteres; sem ele a rota fica desligada). Só leva
-     * `novo` e `analise` a `resolvido`: não lê nada, não apaga, não reabre, não mexe em arquivado nem
-     * em quem já está resolvido. Responde, por número: `resolvido`, `ja_resolvido`, `arquivado` ou `inexistente`.
+     * O Claude administra os feedbacks sem conta (FB-0046 e o pedido do Alcy de 04/12/2026): o cabeçalho
+     * `X-Ekfrase-Token` tem de bater com `segredos[token_claude]` (mín. 32 caracteres; sem ele, `desligado`).
+     * Cabeçalho próprio: o `Authorization` costuma ser cortado antes do PHP em hospedagem compartilhada.
+     * `true` = veio o token certo; `false` = não veio token nenhum (vale a sessão da equipe); token errado = 403.
      */
-    public static function solucionar(): void
+    private static function peloToken(): bool
     {
+        $enviado = (string) ($_SERVER['HTTP_X_EKFRASE_TOKEN'] ?? '');
+        if ($enviado === '') {
+            return false;
+        }
         $esperado = (string) (Segredos::todos()['token_claude'] ?? '');
         if (strlen($esperado) < 32) {
             Resposta::erro('desligado', 503);
         }
-        // Cabeçalho próprio: o `Authorization` costuma ser cortado antes do PHP em hospedagem compartilhada.
-        $enviado = (string) ($_SERVER['HTTP_X_EKFRASE_TOKEN'] ?? '');
-        if ($enviado === '' || !hash_equals($esperado, $enviado)) {
+        if (!hash_equals($esperado, $enviado)) {
             Resposta::erro('proibido', 403);
         }
-        $numeros = Entrada::json()['numeros'] ?? null;
+        return true;
+    }
+
+    /** A equipe (a conta) ou o Claude pelo token (`null`). */
+    private static function equipeOuToken(): ?int
+    {
+        return self::peloToken() ? null : Conta::exigirEquipe();
+    }
+
+    /**
+     * POST feedback/solucionar {numeros: ["FB-0045"…], situacao?, comentario?}: o Claude muda a situação, sem
+     * conta, pelo token (`peloToken`; sem token, 403). Sem `situacao` (ou `resolvido`): só leva `novo` e
+     * `analise` a `resolvido` (o arquivado fica). Com `novo`, `analise` ou `arquivado`: leva a ela; reabrir um
+     * resolvido exige o `comentario` (senão `comentario`). Responde, por número: a situação nova,
+     * `ja_<situação>`, `arquivado` (não resolve arquivado), `comentario` ou `inexistente`.
+     */
+    public static function solucionar(): void
+    {
+        if (!self::peloToken()) {
+            Resposta::erro('proibido', 403);
+        }
+        $corpo = Entrada::json();
+        $numeros = $corpo['numeros'] ?? null;
         if (!is_array($numeros) || $numeros === [] || count($numeros) > 50) {
+            Resposta::erro('dados');
+        }
+        $alvo = is_string($corpo['situacao'] ?? null) ? (string) $corpo['situacao'] : 'resolvido';
+        if (!in_array($alvo, self::SITUACOES, true)) {
             Resposta::erro('dados');
         }
         $comentario = Entrada::texto('comentario', 2000);
@@ -458,13 +486,12 @@ final class Feedback
             $atual = Banco::valor('SELECT situacao FROM feedback WHERE id = :i', ['i' => $id]);
             if ($atual === null) {
                 $resultado[$n] = 'inexistente';
-            } elseif ($atual === 'resolvido') {
-                $resultado[$n] = 'ja_resolvido';
-            } elseif ($atual === 'arquivado') {
+            } elseif ($atual === $alvo) {
+                $resultado[$n] = 'ja_' . $alvo;
+            } elseif ($alvo === 'resolvido' && $atual === 'arquivado') {
                 $resultado[$n] = 'arquivado';
             } else {
-                self::trocar($id, (string) $atual, 'resolvido', $comentario, 'claude', null);
-                $resultado[$n] = 'resolvido';
+                $resultado[$n] = self::trocar($id, (string) $atual, $alvo, $comentario, 'claude', null) ? $alvo : 'comentario';
             }
         }
         Resposta::ok(['resultado' => $resultado]);
@@ -491,7 +518,7 @@ final class Feedback
     /** GET feedback/imagens/<id>: só a equipe vê os prints. */
     public static function imagem(int $id): void
     {
-        Conta::exigirEquipe();
+        self::equipeOuToken();
         $i = Banco::linha('SELECT * FROM feedback_imagens WHERE id = :i', ['i' => $id]) ?? Resposta::erro('arquivo', 404);
         Arquivos::entregar((string) $i['caminho'], (string) $i['mime'], 'fb-' . $id . '.' . pathinfo((string) $i['caminho'], PATHINFO_EXTENSION), true);
     }
@@ -503,7 +530,7 @@ final class Feedback
      */
     public static function exportar(): void
     {
-        Conta::exigirEquipe();
+        self::equipeOuToken();
         if (!class_exists(\ZipArchive::class)) {
             Resposta::erro('zip', 500);
         }
