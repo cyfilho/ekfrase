@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import './interface.css';
+import { iniciarVisitas } from './visitas.ts';
 
 export { BotaoTema } from './BotaoTema.tsx';
 export { SeletorIdioma } from './SeletorIdioma.tsx';
@@ -28,3 +29,7 @@ export * as acervo from './acervo.ts';
 export type { ClasseCdd, Livro } from './acervo.ts';
 export type { Avatar, Conta, Documento, ItemInventario, Perfil } from './ponte.ts';
 export * from './icones.tsx';
+export { CHAVE_NAO_CONTAR, marcarNaoContar, naoContarEsteNavegador, paginaDe } from './visitas.ts';
+
+// P2: toda página do site que usa a casca comum conta a visita (sem cookie; `visitas.ts`).
+iniciarVisitas();

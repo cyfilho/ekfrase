@@ -30,8 +30,9 @@ require_once $base . '/src/Escrita.php';
 require_once $base . '/src/Sincronia.php';
 require_once $base . '/src/Membros.php';
 require_once $base . '/src/Painel.php';
+require_once $base . '/src/Visitas.php';
 
-const VERSAO = '0.19.0';
+const VERSAO = '0.20.0';
 
 ini_set('display_errors', '0');
 date_default_timezone_set('America/Sao_Paulo');
@@ -98,6 +99,9 @@ $rotas = [
     'GET equipe/escolas' => [Escolas::class, 'listarEscolas'],
     'GET equipe/contas' => [Painel::class, 'listar'],
     'GET equipe/contas/resumo' => [Painel::class, 'resumo'],
+    // P2: as visitas, sem cookie (a página manda; só a equipe vê)
+    'POST visita' => [Visitas::class, 'registrar'],
+    'GET equipe/visitas' => [Visitas::class, 'painel'],
     'GET equipe/banco' => [Migracoes::class, 'rotaVer'],
     'POST equipe/banco/atualizar' => [Migracoes::class, 'rotaAtualizar'],
     'GET convites/ver' => [Escolas::class, 'ver'],
@@ -170,7 +174,10 @@ try {
     if ($rota !== 'saude' && $rota !== 'escrita/servidor') {
         // O banco se atualiza sozinho depois de cada publicação (sql/esquema.sql e sql/migracoes/).
         Migracoes::garantir();
-        Sessao::iniciar();
+        // A visita (P2) não abre sessão nem manda cookie: só lê a que já existe (Visitas::contaDaSessao).
+        if ($rota !== 'visita') {
+            Sessao::iniciar();
+        }
     }
     $acao();
 } catch (\Throwable $e) {

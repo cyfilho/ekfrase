@@ -1091,6 +1091,159 @@ ul.livros-conversa {
   gap: 0.75rem;
 }
 
+/* /equipe/painel: as visitas (P2) */
+.painel-contas .visitas {
+  margin-bottom: 1rem;
+}
+
+.painel-contas .visitas .filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem 1rem;
+}
+
+.painel-contas .visitas .filtros label:not(.marcar) {
+  display: grid;
+  gap: 0.3rem;
+  font-weight: 700;
+}
+
+.painel-contas .visitas .nao-contar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+  margin: 0.8rem 0 0;
+}
+
+.painel-contas .visitas .nao-contar small {
+  color: var(--tinta-suave);
+  flex: 1 1 14rem;
+}
+
+.painel-contas .visitas .numeros {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.6rem;
+}
+
+.painel-contas .visitas .numeros li {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--borda);
+  border-radius: 0.5rem;
+}
+
+.painel-contas .visitas .numeros strong {
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.painel-contas .visitas .grafico-dias {
+  display: flex;
+  align-items: end;
+  gap: 1px;
+  height: 8rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--borda);
+}
+
+.painel-contas .visitas .grafico-dias .dia {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+}
+
+.painel-contas .visitas .grafico-dias .dia > span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 2px 2px 0 0;
+}
+
+.painel-contas .visitas .vistas {
+  background: var(--papel-forte);
+}
+
+.painel-contas .visitas .visitantes {
+  background: var(--destaque);
+}
+
+.painel-contas .visitas .grafico-dias .dia:hover > span {
+  outline: 1px solid var(--foco);
+}
+
+.painel-contas .visitas .eixo {
+  display: flex;
+  justify-content: space-between;
+  color: var(--tinta-suave);
+  font-size: 0.85rem;
+}
+
+.painel-contas .visitas .legenda {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.4rem 0 0;
+  font-size: 0.9rem;
+}
+
+.painel-contas .visitas .amostra {
+  display: inline-block;
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 2px;
+  border: 1px solid var(--borda);
+}
+
+.painel-contas .visitas .tabelas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 0 1.2rem;
+}
+
+.painel-contas .tabela-visitas {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.painel-contas .tabela-visitas th,
+.painel-contas .tabela-visitas td {
+  padding: 0.25rem 0.3rem;
+  border-bottom: 1px solid var(--borda);
+  text-align: left;
+}
+
+.painel-contas .tabela-visitas tbody th {
+  font-weight: 400;
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 30rem) {
+  .painel-contas .tabela-visitas {
+    font-size: 0.9rem;
+  }
+
+  .painel-contas .tabela-visitas th,
+  .painel-contas .tabela-visitas td {
+    padding: 0.25rem 0.15rem;
+  }
+}
+
+.painel-contas .tabela-visitas .n {
+  text-align: right;
+  white-space: nowrap;
+}
+
 /* /equipe: ações em lote, edição do texto, reabrir com comentário e histórico (Q1, FB-0045/0046) */
 .feedback-painel .lote {
   display: grid;
