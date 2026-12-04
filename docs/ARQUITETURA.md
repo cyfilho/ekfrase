@@ -654,17 +654,17 @@ instalado e o servidor próprio.
 1. **Nada é apagado antes de a cópia nova estar conferida** (ler de volta e comparar). A velha fica 30 dias no aparelho e no
    servidor (P2).
 2. **A migração acontece no aparelho**, porque o servidor não lê o que está cifrado.
-3. **A base é determinística.** O problema: se dois aparelhos migrarem o mesmo registro cada um por conta própria (sem
-   internet), cada um cria a sua inserção, e o texto apareceria **duas vezes** ao se juntarem. Como se evita:
-   - a base de cada registro migrado usa um `clientID` tirado do id do registro, da versão e do hash do conteúdo, e entra
-     num passo único de inserção;
-   - **conteúdo igual gera a mesma mudança**, e o Yjs ignora a repetida;
-   - **conteúdo diferente gera documentos irmãos**, e vale a regra do Writer de hoje: o de versão maior fica e o outro vira
-     cópia de conflito, sem perder nada;
-   - depois da base, cada aparelho volta ao `clientID` aleatório.
+3. **Nada duplica: um aparelho migra de cada vez** (mudou na X8, DEC-P084, 04/12/2026). O problema: se dois aparelhos
+   migrarem o mesmo registro cada um por conta própria (sem internet), cada um cria a sua inserção, e o texto apareceria
+   **duas vezes** ao se juntarem. O plano de 26/11 evitava isso com uma base determinística (um `clientID` tirado do
+   registro); desde o conserto M3 da R2e (X4c-3) o `clientID` é preso ao aparelho e à sessão, e a mesma mudança vinda de
+   um segundo aparelho é recusada. Então **a ponte é o árbitro**: os dados de uma conta só se encontram pela ponte, e ela
+   deixa um aparelho migrar por vez (`escrita/migracao`, com prazo); o aparelho com conta e sem internet continua no
+   formato de antes até voltar. Os dados sem conta moram num aparelho só e migram ali mesmo. O desenho completo:
+   `docs/writer/PLANO.md` §14.6.
 4. **Com nuvem, um aparelho migra e os outros recebem.** A ponte guarda a marca "esta conta já migrou o Writer". O segundo
-   aparelho baixa o que já foi migrado e aplica por cima só o que ele tinha de novo (a diferença de texto vira operações
-   Yjs).
+   aparelho baixa o que já foi migrado e aplica por cima só o que ele tinha de novo, campo a campo pela versão de antes; o
+   texto que mudou dos dois lados vira cópia de conflito, como no Writer de antes (nada se perde).
 5. **Os arquivos antigos continuam abrindo** (o `.ekfrase` e o `.ekfr` `historia` versão 1), e importar converte. Os testes
    ganham arquivos de referência congelados, como o `v1.0.0` do `maker-doc`.
 6. **O protocolo antigo continua respondendo por um ano** (só leitura depois que a conta migrou). Isso cobre um Writer velho,
@@ -871,7 +871,7 @@ A ordem do Alcy: (1) o núcleo e cada app em Yjs e plugins; (2) o núcleo offlin
 | **XP** (**feita em 02/12**; DEC-P082) | o portal no repositório público (§13.6): a varredura de segredos, o repositório novo sem histórico (ou o espelho ampliado), a montagem conferível, o `manifesto.json` assinado a cada publicação e o `npm run conferir-site` com a página "Conferir este site" | o site montado do público dá os mesmos bytes do `ekfrase.com`; um arquivo trocado no site faz o `conferir-site` acusar; a varredura não acha segredo | Opus, alto |
 | **X6** (**parte 1 feita em 02/12**) | o Maker no núcleo: o mundo sincroniza por envelopes; compartilhar um mundo; os cursores no mapa; os mundos da nuvem migrados | os mundos antigos abrem iguais; dois navegadores editam o mesmo mundo | Opus, alto |
 | **X7** (**feita em 03/12**, DEC-P083: as quatro partes do `docs/notas/PLANO.md` §10.4, o `packages/notas`, o app `ekfrase.com/notas/`, o Notas no Writer e sentar no castelo com a janela do Notas) | o Notas no núcleo (se a P3 for sim: a N1 e a N2 do `docs/notas/PLANO.md` refeitas sobre o núcleo) | o "pronto" do plano do Notas | Opus, alto |
-| **X8** | o Writer: os dados no Yjs (a migração do §12, o `y-codemirror.next`, as versões; web, computador e Writer OS) | a migração com os arquivos congelados; dois aparelhos sem rede migram e se juntam sem duplicar; `npm run teclado` | Opus, Extra High |
+| **X8** (**desenhada em 03/12**, `docs/writer/PLANO.md` §14; respondida em 04/12, DEC-P084; três partes, X8-1 a X8-3) | o Writer: os dados no Yjs (a migração do §12, o `y-codemirror.next`, as versões; web, computador e Writer OS) | a migração com os arquivos congelados; dois aparelhos que escreveram sem rede se juntam sem duplicar e sem perder nada (o primeiro que volta migra, o outro põe por cima); `npm run teclado` | Opus, Extra High |
 | **X9** | o Writer: escrever junto (§12.3) | duas pessoas na mesma cena; o leitor não escreve; o capítulo fechado não chega a quem não pode | Opus, alto |
 | **X10** | a Biblioteca, o castelo e a conta (as leituras, as anotações, o `pessoal`; o castelo pelos manifestos) | as anotações de antes estão lá | Sonnet, médio (com este plano à mão) |
 | **X11** | o Vernákula: (a) ler sem internet e o conteúdo das turmas em documentos; (b) a escola como Espaço | o teste com o Centro de Línguas | Opus, alto |

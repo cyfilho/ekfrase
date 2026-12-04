@@ -10,7 +10,7 @@
  * fechada: `METODOS_ARMAZEM`) e devolve a resposta num envelope que atravessa a ponte (os erros
  * voltam com o código, e `MudouAntes` volta a ser `MudouAntes`).
  */
-import { MudouAntes, type Armazem, type Despejo, type ExtrasDeGravacao, type Filtro, type Fila, type Gravacao, type Mudanca, type Recusa, type ResultadoAplicar } from './armazem.ts';
+import { MudouAntes, type Armazem, type Despejo, type ExtrasDeGravacao, type Filtro, type Fila, type Gravacao, type Mudanca, type PendenteComBase, type Recusa, type ResultadoAplicar } from './armazem.ts';
 import type { Colecao, EscritaDia, Registro, VersaoCena } from './modelo.ts';
 
 /** Os métodos que atravessam a ponte (nada além disto chega ao banco). */
@@ -21,6 +21,7 @@ export const METODOS_ARMAZEM = [
   'gravar',
   'gravarVarios',
   'mudancasDesde',
+  'pendentesComBase',
   'marcarEnviadas',
   'marcarRecusadas',
   'pendentes',
@@ -124,6 +125,9 @@ export class ArmazemPonte implements Armazem {
   }
   gravarVarios(gs: readonly Gravacao[], extras?: ExtrasDeGravacao): Promise<Registro[]> {
     return extras === undefined ? this.pedir('gravarVarios', gs) : this.pedir('gravarVarios', gs, extras);
+  }
+  pendentesComBase(): Promise<PendenteComBase[]> {
+    return this.pedir('pendentesComBase');
   }
   mudancasDesde(cursorLocal?: number, limite?: number): Promise<Fila> {
     return this.pedir('mudancasDesde', ...(cursorLocal === undefined ? [] : [cursorLocal]), ...(limite === undefined ? [] : [limite]));

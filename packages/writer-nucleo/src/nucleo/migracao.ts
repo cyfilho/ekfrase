@@ -1,0 +1,384 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/**
+ * A PASSAGEM AO NÚCLEO (X8-1; `docs/writer/PLANO.md` §14.6). Com conta, a ponte é o ÁRBITRO: só um aparelho migra (o
+ * primeiro que volta à internet), e os outros põem por cima o que tinham e não subiu. Sem conta, o aparelho migra sozinho.
+ *
+ * - `migrar`: os passos 1 a 7 do §14.6 (subir e baixar a fila de hoje; `comecar` na ponte; baixar o que chegou no meio;
+ *   montar os documentos na tentativa; conferir lendo de volta; subir tudo e ver que a nuvem tem; `feita`). Cair no meio
+ *   não estraga nada: a tentativa só vale com a marca `feita`, e o que ela deixou é apagado (`desfazerMontagem`).
+ * - `porCima`: a regra 4 (o `mesclar` de hoje sobre o núcleo), uma vez por aparelho.
+ * - `levarParaAConta`: os textos de "sem conta" vão para a conta que já está no núcleo (as duas portas: o formato de antes
+ *   e o núcleo de sem conta).
+ * - `conferir`: a regra 1 (cada registro, campo a campo, cada texto e cada versão antiga, iguais lendo de volta).
+ *
+ * O árbitro (`Arbitro`) é uma interface: na X8-2 é a ponte (`escrita/migracao`); nos testes, um falso na memória.
+ */
+import { registroBemFormado, type Armazem, type Despejo } from '../armazem.ts';
+import { bemFormado, iguais, padroes, versoesDe, type Colecao, type Registro, type VersaoCena, type VersoesDeCampo } from '../modelo.ts';
+import type { Sincronizador } from '../sincronizador.ts';
+import type { EscritaNoNucleo, ResultadoDeAplicar } from './escrita-nucleo.ts';
+import { comTipo } from './itens.ts';
+import { levarMetaEDias, type LocalDoAparelho } from './local.ts';
+
+const MINUTO = 60_000;
+
+/** O que a ponte diz da conta (`GET escrita/migracao`). */
+export type EstadoNaPonte =
+  | { readonly estado: 'antigo' }
+  | { readonly estado: 'migrando'; readonly tentativa: number; readonly aparelho: string; readonly prazo: number }
+  | { readonly estado: 'nucleo'; readonly tentativa: number; readonly feita: number };
+
+/** A resposta do `comecar`: a tentativa e o prazo, ou por que não. */
+export type Comeco =
+  | { readonly ok: true; readonly tentativa: number; readonly prazo: number }
+  | { readonly ok: false; readonly erro: 'ocupado' | 'feita' | 'rede'; readonly tentativa?: number };
+
+/** O árbitro da migração (a ponte, `escrita/migracao`). Nada lança: sem rede, `null`/`false`/`rede`. */
+export interface Arbitro {
+  ver(): Promise<EstadoNaPonte | null>;
+  /** Marca a conta "migrando" para este aparelho (`aparelho`: o endereço dele). */
+  comecar(aparelho: string): Promise<Comeco>;
+  /** Mais 10 minutos de prazo. `false`: a tentativa não é mais esta (venceu) ou sem rede. */
+  renovar(tentativa: number): Promise<boolean>;
+  /** A conta passa ao núcleo com esta tentativa. `false`: venceu, ou sem rede. */
+  feita(tentativa: number): Promise<boolean>;
+  /** Este aparelho desiste (a conta volta ao formato de antes). */
+  desistir(tentativa: number): Promise<void>;
+}
+
+/** O Writer de hoje, no aparelho que migra. */
+export interface PassosV1 {
+  readonly armazem: Armazem;
+  /** Passo 1: sobe a fila e baixa o que falta. `true` = a fila subiu (os recusados ficam e vão na migração). */
+  sincronizar(): Promise<boolean>;
+  /** Passo 3: só baixa (a ponte já responde `migrando` ao enviar). `true` = baixou tudo. */
+  puxar(): Promise<boolean>;
+}
+
+/** Os passos do Writer de hoje pelo `Sincronizador` dele. */
+export function passosDoV1(armazem: Armazem, sinc: Sincronizador): PassosV1 {
+  return {
+    armazem,
+    sincronizar: async () => {
+      const e = await sinc.sincronizar();
+      return e.pendentes === 0 && (e.situacao === 'em-dia' || e.erro === 'recusado');
+    },
+    puxar: async () => (await sinc.puxarAgora()) === null,
+  };
+}
+
+export type ResultadoDaMigracao =
+  /** Este aparelho migrou com a tentativa `tentativa`. */
+  | { readonly resultado: 'migrou'; readonly tentativa: number }
+  /** A conta já estava no núcleo (outro aparelho migrou): falta só o "por cima" deste. */
+  | { readonly resultado: 'ja-migrou'; readonly tentativa: number }
+  /** Outro aparelho está migrando agora: tentar de novo depois. */
+  | { readonly resultado: 'ocupado' }
+  /** Sem rede (ou a fila de hoje não subiu): tentar de novo depois. */
+  | { readonly resultado: 'sem-rede' }
+  /** Lendo de volta, algo não ficou igual: nada passou; o Writer continua como hoje. */
+  | { readonly resultado: 'conferencia'; readonly diferencas: readonly string[] }
+  /** Caiu no meio (o prazo, a nuvem, a ponte): nada passou; tentar de novo depois. */
+  | { readonly resultado: 'caiu'; readonly motivo: string };
+
+export interface OpcoesDaMigracao {
+  readonly escrita: EscritaNoNucleo;
+  readonly v1: PassosV1;
+  /** `null` = sem conta (migra sozinho, sem nuvem). */
+  readonly arbitro: Arbitro | null;
+  readonly local: LocalDoAparelho;
+  readonly agora?: () => number;
+  /** De quanto em quanto tempo renovar o prazo (2 min; 0 = não renovar). */
+  readonly renovarACada?: number;
+  /** Desiste sozinho se passar isto sem conseguir renovar (8 min). */
+  readonly desistirDepois?: number;
+  /** Quanto esperar a nuvem ter tudo no passo 6 (60 s por espaço). */
+  readonly esperaDaNuvem?: number;
+  /** Chamado ao começar cada passo (1 a 7): o andamento na tela; nos testes, onde cair. */
+  readonly aoPasso?: (passo: number) => void | Promise<void>;
+}
+
+class Caiu extends Error {
+  readonly motivo: string;
+  constructor(motivo: string) {
+    super(motivo);
+    this.motivo = motivo;
+  }
+}
+
+/**
+ * Passa os dados do Writer de hoje ao núcleo (§14.6). Nunca lança: o resultado diz o que houve. Depois de `migrou` ou
+ * `ja-migrou`, chamar `porCima` (no `migrou` ele já é chamado aqui, para o que este aparelho escreveu no meio).
+ */
+export async function migrar(o: OpcoesDaMigracao): Promise<ResultadoDaMigracao> {
+  const w = o.escrita;
+  const agora = o.agora ?? Date.now;
+  if (w.pronta && w.tentativa !== null) return { resultado: 'ja-migrou', tentativa: w.tentativa };
+  const passo = async (n: number) => o.aoPasso?.(n);
+
+  if (!o.arbitro) return migrarSemConta(o, passo, agora);
+  const arbitro = o.arbitro;
+
+  const estado = await arbitro.ver().catch(() => null);
+  if (!estado) return { resultado: 'sem-rede' };
+  if (estado.estado === 'nucleo') return jaMigrou(w, estado.tentativa);
+  if (estado.estado === 'migrando' && estado.aparelho !== w.eu) return { resultado: 'ocupado' };
+
+  await passo(1);
+  if (!(await o.v1.sincronizar().catch(() => false))) return { resultado: 'sem-rede' };
+
+  await passo(2);
+  const c = await arbitro.comecar(w.eu).catch((): Comeco => ({ ok: false, erro: 'rede' }));
+  if (!c.ok) {
+    if (c.erro === 'feita' && c.tentativa !== undefined) return jaMigrou(w, c.tentativa);
+    return c.erro === 'ocupado' ? { resultado: 'ocupado' } : { resultado: 'sem-rede' };
+  }
+  const t = c.tentativa;
+  let renovada = agora();
+  const desistirDepois = o.desistirDepois ?? 8 * MINUTO;
+  const cada = o.renovarACada ?? 2 * MINUTO;
+  const relogio =
+    cada > 0
+      ? setInterval(() => {
+          void arbitro
+            .renovar(t)
+            .then((ok) => {
+              if (ok) renovada = agora();
+            })
+            .catch(() => undefined);
+        }, cada)
+      : null;
+  const vivo = () => {
+    if (agora() - renovada > desistirDepois) throw new Caiu('prazo');
+  };
+  let montou = false;
+  try {
+    await passo(3);
+    vivo();
+    if (!(await o.v1.puxar().catch(() => false))) throw new Caiu('rede');
+
+    await passo(4);
+    vivo();
+    await w.comecarMontagem(t);
+    montou = true;
+    const despejo = await despejoBemFormado(o.v1.armazem);
+    await w.aplicarRegistros(despejo.registros, { modo: 'migrar', versoes: despejo.versoes });
+    await w.descarregar();
+
+    await passo(5);
+    vivo();
+    const diferencas = await conferir(w, despejo);
+    if (diferencas.length) {
+      await desfazer(w, arbitro, t);
+      return { resultado: 'conferencia', diferencas };
+    }
+
+    await passo(6);
+    vivo();
+    const nuvem = await w.sincronizarTudo({ sentidos: ['subir'], ...(o.esperaDaNuvem !== undefined ? { espera: o.esperaDaNuvem } : {}) });
+    if (!nuvem.estante || nuvem.historias.length) throw new Caiu('nuvem');
+
+    await passo(7);
+    vivo();
+    if (!(await arbitro.feita(t).catch(() => false))) throw new Caiu('prazo');
+    if (relogio) clearInterval(relogio);
+    await w.concluirMontagem(t);
+    await levarMetaEDias(o.v1.armazem, o.local);
+    // o que este aparelho escreveu no meio (outra aba do Writer de antes) e as versões antigas que faltarem
+    await porCima({ escrita: w, v1: o.v1.armazem, local: o.local, ...(o.esperaDaNuvem !== undefined ? { espera: o.esperaDaNuvem } : {}) }).catch(() => undefined);
+    return { resultado: 'migrou', tentativa: t };
+  } catch (e) {
+    if (montou) await desfazer(w, arbitro, t);
+    else await arbitro.desistir(t).catch(() => undefined);
+    return { resultado: 'caiu', motivo: e instanceof Caiu ? e.motivo : 'erro' };
+  } finally {
+    if (relogio) clearInterval(relogio);
+  }
+}
+
+/** Tudo o que o Writer de hoje tem neste aparelho (o registro estragado fica de fora, como no `receber`). */
+async function despejoBemFormado(a: Armazem): Promise<Despejo> {
+  const d = await a.despejar();
+  return { ...d, registros: d.registros.filter(registroBemFormado) };
+}
+
+async function desfazer(w: EscritaNoNucleo, arbitro: Arbitro | null, t: number): Promise<void> {
+  await arbitro?.desistir(t).catch(() => undefined);
+  await w.desfazerMontagem(t).catch(() => undefined);
+}
+
+/** A conta já está no núcleo: passa a valer a tentativa da ponte (a estante pode ainda não ter chegado: sincroniza). */
+async function jaMigrou(w: EscritaNoNucleo, t: number): Promise<ResultadoDaMigracao> {
+  if (await w.definirTentativa(t)) return { resultado: 'ja-migrou', tentativa: t };
+  await w.sincronizarTudo({ sentidos: ['baixar'], espera: 20_000 }).catch(() => undefined);
+  if (await w.definirTentativa(t)) return { resultado: 'ja-migrou', tentativa: t };
+  return { resultado: 'sem-rede' };
+}
+
+async function migrarSemConta(o: OpcoesDaMigracao, passo: (n: number) => Promise<void>, agora: () => number): Promise<ResultadoDaMigracao> {
+  const w = o.escrita;
+  const t = agora();
+  try {
+    await passo(4);
+    await w.comecarMontagem(t);
+    const despejo = await despejoBemFormado(o.v1.armazem);
+    await w.aplicarRegistros(despejo.registros, { modo: 'migrar', versoes: despejo.versoes });
+    await w.descarregar();
+    await passo(5);
+    const diferencas = await conferir(w, despejo);
+    if (diferencas.length) {
+      await desfazer(w, null, t);
+      return { resultado: 'conferencia', diferencas };
+    }
+    await passo(7);
+    await w.concluirMontagem(t);
+    await levarMetaEDias(o.v1.armazem, o.local);
+    await porCima({ escrita: w, v1: o.v1.armazem, local: o.local }).catch(() => undefined);
+    return { resultado: 'migrou', tentativa: t };
+  } catch {
+    await desfazer(w, null, t);
+    return { resultado: 'caiu', motivo: 'erro' };
+  }
+}
+
+/** O que o "por cima" (e o levar para a conta) fez: `ja` = este aparelho já pôs; `sem-rede` = não deu para baixar tudo antes. */
+export type ResultadoDoPorCima = { readonly feito: true; readonly aplicado: ResultadoDeAplicar } | { readonly feito: false; readonly motivo: 'ja' | 'sem-rede' };
+
+/**
+ * Antes de pôr por cima, este aparelho precisa ter TUDO o que a nuvem tem (a estante e cada história, com as cenas): uma
+ * cena que ainda não chegou pareceria nova e ganharia outro documento de texto.
+ */
+async function baixarTudo(w: EscritaNoNucleo, espera?: number): Promise<boolean> {
+  const r = await w.sincronizarTudo({ sentidos: ['baixar'], ...(espera !== undefined ? { espera } : {}) }).catch(() => null);
+  return !!r && r.estante && r.historias.length === 0;
+}
+
+/**
+ * A REGRA 4 (§14.6): põe por cima, no núcleo, o que este aparelho tem do formato de antes e o servidor não (a fila e os
+ * recusados), com as versões antigas das cenas e a meta e os dias. Uma vez por aparelho (`porCima` na estante).
+ */
+export async function porCima(o: { readonly escrita: EscritaNoNucleo; readonly v1: Armazem; readonly local: LocalDoAparelho; readonly espera?: number }): Promise<ResultadoDoPorCima> {
+  const w = o.escrita;
+  if (!w.pronta) throw new Error('sem-migracao');
+  if (w.pos) return { feito: false, motivo: 'ja' };
+  if (!(await baixarTudo(w, o.espera))) return { feito: false, motivo: 'sem-rede' };
+  const pendentes = (await o.v1.pendentesComBase()).filter(registroBemFormado);
+  const versoes = await todasAsVersoes(o.v1);
+  const aplicado = await w.aplicarRegistros(pendentes, { modo: 'porCima', versoes });
+  await levarMetaEDias(o.v1, o.local);
+  await w.descarregar();
+  w.marcarPorCima();
+  return { feito: true, aplicado };
+}
+
+/** As versões de cena que este aparelho guarda (as de todas as cenas, também as apagadas). */
+async function todasAsVersoes(a: Armazem): Promise<VersaoCena[]> {
+  const saida: VersaoCena[] = [];
+  for (const c of await a.listar('cenas', { apagados: true })) saida.push(...(await a.versoesDaCena(c.id)));
+  return saida;
+}
+
+/**
+ * Leva os textos de "sem conta" para a conta, que já está no núcleo (`para.pronta`): o que veio do formato de antes (um
+ * `Armazem`) ou do núcleo de sem conta (uma `EscritaNoNucleo`). Tudo entra com os mesmos ids, como no "por cima" (o que a
+ * conta já tem é juntado pela versão; nada duplica). As versões das cenas vêm como `antiga`.
+ */
+export async function levarParaAConta(
+  de: Armazem | EscritaNoNucleo,
+  para: EscritaNoNucleo,
+  local?: { readonly de: LocalDoAparelho | Armazem; readonly para: LocalDoAparelho },
+  espera?: number,
+): Promise<ResultadoDoPorCima> {
+  if (!para.pronta) throw new Error('sem-migracao');
+  if (!(await baixarTudo(para, espera))) return { feito: false, motivo: 'sem-rede' };
+  let registros: Registro[];
+  let versoes: VersaoCena[];
+  if ('despejar' in de) {
+    const d = await despejoBemFormado(de);
+    registros = d.registros;
+    versoes = d.versoes;
+  } else {
+    registros = [];
+    versoes = [];
+    for (const [id, l] of await de.lerTudo()) {
+      registros.push(registroDoLido(id, l.colecao, l.entidade as unknown as Record<string, unknown>, l.versoes));
+      if (l.colecao === 'cenas') {
+        for (const h of await de.historicoDaCena(id)) versoes.push({ ...h, id: `${id}:${h.criado_em}` });
+      }
+    }
+  }
+  const aplicado = await para.aplicarRegistros(registros, { modo: 'porCima', versoes });
+  if (local) {
+    if ('despejar' in local.de) await levarMetaEDias(local.de, local.para);
+    else {
+      const meta = await local.de.lerConfig('meta_dia');
+      if (typeof meta === 'number' && meta > 0 && (await local.para.lerConfig('meta_dia')) === undefined) await local.para.gravarConfig('meta_dia', meta);
+      for (const d of await local.de.dias()) await local.para.somarDia(d.data, d.palavras);
+    }
+  }
+  await para.descarregar();
+  return { feito: true, aplicado };
+}
+
+/** Uma entidade lida do núcleo como registro do formato de antes (os campos, `apagado` e as versões de campo). */
+function registroDoLido(id: string, colecao: Colecao, e: Record<string, unknown>, versoes: VersoesDeCampo): Registro {
+  const dados: Record<string, unknown> = {};
+  for (const c of Object.keys(padroes(colecao))) if (e[c] !== undefined) dados[c] = e[c];
+  dados['_v'] = { ...versoes };
+  return { id, colecao, versao: typeof e['versao'] === 'string' ? (e['versao'] as string) : '', apagado: e['apagado'] === true, dados: dados as Registro['dados'] };
+}
+
+const MAX_DIFERENCAS = 20;
+
+/**
+ * A REGRA 1 (§14.6, passo 5): lê de volta e compara com os registros, campo a campo: cada entidade (também as apagadas),
+ * `apagado`, as versões de campo, cada texto de cena e cada versão antiga. Nada a mais (só as histórias apagadas que a
+ * migração cria para quem não tinha história). Devolve as diferenças (vazio = igual).
+ */
+export async function conferir(w: EscritaNoNucleo, d: Pick<Despejo, 'registros' | 'versoes'>): Promise<string[]> {
+  const dif: string[] = [];
+  const anotar = (s: string) => {
+    if (dif.length < MAX_DIFERENCAS) dif.push(s);
+  };
+  let tudo: Awaited<ReturnType<EscritaNoNucleo['lerTudo']>>;
+  try {
+    tudo = await w.lerTudo();
+  } catch {
+    return ['duplicado'];
+  }
+  const ids = new Set<string>();
+  const cenas = new Set<string>();
+  for (const r of d.registros) {
+    ids.add(r.id);
+    const l = tudo.get(r.id);
+    if (!l) {
+      anotar(`${r.colecao}/${r.id}: falta`);
+      continue;
+    }
+    if (l.colecao !== r.colecao) {
+      anotar(`${r.colecao}/${r.id}: colecao`);
+      continue;
+    }
+    if (r.colecao === 'cenas') cenas.add(r.id);
+    const e = l.entidade as unknown as Record<string, unknown>;
+    if (e['apagado'] !== r.apagado) anotar(`${r.colecao}/${r.id}: apagado`);
+    for (const [c, padrao] of Object.entries(padroes(r.colecao) as unknown as Record<string, unknown>)) {
+      const bruto = r.dados[c];
+      const esperado = r.colecao === 'cenas' && c === 'texto' ? bemFormado(typeof bruto === 'string' ? bruto : '') : bruto === undefined ? padrao : comTipo(bemFormado(bruto), padrao);
+      if (!iguais(esperado, e[c])) anotar(`${r.colecao}/${r.id}: ${c}`);
+    }
+    for (const [c, v] of Object.entries(versoesDe(r.dados))) if (l.versoes[c] !== v) anotar(`${r.colecao}/${r.id}: _v.${c}`);
+  }
+  for (const [id, l] of tudo) {
+    if (ids.has(id)) continue;
+    if (!(l.colecao === 'historias' && l.entidade.apagado)) anotar(`${l.colecao}/${id}: a mais`);
+  }
+  const porCena = new Map<string, VersaoCena[]>();
+  for (const v of d.versoes) if (cenas.has(v.cena)) porCena.set(v.cena, [...(porCena.get(v.cena) ?? []), v]);
+  for (const [cena, vs] of porCena) {
+    const antigas = await w.versoesAntigasDa(cena);
+    for (const v of vs) if (!antigas.some((a) => a.quando === v.criado_em && a.texto === bemFormado(v.texto))) anotar(`versoes/${cena}: ${v.criado_em}`);
+  }
+  return dif;
+}

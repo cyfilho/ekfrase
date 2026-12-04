@@ -106,7 +106,11 @@ export interface Versao {
 export interface VersaoComEstado extends Versao {
   readonly estado: Uint8Array;
 }
-export type MotivoDaVersao = 'manual' | 'fechar' | 'tempo' | 'mistura';
+/**
+ * Por que a versão foi guardada. `antiga` (X8): o histórico de antes do núcleo (as `versoes_cena` do Writer v1), que
+ * entra com a data de antes em cada aparelho que passa ao núcleo.
+ */
+export type MotivoDaVersao = 'manual' | 'fechar' | 'tempo' | 'mistura' | 'antiga';
 
 export interface Pedaco {
   readonly n: number;

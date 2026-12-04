@@ -226,6 +226,21 @@ export class Sincronizador {
     return this.rodando;
   }
 
+  /**
+   * Só baixa o que o servidor tem de novo (sem enviar nada): o passo 3 da passagem ao núcleo (X8, PLANO §14.6), em que o
+   * `escrita/enviar` responde `migrando`. Devolve `null` se baixou tudo, ou o código do erro.
+   */
+  async puxarAgora(): Promise<string | null> {
+    const transporte = this.transporte;
+    if (!transporte) return 'sem-conta';
+    try {
+      await this.puxar(transporte);
+      return null;
+    } catch (e) {
+      return e instanceof Falha ? e.codigo : 'rede';
+    }
+  }
+
   private async ciclo(): Promise<void> {
     const transporte = this.transporte;
     if (!transporte) {

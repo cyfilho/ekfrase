@@ -96,6 +96,12 @@ export interface Mudanca {
   ids: readonly string[];
 }
 
+/** Um registro que o servidor não tem, com a base que o aparelho conhecia (`pendentesComBase`). */
+export interface PendenteComBase extends Registro {
+  base: string | null;
+  baseV: VersoesDeCampo | null;
+}
+
 export interface Recusa {
   id: string;
   versao: string;
@@ -116,6 +122,11 @@ export interface Armazem {
 
   /** A fila de saída: o que mudou aqui e o servidor ainda não tem, em ordem (cursor local 0 = do começo). */
   mudancasDesde(cursorLocal?: number, limite?: number): Promise<Fila>;
+  /**
+   * Tudo o que este aparelho tem e o servidor não (a fila E os recusados), com a base que ele conhecia de cada um (a
+   * versão e as versões de campo): é o que vai "por cima" quando a conta passa ao núcleo (X8, PLANO §14.6).
+   */
+  pendentesComBase(): Promise<PendenteComBase[]>;
   /** O servidor aceitou estes registros (como foram enviados). Saem da fila se não mudaram depois. */
   marcarEnviadas(aceitos: readonly Registro[]): Promise<void>;
   /** O servidor recusou: ficam guardados, fora da fila, até serem editados de novo. */
@@ -196,7 +207,8 @@ const copiar = <T>(v: T): T => structuredClone(v);
 
 const limpo = (g: Registro): Registro => ({ id: g.id, colecao: g.colecao, versao: g.versao, apagado: g.apagado, dados: copiar(g.dados) });
 
-const registroBemFormado = (r: Registro): boolean =>
+/** O registro tem a forma certa (o que não tem não entra: no `receber`, no `aplicarDoServidor` e na passagem ao núcleo). */
+export const registroBemFormado = (r: Registro): boolean =>
   !!r && ehUuidV7(r.id) && ehColecao(r.colecao) && ehHlc(r.versao) && typeof r.apagado === 'boolean' && !!r.dados && typeof r.dados === 'object' && !Array.isArray(r.dados);
 
 export abstract class ArmazemComum implements Armazem {
@@ -362,6 +374,14 @@ export abstract class ArmazemComum implements Armazem {
         mais: fila.length > pedaco.length,
       };
     });
+  }
+
+  pendentesComBase(): Promise<PendenteComBase[]> {
+    return this.lerSo(async (t) =>
+      (await t.pendentes())
+        .sort((a, b) => a.seqLocal - b.seqLocal)
+        .map((g) => ({ ...limpo(g), dados: bemFormado(g.dados), base: g.base, baseV: g.baseV ? copiar(g.baseV) : null })),
+    );
   }
 
   marcarEnviadas(aceitos: readonly Registro[]): Promise<void> {
