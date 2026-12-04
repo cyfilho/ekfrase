@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/**
+ * OS ITENS DO WRITER NOS DOCUMENTOS (X8, `docs/writer/PLANO.md` §14.2). Cada história, capítulo, cena, personagem e ideia é
+ * um `Y.Map` com os campos de hoje (os de `modelo.ts`), `apagado` (a lixeira de hoje) e `_v` (um `Y.Map` campo → HLC: as
+ * versões de cada campo, como o `dados._v` dos registros v1; a migração copia as do registro, e cada gravação no núcleo
+ * carimba as suas). É pelo `_v` que o "por cima" (§14.6) decide campo a campo, como o `mesclar` de hoje. O texto de uma
+ * cena NÃO fica no item: fica no documento `cena` (`Y.Text` `texto`), e o item guarda `doc` (o id dele) e `_t` (a marca
+ * do texto que a migração ou o "por cima" deixaram: se o texto ainda tem essa marca, ninguém o mexeu no núcleo).
+ */
+import { Y, type Documento } from '@ekfrase/sincronia';
+import { maiorHlc, montarHlc } from '../hlc.ts';
+import { bemFormado, iguais, padroes, type Colecao, type Dados, type Entidade, type VersoesDeCampo } from '../modelo.ts';
+import { sha256 } from '../uuid.ts';
+
+export const TIPO_ESTANTE = 'writer-estante';
+export const TIPO_IDEIAS_SOLTAS = 'writer-ideias';
+export const TIPO_HISTORIA = 'historia';
+export const TIPO_CENA = 'cena';
+
+/** A versão de um item que nunca teve campo carimbado (a menor que existe). */
+export const HLC_ZERO = montarHlc(0, 0, '00000000');
+
+/** Os campos que vivem no item (todos os de `modelo.ts`, menos o texto da cena, que tem documento próprio). */
+export function camposDoItem(colecao: Colecao): string[] {
+  return Object.keys(padroes(colecao)).filter((c) => !(colecao === 'cenas' && c === 'texto'));
+}
+
+/** Um valor do Yjs para o app (objetos e listas copiados: o do Yjs não pode ser mexido por fora). */
+function paraFora(v: unknown): unknown {
+  return v !== null && typeof v === 'object' ? structuredClone(v) : v;
+}
+
+/** O valor de um campo com o tipo do padrão (o que vier estragado de outro aparelho vira o padrão). */
+export function comTipo(valor: unknown, padrao: unknown): unknown {
+  if (valor === undefined) return padrao;
+  if (padrao === null) return valor === null || typeof valor === 'string' || typeof valor === 'number' || (typeof valor === 'object' && !Array.isArray(valor)) ? valor : null;
+  if (Array.isArray(padrao)) return Array.isArray(valor) ? valor : padrao;
+  return typeof valor === typeof padrao ? valor : padrao;
+}
+
+/** As versões de campo do item (o `_v`), como objeto. */
+export function versoesDoItem(m: Y.Map<unknown>): VersoesDeCampo {
+  const v = m.get('_v');
+  const saida: VersoesDeCampo = {};
+  if (v instanceof Y.Map) for (const [k, x] of v.entries()) if (typeof x === 'string') saida[k] = x;
+  return saida;
+}
+
+/** O item como ENTIDADE do app (os mesmos campos e tipos da `Escrita` de hoje). `texto`: o da cena, se for cena. */
+export function entidadeDoItem<C extends Colecao>(colecao: C, id: string, m: Y.Map<unknown>, dono: string, texto = ''): Entidade<C> {
+  const modelo = padroes(colecao) as unknown as Record<string, unknown>;
+  const campos: Record<string, unknown> = {};
+  for (const [c, padrao] of Object.entries(modelo)) campos[c] = paraFora(comTipo(m.get(c), padrao));
+  if (colecao === 'cenas') campos['texto'] = texto;
+  const versoes = Object.values(versoesDoItem(m));
+  return { ...(campos as object), id, versao: versoes.length ? maiorHlc(...versoes) : HLC_ZERO, apagado: m.get('apagado') === true, dono } as Entidade<C>;
+}
+
+/** O `_v` do item (cria se faltar). Chamar dentro de uma transação. */
+function vDoItem(m: Y.Map<unknown>): Y.Map<unknown> {
+  let v = m.get('_v');
+  if (!(v instanceof Y.Map)) {
+    v = new Y.Map<unknown>();
+    m.set('_v', v);
+  }
+  return v as Y.Map<unknown>;
+}
+
+/**
+ * Grava campos no item: só os que MUDAM de valor, cada um com a sua versão (`versoes[campo]` ou `versao`). `apagado`
+ * também é campo (com versão). Devolve os campos que mudaram. Chamar dentro de `doc.mudar`.
+ */
+export function gravarNoItem(m: Y.Map<unknown>, campos: Dados, versao: string, versoes: VersoesDeCampo = {}): string[] {
+  const v = vDoItem(m);
+  const mudaram: string[] = [];
+  for (const [campo, bruto] of Object.entries(campos)) {
+    if (campo === '_v' || campo === '_t' || campo === 'doc' || bruto === undefined) continue;
+    const valor = campo === 'apagado' ? bruto === true : bemFormado(bruto);
+    const atual = campo === 'apagado' ? m.get('apagado') === true : m.get(campo);
+    if (m.has(campo) && iguais(atual, valor)) continue;
+    m.set(campo, paraFora(valor));
+    v.set(campo, versoes[campo] ?? versao);
+    mudaram.push(campo);
+  }
+  return mudaram;
+}
+
+/**
+ * Põe as versões no `_v` sem mexer nos valores (a migração e o "por cima": o valor que ficou com a versão que ele tinha).
+ * Chamar dentro de `doc.mudar`.
+ */
+export function porVersoes(m: Y.Map<unknown>, versoes: VersoesDeCampo): void {
+  const v = vDoItem(m);
+  for (const [c, x] of Object.entries(versoes)) if (v.get(c) !== x) v.set(c, x);
+}
+
+/** Um item novo no mapa (dentro de `doc.mudar`). */
+export function novoItem(mapa: Y.Map<Y.Map<unknown>>, id: string): Y.Map<unknown> {
+  const m = new Y.Map<unknown>();
+  mapa.set(id, m);
+  m.set('_v', new Y.Map<unknown>());
+  return m;
+}
+
+/** O id do documento do texto de uma cena (o próprio id da cena, a não ser que o item diga outro). */
+export function docDaCena(id: string, m: Y.Map<unknown>): string {
+  const d = m.get('doc');
+  return typeof d === 'string' && /^[0-9a-f-]{36}$/.test(d) ? d : id;
+}
+
+// ---------- o texto ----------
+
+/** O texto da cena (o `Y.Text`). */
+export function textoDe(doc: Documento | Y.Doc): string {
+  const y = doc instanceof Y.Doc ? doc : doc.y;
+  return y.getText('texto').toString();
+}
+
+/**
+ * Troca o texto pelo `novo` mudando só o pedaço do meio que difere (o começo e o fim iguais ficam: o que outra aba ou
+ * outro aparelho escreveu ali ao mesmo tempo não se perde). O meio emoji solto vira U+FFFD (como no v1).
+ */
+export function mudarTexto(doc: Documento, bruto: string): void {
+  const novo = bemFormado(bruto);
+  const t = doc.y.getText('texto');
+  const velho = t.toString();
+  if (velho === novo) return;
+  const max = Math.min(velho.length, novo.length);
+  let i = 0;
+  while (i < max && velho.charCodeAt(i) === novo.charCodeAt(i)) i++;
+  // não cortar no meio de um emoji (as duas metades de um par ficam juntas)
+  if (i > 0 && i < max && /[\uD800-\uDBFF]/.test(velho[i - 1]!)) i--;
+  let j = 0;
+  while (j < max - i && velho.charCodeAt(velho.length - 1 - j) === novo.charCodeAt(novo.length - 1 - j)) j++;
+  if (j > 0 && /[\uDC00-\uDFFF]/.test(velho[velho.length - j]!)) j--;
+  doc.mudar(() => {
+    if (velho.length - i - j > 0) t.delete(i, velho.length - i - j);
+    if (novo.length - i - j > 0) t.insert(i, novo.slice(i, novo.length - j));
+  });
+}
+
+/** O estado de um documento de cena só com este texto (uma versão antiga, guardada só no aparelho). */
+export function estadoDeTexto(texto: string): Uint8Array {
+  const y = new Y.Doc();
+  y.getText('texto').insert(0, bemFormado(texto));
+  const estado = Y.encodeStateAsUpdate(y);
+  y.destroy();
+  return estado;
+}
+
+/** O texto que um estado guardado tem (os pedaços do armazém, uma versão); `null` se não dá para ler. */
+export function textoDoEstado(pedacos: readonly Uint8Array[]): string | null {
+  const y = new Y.Doc();
+  try {
+    for (const p of pedacos) Y.applyUpdate(y, p);
+    return y.getText('texto').toString();
+  } catch {
+    return null;
+  } finally {
+    y.destroy();
+  }
+}
+
+/** A marca de um texto (16 bytes do SHA-256, em hex): a `_t` da cena. */
+export function marcaDoTexto(texto: string): string {
+  return [...sha256(new TextEncoder().encode(bemFormado(texto))).slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}

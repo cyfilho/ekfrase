@@ -12,6 +12,9 @@ import { ErroArquivo, identificar, lerEkfr, type ErroEkfr } from '@ekfrase/arqui
 import { podeAbrir } from '@ekfrase/arquivo/registro';
 import { strFromU8, unzipSync } from 'fflate';
 import type { Escrita, HistoriaImportada } from './dominio.ts';
+
+/** Quem recebe o que se importa: a `Escrita` de hoje ou a `EscritaNoNucleo` (X8). */
+export type QuemImporta = Pick<Escrita, 'importar' | 'importarIdeias'>;
 import { APP, MARCA_MD, TIPO_HISTORIA, TIPO_IDEIAS } from './exportar.ts';
 
 /**
@@ -292,7 +295,7 @@ export function lerPasta(arquivos: Readonly<Record<string, string>>): { historia
   return { historias: [historia(raiz, nome)], ideias: [] };
 }
 
-async function gravar(escrita: Escrita, historias: readonly HistoriaImportada[], ideias: readonly Bruto[]): Promise<ResultadoImportar> {
+async function gravar(escrita: QuemImporta, historias: readonly HistoriaImportada[], ideias: readonly Bruto[]): Promise<ResultadoImportar> {
   if (!historias.length && !ideias.length) return { ok: false, erro: 'vazio' };
   const cenas = historias.flatMap((h) => [...h.soltas, ...h.capitulos.flatMap((c) => c.cenas)]);
   if (cenas.some((c) => typeof c['texto'] === 'string' && bytesUtf8(c['texto']) > MAX_TEXTO_CENA)) return { ok: false, erro: 'cena-grande' };
@@ -302,18 +305,18 @@ async function gravar(escrita: Escrita, historias: readonly HistoriaImportada[],
 }
 
 /** Importa uma história de um `.md` único. */
-export function importarMd(escrita: Escrita, md: string, nome = ''): Promise<ResultadoImportar> {
+export function importarMd(escrita: QuemImporta, md: string, nome = ''): Promise<ResultadoImportar> {
   if (md.trim() === '') return Promise.resolve({ ok: false, erro: 'vazio' });
   return gravar(escrita, [lerHistoriaMd(md, nome)], []);
 }
 
 /** Importa ideias soltas de um `ideias.md`. */
-export function importarIdeiasMd(escrita: Escrita, md: string): Promise<ResultadoImportar> {
+export function importarIdeiasMd(escrita: QuemImporta, md: string): Promise<ResultadoImportar> {
   return gravar(escrita, [], lerIdeiasMd(md));
 }
 
 /** Importa um .zip de Markdown (uma história por pasta, como `exportarHistoriaZip` e `exportarTudoZip` gravam). */
-export function importarZip(escrita: Escrita, bytes: Uint8Array): Promise<ResultadoImportar> {
+export function importarZip(escrita: QuemImporta, bytes: Uint8Array): Promise<ResultadoImportar> {
   const ehMd = (nome: string): boolean => /\.(md|markdown)$/i.test(nome);
   let entradas: Record<string, Uint8Array>;
   try {
@@ -346,7 +349,7 @@ function historiaDoArquivo(o: unknown): HistoriaImportada | null {
 }
 
 /** Importa um `.ekfr` do Writer (tipo `historia` ou `ideias`). De outro app: diz de qual. */
-export async function importarEkfr(escrita: Escrita, bytes: Uint8Array): Promise<ResultadoImportar> {
+export async function importarEkfr(escrita: QuemImporta, bytes: Uint8Array): Promise<ResultadoImportar> {
   const id = identificar(bytes);
   if (!id.ok) return { ok: false, erro: id.erro };
   const v = podeAbrir(APP, id.envelope);
@@ -379,7 +382,7 @@ export async function importarEkfr(escrita: Escrita, bytes: Uint8Array): Promise
 }
 
 /** Importa qualquer arquivo que o Writer aceita, olhando o conteúdo: `.ekfr`, `.zip` de Markdown ou `.md`. */
-export async function importarArquivo(escrita: Escrita, nome: string, bytes: Uint8Array): Promise<ResultadoImportar> {
+export async function importarArquivo(escrita: QuemImporta, nome: string, bytes: Uint8Array): Promise<ResultadoImportar> {
   const ehZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
   if (ehZip) {
     const id = identificar(bytes);

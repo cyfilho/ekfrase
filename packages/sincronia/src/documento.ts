@@ -366,6 +366,26 @@ export class Documento {
     return this.#naVez(() => this.#marcar(motivo));
   }
 
+  /**
+   * Guarda como versão um estado que NÃO é o de agora (X8): o histórico de antes do núcleo (`antiga`, com a data dele) ou
+   * um texto que ficou de fora (o rascunho de uma aba fechada às pressas). O documento não muda; a versão fica só neste
+   * aparelho, como as outras. A conta das versões por tempo não anda.
+   */
+  async guardarVersaoDe(estado: Uint8Array, o: { readonly motivo: MotivoDaVersao; readonly quando?: number }): Promise<Versao> {
+    if (this.#fechado) throw new ErroDeSincronia('fechado');
+    const v = { doc: this.id, id: paraBase64url(randomBytes(16)), quando: o.quando ?? this.#agora(), motivo: o.motivo, aparelho: this.#eu, tamanho: estado.length, estado };
+    await this.#naVez(() => this.#o.armazem.guardarVersao(v, this.#o.maximoDeVersoes ?? 50));
+    return semEstado(v);
+  }
+
+  /**
+   * O que mudou até agora não precisa virar versão, nem por tempo nem ao fechar (X8: o texto que a migração ou o "por
+   * cima" acabou de pôr, que já traz o histórico dele; senão a versão a mais empurraria a mais antiga para fora).
+   */
+  semVersaoDoQueMudou(): void {
+    this.#editadoDesdeVersao = false;
+  }
+
   versoes(): Promise<Versao[]> {
     return this.#o.armazem.versoes(this.id);
   }

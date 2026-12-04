@@ -634,8 +634,8 @@ export class Escrita {
   }
 }
 
-/** A ordem de quem entra numa lista já ordenada (sem ele): antes de um, depois de outro, ou no fim. */
-function lugar(irmaos: readonly { id: string; ordem: string }[], onde: { antesDe?: string; depoisDe?: string }): string {
+/** A ordem de quem entra numa lista já ordenada (sem ele): antes de um, depois de outro, ou no fim. (A `EscritaNoNucleo` usa a mesma.) */
+export function lugar(irmaos: readonly { id: string; ordem: string }[], onde: { antesDe?: string; depoisDe?: string }): string {
   if (onde.antesDe) {
     const i = irmaos.findIndex((x) => x.id === onde.antesDe);
     if (i >= 0) return entreSeguro(irmaos[i - 1]?.ordem ?? null, irmaos[i]!.ordem);
