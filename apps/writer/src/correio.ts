@@ -9,6 +9,9 @@
  */
 import { Correio, lerManifestoApp, type ManifestoApp } from '@ekfrase/motor';
 import type { Escrita } from '@ekfrase/writer-nucleo';
+
+/** A Escrita de antes ou a do núcleo (X8-2): só o criar ideia. */
+type QuemCriaIdeia = Pick<Escrita, 'criarIdeia'>;
 import manifestoDoNotas from '../../notas/ekfrase.app.json';
 import manifesto from '../ekfrase.app.json';
 import { dividirIdeia } from './ideia-texto.ts';
@@ -36,10 +39,10 @@ export function lerPedidoDeIdeia(d: unknown): { titulo: string; texto: string; d
 }
 
 let correio: Correio | null = null;
-let escrita: Escrita | null = null;
+let escrita: QuemCriaIdeia | null = null;
 
 /** A sessão de agora (o armazém em que as ideias entram); `null` = nenhuma (o pedido volta `falhou`). */
-export function usarEscrita(e: Escrita | null): void {
+export function usarEscrita(e: QuemCriaIdeia | null): void {
   escrita = e;
 }
 

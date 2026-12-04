@@ -286,9 +286,13 @@ vez. Respostas: `{ "ok": true, … }` ou `{ "ok": false, "erro": "<código>" }`.
 
 Coleções sincronizadas: `historias`, `capitulos`, `cenas`, `ideias`, `personagens`.
 
-**`GET escrita/servidor`** (sem login) → `{ ok, nome, versaoProtocolo: 1, aceitaCadastro }`.
+**`GET escrita/servidor`** (sem login) → `{ ok, nome, versaoProtocolo: 1, aceitaCadastro, nucleo, migracao }`.
 Serve para "conectar a outro servidor": confirma que o endereço é de um servidor Ekfrase e que
-fala este protocolo.
+fala este protocolo. Desde a X8 (ponte 0.21.0), `nucleo` diz se o formato novo (os documentos do
+núcleo) está aberto a todas as contas e `migracao: 1`, que o servidor arbitra a passagem
+(`escrita/migracao`; o contrato está em `servidor/README.md`, "A passagem ao núcleo"). Depois da
+passagem, `escrita/enviar` responde `migrando` (409, durante) ou `migrou` (410, depois): o app de
+antes guarda os registros na fila, e nada se perde.
 
 **`GET escrita/mudancas?desde=<inteiro ≥ 0, padrão 0>&limite=<1 a 500, padrão 500>`** (login; sem
 ele, 401 `login`) → `{ ok, registros: [ { id, colecao, versao, apagado, dados, seq } ], cursor, mais }`.

@@ -19,7 +19,7 @@ import {
   exportarTudoZip,
   importarArquivo,
   nomeSeguro,
-  type Escrita,
+  type QuemImporta,
   type HistoriaCompleta,
 } from '@ekfrase/writer-nucleo';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -47,7 +47,7 @@ type Resultado =
   | { ok: 'notas'; nome: string; bytes: Uint8Array };
 
 /** Importa um arquivo; se ele é de outro app da família, pergunta e manda para lá. */
-export async function importarComCuidado(escrita: Escrita, nome: string, bytes: Uint8Array): Promise<Resultado> {
+export async function importarComCuidado(escrita: QuemImporta, nome: string, bytes: Uint8Array): Promise<Resultado> {
   const id = bytes[0] === 0x50 && bytes[1] === 0x4b ? identificar(bytes) : null;
   if (id?.ok) {
     const v = podeAbrir('writer', id.envelope);

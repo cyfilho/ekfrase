@@ -33,10 +33,32 @@ use PDOException;
  * Se mesmo assim o banco acusar impasse (a trava de intervalo de um registro
  * que ainda não existe pode cruzar com a de outra conta no primeiro envio), a
  * gravação daquele registro é refeita, até três vezes.
+ *
+ * A passagem ao núcleo (X8, docs/writer/PLANO.md §14.6 e §14.7, ponte 0.21.0)
+ * ------------------------------------------------------------------------------
+ * A ponte é o ÁRBITRO: só um aparelho da conta migra de cada vez (o primeiro que
+ * volta à internet). `escrita/migracao` {acao: comecar} marca a conta "migrando"
+ * (a tentativa, o aparelho, 10 minutos de prazo que o aparelho renova); enquanto
+ * isso, `escrita/enviar` responde `migrando` (a fila espera), e depois de `feita`,
+ * `migrou`. A decisão do envio é tomada com o contador da conta travado, e o
+ * `comecar` trava o MESMO contador: um registro ou entra antes do `comecar` (e o
+ * aparelho que migra o baixa no passo 3) ou é recusado. Uma tentativa vencida nunca
+ * volta (nem renova nem fica feita): no intervalo, outro aparelho pode ter enviado
+ * o que ela não viu. 30 dias depois de `feita`, os registros da conta são apagados
+ * (`limpar`): o `escrita/mudancas` serve até lá (o "por cima" de um aparelho atrasado).
  */
 final class Escrita
 {
     public const VERSAO_PROTOCOLO = 1;
+
+    /** A versão da passagem ao núcleo que esta ponte fala (a `escrita/servidor` diz). */
+    public const VERSAO_MIGRACAO = 1;
+
+    /** O prazo de uma tentativa (o aparelho renova a cada 2 minutos). */
+    private const PRAZO_MS = 10 * 60 * 1000;
+
+    /** Quanto tempo o formato de antes fica no servidor depois de `feita` (P2 do §14.7). */
+    private const DIAS_ATE_LIMPAR = 30;
 
     /** As coleções que sincronizam (versoes_cena e escrita_dia ficam só no aparelho). */
     private const COLECOES = ['historias', 'capitulos', 'cenas', 'ideias', 'personagens'];
@@ -77,7 +99,225 @@ final class Escrita
         if ($nome === '') {
             $nome = (string) (parse_url(Email::site(), PHP_URL_HOST) ?: 'ekfrase.com');
         }
-        Resposta::ok(['nome' => $nome, 'versaoProtocolo' => self::VERSAO_PROTOCOLO, 'aceitaCadastro' => true]);
+        // X8: `nucleo` = o núcleo aberto a todas as contas (o interruptor `docs_para_todos`): o Writer sem conta passa
+        // ao núcleo quando vê isso (§14.5); `migracao` = esta ponte sabe a `escrita/migracao`.
+        Resposta::ok([
+            'nome' => $nome,
+            'versaoProtocolo' => self::VERSAO_PROTOCOLO,
+            'aceitaCadastro' => true,
+            'nucleo' => Docs::abertoATodos(),
+            'migracao' => self::VERSAO_MIGRACAO,
+        ]);
+    }
+
+    // ---------- a passagem ao núcleo (X8) ----------
+
+    private static function agoraMs(): int
+    {
+        return (int) floor(microtime(true) * 1000);
+    }
+
+    /** A linha da conta em `wri_migracao` (null = nunca começou), com a tentativa vencida já lida como 'antigo'. */
+    private static function migracaoDa(int $conta, bool $travar = false): ?array
+    {
+        $l = Banco::linha(
+            'SELECT estado, tentativa, aparelho, prazo, feita, limpa_em FROM wri_migracao WHERE conta_id = :c' . ($travar ? ' FOR UPDATE' : ''),
+            ['c' => $conta]
+        );
+        if ($l === null) {
+            return null;
+        }
+        $l['estado'] = (string) $l['estado'];
+        if ($l['estado'] === 'migrando' && (int) $l['prazo'] < self::agoraMs()) {
+            $l['estado'] = 'antigo';
+        }
+        return $l;
+    }
+
+    /** O que a conta diz a quem quer enviar: null (pode), 'migrando' ou 'migrou'. */
+    private static function bloqueio(?array $m): ?string
+    {
+        return match ($m['estado'] ?? 'antigo') {
+            'migrando' => 'migrando',
+            'nucleo' => 'migrou',
+            default => null,
+        };
+    }
+
+    private static function recusarPorMigracao(string $b): never
+    {
+        Resposta::erro($b, $b === 'migrou' ? 410 : 409);
+    }
+
+    /**
+     * GET escrita/migracao: `{estado: 'antigo'}`, `{estado: 'migrando', tentativa, aparelho, prazo}` ou
+     * `{estado: 'nucleo', tentativa, feita}` (os instantes em milissegundos).
+     */
+    public static function verMigracao(): void
+    {
+        $conta = Sessao::contaId() ?? Resposta::erro('login', 401);
+        self::soltarSessao();
+        self::limpar();
+        Resposta::ok(self::estadoParaFora(self::migracaoDa($conta)));
+    }
+
+    private static function estadoParaFora(?array $m): array
+    {
+        $estado = $m['estado'] ?? 'antigo';
+        if ($estado === 'migrando') {
+            return ['estado' => 'migrando', 'tentativa' => (int) $m['tentativa'], 'aparelho' => (string) $m['aparelho'], 'prazo' => (int) $m['prazo']];
+        }
+        if ($estado === 'nucleo') {
+            return ['estado' => 'nucleo', 'tentativa' => (int) $m['tentativa'], 'feita' => (int) $m['feita']];
+        }
+        return ['estado' => 'antigo'];
+    }
+
+    /**
+     * POST escrita/migracao {acao, …}:
+     * - `comecar` {aparelho} (o endereço do aparelho, 32 hex): a conta passa a "migrando" com uma tentativa nova e
+     *   10 minutos de prazo → `{tentativa, prazo}`. Outro aparelho no meio: `ocupado` 409 (com `aparelho` e `prazo`);
+     *   já feita: `feita` 409 (com `tentativa`). A conta tem de poder gravar documentos (o interruptor): `fechado` 403.
+     * - `renovar` {tentativa}: mais 10 minutos → `{prazo}`; a tentativa não é mais esta ou venceu: `tentativa` 409.
+     * - `feita` {tentativa}: a conta passa ao núcleo → `{feita}` (de novo com a mesma tentativa: o mesmo `feita`);
+     *   vencida ou outra: `tentativa` 409.
+     * - `desistir` {tentativa}: a conta volta ao formato de antes (se a tentativa era a de agora) → `{}`.
+     */
+    public static function migracao(): void
+    {
+        Sessao::exigirCsrf();
+        $conta = Sessao::contaId() ?? Resposta::erro('login', 401);
+        self::soltarSessao();
+        self::limpar();
+        $j = Entrada::json();
+        $acao = $j['acao'] ?? null;
+        if (!in_array($acao, ['comecar', 'renovar', 'feita', 'desistir'], true)) {
+            Resposta::erro('dados');
+        }
+        if ($acao === 'comecar') {
+            $aparelho = $j['aparelho'] ?? null;
+            if (!is_string($aparelho) || preg_match('/^[0-9a-f]{32}$/D', $aparelho) !== 1) {
+                Resposta::erro('dados');
+            }
+            Docs::exigirAberto($conta);
+            Resposta::ok(self::comecar($conta, $aparelho));
+        }
+        $t = $j['tentativa'] ?? null;
+        if (!is_int($t) || $t < 1) {
+            Resposta::erro('dados');
+        }
+        Resposta::ok(self::naTentativa($conta, (string) $acao, $t));
+    }
+
+    /** Trava o contador da conta (o mesmo do envio) e a linha da migração, numa transação. */
+    private static function comTrava(int $conta, callable $f): array
+    {
+        if (Banco::valor('SELECT 1 FROM wri_contas WHERE conta_id = :c', ['c' => $conta]) === null) {
+            Banco::executar('INSERT IGNORE INTO wri_contas (conta_id) VALUES (:c)', ['c' => $conta]);
+        }
+        Banco::executar('INSERT IGNORE INTO wri_migracao (conta_id) VALUES (:c)', ['c' => $conta]);
+        $pdo = Banco::pdo();
+        $pdo->beginTransaction();
+        try {
+            Banco::linha('SELECT seq FROM wri_contas WHERE conta_id = :c FOR UPDATE', ['c' => $conta]);
+            $r = $f(self::migracaoDa($conta, true));
+            $pdo->commit();
+            return $r;
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    private static function comecar(int $conta, string $aparelho): array
+    {
+        $r = self::comTrava($conta, static function (?array $m) use ($conta, $aparelho): array {
+            $estado = $m['estado'] ?? 'antigo';
+            if ($estado === 'nucleo') {
+                return ['erro' => 'feita', 'tentativa' => (int) $m['tentativa']];
+            }
+            if ($estado === 'migrando' && (string) $m['aparelho'] !== $aparelho) {
+                return ['erro' => 'ocupado', 'aparelho' => (string) $m['aparelho'], 'prazo' => (int) $m['prazo']];
+            }
+            // o mesmo aparelho começando de novo (a página recarregou no meio): uma tentativa nova; a de antes é resto
+            $tentativa = (int) ($m['tentativa'] ?? 0) + 1;
+            $prazo = self::agoraMs() + self::PRAZO_MS;
+            Banco::executar(
+                "UPDATE wri_migracao SET estado = 'migrando', tentativa = :t, aparelho = :a, prazo = :p, feita = NULL WHERE conta_id = :c",
+                ['t' => $tentativa, 'a' => $aparelho, 'p' => $prazo, 'c' => $conta]
+            );
+            return ['tentativa' => $tentativa, 'prazo' => $prazo];
+        });
+        if (isset($r['erro'])) {
+            $erro = (string) $r['erro'];
+            unset($r['erro']);
+            Resposta::erro($erro, 409, $r);
+        }
+        return $r;
+    }
+
+    private static function naTentativa(int $conta, string $acao, int $t): array
+    {
+        $r = self::comTrava($conta, static function (?array $m) use ($conta, $acao, $t): array {
+            $estado = $m['estado'] ?? 'antigo';
+            $minha = $m !== null && (int) $m['tentativa'] === $t;
+            if ($acao === 'desistir') {
+                if ($minha && $estado === 'migrando') {
+                    Banco::executar("UPDATE wri_migracao SET estado = 'antigo', prazo = 0 WHERE conta_id = :c", ['c' => $conta]);
+                }
+                return [];
+            }
+            if ($acao === 'feita' && $minha && $estado === 'nucleo') {
+                return ['feita' => (int) $m['feita']];
+            }
+            // a tentativa vencida já é 'antigo' (migracaoDa): não renova nem fica feita
+            if (!$minha || $estado !== 'migrando') {
+                return ['erro' => 'tentativa'];
+            }
+            $agora = self::agoraMs();
+            if ($acao === 'renovar') {
+                Banco::executar('UPDATE wri_migracao SET prazo = :p WHERE conta_id = :c', ['p' => $agora + self::PRAZO_MS, 'c' => $conta]);
+                return ['prazo' => $agora + self::PRAZO_MS];
+            }
+            Banco::executar("UPDATE wri_migracao SET estado = 'nucleo', feita = :f, prazo = 0 WHERE conta_id = :c", ['f' => $agora, 'c' => $conta]);
+            return ['feita' => $agora];
+        });
+        if (isset($r['erro'])) {
+            Resposta::erro((string) $r['erro'], 409);
+        }
+        return $r;
+    }
+
+    /**
+     * A limpeza dos 30 dias (§14.7, P2): o formato de antes das contas que passaram ao núcleo há mais de 30 dias sai do
+     * servidor (a cópia sem cifra). Poucas contas por pedido, pelo índice; cada uma com o contador travado.
+     */
+    private static function limpar(): void
+    {
+        $limite = self::agoraMs() - self::DIAS_ATE_LIMPAR * 24 * 3600 * 1000;
+        $contas = Banco::linhas(
+            "SELECT conta_id FROM wri_migracao WHERE estado = 'nucleo' AND limpa_em IS NULL AND feita < :l LIMIT 5",
+            ['l' => $limite]
+        );
+        foreach ($contas as $l) {
+            $c = (int) $l['conta_id'];
+            $pdo = Banco::pdo();
+            $pdo->beginTransaction();
+            try {
+                Banco::linha('SELECT seq FROM wri_contas WHERE conta_id = :c FOR UPDATE', ['c' => $c]);
+                Banco::executar('DELETE FROM wri_registros WHERE conta_id = :c', ['c' => $c]);
+                Banco::executar('UPDATE wri_contas SET bytes = 0 WHERE conta_id = :c', ['c' => $c]);
+                Banco::executar('UPDATE wri_migracao SET limpa_em = NOW() WHERE conta_id = :c', ['c' => $c]);
+                $pdo->commit();
+            } catch (\Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                error_log('[ekfrase-ponte] limpeza do Writer: ' . $e->getMessage());
+            }
+        }
     }
 
     /**
@@ -89,6 +329,12 @@ final class Escrita
     {
         $conta = Sessao::contaId() ?? Resposta::erro('login', 401);
         self::soltarSessao();
+        // X8: serve durante a passagem e por 30 dias depois dela; limpo o formato de antes, `migrou`
+        self::limpar();
+        $m = self::migracaoDa($conta);
+        if ($m !== null && $m['estado'] === 'nucleo' && $m['limpa_em'] !== null) {
+            self::recusarPorMigracao('migrou');
+        }
         $desde = self::inteiro($_GET['desde'] ?? null, 0, 0, PHP_INT_MAX);
         $limite = self::inteiro($_GET['limite'] ?? null, self::MAX_REGISTROS, 1, self::MAX_REGISTROS);
 
@@ -138,6 +384,12 @@ final class Escrita
         Sessao::exigirCsrf();
         $conta = Sessao::contaId() ?? Resposta::erro('login', 401);
         self::soltarSessao();
+        // X8: a conta passando ao núcleo (ou já nele) não recebe mais registros do formato de antes
+        self::limpar();
+        $bloqueio = self::bloqueio(self::migracaoDa($conta));
+        if ($bloqueio !== null) {
+            self::recusarPorMigracao($bloqueio);
+        }
 
         // Corpo maior que o post_max_size chega VAZIO ao PHP; por isso o tamanho é
         // conferido pelo cabeçalho, antes de ler.
@@ -174,8 +426,14 @@ final class Escrita
             }
             // Só acontece em corrida com outro envio da mesma conta (a conferência
             // acima já passou): o pedido para aqui; o que já foi aceito fica aceito.
-            $resultados[] = self::gravar($conta, $item, $cota)
-                ?? Resposta::erro('cota', 413, ['cota_mb' => intdiv($cota, 1024 * 1024)]);
+            try {
+                $resultados[] = self::gravar($conta, $item, $cota)
+                    ?? Resposta::erro('cota', 413, ['cota_mb' => intdiv($cota, 1024 * 1024)]);
+            } catch (MigracaoNoMeio $e) {
+                // X8: outro aparelho começou a passagem no meio deste pedido: o que já foi aceito fica aceito (o
+                // aparelho que migra baixa no passo 3); o resto espera, e este aparelho manda de novo depois
+                self::recusarPorMigracao($e->getMessage());
+            }
         }
         $cursor = (int) Banco::valor('SELECT seq FROM wri_contas WHERE conta_id = :c', ['c' => $conta]);
         self::sair('{"ok":true,"resultados":[' . implode(',', $resultados) . '],"cursor":' . $cursor . '}');
@@ -307,6 +565,11 @@ final class Escrita
     private static function decidir(int $conta, array $item, int $cota): ?string
     {
         $contador = Banco::linha('SELECT seq, bytes FROM wri_contas WHERE conta_id = :c FOR UPDATE', ['c' => $conta]);
+        // X8: com o contador travado, a passagem ao núcleo não começa no meio desta decisão (o `comecar` trava o mesmo)
+        $bloqueio = self::bloqueio(self::migracaoDa($conta));
+        if ($bloqueio !== null) {
+            throw new MigracaoNoMeio($bloqueio);
+        }
         $chave = ['c' => $conta, 'i' => $item['id']];
         $linha = Banco::linha('SELECT colecao, versao, tamanho, seq FROM wri_registros WHERE conta_id = :c AND id = :i FOR UPDATE', $chave);
         $id = '"id":"' . $item['id'] . '"';
@@ -424,4 +687,9 @@ final class Escrita
         echo $json;
         exit;
     }
+}
+
+/** A passagem ao núcleo começou (ou terminou) no meio de um envio (X8): a mensagem é o código (`migrando`, `migrou`). */
+final class MigracaoNoMeio extends \RuntimeException
+{
 }

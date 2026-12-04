@@ -144,6 +144,23 @@ export async function excluirConta(prova: { entrar_atual: string }, confirmacao:
 
 export const esqueciSenha = (email: string, app: string, idioma: string) => pedir('POST', 'conta/esqueci', { email, app, idioma });
 
+const antesDeSair = new Set<() => Promise<boolean>>();
+
+/**
+ * Um app que guarda textos no navegador confere antes de a conta sair (X8-2: o Writer descarrega a folha e vê se a nuvem
+ * tem tudo; se falta, pergunta). `false` = a pessoa preferiu ficar. Devolve como desligar.
+ */
+export function aoPedirSair(f: () => Promise<boolean>): () => void {
+  antesDeSair.add(f);
+  return () => antesDeSair.delete(f);
+}
+
+/** O botão Sair pergunta antes a quem pediu (`aoPedirSair`). Um erro lá não prende ninguém na conta. */
+export async function podeSair(): Promise<boolean> {
+  for (const f of [...antesDeSair]) if (!(await f().catch(() => true))) return false;
+  return true;
+}
+
 /** Sai da conta: a ponte tira este aparelho da conta, e as chaves dele somem daqui (no computador da escola, nada fica). */
 export async function sair(): Promise<void> {
   await pedir('POST', 'conta/sair', {});

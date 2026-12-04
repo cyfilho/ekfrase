@@ -6,7 +6,8 @@
  * `@ekfrase/identidade`. Quem cria e usa as chaves é o `chaves.ts`.
  *
  * `ekfrase.aparelho.<endereço da pessoa>` = {semente do aparelho, certificado, guardado, caixas por geração}.
- * **Nunca a semente da pessoa.** `ekfrase.aparelho.atual` = o endereço da pessoa da conta que entrou aqui (para o
+ * **Nunca a semente da pessoa.** `ekfrase.aparelho-pendente.<endereço da pessoa>` = o mesmo, do aparelho novo enquanto a
+ * ponte não respondeu (X8-2). `ekfrase.aparelho.atual` = o endereço da pessoa da conta que entrou aqui (para o
  * "Sair" saber o que apagar). `ekfrase.contas-com-chaves` = o SHA-256 dos e-mails que já entraram com chaves neste
  * navegador (um servidor não rebaixa o login deles para a senha em claro); só o hash, nunca o e-mail.
  */
@@ -76,8 +77,11 @@ function tirar(chave: string): void {
 
 /** As chaves deste aparelho para a pessoa, ou `null`. Nunca lança com dado estragado. */
 export function lerAparelho(pessoa: string): AparelhoGuardado | null {
-  if (!ENDERECO.test(pessoa)) return null;
-  const bruto = ler(PREFIXO + pessoa);
+  return ENDERECO.test(pessoa) ? lerGuardado(PREFIXO + pessoa) : null;
+}
+
+function lerGuardado(chave: string): AparelhoGuardado | null {
+  const bruto = ler(chave);
   if (!bruto) return null;
   try {
     const j = JSON.parse(bruto) as Record<string, unknown>;
@@ -104,6 +108,46 @@ export function apagarAparelho(pessoa: string): void {
   if (ler(ATUAL) === pessoa) tirar(ATUAL);
 }
 
+const PENDENTE = 'ekfrase.aparelho-pendente.';
+
+/**
+ * O APARELHO NOVO A CAMINHO (X8-2): guardado à parte enquanto a ponte responde ao `chaves/aparelhos`. Se a página sair no
+ * meio (o app navega logo depois de entrar), a ponte pode ter ligado a sessão a ele; o próximo `verChaves` o adota se a
+ * ponte disser que a sessão é dele (senão, ele sai). Ninguém usa o pendente para os documentos.
+ */
+export function guardarPendente(pessoa: string, a: AparelhoGuardado): boolean {
+  return ENDERECO.test(pessoa) && gravar(PENDENTE + pessoa, JSON.stringify(a));
+}
+
+export function lerPendente(pessoa: string): AparelhoGuardado | null {
+  return ENDERECO.test(pessoa) ? lerGuardado(PENDENTE + pessoa) : null;
+}
+
+export function apagarPendente(pessoa: string): void {
+  if (ENDERECO.test(pessoa)) tirar(PENDENTE + pessoa);
+}
+
+const LEMBRADO = 'ekfrase.chaves.lembradas';
+
+/**
+ * O último estado das chaves da conta neste aparelho (X8-2, `docs/writer/PLANO.md` §14.5): a conta, o endereço da pessoa,
+ * se está trancado. **Nada secreto** (o cofre e os parâmetros da senha ficam de fora). Serve para o Writer abrir e
+ * escrever sem rede; o "Sair" apaga.
+ */
+export function lembrarEstadoDasChaves(conta: number, estado: Readonly<Record<string, unknown>>): void {
+  gravar(LEMBRADO, JSON.stringify({ v: 1, conta, ...estado }));
+}
+
+/** O estado lembrado, se é desta conta; senão `null`. */
+export function estadoLembrado(conta: number): Readonly<Record<string, unknown>> | null {
+  try {
+    const j = JSON.parse(ler(LEMBRADO) ?? 'null') as Record<string, unknown> | null;
+    return j && j['v'] === 1 && j['conta'] === conta ? j : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A pessoa da conta que entrou neste navegador (o "Sair" apaga as chaves dela). */
 export function marcarPessoaAtual(pessoa: string): void {
   if (ENDERECO.test(pessoa)) gravar(ATUAL, pessoa);
@@ -124,6 +168,7 @@ export function esquecerChavesDesteAparelho(): void {
   const p = ler(ATUAL);
   if (p && ENDERECO.test(p)) {
     tirar(PREFIXO + p);
+    tirar(PENDENTE + p);
     tirar(`ekfrase.certificados.${p}`);
     try {
       globalThis.indexedDB?.deleteDatabase(`ekfrase-docs:${p}`);
@@ -132,6 +177,7 @@ export function esquecerChavesDesteAparelho(): void {
     }
   }
   tirar(ATUAL);
+  tirar(LEMBRADO);
 }
 
 function lembrados(): string[] {

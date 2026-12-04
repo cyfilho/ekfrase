@@ -9,7 +9,11 @@
  *   não tem nada por gravar; se tem, `gravarTextoSobre` guarda o texto da outra aba no histórico);
  * - `levou`: uma aba levou os textos escritos sem conta para uma conta (`adotar`). As abas que
  *   ainda escrevem sem conta guardam o que falta (rascunho) e recarregam: abrem já na conta.
+ * - `passou` (X8-2): uma aba vai passar os textos deste dono ao núcleo. As abas do mesmo dono que
+ *   ainda estão no formato de antes guardam o que falta (rascunho) e recarregam: abrem no núcleo
+ *   (o rascunho entra lá).
  *
+ * No núcleo, as abas se juntam pelo canal dos documentos (`@ekfrase/sincronia`); aqui, só os avisos.
  * Sem `BroadcastChannel` (navegador antigo), nada disso acontece, e a conferência do
  * `gravarTextoSobre` continua garantindo que nenhum texto se perde.
  */
@@ -17,7 +21,7 @@ import { DONO_LOCAL, type Armazem } from '@ekfrase/writer-nucleo';
 
 const NOME = 'ekfrase-writer';
 
-type Mensagem = { tipo: 'mudou'; dono: string; ids: string[] } | { tipo: 'levou'; dono: string };
+type Mensagem = { tipo: 'mudou'; dono: string; ids: string[] } | { tipo: 'levou'; dono: string } | { tipo: 'passou'; dono: string };
 
 function abrirCanal(): BroadcastChannel | null {
   try {
@@ -27,23 +31,28 @@ function abrirCanal(): BroadcastChannel | null {
   }
 }
 
-/** Liga este armazém às outras abas do mesmo dono. Devolve como desligar. */
-export function ligarAbas(dono: string, armazem: Armazem, aoLevar: () => void): () => void {
+/**
+ * Liga este armazém (o do formato de antes; `null` no núcleo: só os avisos) às outras abas do mesmo dono. `aoRecarregar`:
+ * outra aba levou os textos sem conta para uma conta, ou vai passar este dono ao núcleo. Devolve como desligar.
+ */
+export function ligarAbas(dono: string, armazem: Armazem | null, aoRecarregar: () => void): () => void {
   const canal = abrirCanal();
   if (!canal) return () => undefined;
-  const parar = armazem.aoMudar((m) => {
-    if (m.origem === 'fora') return;
-    try {
-      canal.postMessage({ tipo: 'mudou', dono, ids: [...m.ids] } satisfies Mensagem);
-    } catch {
-      // canal fechado
-    }
-  });
+  const parar = armazem
+    ? armazem.aoMudar((m) => {
+        if (m.origem === 'fora') return;
+        try {
+          canal.postMessage({ tipo: 'mudou', dono, ids: [...m.ids] } satisfies Mensagem);
+        } catch {
+          // canal fechado
+        }
+      })
+    : () => undefined;
   canal.onmessage = (e: MessageEvent<unknown>) => {
     const m = e.data as Partial<Mensagem> | null;
     if (!m || typeof m !== 'object' || m.dono !== dono) return;
-    if (m.tipo === 'mudou' && Array.isArray(m.ids)) armazem.avisarDeFora(m.ids.filter((x): x is string => typeof x === 'string'));
-    else if (m.tipo === 'levou') aoLevar();
+    if (m.tipo === 'mudou' && Array.isArray(m.ids)) armazem?.avisarDeFora(m.ids.filter((x): x is string => typeof x === 'string'));
+    else if (m.tipo === 'levou' || (m.tipo === 'passou' && armazem)) aoRecarregar();
   };
   return () => {
     parar();
@@ -51,13 +60,18 @@ export function ligarAbas(dono: string, armazem: Armazem, aoLevar: () => void): 
   };
 }
 
-/** Os textos escritos sem conta foram levados para uma conta: avisa as abas que escrevem sem conta. */
-export function avisarQueLevou(): void {
+function avisar(m: Mensagem): void {
   const canal = abrirCanal();
   if (!canal) return;
   try {
-    canal.postMessage({ tipo: 'levou', dono: DONO_LOCAL } satisfies Mensagem);
+    canal.postMessage(m);
   } finally {
     canal.close();
   }
 }
+
+/** Os textos escritos sem conta foram levados para uma conta: avisa as abas que escrevem sem conta. */
+export const avisarQueLevou = (): void => avisar({ tipo: 'levou', dono: DONO_LOCAL });
+
+/** Esta aba vai passar os textos do dono ao núcleo: as abas dele no formato de antes guardam e recarregam. */
+export const avisarQuePassa = (dono: string): void => avisar({ tipo: 'passou', dono });

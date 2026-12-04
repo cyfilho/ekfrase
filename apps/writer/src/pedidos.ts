@@ -21,16 +21,72 @@ export function aoPedido(f: (p: Pedido) => void): () => void {
 }
 
 let historiaAtual: string | null = null;
+const ouvintesDaHistoria = new Set<() => void>();
+
+/** A tela diz em que história a pessoa está (o `useHistoriaDeAgora`; os testes chamam direto). */
+export function definirHistoriaDeAgora(id: string | null): void {
+  if (historiaAtual === id) return;
+  historiaAtual = id;
+  for (const f of [...ouvintesDaHistoria]) f();
+}
 
 /** A história da tela aberta (ou `null` na estante e no banco de ideias geral). */
 export const historiaDeAgora = (): string | null => historiaAtual;
 
+/** Avisa quando a pessoa entra numa história ou sai dela. */
+export function aoMudarHistoriaDeAgora(f: () => void): () => void {
+  ouvintesDaHistoria.add(f);
+  return () => ouvintesDaHistoria.delete(f);
+}
+
+/** O que liga uma história à rede (a `EscritaNoNucleo`). */
+export interface LigaHistorias {
+  ligarHistoria(id: string): Promise<void>;
+  soltarHistoria(): Promise<void>;
+}
+
+/**
+ * A HISTÓRIA ABERTA FICA LIGADA (X8-2, `docs/writer/PLANO.md` §14.2): a árvore, a folha, o histórico, as ideias e os
+ * personagens de uma história dizem qual é, e a sessão no núcleo deixa o espaço dela na rede o tempo todo (o que outro
+ * aparelho escreve chega à folha aberta); fora dela, a história volta ao passeio de fundo. Espera um pouco (da árvore para
+ * a folha a história sai e volta) e faz uma troca de cada vez; a que falhou é tentada de novo na próxima mudança.
+ */
+export function ligarAHistoriaDeAgora(alvo: LigaHistorias, espera = 400): () => void {
+  let vivo = true;
+  let ligada: string | null = null;
+  let relogio: ReturnType<typeof setTimeout> | null = null;
+  let fila: Promise<void> = Promise.resolve();
+  const trocar = () => {
+    relogio = null;
+    fila = fila.then(async () => {
+      const id = historiaAtual;
+      if (!vivo || id === ligada) return;
+      try {
+        await (id ? alvo.ligarHistoria(id) : alvo.soltarHistoria());
+        ligada = id;
+      } catch {
+        // a história ainda não chegou, a sessão fechou: fica para a próxima mudança
+      }
+    });
+  };
+  const parar = aoMudarHistoriaDeAgora(() => {
+    if (relogio) clearTimeout(relogio);
+    relogio = setTimeout(trocar, espera);
+  });
+  if (historiaAtual) trocar();
+  return () => {
+    vivo = false;
+    parar();
+    if (relogio) clearTimeout(relogio);
+  };
+}
+
 /** A tela diz em que história a pessoa está enquanto ela estiver aberta. */
 export function useHistoriaDeAgora(id: string | null | undefined): void {
   useEffect(() => {
-    historiaAtual = id ?? null;
+    definirHistoriaDeAgora(id ?? null);
     return () => {
-      if (historiaAtual === (id ?? null)) historiaAtual = null;
+      if (historiaAtual === (id ?? null)) definirHistoriaDeAgora(null);
     };
   }, [id]);
 }

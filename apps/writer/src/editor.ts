@@ -15,6 +15,8 @@ import { markdown } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { Annotation, Compartment, EditorSelection, EditorState, Prec, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, keymap, placeholder, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from 'y-codemirror.next';
+import type * as Y from 'yjs';
 
 /** Marca as trocas que vêm de fora (a nuvem): essas não voltam como "a pessoa digitou". */
 const deFora = Annotation.define<boolean>();
@@ -192,6 +194,13 @@ export interface OpcoesEditor {
   aoSelecionar: (view: EditorView) => void;
   aoIdeia: () => void;
   aoNovaCena: () => void;
+  /**
+   * No núcleo (X8-2, `docs/writer/PLANO.md` §14.3): a folha ligada direto ao texto da cena no Yjs (`y-codemirror.next`;
+   * cada tecla vai ao `Y.Text`) e o desfazer do Yjs, que desfaz só o que esta pessoa escreveu aqui.
+   */
+  yjs?: { texto: Y.Text; desfazer: Y.UndoManager };
+  /** O texto mudou por fora (a nuvem, outra aba; no núcleo): só as palavras na tela. */
+  aoChegar?: (texto: string) => void;
 }
 
 export interface Editor {
@@ -218,8 +227,7 @@ export function criarEditor(o: OpcoesEditor): Editor {
             { key: 'Mod-Enter', run: () => (o.aoNovaCena(), true), preventDefault: true },
           ]),
         ),
-        history(),
-        keymap.of([...historyKeymap, ...defaultKeymap]),
+        ...(o.yjs ? [yCollab(o.yjs.texto, null, { undoManager: o.yjs.desfazer }), keymap.of([...yUndoManagerKeymap, ...defaultKeymap])] : [history(), keymap.of([...historyKeymap, ...defaultKeymap])]),
         markdown(),
         EditorView.lineWrapping,
         travessao,
@@ -230,7 +238,11 @@ export function criarEditor(o: OpcoesEditor): Editor {
         compFoco.of(o.foco ? modoFoco : []),
         EditorView.contentAttributes.of({ 'aria-label': o.rotulo, 'aria-multiline': 'true', 'data-teste': 'editor', spellcheck: 'true', autocapitalize: 'sentences' }),
         EditorView.updateListener.of((u) => {
-          if (u.docChanged && !u.transactions.some((tr) => tr.annotation(deFora))) o.aoMudar(u.state.doc.toString());
+          if (u.docChanged) {
+            // o que chegou do Yjs (a nuvem, outra aba) não é a pessoa digitando aqui
+            if (u.transactions.some((tr) => tr.annotation(deFora) || tr.annotation(ySyncAnnotation))) o.aoChegar?.(u.state.doc.toString());
+            else o.aoMudar(u.state.doc.toString());
+          }
           if (u.selectionSet || u.focusChanged || u.docChanged) o.aoSelecionar(u.view);
         }),
         EditorView.domEventHandlers({

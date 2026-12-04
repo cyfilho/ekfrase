@@ -65,9 +65,14 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import {
   apagarAparelho,
+  apagarPendente,
+  estadoLembrado,
   gravarAparelho,
+  guardarPendente,
   lembrarContaComChaves,
+  lembrarEstadoDasChaves,
   lerAparelho,
+  lerPendente,
   marcarPessoaAtual,
   pessoaDesteAparelho,
   type AparelhoGuardado,
@@ -208,6 +213,36 @@ export function aoMudarChaves(f: () => void): () => void {
   return () => ouvintes.delete(f);
 }
 
+/**
+ * Depois de entrar (e de redefinir a senha), a conta muda ANTES de este aparelho ser ligado (a ponte ainda responde ao
+ * `chaves/aparelhos`): quem abre os documentos do núcleo logo que a conta aparece (o Writer, X8-2) espera por isto, senão
+ * acha que as chaves não estão aqui.
+ */
+let preparo: Promise<void> | null = null;
+
+function preparando<T>(f: () => Promise<T>): Promise<T> {
+  let soltar = (): void => undefined;
+  const p = new Promise<void>((r) => (soltar = r));
+  preparo = p;
+  const fim = () => {
+    soltar();
+    if (preparo === p) preparo = null;
+  };
+  try {
+    const x = f();
+    x.then(fim, fim);
+    return x;
+  } catch (e) {
+    fim();
+    throw e;
+  }
+}
+
+/** Resolve quando este aparelho terminou de ser ligado depois de entrar (na hora, se nada está em curso). */
+export function aparelhoPronto(): Promise<void> {
+  return preparo ?? Promise.resolve();
+}
+
 function lerEstado(x: unknown): EstadoDasChaves | null {
   if (!x || typeof x !== 'object') return null;
   const e = x as Record<string, unknown>;
@@ -231,9 +266,15 @@ function lerEstado(x: unknown): EstadoDasChaves | null {
 
 const milissegundos = (x: unknown): number | null => (typeof x === 'number' && Number.isSafeInteger(x) && x > 0 ? x : null);
 
-function mudar(e: EstadoDasChaves | null): EstadoDasChaves | null {
+function mudar(e: EstadoDasChaves | null, lembrado = false): EstadoDasChaves | null {
   estadoAtual = e;
   if (e?.pessoa) marcarPessoaAtual(e.pessoa.endereco);
+  // o que o Writer precisa para abrir sem rede (§14.5 do PLANO do Writer): nada secreto
+  const agora = contaAtual();
+  const conta = agora.carregando ? undefined : agora.conta?.id;
+  if (!lembrado && e?.pessoa && !e.antiga && typeof conta === 'number') {
+    lembrarEstadoDasChaves(conta, { pessoa: e.pessoa, trancado: e.trancado, geracao: e.geracao, kit: e.kit_conferido, aparelho: e.aparelho });
+  }
   if (!e?.trancado && pendente) esquecerPendente();
   for (const f of ouvintes) f();
   return e;
@@ -244,14 +285,67 @@ function esquecerPendente(): void {
   pendente = null;
 }
 
+/**
+ * SEM REDE (X8-2, `docs/writer/PLANO.md` §14.5): se a ponte não respondeu e não há estado, vale o último estado das chaves
+ * desta conta neste aparelho (o endereço da pessoa e se está trancado; nada secreto), até a ponte responder. As chaves do
+ * aparelho (a semente, as gerações) já moram aqui; só faltava saber de quem são. Devolve se há estado.
+ */
+export function usarChavesLembradas(conta: number): boolean {
+  if (estadoAtual) return true;
+  const j = estadoLembrado(conta);
+  const p = j?.['pessoa'] as Record<string, unknown> | undefined;
+  if (!j || !p || typeof p['endereco'] !== 'string' || !/^[0-9a-f]{32}$/.test(p['endereco'])) return false;
+  const geracao = j['geracao'];
+  mudar(
+    {
+      antiga: false,
+      kdf: null,
+      pessoa: { endereco: p['endereco'], assinar: String(p['assinar'] ?? ''), cifrar: String(p['cifrar'] ?? '') },
+      cofre: null,
+      trancado: j['trancado'] === true,
+      redefinidaEm: null,
+      esperaAte: null,
+      caixa: null,
+      geracao: typeof geracao === 'number' && Number.isSafeInteger(geracao) ? geracao : 0,
+      kit_conferido: j['kit'] === true,
+      aparelho: typeof j['aparelho'] === 'string' ? j['aparelho'] : null,
+      desafio: '',
+    },
+    true,
+  );
+  return true;
+}
+
 /** Pergunta à ponte como estão as chaves da conta (e guarda). */
 export async function verChaves(): Promise<Resposta<{ chaves: EstadoDasChaves }>> {
   const r = await pedir<{ chaves: unknown }>('GET', 'chaves/eu');
   if (!r.ok) return r;
   const e = lerEstado(r.chaves);
   if (!e) return falha('servidor');
+  adotarPendente(e);
   mudar(e);
   return { ok: true, chaves: e };
+}
+
+/** Um aparelho novo está indo à ponte nesta página (o pendente dele é deste pedido, não de uma página que saiu). */
+let pedindoAparelho = 0;
+
+/**
+ * O aparelho novo cuja resposta se perdeu (a página saiu no meio do `chaves/aparelhos`; X8-2): se a ponte diz que a sessão
+ * é dele, passa a ser o deste navegador; senão, sai.
+ */
+function adotarPendente(e: EstadoDasChaves): void {
+  const pessoa = e.pessoa?.endereco;
+  if (!pessoa || pedindoAparelho > 0) return;
+  const p = lerPendente(pessoa);
+  if (!p) return;
+  apagarPendente(pessoa);
+  const ap = sementeDoAparelho(p);
+  const cert = ap ? conferirAparelho(p.certificado, { pessoa }) : null;
+  if (!ap || !cert?.ok || cert.aparelho !== ap.endereco || e.aparelho !== ap.endereco) return;
+  const ja = lerAparelho(pessoa);
+  if (ja && sementeDoAparelho(ja)?.endereco === ap.endereco) return;
+  gravarAparelho(pessoa, p);
 }
 
 async function desafioDaSessao(): Promise<string | null> {
@@ -351,15 +445,23 @@ async function ligarAparelho(semente: Uint8Array, e: EstadoDasChaves, novaGuarda
     const novo = novoAparelho();
     const certificado = apresentarAparelho(pessoa, novo.identidade, nomePadraoDoAparelho());
     const { guarda, guardado } = guardarSemente(semente, novo.identidade.endereco);
-    const r = await pedir<{ chaves: unknown }>('POST', 'chaves/aparelhos', { certificado, guarda: b64(guarda), prova: provarSessao(novo.identidade, estado.desafio) });
-    apagar(guarda);
-    if (!r.ok) {
-      apagar(novo.semente);
-      return r;
-    }
-    estado = lerEstado(r.chaves) ?? estado;
-    local = { v: 1, semente: b64(novo.semente), certificado, guardado, caixas: {} };
+    const pronto: AparelhoGuardado = { v: 1, semente: b64(novo.semente), certificado, guardado, caixas: {} };
     apagar(novo.semente);
+    // X8-2: PENDENTE enquanto a ponte responde. Se a página sair no meio (o app navega logo depois de entrar), a ponte pode
+    // ter ligado a sessão a este aparelho: o próximo `verChaves` o adota (`adotarPendente`); senão ele sai
+    guardarPendente(pessoa.endereco, comGeracoes(pronto, semente, Math.max(1, estado.geracao)));
+    pedindoAparelho++;
+    let r: Resposta<{ chaves: unknown }>;
+    try {
+      r = await pedir<{ chaves: unknown }>('POST', 'chaves/aparelhos', { certificado, guarda: b64(guarda), prova: provarSessao(novo.identidade, estado.desafio) });
+    } finally {
+      pedindoAparelho--;
+      apagarPendente(pessoa.endereco);
+      apagar(guarda);
+    }
+    if (!r.ok) return r;
+    estado = lerEstado(r.chaves) ?? estado;
+    local = pronto;
   }
   local = comGeracoes(local, semente, Math.max(1, estado.geracao));
   gravarAparelho(pessoa.endereco, local);
@@ -475,8 +577,10 @@ export async function entrar(email: string, senha: string, o: Opcoes = {}): Prom
     if (!r.ok) return r;
     const est = lerEstado(r.chaves);
     lembrarContaComChaves(hashDoEmail(e));
-    mudarConta(r.conta);
-    const situacao: Situacao = est ? await depoisDeEntrar(est, k) : { tipo: 'antiga' };
+    const situacao = await preparando<Situacao>(async () => {
+      mudarConta(r.conta);
+      return est ? depoisDeEntrar(est, k) : { tipo: 'antiga' };
+    });
     return { ok: true, conta: r.conta, situacao };
   } finally {
     apagar(k.entrar, k.cofre);
@@ -655,14 +759,17 @@ export async function redefinir(codigo: string, nova: string, o: Opcoes = {}): P
     if (!r.ok) return r;
     const est = lerEstado(r.chaves);
     lembrarContaComChaves(hashDoEmail(r.conta.email));
-    mudarConta(r.conta);
-    if (est && !est.antiga && !est.trancado && est.pessoa?.endereco === pac.pessoa) {
-      gravarAparelho(pac.pessoa, pac.local);
-      mudar(est);
-      await lerCaixaDeEntrada();
-      return { ok: true, conta: r.conta, situacao: { tipo: 'aberto', kitConferido: false, kit } };
-    }
-    return { ok: true, conta: r.conta, situacao: est ? await depoisDeEntrar(est, k) : { tipo: 'antiga' } };
+    const situacao = await preparando<Situacao>(async () => {
+      mudarConta(r.conta);
+      if (est && !est.antiga && !est.trancado && est.pessoa?.endereco === pac.pessoa) {
+        gravarAparelho(pac.pessoa, pac.local);
+        mudar(est);
+        await lerCaixaDeEntrada();
+        return { tipo: 'aberto', kitConferido: false, kit };
+      }
+      return est ? depoisDeEntrar(est, k) : { tipo: 'antiga' };
+    });
+    return { ok: true, conta: r.conta, situacao };
   } finally {
     apagar(k.entrar, k.cofre);
   }
