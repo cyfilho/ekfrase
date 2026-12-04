@@ -626,3 +626,53 @@ CREATE TABLE IF NOT EXISTS conta_apps (
   PRIMARY KEY (conta_id, app),
   CONSTRAINT fk_conta_apps_conta FOREIGN KEY (conta_id) REFERENCES contas (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- P2 (ponte 0.20.0): as visitas, sem cookie (ponte/src/Visitas.php). Nenhuma coluna de hora, IP, navegador ou endereço
+-- completo. `visitante` é o código do DIA (o sal do dia some no dia seguinte); `rede` só segura o limite por IP no dia.
+-- Os eventos crus ficam 90 dias; cada dia que acaba vira `visitas_totais` (para sempre).
+CREATE TABLE IF NOT EXISTS visitas (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  dia DATE NOT NULL,
+  visitante CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  rede CHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  pagina VARCHAR(124) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  origem VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
+  aparelho ENUM('celular', 'computador') NOT NULL,
+  interno TINYINT(1) NOT NULL DEFAULT 0,
+  KEY idx_visitas_dia (dia, interno),
+  KEY idx_visitas_visitante (dia, visitante),
+  KEY idx_visitas_rede (dia, rede)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- O sal de cada dia (`visitante`, apagado na virada) e o das contas ativas (`contas`, um só).
+CREATE TABLE IF NOT EXISTS visitas_sal (
+  nome VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  dia DATE NOT NULL,
+  sal CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  PRIMARY KEY (nome, dia)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Usuários ativos: o dia e um código embaralhado da conta (nunca a página nem a hora); some em 30 dias.
+CREATE TABLE IF NOT EXISTS visitas_ativos (
+  dia DATE NOT NULL,
+  conta CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  interno TINYINT(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (dia, conta)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Os totais de cada dia que acabou: `fora` sem a equipe e os testes, `tudo` com eles; `dia` (o dia inteiro, com os
+-- ativos), `pagina`, `origem` ('' = direto) e `aparelho`.
+CREATE TABLE IF NOT EXISTS visitas_totais (
+  dia DATE NOT NULL,
+  escopo ENUM('fora', 'tudo') NOT NULL,
+  tipo ENUM('dia', 'pagina', 'origem', 'aparelho') NOT NULL,
+  chave VARCHAR(124) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
+  visitantes INT UNSIGNED NOT NULL,
+  vistas INT UNSIGNED NOT NULL,
+  ativos INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (dia, escopo, tipo, chave)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS visitas_fechados (
+  dia DATE NOT NULL PRIMARY KEY
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

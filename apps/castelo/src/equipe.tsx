@@ -4,9 +4,9 @@
  * A área da equipe do Ekfrase (`ekfrase.com/equipe`): só quem cuida do site vê. Quatro abas:
  * o feedback recebido (feedback.tsx), os pedidos de cadastro de escola (aprovar ou recusar, com
  * e-mail para quem pediu: DEC-P059), as escolas do site (arquivar ou trazer de volta) e o painel (P1: as contas, sem
- * data, IP nem aparelho de ninguém).
+ * data, IP nem aparelho de ninguém; P2: as visitas, contadas pela ponte sem cookie).
  */
-import { ponte, useConta, type T } from '@ekfrase/interface';
+import { marcarNaoContar, naoContarEsteNavegador, ponte, useConta, type T } from '@ekfrase/interface';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
@@ -288,6 +288,7 @@ function Contas({ t }: { t: T }) {
       <h1>{t('castelo.equipe.titulo')}</h1>
       <AbasEquipe t={t} aba="painel" />
       <p class="dica">{t('castelo.equipe.painel.explicacao')}</p>
+      <Visitas t={t} />
       {erro && <p class="erro">{erro}</p>}
 
       {resumo && (
@@ -374,5 +375,205 @@ function Contas({ t }: { t: T }) {
         </>
       )}
     </main>
+  );
+}
+
+// ---------------------------------------------------------------- painel: as visitas (P2)
+
+interface LinhaDeVisitas {
+  chave: string;
+  visitantes: number;
+  vistas: number;
+}
+interface PainelDeVisitas {
+  de: string;
+  ate: string;
+  dias: { dia: string; visitantes: number; vistas: number; ativos: number }[];
+  visitantes: number;
+  vistas: number;
+  paginas: LinhaDeVisitas[];
+  origens: LinhaDeVisitas[];
+  aparelhos: LinhaDeVisitas[];
+  ativos: { dia: number; semana: number; mes: number };
+}
+type Periodo = '7' | '30' | '90' | '365' | 'outro';
+const PERIODOS: readonly Periodo[] = ['7', '30', '90', '365', 'outro'];
+
+const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const diasAtras = (n: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return isoLocal(d);
+};
+/** "2026-12-03" → "3 de dez. de 2026". */
+const nomeDoDia = (dia: string) => new Date(`${dia}T12:00:00`).toLocaleDateString(lingua(), { day: 'numeric', month: 'short', year: 'numeric' });
+const numero = (n: number) => new Intl.NumberFormat(lingua()).format(n);
+
+/**
+ * As visitas (`/equipe/painel`, acima das contas): visitantes e visualizações por dia, os usuários ativos, as páginas e
+ * apps mais vistos, de onde vêm, celular × computador. Sem a equipe e os testes, a não ser que a chave os inclua.
+ */
+function Visitas({ t }: { t: T }) {
+  const [periodo, setPeriodo] = useState<Periodo>('30');
+  const [de, setDe] = useState(() => diasAtras(29));
+  const [ate, setAte] = useState(() => diasAtras(0));
+  const [equipe, setEquipe] = useState(false);
+  const [naoContar, setNaoContar] = useState(naoContarEsteNavegador);
+  const [dados, setDados] = useState<PainelDeVisitas | null>(null);
+  const [erro, setErro] = useState('');
+
+  useEffect(() => {
+    const [a, b] = periodo === 'outro' ? [de, ate] : [diasAtras(Number(periodo) - 1), diasAtras(0)];
+    if (!a || !b || a > b) {
+      setErro(t('castelo.equipe.visitas.datas_erradas'));
+      return;
+    }
+    setErro('');
+    const q = new URLSearchParams({ de: a, ate: b });
+    if (equipe) q.set('equipe', '1');
+    void ponte.pedir<PainelDeVisitas>('GET', `equipe/visitas?${q}`).then((r) => {
+      if (r.ok) setDados(r);
+      else setErro(r.erro === 'dados' ? t('castelo.equipe.visitas.datas_erradas') : textoDoErro(t, r.erro));
+    });
+  }, [periodo, de, ate, equipe]);
+
+  const trocarNaoContar = () => {
+    marcarNaoContar(!naoContar);
+    setNaoContar(!naoContar);
+  };
+  const maior = Math.max(1, ...(dados?.dias ?? []).map((d) => d.vistas));
+  const todosAparelhos = Math.max(1, (dados?.aparelhos ?? []).reduce((s, a) => s + a.vistas, 0));
+
+  return (
+    <section class="painel visitas" aria-labelledby="painel-visitas">
+      <h2 id="painel-visitas">{t('castelo.equipe.visitas.titulo')}</h2>
+      <p class="dica">{t('castelo.equipe.visitas.explicacao')}</p>
+
+      <div class="filtros">
+        <label>
+          {t('castelo.equipe.visitas.periodo')}
+          <select value={periodo} onChange={(e) => setPeriodo(e.currentTarget.value as Periodo)}>
+            {PERIODOS.map((p) => (
+              <option key={p} value={p}>
+                {t(`castelo.equipe.visitas.periodo.${p}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {periodo === 'outro' && (
+          <>
+            <label>
+              {t('castelo.equipe.visitas.de')}
+              <input type="date" value={de} max={diasAtras(0)} onChange={(e) => setDe(e.currentTarget.value)} />
+            </label>
+            <label>
+              {t('castelo.equipe.visitas.ate')}
+              <input type="date" value={ate} max={diasAtras(0)} onChange={(e) => setAte(e.currentTarget.value)} />
+            </label>
+          </>
+        )}
+        <label class="marcar">
+          <input type="checkbox" checked={equipe} onChange={(e) => setEquipe(e.currentTarget.checked)} />
+          {t('castelo.equipe.visitas.incluir')}
+        </label>
+      </div>
+      <div class="nao-contar">
+        <button type="button" class="botao pequeno" aria-pressed={naoContar} onClick={trocarNaoContar}>
+          {t('castelo.equipe.visitas.nao_contar')}
+        </button>
+        <small>{t(naoContar ? 'castelo.equipe.visitas.nao_contar_ligado' : 'castelo.equipe.visitas.nao_contar_dica')}</small>
+      </div>
+      {erro && <p class="erro">{erro}</p>}
+
+      {dados && (
+        <>
+          <ul class="numeros">
+            <li>
+              <strong>{numero(dados.visitantes)}</strong>
+              <span>{t('castelo.equipe.visitas.visitantes', { count: dados.visitantes })}</span>
+            </li>
+            <li>
+              <strong>{numero(dados.vistas)}</strong>
+              <span>{t('castelo.equipe.visitas.vistas', { count: dados.vistas })}</span>
+            </li>
+            <li>
+              <strong>
+                {numero(dados.ativos.dia)} · {numero(dados.ativos.semana)} · {numero(dados.ativos.mes)}
+              </strong>
+              <span>{t('castelo.equipe.visitas.ativos')}</span>
+            </li>
+          </ul>
+
+          <h3>{t('castelo.equipe.visitas.por_dia')}</h3>
+          <div
+            class="grafico-dias"
+            role="img"
+            aria-label={t('castelo.equipe.visitas.grafico', {
+              de: nomeDoDia(dados.de),
+              ate: nomeDoDia(dados.ate),
+              visitantes: numero(dados.visitantes),
+              vistas: numero(dados.vistas),
+            })}
+          >
+            {dados.dias.map((d) => (
+              <span
+                key={d.dia}
+                class="dia"
+                title={t('castelo.equipe.visitas.dia', { dia: nomeDoDia(d.dia), visitantes: numero(d.visitantes), vistas: numero(d.vistas), ativos: numero(d.ativos) })}
+              >
+                <span class="vistas" style={{ height: `${(d.vistas / maior) * 100}%` }} />
+                <span class="visitantes" style={{ height: `${(d.visitantes / maior) * 100}%` }} />
+              </span>
+            ))}
+          </div>
+          <div class="eixo" aria-hidden="true">
+            <span>{nomeDoDia(dados.de)}</span>
+            <span>{nomeDoDia(dados.ate)}</span>
+          </div>
+          <p class="legenda" aria-hidden="true">
+            <span class="amostra visitantes" /> {t('castelo.equipe.visitas.col.visitantes')} <span class="amostra vistas" /> {t('castelo.equipe.visitas.col.vistas')}
+          </p>
+
+          <div class="tabelas">
+            <TabelaDeVisitas t={t} titulo={t('castelo.equipe.visitas.paginas')} coluna={t('castelo.equipe.visitas.col.pagina')} linhas={dados.paginas}
+              nome={(c) => (c === '/' ? t('castelo.equipe.visitas.inicio') : c)} />
+            <TabelaDeVisitas t={t} titulo={t('castelo.equipe.visitas.origens')} coluna={t('castelo.equipe.visitas.col.origem')} linhas={dados.origens}
+              nome={(c) => (c === '' ? t('castelo.equipe.visitas.direto') : c)} />
+            <TabelaDeVisitas t={t} titulo={t('castelo.equipe.visitas.aparelhos')} coluna={t('castelo.equipe.visitas.col.aparelho')} linhas={dados.aparelhos}
+              nome={(c, l) => `${t(`castelo.equipe.visitas.aparelho.${c}`)} (${Math.round((l.vistas / todosAparelhos) * 100)}%)`} />
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function TabelaDeVisitas({ t, titulo, coluna, linhas, nome }: { t: T; titulo: string; coluna: string; linhas: LinhaDeVisitas[]; nome: (chave: string, l: LinhaDeVisitas) => string }) {
+  return (
+    <section>
+      <h3>{titulo}</h3>
+      {linhas.length === 0 ? (
+        <p>{t('castelo.equipe.visitas.nada')}</p>
+      ) : (
+        <table class="tabela-visitas">
+          <thead>
+            <tr>
+              <th scope="col">{coluna}</th>
+              <th scope="col" class="n">{t('castelo.equipe.visitas.col.visitantes')}</th>
+              <th scope="col" class="n">{t('castelo.equipe.visitas.col.vistas')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {linhas.map((l) => (
+              <tr key={l.chave}>
+                <th scope="row">{nome(l.chave, l)}</th>
+                <td class="n">{numero(l.visitantes)}</td>
+                <td class="n">{numero(l.vistas)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
   );
 }
