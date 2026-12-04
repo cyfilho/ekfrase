@@ -123,7 +123,8 @@ final class Docs
     public const FRONTEIRA_SEQS = 20000;
     /** Os limites por conta (R2e A1; os três primeiros podem mudar nos segredos). */
     public const COTA_CONTA_MB = 500;
-    public const ESPACOS_POR_CONTA = 100;
+    /** X8 (ponte 0.21.0): cada história do Writer é um espaço, e cada mundo do Maker também (a cota segue sendo a guarda). */
+    public const ESPACOS_POR_CONTA = 1000;
     public const MB_POR_HORA = 256;
     /** As bases que ainda não terminaram de chegar, por conta: quantas e quanto somam. */
     public const BASES_EM_TRANSITO = 2;
@@ -173,9 +174,15 @@ final class Docs
      */
     public static function exigirAberto(int $conta): void
     {
-        if (!in_array(Segredos::todos()['docs_para_todos'] ?? false, [true, 1, '1', 'true'], true) && !Conta::ehEquipe($conta)) {
+        if (!self::abertoATodos() && !Conta::ehEquipe($conta)) {
             Resposta::erro('fechado', 403);
         }
+    }
+
+    /** O interruptor ligado: todas as contas gravam documentos (X8: o `nucleo` da `escrita/servidor`). */
+    public static function abertoATodos(): bool
+    {
+        return in_array(Segredos::todos()['docs_para_todos'] ?? false, [true, 1, '1', 'true'], true);
     }
 
     private static function cota(): int
@@ -330,7 +337,7 @@ final class Docs
 
     /**
      * O espaço de que a conta é membro: `{id, papel, dono}`; senão 404 `espaco`. Com `$criar`, nasce (a conta é a
-     * dona), até `espacos_por_conta` (100) espaços por conta: acima, `espacos` 413 (R2e A1). O nome que nasce tem de
+     * dona), até `espacos_por_conta` (1000) espaços por conta: acima, `espacos` 413 (R2e A1). O nome que nasce tem de
      * ser o da pessoa da conta com o `$sal` (R2e M1): senão `espaco-alheio` 403, exista o espaço ou não (a resposta
      * não diz a quem não é membro se o nome existe).
      */
@@ -511,7 +518,7 @@ final class Docs
         foreach (Banco::linhas('SELECT e.nome, m.papel, e.criado_em FROM doc_espacos e JOIN doc_membros m ON m.espaco_id = e.id WHERE m.conta_id = :c ORDER BY e.id', ['c' => $conta]) as $l) {
             $lista[] = ['espaco' => (string) $l['nome'], 'papel' => (string) $l['papel'], 'criado_em' => (string) $l['criado_em']];
         }
-        $aberto = in_array(Segredos::todos()['docs_para_todos'] ?? false, [true, 1, '1', 'true'], true) || Conta::ehEquipe($conta);
+        $aberto = self::abertoATodos() || Conta::ehEquipe($conta);
         Resposta::ok(['espacos' => $lista, 'grava' => $aberto]);
     }
 

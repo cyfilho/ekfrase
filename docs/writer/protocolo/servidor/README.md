@@ -10,9 +10,26 @@ roda os mesmos arquivos com um executor igual. O plano está em `docs/writer/PLA
 
 | Rota | Quem | Resposta |
 |---|---|---|
-| `GET escrita/servidor` | qualquer um, sem login | `{ok, nome, versaoProtocolo: 1, aceitaCadastro: true}` |
+| `GET escrita/servidor` | qualquer um, sem login | `{ok, nome, versaoProtocolo: 1, aceitaCadastro: true, nucleo, migracao: 1}` |
 | `GET escrita/mudancas?desde=<inteiro ≥ 0; padrão 0>&limite=<1 a 500; padrão 500>` | conta (401 `login`) | `{ok, registros: [{id, colecao, versao, apagado, dados, seq}], cursor, mais}` |
 | `POST escrita/enviar` com `{registros: [{id, colecao, versao, apagado, dados, base}]}` | conta + CSRF (403 `csrf`, 401 `login`) | `{ok, resultados: [...], cursor}` |
+| `GET escrita/migracao` (X8) | conta | `{ok, estado: "antigo"}`, `{ok, estado: "migrando", tentativa, aparelho, prazo}` ou `{ok, estado: "nucleo", tentativa, feita}` |
+| `POST escrita/migracao` com `{acao, …}` (X8) | conta + CSRF | ver "A passagem ao núcleo", abaixo |
+
+### A passagem ao núcleo (X8, `docs/writer/PLANO.md` §14.6 e §14.7)
+O servidor é o **árbitro**: só um aparelho da conta passa os textos ao formato novo (os documentos do núcleo) de cada vez.
+`nucleo` (na `escrita/servidor`) diz se o núcleo está aberto a todas as contas; `migracao: 1`, que o servidor sabe esta rota.
+Os instantes (`prazo`, `feita`) são milissegundos desde 1970.
+- `{acao: "comecar", aparelho}` (o endereço do aparelho, 32 hex) → `{ok, tentativa, prazo}` (10 minutos). Outro aparelho no
+  meio: `ocupado` 409 com `aparelho` e `prazo`; a conta já passou: `feita` 409 com `tentativa`; a conta não grava
+  documentos (o interruptor do site): `fechado` 403. O mesmo aparelho começando de novo ganha uma tentativa nova.
+- `{acao: "renovar", tentativa}` → `{ok, prazo}`; `{acao: "feita", tentativa}` → `{ok, feita}` (repetido, o mesmo `feita`);
+  uma tentativa que não é a de agora, ou que venceu, recebe `tentativa` 409. **Uma tentativa vencida nunca volta.**
+- `{acao: "desistir", tentativa}` → `{ok}`: se era a de agora, a conta volta ao formato de antes.
+- Enquanto "migrando", `escrita/enviar` responde `migrando` (409) e nada grava; depois de feita, `migrou` (410). O envio e o
+  `comecar` passam pela mesma trava da conta: um registro ou entra antes do `comecar` ou é recusado.
+- `escrita/mudancas` segue respondendo durante a passagem e por **30 dias** depois de feita (o "por cima" de um aparelho
+  atrasado); passado isso, os registros da conta saem do servidor e a leitura responde `migrou` (410).
 
 - **Coleções:** `historias`, `capitulos`, `cenas`, `ideias`, `personagens`.
 - **`id`:** UUID v7 em minúsculas. **`versao` e `base`:** relógio híbrido (HLC),
@@ -77,7 +94,8 @@ roda os mesmos arquivos com um executor igual. O plano está em `docs/writer/PLA
 }
 ```
 
-- **Cada caso começa com o servidor sem nenhum registro de escrita** (e o `seq` das contas em zero).
+- **Cada caso começa com o servidor sem nenhum registro de escrita** (e o `seq` das contas em zero; nenhuma conta passando
+  ao núcleo nem já nele).
   Os passos rodam na ordem, um por vez.
 - **`quem`:** `ana` e `bia` são duas contas diferentes, já com login; `anonimo` é um visitante sem
   conta (mas com sessão e token CSRF, como o app ao abrir).
@@ -93,6 +111,7 @@ roda os mesmos arquivos com um executor igual. O plano está em `docs/writer/PLA
 | Curinga | Aceita |
 |---|---|
 | `"$texto"` | qualquer texto não vazio |
+| `"$sim-ou-nao"` | `true` ou `false` |
 | `"$n"` | qualquer inteiro ≥ 0 |
 | `"$n=s1"` | um inteiro; na primeira vez **guarda** com o nome `s1`; depois tem de ser **igual** ao guardado |
 | `"$n>0=s1"` | um inteiro maior que 0, guardado (ou conferido) como `s1` |

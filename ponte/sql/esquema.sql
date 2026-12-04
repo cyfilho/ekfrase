@@ -355,6 +355,24 @@ CREATE TABLE IF NOT EXISTS wri_registros (
   CONSTRAINT fk_wri_registros_conta FOREIGN KEY (conta_id) REFERENCES contas (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- X8 (docs/writer/PLANO.md §14.6 e §14.7, ponte 0.21.0): a passagem dos textos do Writer ao núcleo. A ponte é o
+-- árbitro: só UM aparelho da conta migra de cada vez. estado = 'antigo' (o formato de antes; também depois de desistir
+-- ou de o prazo vencer), 'migrando' (a tentativa, o aparelho e o prazo, em milissegundos; enquanto isso, escrita/enviar
+-- responde `migrando`) ou 'nucleo' (feita: escrita/enviar responde `migrou`). 30 dias depois de `feita`, o wri_registros
+-- da conta é apagado (limpa_em).
+CREATE TABLE IF NOT EXISTS wri_migracao (
+  conta_id INT UNSIGNED NOT NULL,
+  estado VARCHAR(10) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'antigo',
+  tentativa BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  aparelho CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  prazo BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  feita BIGINT UNSIGNED NULL,
+  limpa_em DATETIME NULL,
+  PRIMARY KEY (conta_id),
+  KEY ix_wri_migracao_limpar (estado, limpa_em, feita),
+  CONSTRAINT fk_wri_migracao_conta FOREIGN KEY (conta_id) REFERENCES contas (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ---------------------------------------------------------------------------------------------------------
 -- X2 (ARQUITETURA §5 e §7.4): a identidade por chaves. A ponte guarda e confere; nunca vê a senha nem a
 -- semente da pessoa. Uma conta "com chaves" tem uma linha em id_cofres (e contas.senha_hash é o password_hash

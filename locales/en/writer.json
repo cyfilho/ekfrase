@@ -772,5 +772,22 @@
   "os.vpn.erro.segundo-fator": "The server asked for a code.",
   "os.vpn.erro.sso": "This VPN asks you to sign in through a web browser, which Writer OS does not have. Ask IT for a VPN with user name and password.",
   "computador.aparelho": "Writer on the computer",
-  "os.aparelho": "Writer OS (USB drive)"
+  "os.aparelho": "Writer OS (USB drive)",
+  "escrever.misturou": "Text from another device arrived together with this one, and I merged them. The earlier version is in the scene's history.",
+  "levar.sem-rede": "To bring the texts over, the Writer first needs to download what your account already has. Try again with internet.",
+  "sair.faltam.one": "{n} story has not fully reached the cloud yet. If you leave now, what is missing is lost in this browser. Wait a little with internet, or leave anyway.",
+  "sair.faltam.other": "{n} stories have not fully reached the cloud yet. If you leave now, what is missing is lost in this browser. Wait a little with internet, or leave anyway.",
+  "sair.assim-mesmo": "Leave anyway",
+  "passagem.titulo": "Moving your texts to the new format",
+  "passagem.texto": "Just once, your texts move to end-to-end encrypted storage. Nothing is deleted before it is checked. This may take a few minutes: keep this page open.",
+  "passagem.andamento": "Step {passo} of {total}",
+  "passagem.passo-1": "Sending and receiving what is missing in the cloud",
+  "passagem.passo-2": "Telling your other devices to wait",
+  "passagem.passo-3": "Checking that nothing arrived in the meantime",
+  "passagem.passo-4": "Building your stories in the new format",
+  "passagem.passo-5": "Checking each text, field by field",
+  "passagem.passo-6": "Saving to the cloud, encrypted",
+  "passagem.passo-7": "Finishing",
+  "erro.migrando": "Another device is moving your texts to the new format. What you write here stays on this device and goes later.",
+  "erro.migrou": "Your texts have moved to the new format. Reload the page to keep sending to the cloud."
 }

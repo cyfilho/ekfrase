@@ -153,8 +153,8 @@ nenhuma; confere a forma do envelope (§1 de `../envelopes/`), a assinatura do a
 - **A cadeia:** o mesmo `(documento, aparelho, seq)` com outro id, ou um vizinho que não bate com o `anterior`, é
   `bifurcacao`. Buraco não é erro, mas o `seq` não salta mais de 2²⁴ além do maior daquele aparelho no documento
   (`seq`), para a troca nunca ter de andar até 2³² − 1.
-- **Os limites (os números são os da ponte do site; outro servidor pode ter os seus):** até 100 espaços por conta
-  (`espacos` 413, com `maximo`); a cota do espaço (200 MB) e a da conta dona (500 MB, a soma dos espaços dela e das
+- **Os limites (os números são os da ponte do site; outro servidor pode ter os seus):** até 1000 espaços por conta
+  (`espacos` 413, com `maximo`; eram 100 antes da X8: cada história do Writer é um espaço); a cota do espaço (200 MB) e a da conta dona (500 MB, a soma dos espaços dela e das
   bases dela que ainda estão chegando): `cota` 413, com `cota_mb` e `de: "conta"` na da conta; até 256 MB mandados
   por hora por conta (`devagar` 429, com os `segundos` até a hora virar); até 5000 documentos por espaço (o envelope
   de um documento novo: `documentos`). As gravações de uma conta passam uma por vez.

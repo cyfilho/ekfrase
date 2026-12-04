@@ -1,0 +1,136 @@
+{
+  "caso": "migracao",
+  "descricao": "A passagem ao núcleo (X8): um aparelho começa, o outro espera (ocupado), o envio responde migrando e, depois de feita, migrou; a leitura segue; a outra conta não muda.",
+  "passos": [
+    {
+      "quem": "ana",
+      "metodo": "GET",
+      "rota": "escrita/migracao",
+      "espera": { "status": 200, "corpo": { "ok": true, "estado": "antigo" } }
+    },
+    {
+      "nota": "o endereço do aparelho: 32 letras hexadecimais",
+      "quem": "ana",
+      "metodo": "POST",
+      "rota": "escrita/migracao",
+      "corpo": { "acao": "comecar", "aparelho": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+      "espera": { "status": 200, "corpo": { "ok": true, "tentativa": 1, "prazo": "$n>0=p1" } }
+    },
+    {
+      "quem": "bia",
+      "metodo": "GET",
+      "rota": "escrita/migracao",
+      "espera": { "status": 200, "corpo": { "ok": true, "estado": "antigo" } }
+    },
+    {
+      "quem": "ana",
+      "metodo": "GET",
+      "rota": "escrita/migracao",
+      "espera": { "status": 200, "corpo": { "ok": true, "estado": "migrando", "tentativa": 1, "aparelho": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "prazo": "$n=p1" } }
+    },
+    {
+      "nota": "outro aparelho da mesma conta",
+      "quem": "ana",
+      "metodo": "POST",
+      "rota": "escrita/migracao",
+      "corpo": { "acao": "comecar", "aparelho": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
+      "espera": { "status": 409, "corpo": { "ok": false, "erro": "ocupado", "aparelho": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "prazo": "$n=p1" } }
+    },
+    {
+      "quem": "ana",
+      "metodo": "POST",
+      "rota": "escrita/enviar",
+      "corpo": { "registros": [{ "id": "0193a000-0000-7000-8000-000000000001", "colecao": "ideias", "versao": "1731400000001-0000-aaaaaaaa", "apagado": false, "dados": {}, "base": null }] },
+      "espera": { "status": 409, "corpo": { "ok": false, "erro": "migrando" } }
+    },
+    {
+      "quem": "bia",
+      "metodo": "POST",
+      "rota": "escrita/enviar",
+      "corpo": { "registros": [{ "id": "0193a000-0000-7000-8000-000000000001", "colecao": "ideias", "versao": "1731400000001-0000-aaaaaaaa", "apagado": false, "dados": {}, "base": null }] },
+      "espera": { "status": 200, "corpo": { "ok": true, "resultados": [{ "id": "0193a000-0000-7000-8000-000000000001", "estado": "aceito", "seq": 1 }], "cursor": 1 } }
+    },
+    {
+      "quem": "ana",
+      "metodo": "GET",
+      "rota": "escrita/mudancas",
+      "espera": { "status": 200, "corpo": { "ok": true, "registros": [], "cursor": 0, "mais": false } }
+    },
+    {
+      "quem": "ana",
+      "metodo": "POST",
+      "rota": "escrita/migracao",
+      "corpo": { "acao": "renovar", "tentativa": 2 },
+      "espera": { "status": 409, "corpo": { "ok": false, "erro": "tentativa" } }
+    },
+    {
+      "quem": "ana",
+      "metodo": "POST",
+      "rota": "escrita/migracao",
+      "corpo": { "acao": "renovar", "tentativa": 1 },
+      "espera": { "status": 200, "corpo": { "ok": true, "prazo": "$n" } }
+    },
+    {
+      "quem": "ana",
+      "metodo": "POST",
+      "rota": "escrita/migracao",
+      "corpo": { "acao": "feita", "tentativa": 1 },
+      "espera": { "status": 200, "corpo": { "ok": true, "feita": "$n>0=f1" } }
+    },
+    {
+      "nota": "de novo (a resposta se perdeu): o mesmo instante",
+      "quem": "ana",
+      "metodo": "POST",
+      "rota": "escrita/migracao",
+      "corpo": { "acao": "feita", "tentativa": 1 },
+      "espera": { "status": 200, "corpo": { "ok": true, "feita": "$n=f1" } }
+    },
+    {
+      "quem": "ana",
+      "metodo": "GET",
+      "rota": "escrita/migracao",
+      "espera": { "status": 200, "corpo": { "ok": true, "estado": "nucleo", "tentativa": 1, "feita": "$n=f1" } }
+    },
+    {
+      "quem": "ana",
+      "metodo": "POST",
+      "rota": "escrita/enviar",
+      "corpo": { "registros": [{ "id": "0193a000-0000-7000-8000-000000000002", "colecao": "ideias", "versao": "1731400000002-0000-aaaaaaaa", "apagado": false, "dados": {}, "base": null }] },
+      "espera": { "status": 410, "corpo": { "ok": false, "erro": "migrou" } }
+    },
+    {
+      "quem": "ana",
+      "metodo": "POST",
+      "rota": "escrita/migracao",
+      "corpo": { "acao": "comecar", "aparelho": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
+      "espera": { "status": 409, "corpo": { "ok": false, "erro": "feita", "tentativa": 1 } }
+    },
+    {
+      "nota": "desistir de uma tentativa feita não desfaz nada",
+      "quem": "ana",
+      "metodo": "POST",
+      "rota": "escrita/migracao",
+      "corpo": { "acao": "desistir", "tentativa": 1 },
+      "espera": { "status": 200, "corpo": { "ok": true } }
+    },
+    {
+      "quem": "ana",
+      "metodo": "GET",
+      "rota": "escrita/mudancas",
+      "espera": { "status": 200, "corpo": { "ok": true, "registros": [], "cursor": 0, "mais": false } }
+    },
+    {
+      "quem": "ana",
+      "metodo": "POST",
+      "rota": "escrita/migracao",
+      "corpo": { "acao": "voar" },
+      "espera": { "status": 400, "corpo": { "ok": false, "erro": "dados" } }
+    },
+    {
+      "quem": "anonimo",
+      "metodo": "GET",
+      "rota": "escrita/migracao",
+      "espera": { "status": 401, "corpo": { "ok": false, "erro": "login" } }
+    }
+  ]
+}

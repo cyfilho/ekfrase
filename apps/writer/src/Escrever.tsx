@@ -12,8 +12,14 @@
  * a gravação confere o texto em que se baseou (`gravarTextoSobre`) e o de fora vai para o histórico.
  * Quando a página vai sumir, o que falta gravar vai na hora para o rascunho de emergência
  * (`rascunho.ts`); quando a sessão fecha, a folha grava antes de o armazém fechar.
+ *
+ * **No núcleo (X8-2, `docs/writer/PLANO.md` §14.3):** a folha liga direto ao texto da cena no Yjs (`abrirCena`, o
+ * `y-codemirror.next`): cada tecla vai ao documento, que grava e junta sozinho (300 ms); outra aba e a nuvem entram na
+ * hora, letra por letra. A pausa de 400 ms só conta as palavras (`contarPalavrasDaCena`). O desfazer é o do Yjs (só o
+ * que esta pessoa escreveu). A "mistura grande" avisa e guarda a versão de antes no histórico.
  */
 import { AcoesTopo, noApp } from '@ekfrase/interface';
+import { Y, type Documento } from '@ekfrase/sincronia';
 import { contarPalavras, type Cena } from '@ekfrase/writer-nucleo';
 import type { EditorView } from '@codemirror/view';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -72,6 +78,8 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
   const id = cena.id;
   const lugar = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor | null>(null);
+  /** No núcleo: o documento do texto da cena, aberto enquanto a folha está na tela. */
+  const docAberto = useRef<Documento | null>(null);
   const pendente = useRef<string | null>(null);
   /** O texto que está sendo gravado agora (já saiu de `pendente`, ainda não chegou ao armazém). */
   const emVoo = useRef<string | null>(null);
@@ -113,7 +121,10 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       pendente.current = null;
       emVoo.current = texto;
       try {
-        const feito = await s.escrita.gravarTextoSobre(id, texto, base.current);
+        // no núcleo o texto já está no documento (cada tecla): aqui só as palavras, e o documento grava o que falta
+        const feito = s.nucleo
+          ? { outro: false, cena: await s.nucleo.contarPalavrasDaCena(id).then(async (c) => (await docAberto.current?.descarregar(), c)) }
+          : await s.escrita.gravarTextoSobre(id, texto, base.current);
         base.current = texto;
         emVoo.current = null;
         if (feito.outro) avisar(t('writer.escrever.outra-aba'));
@@ -146,7 +157,8 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
     await gravarRef.current();
     if (saiu.current) return;
     saiu.current = true;
-    await s.escrita.sairDaCena(id).catch(() => undefined);
+    // no núcleo, também solta o documento da cena (a versão de "ao sair" vai junto)
+    await (s.nucleo ? s.nucleo.fecharCena(id) : s.escrita.sairDaCena(id)).catch(() => undefined);
   };
   const gravarRef = useRef(gravarAgora);
   gravarRef.current = gravarAgora;
@@ -167,9 +179,47 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
   useEffect(() => {
     const pai = lugar.current;
     if (!pai) return;
+    let vivo = true;
+    let desmontar: (() => void) | null = null;
+    const nucleo = s.nucleo;
+    if (!nucleo) desmontar = montar(pai, null);
+    else {
+      // o documento do texto abre antes do editor (do aparelho; a nuvem chega depois, letra por letra)
+      void nucleo.abrirCena(id).then(
+        (doc) => {
+          if (!vivo) return void nucleo.fecharCena(id).catch(() => undefined);
+          docAberto.current = doc;
+          desmontar = montar(pai, doc);
+        },
+        (e: unknown) => {
+          if (vivo) avisar(textoDoErro((e as { codigo?: string }).codigo ?? 'servidor'), 'erro');
+        },
+      );
+    }
+    return () => {
+      vivo = false;
+      desmontar?.();
+      docAberto.current = null;
+    };
+  }, [id]);
+
+  /** Monta o editor (no núcleo, ligado ao documento da cena) e tudo o que o acompanha; devolve como desmontar. */
+  function montar(pai: HTMLDivElement, doc: Documento | null): () => void {
+    const ytexto = doc ? doc.y.getText('texto') : null;
+    // o desfazer do Yjs: só o que esta folha escreveu (o que chega de fora não entra)
+    const desfazer = ytexto ? new Y.UndoManager(ytexto) : null;
+    if (ytexto) base.current = ytexto.toString();
+    // a mistura grande (o texto de outro aparelho chegou sobre o daqui): a versão de antes ficou no histórico
+    const pararMistura = doc ? doc.aoMisturar(() => avisar(t('writer.escrever.misturou'))) : () => undefined;
     const ed = criarEditor({
       pai,
-      texto: cena.texto,
+      texto: ytexto ? ytexto.toString() : cena.texto,
+      ...(ytexto && desfazer ? { yjs: { texto: ytexto, desfazer } } : {}),
+      aoChegar: (texto) => {
+        const n = contarPalavras(texto);
+        palavrasNaFolha.current = n;
+        setPalavras(n);
+      },
       rotulo: t('writer.escrever.rotulo', { titulo: cena.titulo || t('writer.cena.sem-titulo') }),
       dica: t('writer.escrever.dica'),
       maquina,
@@ -233,9 +283,10 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
     const ja = () => void guardarJaRef.current();
     s.antesDeFechar.add(antesDeFechar);
     s.guardarJa.add(ja);
-    // o texto que vem de fora (a nuvem, outra aba) entra na folha se não há nada por gravar aqui
-    const parar = s.armazem.aoMudar((m) => {
-      if (m.origem === 'local' || !m.ids.includes(id)) return;
+    // o texto que vem de fora (a nuvem, outra aba) entra na folha se não há nada por gravar aqui (no núcleo, o
+    // `y-codemirror.next` já põe na hora, letra por letra)
+    const parar = s.aoMudar((m) => {
+      if (doc || m.origem === 'local' || !m.ids.includes(id)) return;
       void s.escrita.cena(id).then(
         (c) => {
           if (pendente.current === null && emVoo.current === null && editor.current) {
@@ -267,8 +318,10 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       }
       ed.destruir();
       editor.current = null;
+      desfazer?.destroy();
+      pararMistura();
     };
-  }, [id]);
+  }
 
   useEffect(() => editor.current?.modos({ maquina, foco }), [maquina, foco]);
   // ligou ou desligou o "sem menus": o topo e o rodapé somem ou voltam, e a pessoa continua no texto

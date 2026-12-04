@@ -12,7 +12,7 @@
  * Teclado: os atalhos de todos os comandos passam por aqui (`comandos.ts`); com uma janela ou gaveta
  * aberta, quem manda é ela.
  */
-import { AcoesTopo, EntradaApp, RodapeEkfrase, definirAmbienteFechado, entradaDoApp, jogo, noApp, voltarAoModoDoApp } from '@ekfrase/interface';
+import { AcoesTopo, EntradaApp, RodapeEkfrase, chaves, definirAmbienteFechado, entradaDoApp, jogo, noApp, voltarAoModoDoApp } from '@ekfrase/interface';
 import { DONO_LOCAL } from '@ekfrase/writer-nucleo';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Ajustes } from './Ajustes.tsx';
@@ -20,7 +20,8 @@ import { Abrir, Arquivos } from './Arquivos.tsx';
 import { useContaDoWriter } from './conta.ts';
 import { comandosDeAgora, emCampo, teclaDe, useComandos } from './comandos.ts';
 import { Estante, novaHistoria } from './Estante.tsx';
-import { ProvedorDeSessao, abrirSessao, fecharSessao, levarLocais, textosLocais, useSessao, type Sessao } from './estado.ts';
+import { ProvedorDeSessao, abrirSessao, fecharSessao, levarLocais, perguntaDoSair, textosLocais, useSessao, type Sessao } from './estado.ts';
+import { arbitroDaPonte } from './nucleo.ts';
 import { Historia } from './Historia.tsx';
 import { Historico } from './Historico.tsx';
 import { IconeEngrenagem, IconeLampada, IconeLupa, IconePena, IconeTeclado } from './icones.tsx';
@@ -33,7 +34,7 @@ import { Personagens } from './Personagens.tsx';
 import { mudarPrefs, usePrefs } from './prefs.ts';
 import { ir, lerRota, useRota, type Rota } from './rotas.ts';
 import { t, tr, textoDoErro } from './textos.ts';
-import { Avisos, Camada, Confirmacoes, avisar, camadaAberta, focarTela } from './ui.tsx';
+import { Avisos, Camada, Confirmacoes, avisar, camadaAberta, confirmar, focarTela } from './ui.tsx';
 import { naCasca, noOS } from './computador/casca.ts';
 import { AlertaDeBateria } from './bateria.tsx';
 import { PendriveOS } from './computador/PendriveOS.tsx';
@@ -103,18 +104,23 @@ function AppDoWriter() {
   // saiu da conta (ou a sessão do servidor acabou) com o Writer aberto: a tela diz que o texto ficou guardado
   const [saiu, setSaiu] = useState(false);
   const donoAntes = useRef<string | null>(null);
+  // X8-2: a passagem ao núcleo em andamento (1 a 7), e quantas vezes a sessão foi aberta de novo para tentar
+  const [passo, setPasso] = useState<number | null>(null);
+  const [reabrir, setReabrir] = useState(0);
 
   useEffect(() => {
     if (donoAntes.current !== null && donoAntes.current !== DONO_LOCAL && dono !== donoAntes.current && !conta) setSaiu(true);
     if (conta) setSaiu(false);
     if (dono !== null) donoAntes.current = dono;
     setSessao(null);
+    setPasso(null);
     if (dono === null) return;
     let viva = true;
     let aberta: Sessao | null = null;
-    void abrirSessao(conta).then((s) => {
+    void abrirSessao(conta, { aoPasso: (n) => viva && setPasso(n) }).then((s) => {
       if (!viva) return void fecharSessao(s);
       aberta = s;
+      setPasso(null);
       setSessao(s);
     });
     return () => {
@@ -124,7 +130,46 @@ function AppDoWriter() {
       // o caderno das notas é da sessão (a conta): fecha junto, se chegou a abrir
       fecharNotasSeAbertas();
     };
-  }, [dono]);
+  }, [dono, reabrir]);
+
+  // a passagem ao núcleo ficou para depois (outro aparelho no meio, sem rede): olha de novo, sem atrapalhar quem escreve,
+  // e só abre a sessão de novo quando a ponte deixa (ninguém passando, ou a conta já passou)
+  useEffect(() => {
+    if (!sessao?.passagemPendente || !conta) return;
+    let vivo = true;
+    const olhar = async () => {
+      const e = await arbitroDaPonte().ver();
+      if (vivo && e && (e.estado !== 'migrando' || e.prazo < Date.now())) setReabrir((n) => n + 1);
+    };
+    const relogio = setInterval(() => void olhar(), 2 * 60_000);
+    const voltou = () => void olhar();
+    addEventListener('online', voltou);
+    return () => {
+      vivo = false;
+      clearInterval(relogio);
+      removeEventListener('online', voltou);
+    };
+  }, [sessao]);
+
+  // a sessão abriu no formato de antes porque as chaves não estavam aqui (o cofre trancado, o aparelho ainda sendo
+  // ligado) e elas chegaram: abre de novo, para a porta do núcleo ser olhada outra vez (§14.5)
+  useEffect(() => {
+    if (!sessao || sessao.modo !== 'v1' || !conta || naCasca || chaves.aparelhoParaDocumentos()) return;
+    let feito = false;
+    return chaves.aoMudarChaves(() => {
+      if (feito || !chaves.aparelhoParaDocumentos()) return;
+      feito = true;
+      setReabrir((n) => n + 1);
+    });
+  }, [sessao]);
+
+  // §14.5: no Sair, se a nuvem ainda não tem tudo, a pessoa escolhe entre esperar e sair assim mesmo
+  useEffect(() => {
+    perguntaDoSair.faltam = (n) => confirmar(t('writer.sair.faltam', { count: n, n }), t('writer.sair.assim-mesmo'), true);
+    return () => {
+      perguntaDoSair.faltam = null;
+    };
+  }, []);
 
   const avisoDeSaida = saiu && (
     <div class="aviso-saiu" role="status" data-teste="aviso-saiu">
@@ -176,12 +221,30 @@ function AppDoWriter() {
       </>
     );
   }
+  if (!sessao && passo !== null) return <Passando passo={passo} />;
   if (!sessao) return <div class="tela-cheia-carregando" aria-busy="true" />;
   return (
     <ProvedorDeSessao value={sessao}>
       {avisoDeSaida}
       <Casca />
     </ProvedorDeSessao>
+  );
+}
+
+/**
+ * A PASSAGEM AO FORMATO NOVO (X8-2, `docs/writer/PLANO.md` §14.6): uma vez por conta (e por aparelho sem conta), os textos
+ * passam aos documentos cifrados do núcleo. Nada é apagado antes de ser conferido; se cair no meio, tenta de novo depois.
+ */
+function Passando({ passo }: { passo: number }) {
+  return (
+    <main class="tela-cheia-carregando passando" aria-busy="true" data-teste="passando">
+      <div class="passando-caixa" role="status" aria-live="polite">
+        <h1>{t('writer.passagem.titulo')}</h1>
+        <p>{t('writer.passagem.texto')}</p>
+        <progress max={7} value={passo} aria-label={t('writer.passagem.andamento', { passo, total: 7 })} />
+        <p class="passando-passo">{t(`writer.passagem.passo-${Math.min(7, Math.max(1, passo))}`)}</p>
+      </div>
+    </main>
   );
 }
 
@@ -383,7 +446,12 @@ function Levar({ fechar }: { fechar: () => void }) {
   const levar = async () => {
     setLevando(true);
     try {
-      await levarLocais(s);
+      // no núcleo, antes de levar, este aparelho baixa o que a conta já tem (sem rede, fica para depois)
+      if (!(await levarLocais(s))) {
+        avisar(t('writer.levar.sem-rede'), 'erro');
+        setLevando(false);
+        return;
+      }
       avisar(t('writer.levar.feito'));
       lembrar();
       fechar();

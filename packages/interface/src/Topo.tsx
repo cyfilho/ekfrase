@@ -13,7 +13,7 @@ import { FormConta } from './Conta.tsx';
 import { Janela } from './Janela.tsx';
 import { ambienteFechado } from './ambiente.ts';
 import { site } from './enderecos.ts';
-import { aoMudarConta, aoMudarPerfil, contaAtual, eu, sair, verPerfil, type Conta } from './ponte.ts';
+import { aoMudarConta, aoMudarPerfil, contaAtual, eu, podeSair, sair, verPerfil, type Conta } from './ponte.ts';
 import { SeletorIdioma } from './SeletorIdioma.tsx';
 import type { T } from './tipos.ts';
 
@@ -119,7 +119,8 @@ export function BotaoConta({ t, aoSair, comEntrar }: { t: T; aoSair?: () => void
             role="menuitem"
             onClick={() => {
               fechar();
-              void sair().then(() => aoSair?.());
+              // o Writer confere antes se a nuvem tem tudo (X8-2); se a pessoa preferir esperar, fica
+              void podeSair().then((ok) => (ok ? sair().then(() => aoSair?.()) : undefined));
             }}
           >
             {t('nucleo.conta.sair')}

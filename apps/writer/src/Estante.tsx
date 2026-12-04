@@ -31,13 +31,8 @@ interface DadosEstante {
 async function carregar(s: ReturnType<typeof useSessao>): Promise<DadosEstante> {
   const historias = await s.escrita.historias();
   const { porHistoria } = await s.escrita.palavrasPorHistoria();
-  const ultima: Record<string, number> = {};
-  for (const h of historias) ultima[h.id] = partesHlc(h.versao).tempo;
-  for (const r of await s.armazem.listar('cenas')) {
-    const dono = r.dados['historia'];
-    if (typeof dono !== 'string' || !(dono in ultima)) continue;
-    ultima[dono] = Math.max(ultima[dono] ?? 0, partesHlc(r.versao).tempo);
-  }
+  const ultima = await s.escrita.ultimasEdicoes();
+  for (const h of historias) ultima[h.id] = Math.max(ultima[h.id] ?? 0, partesHlc(h.versao).tempo);
   historias.sort((a, b) => (ultima[b.id] ?? 0) - (ultima[a.id] ?? 0));
   return { historias, palavras: porHistoria, ultima, ideias: await s.escrita.ideias({ historia: null }), conflitos: await s.escrita.copiasDeConflito() };
 }

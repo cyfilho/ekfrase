@@ -772,5 +772,22 @@
   "os.vpn.erro.segundo-fator": "O servidor pediu um código.",
   "os.vpn.erro.sso": "Esta VPN pede login pelo navegador, que o Writer OS não tem. Peça à TI uma VPN com usuário e senha.",
   "computador.aparelho": "Writer no computador",
-  "os.aparelho": "Writer OS (pendrive)"
+  "os.aparelho": "Writer OS (pendrive)",
+  "escrever.misturou": "O texto de outro aparelho chegou junto com o daqui, e juntei os dois. A versão de antes ficou no histórico da cena.",
+  "levar.sem-rede": "Para levar os textos, o Writer precisa antes baixar o que a sua conta já tem. Tente de novo com internet.",
+  "sair.faltam.one": "{n} história ainda não chegou inteira à nuvem. Saindo agora, o que falta se perde neste navegador. Espere um pouco com internet, ou saia assim mesmo.",
+  "sair.faltam.other": "{n} histórias ainda não chegaram inteiras à nuvem. Saindo agora, o que falta se perde neste navegador. Espere um pouco com internet, ou saia assim mesmo.",
+  "sair.assim-mesmo": "Sair assim mesmo",
+  "passagem.titulo": "Passando os seus textos para o formato novo",
+  "passagem.texto": "Uma vez só, os seus textos passam a ser guardados cifrados de ponta a ponta. Nada é apagado antes de ser conferido. Pode levar alguns minutos: deixe esta página aberta.",
+  "passagem.andamento": "Passo {passo} de {total}",
+  "passagem.passo-1": "Enviando e recebendo o que falta na nuvem",
+  "passagem.passo-2": "Avisando os seus outros aparelhos para esperar",
+  "passagem.passo-3": "Conferindo se nada chegou no meio do caminho",
+  "passagem.passo-4": "Montando as histórias no formato novo",
+  "passagem.passo-5": "Conferindo cada texto, campo a campo",
+  "passagem.passo-6": "Guardando na nuvem, cifrado",
+  "passagem.passo-7": "Terminando",
+  "erro.migrando": "Outro aparelho está passando os seus textos para o formato novo. O que você escrever aqui fica salvo neste aparelho e vai depois.",
+  "erro.migrou": "Os seus textos já passaram para o formato novo. Recarregue a página para continuar enviando à nuvem."
 }

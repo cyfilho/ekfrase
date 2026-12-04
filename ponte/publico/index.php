@@ -32,7 +32,7 @@ require_once $base . '/src/Membros.php';
 require_once $base . '/src/Painel.php';
 require_once $base . '/src/Visitas.php';
 
-const VERSAO = '0.20.0';
+const VERSAO = '0.21.0';
 
 ini_set('display_errors', '0');
 date_default_timezone_set('America/Sao_Paulo');
@@ -111,6 +111,9 @@ $rotas = [
     'GET escrita/servidor' => [Escrita::class, 'servidor'],
     'GET escrita/mudancas' => [Escrita::class, 'mudancas'],
     'POST escrita/enviar' => [Escrita::class, 'enviar'],
+    // X8: a passagem do Writer ao núcleo (a ponte é o árbitro; docs/writer/PLANO.md §14.6 e §14.7)
+    'GET escrita/migracao' => [Escrita::class, 'verMigracao'],
+    'POST escrita/migracao' => [Escrita::class, 'migracao'],
     // X4: os documentos do núcleo (a caixa postal cega; docs/protocolo/transporte/ §5)
     'GET docs/espacos' => [Docs::class, 'espacos'],
     'POST docs/enviar' => [Docs::class, 'enviar'],

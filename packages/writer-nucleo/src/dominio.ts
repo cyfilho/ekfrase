@@ -11,6 +11,7 @@
  */
 import { MudouAntes, type Armazem, type Gravacao } from './armazem.ts';
 import { versoesDe, paraEntidade, padroes, type Campos, type CamposCena, type Capitulo, type Cena, type Colecao, type Dados, type Entidade, type EscritaDia, type Historia, type Ideia, type Personagem, type StatusCena, type VersaoCena, type Virou, STATUS_CENA, TIPOS_IDEIA } from './modelo.ts';
+import { partesHlc } from './hlc.ts';
 import { ehOrdem, entre, logoDepois, porOrdem, variasEntre } from './ordem.ts';
 import { contarPalavras } from './palavras.ts';
 import { uuidv7 } from './uuid.ts';
@@ -605,6 +606,18 @@ export class Escrita {
       total += c.palavras;
     }
     return { total, porHistoria };
+  }
+
+  /** Quando cada história viva (ou uma cena dela) mudou pela última vez (ms): a ordem da estante (X8-2). */
+  async ultimasEdicoes(): Promise<Record<string, number>> {
+    const ultima: Record<string, number> = {};
+    for (const h of await this.armazem.listar('historias')) ultima[h.id] = partesHlc(h.versao).tempo;
+    for (const r of await this.armazem.listar('cenas')) {
+      const dono = r.dados['historia'];
+      if (typeof dono !== 'string' || !(dono in ultima)) continue;
+      ultima[dono] = Math.max(ultima[dono] ?? 0, partesHlc(r.versao).tempo);
+    }
+    return ultima;
   }
 
   /** A meta de palavras por dia (0 = sem meta). Fica só neste aparelho. */

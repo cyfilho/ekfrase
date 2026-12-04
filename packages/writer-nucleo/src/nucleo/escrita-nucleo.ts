@@ -1175,6 +1175,18 @@ export class EscritaNoNucleo {
       .sort((a, b) => (a.id < b.id ? 1 : -1));
   }
 
+  /** Quando cada história viva mudou pela última vez (ms; o `mudou` do resumo, que quem escreve atualiza): a ordem da estante. */
+  async ultimasEdicoes(): Promise<Record<string, number>> {
+    this.#pronto();
+    const ultima: Record<string, number> = {};
+    for (const e of this.#entradas()) {
+      if (e.m.get('apagado') === true) continue;
+      const mudou = e.m.get('mudou');
+      ultima[e.id] = Math.max(partesHlc(entidadeDoItem('historias', e.id, e.m, this.dono).versao).tempo, typeof mudou === 'number' ? mudou : 0);
+    }
+    return ultima;
+  }
+
   historia(id: string): Promise<Historia> {
     this.#pronto();
     return this.#lerHistoria(id);

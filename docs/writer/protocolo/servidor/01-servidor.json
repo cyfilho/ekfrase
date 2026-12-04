@@ -1,6 +1,6 @@
 {
   "caso": "servidor",
-  "descricao": "Sem login, o servidor diz quem é e qual protocolo fala.",
+  "descricao": "Sem login, o servidor diz quem é, qual protocolo fala, se o núcleo está aberto a todos e que sabe a passagem ao núcleo.",
   "passos": [
     {
       "quem": "anonimo",
@@ -12,7 +12,9 @@
           "ok": true,
           "nome": "$texto",
           "versaoProtocolo": 1,
-          "aceitaCadastro": true
+          "aceitaCadastro": true,
+          "nucleo": "$sim-ou-nao",
+          "migracao": 1
         }
       }
     }
