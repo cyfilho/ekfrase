@@ -1,7 +1,7 @@
 {
   "nome": "Biblioteca",
   "titulo": "Biblioteca do Ekfrase",
-  "lema": "Obras em domínio público, traduzidas e livres para ler, baixar e compartilhar.",
+  "lema": "Obras em domínio público, traduzidas do original para PT-BR. Livres para ler, baixar e compartilhar.",
   "buscar": "Buscar no acervo",
   "buscar.exemplo": "título, autor, gênero ou CDD",
   "inventario.titulo": "Meus livros",

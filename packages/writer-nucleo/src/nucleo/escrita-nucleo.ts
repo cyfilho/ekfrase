@@ -954,11 +954,13 @@ export class EscritaNoNucleo {
    * do site confere antes de apagar (§14.5) e o que a migração confere antes de dizer `feita` (§14.6, passo 6).
    * Devolve as histórias que não ficaram em dia (vazio = tudo certo).
    */
-  async sincronizarTudo(o: { readonly sentidos?: ReadonlyArray<'subir' | 'baixar'>; readonly espera?: number } = {}): Promise<{ readonly estante: boolean; readonly historias: string[] }> {
+  async sincronizarTudo(o: { readonly sentidos?: ReadonlyArray<'subir' | 'baixar'>; readonly espera?: number; readonly soEstante?: boolean } = {}): Promise<{ readonly estante: boolean; readonly historias: string[] }> {
     this.#vivo();
     const sentidos = o.sentidos ?? ['subir', 'baixar'];
     await this.descarregar();
     const estante = await this.#esperarEmDia(this.espacoDaEstante, () => this.#docsDoIndice(), sentidos, o.espera);
+    // FB-0049/0052: quem chega a uma conta que já passou só precisa da estante (as histórias vêm pelo passeio, por trás)
+    if (o.soEstante) return { estante, historias: [] };
     const faltam: string[] = [];
     for (const e of this.#entradas()) if (!(await this.#visitarHistoria(e.id, sentidos, o.espera))) faltam.push(e.id);
     return { estante, historias: faltam };

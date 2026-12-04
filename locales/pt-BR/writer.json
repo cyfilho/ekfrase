@@ -22,7 +22,7 @@
   "voltar-para": "Voltar para {titulo}",
   "confirmar.titulo": "Tem certeza?",
   "erro.login": "Sua sessão terminou. Entre de novo para guardar na nuvem; até lá, tudo fica salvo neste aparelho.",
-  "erro.csrf": "A página ficou aberta muito tempo. Recarregue para continuar enviando à nuvem.",
+  "erro.csrf": "A sessão ficou aberta muito tempo. Saia da conta e entre de novo para continuar enviando à nuvem.",
   "erro.dados": "O servidor não entendeu o pedido.",
   "erro.vazio": "Não havia nada para enviar.",
   "erro.muitos": "Coisas demais de uma vez. O Writer vai mandar aos poucos.",
@@ -525,7 +525,7 @@
   "ajustes.sem-menus-dica": "O topo e o rodapé somem e só voltam com o mouse na borda da tela, com Esc ou com Alt+M.",
   "importar.escolher-pendrive": "Escolher num pendrive…",
   "importar.outro-app-os": "Este arquivo é do app {app}. No Writer OS ele não abre: abra-o no {app}, em outro computador.",
-  "os.sobre.licenca": "O Ekfrase Writer é software livre (licença MPL-2.0); o nome Ekfrase é reservado.",
+  "os.sobre.licenca": "Todo o código está no GitHub, em github.com/cyfilho/ekfrase: aberto para quem quiser colaborar e para trabalhos derivados (licenças MPL-2.0 e AGPL-3.0). O nome Ekfrase e o castelo são marca e não entram nas licenças.",
   "os.sobre.privacidade": "Seus textos ficam neste pendrive, cifrados com a sua senha. Só saem dele se você entrar numa conta Ekfrase (para sincronizar) ou enviar um feedback.",
   "os.pendrive.importar.titulo": "Importar de um pendrive",
   "os.pendrive.salvar.titulo": "Salvar num pendrive",
@@ -789,5 +789,9 @@
   "passagem.passo-6": "Guardando na nuvem, cifrado",
   "passagem.passo-7": "Terminando",
   "erro.migrando": "Outro aparelho está passando os seus textos para o formato novo. O que você escrever aqui fica salvo neste aparelho e vai depois.",
-  "erro.migrou": "Os seus textos já passaram para o formato novo. Recarregue a página para continuar enviando à nuvem."
+  "erro.migrou": "Os seus textos já estão no formato novo. O Writer abre de novo sozinho assim que as chaves desta conta estiverem neste aparelho.",
+  "abrindo.titulo": "Abrindo os seus textos",
+  "abrindo.texto": "Um instante: preparando as chaves desta conta neste aparelho.",
+  "abrindo.baixando": "Os seus textos já estão no formato novo. Trazendo a estante da nuvem para este aparelho…",
+  "os.sobre.idealizador": "O Ekfrase Writer e o Writer OS foram idealizados por Alcy Filho, que criou a família Ekfrase."
 }

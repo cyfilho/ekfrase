@@ -76,6 +76,12 @@ export interface Sessao {
    */
   passagemPendente: boolean;
   /**
+   * FB-0050/0052: a ponte diz que a conta já está no formato novo, mas a sessão abriu no de antes (as chaves ainda não
+   * estavam aqui, ou a estante não chegou). O de antes não envia (a ponte responderia `migrou`); o app abre de novo no
+   * núcleo assim que der (`App.tsx`), e o que se escrever aqui entra no núcleo pelo "por cima".
+   */
+  contaNoNucleo: boolean;
+  /**
    * O que tem de terminar antes de o armazém fechar (a folha aberta grava o que falta). Quem
    * registra devolve uma promessa; `fecharSessao` espera todas.
    */
@@ -94,6 +100,8 @@ export interface Sessao {
 export interface AoAbrir {
   /** A passagem ao núcleo começou ou andou (1 a 7): a tela "Passando os seus textos para o formato novo". */
   readonly aoPasso?: (passo: number) => void;
+  /** A conta já passou noutro aparelho e a estante está vindo da nuvem (a tela "Abrindo os seus textos"). */
+  readonly aoBaixar?: () => void;
 }
 
 async function abrirArmazem(dono: string): Promise<{ armazem: Armazem; soMemoria: boolean }> {
@@ -124,12 +132,14 @@ export async function abrirSessao(conta: Conta | null, o: AoAbrir = {}): Promise
     if (n && 'sessao' in n) return n.sessao;
     pendente = n?.pendente === true;
   }
-  return abrirNoFormatoDeAntes(conta, dono, pendente);
+  // a conta que já passou (noutro aparelho) não envia mais pelo formato de antes: a ponte responderia `migrou`
+  const contaNoNucleo = conta !== null && nucleoPossivel && (await arbitroDaPonte().ver().catch(() => null))?.estado === 'nucleo';
+  return abrirNoFormatoDeAntes(conta, dono, pendente || contaNoNucleo, contaNoNucleo);
 }
 
-async function abrirNoFormatoDeAntes(conta: Conta | null, dono: string, passagemPendente: boolean): Promise<Sessao> {
+async function abrirNoFormatoDeAntes(conta: Conta | null, dono: string, passagemPendente: boolean, contaNoNucleo = false): Promise<Sessao> {
   const { armazem, soMemoria } = await abrirArmazem(dono);
-  const sinc = new Sincronizador({ armazem, transporte: conta ? new TransporteHttp() : null });
+  const sinc = new Sincronizador({ armazem, transporte: conta && !contaNoNucleo ? new TransporteHttp() : null });
   const s: Sessao = {
     ...base(dono, conta),
     modo: 'v1',
@@ -140,6 +150,7 @@ async function abrirNoFormatoDeAntes(conta: Conta | null, dono: string, passagem
     aoMudar: (f) => armazem.aoMudar(f),
     soMemoria,
     passagemPendente,
+    contaNoNucleo,
   };
   // outra aba levou os textos escritos sem conta para uma conta (ou vai passar ao núcleo): esta guarda e abre de novo
   s.pararAbas = ligarAbas(dono, armazem, () => recarregar(s));
@@ -207,7 +218,7 @@ async function passar(w: EscritaNoNucleo, conta: Conta | null, dono: string, loc
   const sinc = conta ? new Sincronizador({ armazem, transporte: new TransporteHttp() }) : null;
   const v1: PassosV1 = sinc ? passosDoV1(armazem, sinc) : { armazem, sincronizar: async () => true, puxar: async () => true };
   try {
-    const r = await migrar({ escrita: w, v1, arbitro: conta ? arbitroDaPonte() : null, local, ...(o.aoPasso ? { aoPasso: o.aoPasso } : {}) });
+    const r = await migrar({ escrita: w, v1, arbitro: conta ? arbitroDaPonte() : null, local, ...(o.aoPasso ? { aoPasso: o.aoPasso } : {}), ...(o.aoBaixar ? { aoBaixar: o.aoBaixar } : {}) });
     if (r.resultado === 'migrou' || r.resultado === 'ja-migrou') return 'pronta';
     if (r.resultado === 'conferencia') console.warn('[ekfrase-writer] a passagem ao núcleo não conferiu:', r.diferencas);
     return r.resultado === 'conferencia' ? 'nunca' : 'depois';
@@ -342,6 +353,7 @@ async function sessaoDoNucleo(w: EscritaNoNucleo, conta: Conta | null, dono: str
     aoMudar: (f) => w.aoMudar(f),
     soMemoria: false,
     passagemPendente: false,
+    contaNoNucleo: false,
   };
   const pararAbas = ligarAbas(dono, null, () => recarregar(s));
   const pararPorCima = porCimaPorTras(w, dono, local, conta !== null);

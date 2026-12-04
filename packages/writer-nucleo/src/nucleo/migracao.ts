@@ -97,6 +97,8 @@ export interface OpcoesDaMigracao {
   readonly esperaDaNuvem?: number;
   /** Chamado ao começar cada passo (1 a 7): o andamento na tela; nos testes, onde cair. */
   readonly aoPasso?: (passo: number) => void | Promise<void>;
+  /** A conta já passou noutro aparelho e a estante ainda não está aqui: começou a baixá-la (a tela mostra). */
+  readonly aoBaixar?: () => void;
 }
 
 class Caiu extends Error {
@@ -122,7 +124,7 @@ export async function migrar(o: OpcoesDaMigracao): Promise<ResultadoDaMigracao> 
 
   const estado = await arbitro.ver().catch(() => null);
   if (!estado) return { resultado: 'sem-rede' };
-  if (estado.estado === 'nucleo') return jaMigrou(w, estado.tentativa);
+  if (estado.estado === 'nucleo') return jaMigrou(w, estado.tentativa, o.aoBaixar);
   if (estado.estado === 'migrando' && estado.aparelho !== w.eu) return { resultado: 'ocupado' };
 
   await passo(1);
@@ -208,11 +210,18 @@ async function desfazer(w: EscritaNoNucleo, arbitro: Arbitro | null, t: number):
   await w.desfazerMontagem(t).catch(() => undefined);
 }
 
-/** A conta já está no núcleo: passa a valer a tentativa da ponte (a estante pode ainda não ter chegado: sincroniza). */
-async function jaMigrou(w: EscritaNoNucleo, t: number): Promise<ResultadoDaMigracao> {
+/**
+ * A conta já está no núcleo: passa a valer a tentativa da ponte. A estante pode ainda não ter chegado (este aparelho é
+ * novo): baixa SÓ ela (as histórias vêm depois, pelo passeio) e tenta de novo até 3 vezes (FB-0049/0052: num aparelho
+ * lento, a estante não chegava em 20 s, o Writer abria no formato de antes e a ponte respondia `migrou`).
+ */
+async function jaMigrou(w: EscritaNoNucleo, t: number, aoBaixar?: () => void): Promise<ResultadoDaMigracao> {
   if (await w.definirTentativa(t)) return { resultado: 'ja-migrou', tentativa: t };
-  await w.sincronizarTudo({ sentidos: ['baixar'], espera: 20_000 }).catch(() => undefined);
-  if (await w.definirTentativa(t)) return { resultado: 'ja-migrou', tentativa: t };
+  aoBaixar?.();
+  for (let i = 0; i < 3; i++) {
+    await w.sincronizarTudo({ sentidos: ['baixar'], espera: 20_000, soEstante: true }).catch(() => undefined);
+    if (await w.definirTentativa(t)) return { resultado: 'ja-migrou', tentativa: t };
+  }
   return { resultado: 'sem-rede' };
 }
 

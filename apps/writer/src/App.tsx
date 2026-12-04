@@ -117,7 +117,8 @@ function AppDoWriter() {
     if (dono === null) return;
     let viva = true;
     let aberta: Sessao | null = null;
-    void abrirSessao(conta, { aoPasso: (n) => viva && setPasso(n) }).then((s) => {
+    // passo 0 = a conta já passou noutro aparelho e a estante está vindo da nuvem
+    void abrirSessao(conta, { aoPasso: (n) => viva && setPasso(n), aoBaixar: () => viva && setPasso(0) }).then((s) => {
       if (!viva) return void fecharSessao(s);
       aberta = s;
       setPasso(null);
@@ -141,7 +142,8 @@ function AppDoWriter() {
       const e = await arbitroDaPonte().ver();
       if (vivo && e && (e.estado !== 'migrando' || e.prazo < Date.now())) setReabrir((n) => n + 1);
     };
-    const relogio = setInterval(() => void olhar(), 2 * 60_000);
+    // a conta já passou (só falta abrir aqui): olha mais cedo
+    const relogio = setInterval(() => void olhar(), sessao.contaNoNucleo ? 30_000 : 2 * 60_000);
     const voltou = () => void olhar();
     addEventListener('online', voltou);
     return () => {
@@ -154,13 +156,27 @@ function AppDoWriter() {
   // a sessão abriu no formato de antes porque as chaves não estavam aqui (o cofre trancado, o aparelho ainda sendo
   // ligado) e elas chegaram: abre de novo, para a porta do núcleo ser olhada outra vez (§14.5)
   useEffect(() => {
-    if (!sessao || sessao.modo !== 'v1' || !conta || (naCasca && !docsDaCasca) || chaves.aparelhoParaDocumentos()) return;
+    if (!sessao || sessao.modo !== 'v1' || !conta || (naCasca && !docsDaCasca)) return;
     let feito = false;
-    return chaves.aoMudarChaves(() => {
+    const deNovo = () => {
       if (feito || !chaves.aparelhoParaDocumentos()) return;
       feito = true;
       setReabrir((n) => n + 1);
+    };
+    // FB-0050/0052: as chaves podem ter chegado enquanto esta sessão abria (depois de a porta olhar): abre de novo já
+    if (chaves.aparelhoParaDocumentos()) {
+      deNovo();
+      return;
+    }
+    const pararChaves = chaves.aoMudarChaves(deNovo);
+    // a ponte respondeu `migrou` (outro aparelho passou a conta agora): abre de novo no núcleo, sem pedir para recarregar
+    const pararSinc = sessao.sinc.aoMudar((e) => {
+      if (e.erro === 'migrou') deNovo();
     });
+    return () => {
+      pararChaves();
+      pararSinc();
+    };
   }, [sessao]);
 
   // §14.5: no Sair, se a nuvem ainda não tem tudo, a pessoa escolhe entre esperar e sair assim mesmo
@@ -221,8 +237,9 @@ function AppDoWriter() {
       </>
     );
   }
-  if (!sessao && passo !== null) return <Passando passo={passo} />;
-  if (!sessao) return <div class="tela-cheia-carregando" aria-busy="true" />;
+  if (!sessao && passo !== null && passo > 0) return <Passando passo={passo} />;
+  // FB-0049/0052: entrar e abrir os textos pode levar um tempo (as chaves, a estante que vem da nuvem): nunca a tela vazia
+  if (!sessao) return <Abrindo baixando={passo === 0} />;
   return (
     <ProvedorDeSessao value={sessao}>
       {avisoDeSaida}
@@ -243,6 +260,19 @@ function Passando({ passo }: { passo: number }) {
         <p>{t('writer.passagem.texto')}</p>
         <progress max={7} value={passo} aria-label={t('writer.passagem.andamento', { passo, total: 7 })} />
         <p class="passando-passo">{t(`writer.passagem.passo-${Math.min(7, Math.max(1, passo))}`)}</p>
+      </div>
+    </main>
+  );
+}
+
+/** Enquanto a sessão abre: o mesmo padrão da "Passando", com o andamento sem fim (FB-0049/0052). */
+function Abrindo({ baixando }: { baixando: boolean }) {
+  return (
+    <main class="tela-cheia-carregando passando" aria-busy="true" data-teste="abrindo">
+      <div class="passando-caixa" role="status" aria-live="polite">
+        <h1>{t('writer.abrindo.titulo')}</h1>
+        <p>{t(baixando ? 'writer.abrindo.baixando' : 'writer.abrindo.texto')}</p>
+        <progress aria-label={t('writer.abrindo.titulo')} />
       </div>
     </main>
   );

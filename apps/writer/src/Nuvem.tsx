@@ -11,8 +11,10 @@
  */
 import { IconeNuvem } from '@ekfrase/interface';
 import type { EstadoSinc } from '@ekfrase/writer-nucleo';
+import { noOS } from './computador/casca.ts';
 import { useSessao, useSinc } from './estado.ts';
 import { IconeAviso, IconeSobe } from './icones.tsx';
+import { pedir } from './pedidos.ts';
 import { t, textoDoErro } from './textos.ts';
 import { avisar } from './ui.tsx';
 
@@ -35,6 +37,12 @@ export function Nuvem() {
   const icone = problema ? <IconeAviso tamanho={16} /> : e.situacao === 'enviando' ? <IconeSobe tamanho={16} /> : <IconeNuvem tamanho={20} />;
   const titulo = s.conta ? juntar(texto, t('writer.nuvem.agora')) : texto;
   const apertar = () => {
+    // FB-0051: sem conta, a nuvem leva a entrar (no Writer OS, o Entrar do sistema; fora dele, o botão da conta do topo)
+    if (!s.conta && !s.soMemoria) {
+      if (noOS) pedir('conta');
+      else document.querySelector<HTMLElement>(`.ekf-acoes button[aria-label="${t('nucleo.conta.entrar.ekfrase')}"]`)?.click();
+      return;
+    }
     avisar(texto, problema ? 'erro' : 'ok');
     if (s.conta) void s.sinc.sincronizar();
   };
