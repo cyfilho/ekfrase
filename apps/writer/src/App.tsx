@@ -35,7 +35,7 @@ import { mudarPrefs, usePrefs } from './prefs.ts';
 import { ir, lerRota, useRota, type Rota } from './rotas.ts';
 import { t, tr, textoDoErro } from './textos.ts';
 import { Avisos, Camada, Confirmacoes, avisar, camadaAberta, confirmar, focarTela } from './ui.tsx';
-import { naCasca, noOS } from './computador/casca.ts';
+import { docsDaCasca, naCasca, noOS } from './computador/casca.ts';
 import { AlertaDeBateria } from './bateria.tsx';
 import { PendriveOS } from './computador/PendriveOS.tsx';
 import { AvisoDeAtualizacao } from './computador/Atualizacoes.tsx';
@@ -154,7 +154,7 @@ function AppDoWriter() {
   // a sessão abriu no formato de antes porque as chaves não estavam aqui (o cofre trancado, o aparelho ainda sendo
   // ligado) e elas chegaram: abre de novo, para a porta do núcleo ser olhada outra vez (§14.5)
   useEffect(() => {
-    if (!sessao || sessao.modo !== 'v1' || !conta || naCasca || chaves.aparelhoParaDocumentos()) return;
+    if (!sessao || sessao.modo !== 'v1' || !conta || (naCasca && !docsDaCasca) || chaves.aparelhoParaDocumentos()) return;
     let feito = false;
     return chaves.aoMudarChaves(() => {
       if (feito || !chaves.aparelhoParaDocumentos()) return;

@@ -6,11 +6,32 @@
  * e SÓ AÍ mostra o que é do computador: a pasta dos dados, a senha, o espelho `.md`, o servidor.
  * No site, `casca` é `null` e nada disto aparece.
  */
+import { ArmazemPelaPonte, type Armazem as ArmazemDeDocs, type MetodoDocs, type RespostaDocs } from '@ekfrase/sincronia';
 import { ArmazemPonte, ponteDaCasca, type Armazem, type EstadoCasca, type EstadoOS } from '@ekfrase/writer-nucleo';
 import { useEffect, useState } from 'preact/hooks';
 
 export const casca = ponteDaCasca();
 export const naCasca = casca !== null;
+
+/** Os documentos do núcleo no SQLite cifrado da pasta (X7-3 as notas; X8-3 o Writer). `null` fora da casca. */
+export const docsDaCasca = casca?.docs
+  ? {
+      abrir: async (pessoa: string): Promise<ArmazemDeDocs> => {
+        const docs = casca.docs!;
+        const alca = await docs.abrir(pessoa);
+        return new ArmazemPelaPonte({ chamar: (m: MetodoDocs, a: unknown[]) => docs.chamar(alca, m, a) as Promise<RespostaDocs>, fechar: () => docs.fechar(alca) }, 'casca');
+      },
+      apagar: (pessoa: string): Promise<void> => casca.docs!.apagar(pessoa),
+    }
+  : null;
+
+/** O cofre da pasta como um `localStorage` pequeno (o rascunho de emergência é síncrono): só na casca. */
+export const cofreDaCasca = casca
+  ? {
+      ler: (chave: string): string | null => casca.rascunhos.todos()[chave] ?? null,
+      gravar: (chave: string, valor: string | null): void => (valor === null ? casca.rascunhos.tirar(chave) : void casca.rascunhos.por(chave, valor)),
+    }
+  : null;
 /** O Writer OS (o pendrive): o sistema por trás da casca. Fora dele, `null`. */
 export const sistemaOS = casca?.os ?? null;
 export const noOS = sistemaOS !== null;

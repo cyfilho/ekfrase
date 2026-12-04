@@ -3,22 +3,26 @@
 import { ponte, type Conta } from '@ekfrase/interface';
 import type { EstadoDaRede } from '@ekfrase/transporte';
 import { ArmazemIndexedDB, ArmazemMemoria, DONO_LOCAL, Escrita, Sincronizador, TransporteHttp, adotar, type Armazem, type EstadoSinc, type Mudanca } from '@ekfrase/writer-nucleo';
-import { levarMetaEDias, levarParaAConta, migrar, passosDoV1, porCima, type EscritaNoNucleo, type LocalDoAparelho, type PassosV1 } from '@ekfrase/writer-nucleo/nucleo';
+import { conferirParaLimpar, levarMetaEDias, levarParaAConta, migrar, passosDoV1, porCima, type EscritaNoNucleo, type LocalDoAparelho, type PassosV1 } from '@ekfrase/writer-nucleo/nucleo';
 import { createContext } from 'preact';
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { avisarQueLevou, avisarQuePassa, ligarAbas } from './abas.ts';
-import { antesDeTrancar, armazemDaCasca, naCasca } from './computador/casca.ts';
+import { antesDeTrancar, armazemDaCasca, casca, cofreDaCasca, docsDaCasca, naCasca } from './computador/casca.ts';
 import {
   apagarSemConta,
   arbitroDaPonte,
+  formatoDeAntesLimpo,
   ligarDaConta,
   ligarSemConta,
   LocalNoNavegador,
+  marcarFormatoDeAntesLimpo,
   marcarQuePassou,
   marcarQuePassouSemConta,
   passouSemConta,
   portaDaConta,
   portaSemConta,
+  quandoPassou,
+  usarNaCasca,
 } from './nucleo.ts';
 import { ligarAHistoriaDeAgora } from './pedidos.ts';
 import { recuperarRascunhos } from './rascunho.ts';
@@ -32,9 +36,17 @@ import { recuperarRascunhos } from './rascunho.ts';
  * e o núcleo (`nucleo`: os documentos cifrados do `@ekfrase/sincronia`, a nuvem `docs/*`). As telas usam só `escrita` (as
  * mesmas operações nos dois), `aoMudar` e `sinc`; a folha e o histórico olham `nucleo`. A porta (`nucleo.ts`) diz qual: no
  * site, com conta, o núcleo quando a conta grava documentos (ou este navegador já passou); sem conta, quando a ponte diz que
- * o núcleo está aberto a todos. Na casca do computador e no Writer OS, por enquanto, sempre o de antes (X8-3).
+ * o núcleo está aberto a todos. **Na casca do computador e no Writer OS (X8-3, §14.8)**, a mesma porta e a mesma passagem,
+ * com os documentos no `docs-<pessoa>.db` da pasta e as marcas no cofre dela (`usarNaCasca`); trancar, fechar a janela e
+ * Desligar esperam o `descarregar()` do núcleo (ele junta as mudanças por 300 ms antes de gravar), e o espelho `.md` passa a
+ * ser lido do núcleo pelo processo principal (`casca.docs.espelhar`). A casca de antes da 0.3.0 (sem `docs`) fica no de antes.
  */
 export type Operacoes = Omit<Escrita, 'armazem'>;
+
+// na casca: os documentos e as marcas do núcleo são da pasta (o SQLite e o cofre dela)
+if (cofreDaCasca && docsDaCasca) usarNaCasca(cofreDaCasca, docsDaCasca);
+/** O núcleo pode abrir aqui: no site, sempre; na casca, se ela tem os documentos (0.2.11 em diante). */
+const nucleoPossivel = !naCasca || docsDaCasca !== null;
 
 /** A nuvem como o indicador a vê: o `Sincronizador` de antes, ou o do núcleo traduzido. */
 export interface NuvemDaSessao {
@@ -107,7 +119,7 @@ function recarregar(s: Sessao): void {
 export async function abrirSessao(conta: Conta | null, o: AoAbrir = {}): Promise<Sessao> {
   const dono = conta ? String(conta.id) : DONO_LOCAL;
   let pendente = false;
-  if (!naCasca) {
+  if (nucleoPossivel) {
     const n = await abrirNoNucleo(conta, dono, o).catch(() => null);
     if (n && 'sessao' in n) return n.sessao;
     pendente = n?.pendente === true;
@@ -212,13 +224,18 @@ const MINUTO = 60_000;
  * a meta e os dias) entra no núcleo, uma vez por aparelho, SÓ DEPOIS de baixar tudo. Roda por trás (a tela já abriu): a
  * cena mexida aqui e lá vira cópia de conflito; nada se perde. Sem rede, tenta de novo a cada 5 minutos.
  */
-function porCimaPorTras(w: EscritaNoNucleo, dono: string, local: LocalDoAparelho): () => void {
+function porCimaPorTras(w: EscritaNoNucleo, dono: string, local: LocalDoAparelho, comConta: boolean): () => void {
   let vivo = true;
   let relogio: ReturnType<typeof setTimeout> | null = null;
+  const limpar = () => {
+    if (vivo) void limparSeVenceu(w, dono, comConta).catch(() => undefined);
+  };
   const tentar = async () => {
     relogio = null;
-    if (!vivo || w.pos) return;
+    if (!vivo) return;
+    if (w.pos) return limpar();
     let armazem: Armazem | null = null;
+    let feito = false;
     try {
       armazem = (await abrirArmazem(dono)).armazem;
       // um navegador que nunca usou o formato de antes não tem o que pôr: só marca
@@ -226,15 +243,17 @@ function porCimaPorTras(w: EscritaNoNucleo, dono: string, local: LocalDoAparelho
       if (nada) {
         await levarMetaEDias(armazem, local);
         w.marcarPorCima();
-        return;
+        feito = true;
+      } else {
+        const r = await porCima({ escrita: w, v1: armazem, local });
+        feito = r.feito || r.motivo === 'ja';
       }
-      const r = await porCima({ escrita: w, v1: armazem, local });
-      if (r.feito || r.motivo === 'ja') return;
     } catch {
       // a sessão fechou no meio, ou o armazém: tenta de novo depois
     } finally {
       armazem?.fechar();
     }
+    if (feito) return limpar();
     if (vivo) relogio = setTimeout(() => void tentar(), 5 * MINUTO);
   };
   void tentar();
@@ -242,6 +261,48 @@ function porCimaPorTras(w: EscritaNoNucleo, dono: string, local: LocalDoAparelho
     vivo = false;
     if (relogio) clearTimeout(relogio);
   };
+}
+
+/** Quantos dias o formato de antes fica neste aparelho depois de ele passar ao núcleo (§14.9). */
+export const DIAS_ATE_LIMPAR = 30;
+const DIA = 24 * 60 * MINUTO;
+
+/** Apaga o banco do formato de antes de um dono: no site, o IndexedDB; na casca, o `textos-<dono>.db` da pasta. */
+async function apagarFormatoDeAntes(dono: string): Promise<void> {
+  if (naCasca) {
+    if (!casca?.armazem.apagar) throw new Error('sem-apagar');
+    await casca.armazem.apagar(dono);
+    return;
+  }
+  await Promise.race([ArmazemIndexedDB.apagarBanco(dono), new Promise<never>((_, nao) => setTimeout(() => nao(new Error('demorou')), 10_000))]);
+}
+
+/**
+ * A LIMPEZA DOS 30 DIAS (§14.9): o formato de antes deste dono (os registros, as `versoes_cena`, a fila) sai deste aparelho
+ * 30 dias depois de ESTE aparelho passar ao núcleo, só depois do "por cima" daqui (`w.pos`) e só se a conferência passar de
+ * novo (`conferirParaLimpar`: nada do formato de antes deixou de estar no núcleo). Não passou = fica, e tenta de novo na
+ * próxima vez que a sessão abrir. A meta do dia e os dias já foram ao cantinho no "por cima"; os rascunhos de emergência
+ * saem sozinhos (a validade do `rascunho.ts`).
+ */
+async function limparSeVenceu(w: EscritaNoNucleo, dono: string, comConta: boolean, agora = Date.now()): Promise<boolean> {
+  if (formatoDeAntesLimpo(dono) || !w.pos) return false;
+  const quando = quandoPassou(comConta ? w.pessoa : null);
+  if (quando === null || agora - quando < DIAS_ATE_LIMPAR * DIA) return false;
+  const { armazem, soMemoria } = await abrirArmazem(dono);
+  let pode = false;
+  try {
+    if (soMemoria) return false;
+    const d = await armazem.despejar();
+    const dif = d.registros.length > 0 || d.versoes.length > 0 ? await conferirParaLimpar(w, d) : [];
+    if (dif.length) console.warn('[ekfrase-writer] o formato de antes fica neste aparelho: a conferência achou diferença', dif);
+    pode = dif.length === 0;
+  } finally {
+    armazem.fechar();
+  }
+  if (!pode) return false;
+  await apagarFormatoDeAntes(dono);
+  marcarFormatoDeAntesLimpo(dono);
+  return true;
 }
 
 /** O estado da rede do núcleo, no formato do indicador da nuvem (`Nuvem.tsx`). */
@@ -283,18 +344,37 @@ async function sessaoDoNucleo(w: EscritaNoNucleo, conta: Conta | null, dono: str
     passagemPendente: false,
   };
   const pararAbas = ligarAbas(dono, null, () => recarregar(s));
-  const pararPorCima = porCimaPorTras(w, dono, local);
+  const pararPorCima = porCimaPorTras(w, dono, local, conta !== null);
   const pararHistoria = ligarAHistoriaDeAgora(w);
-  // §14.5: antes de a conta sair, a folha grava e a nuvem tem de ter tudo
-  const pararSair = conta ? ponte.aoPedirSair(() => conferirAntesDeSair(s)) : () => undefined;
+  // §14.5: no site, antes de a conta sair, a folha grava e a nuvem tem de ter tudo; no computador e no Writer OS, sair
+  // nunca apaga (a pasta é da pessoa e é cifrada), então não há o que conferir
+  const pararSair = conta && !naCasca ? ponte.aoPedirSair(() => conferirAntesDeSair(s)) : () => undefined;
+  const pararCasca = naCasca ? ligarNaCasca(s, w, dono) : () => undefined;
   s.pararAbas = () => {
     pararAbas();
     pararPorCima();
     pararHistoria();
     pararSair();
+    pararCasca();
   };
   await recuperarRascunhos(s).catch(() => 0);
   return s;
+}
+
+/**
+ * NA CASCA E NO WRITER OS (§14.8): trancar os textos, fechar a janela e Desligar esperam a folha gravar E o núcleo
+ * descarregar (ele junta as mudanças por 300 ms antes de gravar; trancar antes disso fecha o banco da pasta e o que acabou de
+ * mudar se perde). E o espelho `.md` deste dono passa a ser lido do núcleo pelo processo principal.
+ */
+function ligarNaCasca(s: Sessao, w: EscritaNoNucleo, dono: string): () => void {
+  const gravarAntes = async () => {
+    for (const f of [...s.guardarJa]) f();
+    await Promise.allSettled([...[...s.antesDeFechar].map((f) => f()), ...s.emCurso]);
+    await w.descarregar().catch(() => undefined);
+  };
+  antesDeTrancar.add(gravarAntes);
+  void casca?.docs?.espelhar?.(w.pessoa, dono, w.estante.id).catch(() => undefined);
+  return () => void antesDeTrancar.delete(gravarAntes);
 }
 
 /** O Sair confere (§14.5): é preenchido pela tela (`App.tsx`), que pergunta à pessoa quando falta algo. */
@@ -334,7 +414,7 @@ const abrirLocal = (): Promise<Armazem> => (naCasca ? armazemDaCasca(DONO_LOCAL)
 
 /** Os textos de sem conta: no formato de antes, ou no núcleo de sem conta (o que este navegador usou). */
 async function comOsLocais<T>(f: (de: { v1: Armazem } | { nucleo: EscritaNoNucleo; local: LocalNoNavegador }) => Promise<T>): Promise<T> {
-  if (!naCasca && passouSemConta()) {
+  if (nucleoPossivel && passouSemConta()) {
     const local = new LocalNoNavegador(DONO_LOCAL);
     const w = await ligarSemConta(DONO_LOCAL, local);
     try {

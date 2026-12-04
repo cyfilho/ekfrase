@@ -164,11 +164,13 @@ export function montarPonte(t: Transporte, info: { versao: string; plataforma: s
         ouvintes.delete(alca);
         t.avisar('armazem:fechar', String(alca));
       },
+      apagar: (dono: string) => pedir<void>('armazem:apagar', String(dono)),
     },
     docs: {
       abrir: (pessoa: string) => pedir<string>('docs:abrir', String(pessoa)),
       chamar: (alca: string, metodo: string, args: unknown[]) => pedir<unknown>('docs:chamar', String(alca), String(metodo), args),
       apagar: (pessoa: string) => pedir<void>('docs:apagar', String(pessoa)),
+      espelhar: (pessoa: string, dono: string, estante: string) => pedir<void>('docs:espelhar', String(pessoa), String(dono), String(estante)),
       fechar: (alca: string) => t.avisar('docs:fechar', String(alca)),
     },
     rascunhos: {

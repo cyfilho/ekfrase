@@ -81,6 +81,12 @@ export interface PonteCasca {
     chamar(alca: string, metodo: MetodoArmazem, args: unknown[]): Promise<RespostaArmazem>;
     aoMudar(alca: string, f: (m: Mudanca) => void): () => void;
     fechar(alca: string): void;
+    /**
+     * Apaga o banco do formato de antes de um dono (o `textos-<dono>.db`): a limpeza dos 30 dias depois de passar ao
+     * núcleo (X8-3, `docs/writer/PLANO.md` §14.9), só depois de a página conferir de novo. Opcional: a casca de antes da
+     * 0.3.0 não tem.
+     */
+    apagar?(dono: string): Promise<void>;
   };
 
   /**
@@ -95,6 +101,12 @@ export interface PonteCasca {
     /** Apaga o armazém de uma pessoa (as notas sem conta, depois de levadas à conta). */
     apagar(pessoa: string): Promise<void>;
     fechar(alca: string): void;
+    /**
+     * X8-3 (§14.8): o Writer deste dono mora nos documentos desta pessoa, e a estante é o documento `estante` (o id sai da
+     * chave da pessoa, que o processo principal não tem). Daí em diante, o espelho `.md` desse dono é lido do núcleo, e não
+     * mais do banco de antes. Opcional: a casca de antes da 0.3.0 não tem.
+     */
+    espelhar?(pessoa: string, dono: string, estante: string): Promise<void>;
   };
 
   /** O rascunho de emergência (`apps/writer/src/rascunho.ts`), SÍNCRONO, no banco cifrado. */

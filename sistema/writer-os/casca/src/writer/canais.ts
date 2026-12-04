@@ -94,6 +94,9 @@ export function criarCanais(o: OpcoesCanais): Canais {
     'docs:abrir': (pessoa: string) => dados.abrirDocs(String(pessoa ?? '')),
     'docs:chamar': (alca: string, metodo: string, args: unknown[]) => dados.chamarDocs(String(alca), metodo, Array.isArray(args) ? args : []),
     'docs:apagar': (pessoa: string) => dados.apagarDocs(String(pessoa ?? '')),
+    // X8-3: o espelho .md do Writer lido do núcleo, e a limpeza dos 30 dias do formato de antes
+    'docs:espelhar': (pessoa: string, dono: string, estante: string) => dados.espelharDoNucleo(String(pessoa ?? ''), String(dono ?? ''), String(estante ?? '')),
+    'armazem:apagar': (dono: string) => dados.apagarArmazem(String(dono ?? '')),
     'servidor:conferir': (endereco: string) => {
       const base = baseDoServidor(String(endereco ?? ''));
       return rede.conferir(base ? origemDe(base) : null, (buscar) => conferirServidor(String(endereco ?? ''), buscar));

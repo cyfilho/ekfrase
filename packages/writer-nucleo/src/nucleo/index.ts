@@ -18,9 +18,11 @@ export {
   TIPO_IDEIAS_SOLTAS,
   versoesDoItem,
 } from './itens.ts';
+export { lerNucleo, type FonteDoLeitor, type LeituraDaEscrita } from './leitor.ts';
 export { levarMetaEDias, LocalNaMemoria, type LocalDoAparelho } from './local.ts';
 export {
   conferir,
+  conferirParaLimpar,
   levarParaAConta,
   migrar,
   passosDoV1,
