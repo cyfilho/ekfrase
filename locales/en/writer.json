@@ -22,7 +22,7 @@
   "voltar-para": "Back to {titulo}",
   "confirmar.titulo": "Are you sure?",
   "erro.login": "Your session ended. Sign in again to save to the cloud; until then, everything stays saved on this device.",
-  "erro.csrf": "The page was open for too long. Reload to keep sending to the cloud.",
+  "erro.csrf": "The session was open for too long. Sign out and back in to keep sending to the cloud.",
   "erro.dados": "The server did not understand the request.",
   "erro.vazio": "There was nothing to send.",
   "erro.muitos": "Too many things at once. The Writer will send them bit by bit.",
@@ -525,7 +525,7 @@
   "ajustes.sem-menus-dica": "The top and the footer disappear and only come back with the mouse at the edge of the screen, with Esc or with Alt+M.",
   "importar.escolher-pendrive": "Choose from a USB drive…",
   "importar.outro-app-os": "This file belongs to the {app} app. It does not open in Writer OS: open it in {app}, on another computer.",
-  "os.sobre.licenca": "Ekfrase Writer is free software (MPL-2.0 license); the Ekfrase name is reserved.",
+  "os.sobre.licenca": "All the code is on GitHub, at github.com/cyfilho/ekfrase: open to anyone who wants to contribute and to derivative works (MPL-2.0 and AGPL-3.0 licenses). The Ekfrase name and the castle are trademarks and are not covered by the licenses.",
   "os.sobre.privacidade": "Your texts stay on this drive, encrypted with your password. They only leave it if you sign in to an Ekfrase account (to sync) or send feedback.",
   "os.pendrive.importar.titulo": "Import from a USB drive",
   "os.pendrive.salvar.titulo": "Save to a USB drive",
@@ -789,5 +789,9 @@
   "passagem.passo-6": "Saving to the cloud, encrypted",
   "passagem.passo-7": "Finishing",
   "erro.migrando": "Another device is moving your texts to the new format. What you write here stays on this device and goes later.",
-  "erro.migrou": "Your texts have moved to the new format. Reload the page to keep sending to the cloud."
+  "erro.migrou": "Your texts are already in the new format. The Writer reopens on its own as soon as this account's keys are on this device.",
+  "abrindo.titulo": "Opening your texts",
+  "abrindo.texto": "Just a moment: getting this account's keys ready on this device.",
+  "abrindo.baixando": "Your texts are already in the new format. Bringing your shelf from the cloud to this device…",
+  "os.sobre.idealizador": "Ekfrase Writer and Writer OS were conceived by Alcy Filho, who created the Ekfrase family."
 }

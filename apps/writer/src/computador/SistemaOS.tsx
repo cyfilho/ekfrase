@@ -1336,6 +1336,7 @@ function ParteDoSistema({ secao, recado }: { secao: SecaoOS; recado: (texto: str
               {t(`writer.os.sobre.secure-boot.${sobre.secureBoot}`)}
             </p>
           )}
+          <p>{t('writer.os.sobre.idealizador')}</p>
           <p>{t('writer.os.sobre.licenca')}</p>
           <p>{t('writer.os.sobre.privacidade')}</p>
         </Secao>
