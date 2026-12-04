@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/**
+ * O LEITOR DO NÚCLEO (X8-3; `docs/writer/PLANO.md` §14.8): lê os documentos do Writer como a `EscritaNoNucleo` os mostra, SÓ
+ * PARA LER e sem as chaves. Quem usa é o processo principal da casca, para o espelho `.md`: o estado de cada documento fica
+ * em claro DENTRO do banco cifrado da pasta (os pedaços do `Armazem` da sincronia), então basta ler os pedaços e juntar.
+ *
+ * Dá o pedaço da `Escrita` que o espelho usa (`historias`, `completa`, `ideias`), com as mesmas regras da `EscritaNoNucleo`:
+ * só a tentativa `feita` vale (as histórias que ela montou e as que nasceram depois); a história pela ficha, ou pelo resumo
+ * da estante se a ficha ainda não chegou; o texto de cada cena lido do documento dela; e a mesma ordem. O teste
+ * (`tests/writer-x8.test.ts`, bloco "X8-3") confere que o espelho sai igual pelos dois.
+ *
+ * Cada leitura é uma fotografia: `lerNucleo` lê a estante na hora, e cada documento é lido uma vez por leitor.
+ */
+import { Y } from '@ekfrase/sincronia';
+import { nomeDoEspaco } from '@ekfrase/transporte';
+import type { Arvore, HistoriaCompleta } from '../dominio.ts';
+import type { Capitulo, Cena, Colecao, Entidade, Historia, Ideia, Personagem } from '../modelo.ts';
+import { porOrdem } from '../ordem.ts';
+import { docDaCena, entidadeDoItem, textoDoEstado } from './itens.ts';
+
+/** De onde vêm os pedaços de cada documento (o `Armazem` da sincronia tem `pedacos`). */
+export interface FonteDoLeitor {
+  pedacos(doc: string): Promise<ReadonlyArray<{ readonly bytes: Uint8Array }>>;
+}
+
+/** O que o espelho `.md` usa da `Escrita` (`sistema/writer-os/casca/src/writer/espelho-md.ts`). */
+export interface LeituraDaEscrita {
+  historias(): Promise<Historia[]>;
+  completa(historia: string): Promise<HistoriaCompleta>;
+  ideias(filtro?: { historia?: string | null }): Promise<Ideia[]>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+interface Entrada {
+  readonly id: string;
+  readonly m: Y.Map<unknown>;
+  readonly doc: string;
+}
+
+/**
+ * Abre a leitura: `estante` é o id do documento da estante (a página o diz: ele sai da chave da pessoa, que o processo
+ * principal não tem). `null` = ainda não há tentativa feita (nada a mostrar: quem chama fica com o que já tinha).
+ */
+export async function lerNucleo(o: { readonly fonte: FonteDoLeitor; readonly estante: string; readonly pessoa: string; readonly dono: string }): Promise<LeituraDaEscrita | null> {
+  const docs = new Map<string, Y.Doc>();
+  const abrir = async (id: string): Promise<Y.Doc> => {
+    const ja = docs.get(id);
+    if (ja) return ja;
+    const y = new Y.Doc();
+    for (const p of await o.fonte.pedacos(id)) Y.applyUpdate(y, p.bytes);
+    docs.set(id, y);
+    return y;
+  };
+  const estante = await abrir(o.estante);
+
+  // a tentativa com a marca `feita` (se houvesse duas, a mais nova), como `#tentativaFeita`
+  let t: number | null = null;
+  for (const [k, m] of estante.getMap<Y.Map<unknown>>('migracao').entries()) {
+    const n = Number(k);
+    if (m instanceof Y.Map && typeof m.get('feita') === 'number' && Number.isSafeInteger(n) && n > 0 && (t === null || n > t)) t = n;
+  }
+  if (t === null) return null;
+  const mig = estante.getMap<Y.Map<unknown>>('migracao').get(String(t));
+  const idDasIdeias = mig instanceof Y.Map && typeof mig.get('ideias') === 'string' && UUID.test(mig.get('ideias') as string) ? (mig.get('ideias') as string) : null;
+  const migradas = estante.getMap<Y.Map<Y.Map<unknown>>>('migradas').get(String(t));
+
+  const lerEntrada = (id: string, m: Y.Map<unknown>): Entrada | null => {
+    const espaco = m.get('espaco') as { nome?: unknown; sal?: unknown } | undefined;
+    const doc = m.get('doc');
+    if (!espaco || typeof espaco !== 'object' || typeof espaco.nome !== 'string' || typeof espaco.sal !== 'string') return null;
+    if (nomeDoEspaco(o.pessoa, espaco.sal) !== espaco.nome || typeof doc !== 'string' || !UUID.test(doc)) return null;
+    return { id, m, doc };
+  };
+  const fontes = [migradas instanceof Y.Map ? migradas : null, estante.getMap<Y.Map<unknown>>('historias')];
+  const entradas = new Map<string, Entrada>();
+  for (const fonte of fontes) {
+    for (const [id, m] of fonte?.entries() ?? []) {
+      if (!(m instanceof Y.Map) || entradas.has(id)) continue;
+      const e = lerEntrada(id, m);
+      if (e) entradas.set(id, e);
+    }
+  }
+
+  const fichaDe = async (e: Entrada): Promise<Y.Map<unknown>> => {
+    const ficha = (await abrir(e.doc)).getMap<unknown>('ficha');
+    return ficha.size > 0 ? ficha : e.m;
+  };
+  const historia = async (id: string, comApagadas = false): Promise<Historia> => {
+    const e = entradas.get(id);
+    if (!e) throw new Error('nao-existe');
+    const h = entidadeDoItem('historias', id, await fichaDe(e), o.dono);
+    if (h.apagado && !comApagadas) throw new Error('nao-existe');
+    return h;
+  };
+  const textoDaCena = async (id: string, m: Y.Map<unknown>): Promise<string> => textoDoEstado((await o.fonte.pedacos(docDaCena(id, m))).map((p) => p.bytes)) ?? '';
+  const lista = async <C extends 'capitulos' | 'cenas' | 'personagens' | 'ideias'>(colecao: C, idDaHistoria: string): Promise<Entidade<C>[]> => {
+    const e = entradas.get(idDaHistoria);
+    if (!e) return [];
+    const saida: Entidade<C>[] = [];
+    for (const [id, m] of (await abrir(e.doc)).getMap<Y.Map<unknown>>(colecao).entries()) {
+      if (!(m instanceof Y.Map) || m.get('apagado') === true) continue;
+      saida.push(entidadeDoItem(colecao as Colecao, id, m, o.dono, colecao === 'cenas' ? await textoDaCena(id, m) : '') as unknown as Entidade<C>);
+    }
+    return saida;
+  };
+  const ideias = async (filtro: { historia?: string | null } = {}): Promise<Ideia[]> => {
+    const todas: Ideia[] = [];
+    if (idDasIdeias) {
+      for (const [id, m] of (await abrir(idDasIdeias)).getMap<Y.Map<unknown>>('ideias').entries()) if (m instanceof Y.Map && m.get('apagado') !== true) todas.push(entidadeDoItem('ideias', id, m, o.dono));
+    }
+    const hs = typeof filtro.historia === 'string' ? (entradas.has(filtro.historia) ? [filtro.historia] : []) : filtro.historia === null ? [] : [...entradas.keys()];
+    for (const h of hs) todas.push(...(await lista('ideias', h)));
+    return todas
+      .filter((i) => filtro.historia === undefined || i.historia === filtro.historia)
+      .sort((a, b) => Number(b.fixada) - Number(a.fixada) || (a.id < b.id ? 1 : -1));
+  };
+  const arvore = async (id: string): Promise<Arvore> => {
+    const h = await historia(id);
+    const todas = ((await lista('cenas', id)) as Cena[]).sort(porOrdem);
+    const capitulos = ((await lista('capitulos', id)) as Capitulo[]).sort(porOrdem).map((capitulo) => ({ capitulo, cenas: todas.filter((c) => c.capitulo === capitulo.id) }));
+    const conhecidos = new Set(capitulos.map((c) => c.capitulo.id));
+    return { historia: h, soltas: todas.filter((c) => c.capitulo === null || !conhecidos.has(c.capitulo)), capitulos };
+  };
+  return {
+    async historias() {
+      const saida: Historia[] = [];
+      for (const e of entradas.values()) saida.push(entidadeDoItem('historias', e.id, await fichaDe(e), o.dono));
+      return saida.filter((h) => !h.apagado).sort((a, b) => (a.id < b.id ? 1 : -1));
+    },
+    async completa(id) {
+      const personagens = ((await lista('personagens', id)) as Personagem[]).sort((a, b) => a.nome.localeCompare(b.nome) || (a.id < b.id ? -1 : 1));
+      return { ...(await arvore(id)), personagens, ideias: await ideias({ historia: id }) };
+    },
+    ideias,
+  };
+}

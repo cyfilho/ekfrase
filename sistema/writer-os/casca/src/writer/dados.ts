@@ -10,8 +10,14 @@
  *
  * **Os documentos do núcleo** (X7-3: as notas do Notas): um `ArmazemSQL` do `@ekfrase/sincronia` por pessoa, no arquivo
  * `dados/docs-<pessoa>.db` da mesma pasta, cifrado com a mesma senha; a página fala com ele pelo `ArmazemPelaPonte`.
+ *
+ * **O Writer no núcleo (X8-3, `docs/writer/PLANO.md` §14.8 e §14.9):** os textos do Writer também vão ao `docs-<pessoa>.db`.
+ * Quando a página diz que um dono passou (`espelharDoNucleo`: a pessoa e o id da estante), o espelho `.md` dele passa a ser
+ * lido dos documentos (`lerNucleo`: o estado fica em claro dentro do banco cifrado, sem precisar das chaves), e não mais do
+ * `textos-<dono>.db`; os arquivos saem iguais. 30 dias depois, a página confere e pede `apagarArmazem` (o banco de antes sai).
  */
 import { Escrita, servirArmazem, type DestinoOS, type EscolhaEspelho, type EstadoCasca, type MetodoArmazem, type Mudanca, type RespostaArmazem, type RespostaCasca, type SituacaoEspelho, SENHA_MINIMA, DONO_LOCAL } from '@ekfrase/writer-nucleo';
+import { lerNucleo } from '@ekfrase/writer-nucleo/nucleo';
 import { ArmazemSQL, servirArmazemDeDocs, type RespostaDocs } from '@ekfrase/sincronia';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,7 +26,7 @@ import { bancoSQL } from '../motor/banco-sql.ts';
 import { Cofre } from '../motor/cofre.ts';
 import { EspelhoDePasta } from '../motor/espelho.ts';
 import { ehPasta, FORMATO, gravarLembrado, gravarMarcador, lerLembrado, lerMarcador, pastaDoApp, pastaGravavel, type Lembrado } from '../motor/pastas.ts';
-import { ArmazemSQLite } from './armazem-sqlite.ts';
+import { ArmazemSQLite, arquivoDoDono } from './armazem-sqlite.ts';
 import { arquivosDoEspelho } from './espelho-md.ts';
 
 export const NOME_DA_PASTA = 'Ekfrase Writer';
@@ -56,6 +62,17 @@ interface DocsAbertos {
 
 /** O endereço de uma pessoa do núcleo (`@ekfrase/identidade`: 32 letras hex) vira o nome do arquivo. */
 const PESSOA = /^[0-9a-f]{32}$/;
+/** O id de um documento (a estante do Writer). */
+const DOC = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** Os métodos do armazém de documentos que mudam o que o espelho mostra. */
+const MUDAM_O_TEXTO = new Set(['gravar', 'guardarPedaco', 'apagarDocumento']);
+
+/** Onde o Writer de um dono mora no núcleo (o que a página disse em `espelharDoNucleo`). */
+interface NoNucleo {
+  readonly pessoa: string;
+  readonly dono: string;
+  readonly estante: string;
+}
 /** O arquivo dos documentos de uma pessoa, dentro de `dados/`. */
 export const arquivoDosDocs = (pessoa: string): string => `docs-${pessoa}.db`;
 
@@ -76,6 +93,8 @@ export class DadosDoWriter {
   private espelhoEmDia = true;
   private readonly docs = new Map<string, DocsAbertos>();
   private readonly alcasDocs = new Map<string, string>();
+  /** O dono no disco → onde o Writer dele mora no núcleo (o espelho é lido de lá). */
+  private readonly noNucleo = new Map<string, NoNucleo>();
 
   constructor(o: OpcoesDados) {
     this.o = o;
@@ -186,6 +205,7 @@ export class DadosDoWriter {
       this.abertos.delete(dono);
     }
     this.alcas.clear();
+    this.noNucleo.clear();
     this.fecharDocs();
     this.cofre?.fechar();
     this.cofre = null;
@@ -285,7 +305,40 @@ export class DadosDoWriter {
     const pessoa = this.alcasDocs.get(alca);
     const d = pessoa ? this.docs.get(pessoa) : undefined;
     if (!d) return { ok: false, codigo: 'fechado', mensagem: 'armazém fechado' };
-    return servirArmazemDeDocs(d.armazem, metodo, args);
+    const r = await servirArmazemDeDocs(d.armazem, metodo, args);
+    // o Writer desta pessoa mudou: o espelho dele espera os 5 s de sempre
+    if (r.ok && typeof metodo === 'string' && MUDAM_O_TEXTO.has(metodo)) for (const [disco, n] of this.noNucleo) if (n.pessoa === pessoa) this.agendar(disco);
+    return r;
+  }
+
+  /**
+   * X8-3: o Writer deste dono passou ao núcleo, nos documentos desta pessoa, com esta estante: daí em diante (até trancar),
+   * o espelho dele é lido do núcleo. Os documentos da pessoa têm de estar abertos (a página os abriu antes).
+   */
+  async espelharDoNucleo(pessoa: string, dono: string, estante: string): Promise<void> {
+    if (!this.cofre?.aberto || !PESSOA.test(pessoa) || !DOC.test(estante) || typeof dono !== 'string' || !dono || !this.docs.has(pessoa)) return;
+    const disco = this.donoNoDisco(dono);
+    this.noNucleo.set(disco, { pessoa, dono, estante });
+    this.agendar(disco);
+  }
+
+  /**
+   * X8-3 (§14.9): apaga o banco do formato de antes de um dono (o `textos-<dono>.db`, com o `-wal` e o `-shm`), fechando-o se
+   * estiver aberto. Só a página pede, 30 dias depois de passar ao núcleo e depois de conferir de novo.
+   */
+  async apagarArmazem(dono: string): Promise<void> {
+    if (!this.cofre?.aberto || typeof dono !== 'string' || !dono) return;
+    const disco = this.donoNoDisco(dono);
+    const a = this.abertos.get(disco);
+    if (a) {
+      a.parar();
+      a.armazem.fechar();
+      await a.armazem.terminar();
+      this.abertos.delete(disco);
+      for (const alca of a.alcas) this.alcas.delete(alca);
+    }
+    const arquivo = join(this.cofre.pastaDosBancos, arquivoDoDono(disco));
+    for (const f of [arquivo, `${arquivo}-wal`, `${arquivo}-shm`]) rmSync(f, { force: true });
   }
 
   fecharAlcaDocs(alca: string): void {
@@ -299,6 +352,7 @@ export class DadosDoWriter {
   async apagarDocs(pessoa: string): Promise<void> {
     if (!this.cofre?.aberto || typeof pessoa !== 'string' || !PESSOA.test(pessoa)) return;
     const d = this.docs.get(pessoa);
+    for (const [disco, n] of [...this.noNucleo]) if (n.pessoa === pessoa) this.noNucleo.delete(disco);
     if (d) {
       for (const a of d.alcas) this.alcasDocs.delete(a);
       d.banco.close();
@@ -354,10 +408,15 @@ export class DadosDoWriter {
   private escreverEspelho(disco: string): Promise<void> {
     const anterior = this.escrevendo.get(disco) ?? Promise.resolve();
     const agora = anterior.then(async () => {
-      const a = this.abertos.get(disco);
-      if (!a || !this.pasta || !this.espelhoLigado) return;
+      if (!this.pasta || !this.espelhoLigado) return;
       try {
-        const arquivos = await arquivosDoEspelho(new Escrita(a.armazem));
+        // no núcleo (X8-3), lido dos documentos; senão, do banco de antes
+        const n = this.noNucleo.get(disco);
+        const d = n ? this.docs.get(n.pessoa) : undefined;
+        const a = n ? undefined : this.abertos.get(disco);
+        const escrita = n ? (d ? await lerNucleo({ fonte: d.armazem, estante: n.estante, pessoa: n.pessoa, dono: n.dono }) : null) : a ? new Escrita(a.armazem) : null;
+        if (!escrita) return;
+        const arquivos = await arquivosDoEspelho(escrita);
         new EspelhoDePasta(join(this.pasta, pastaDoEspelho(disco))).sincronizar(arquivos);
         this.espelhoEmDia = true;
       } catch {

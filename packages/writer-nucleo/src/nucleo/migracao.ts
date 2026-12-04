@@ -382,3 +382,61 @@ export async function conferir(w: EscritaNoNucleo, d: Pick<Despejo, 'registros' 
   }
   return dif;
 }
+
+/**
+ * A CONFERÊNCIA DE ANTES DE LIMPAR (§14.9): 30 dias depois de este aparelho passar ao núcleo, o formato de antes (os
+ * registros, as `versoes_cena`, a fila) só sai daqui se nada dele deixou de estar no núcleo. É a regra 1 de novo, mas com o
+ * núcleo andando: valem o mesmo valor, ou o núcleo com o campo numa versão igual ou mais nova (alguém mexeu depois, em
+ * qualquer aparelho), ou, no texto de uma cena, uma cópia de conflito com o texto daqui (o "por cima"). As versões antigas de
+ * uma cena valem enquanto o histórico dela no núcleo não encheu (cheio, as mais velhas saem por regra, como saíam antes).
+ * Só depois do "por cima" deste aparelho (`w.pos`; senão, `por-cima`): antes dele, a fila daqui (o que não subiu) ainda não
+ * está no núcleo, e um texto do núcleo mais novo não quer dizer que o daqui esteja lá.
+ * Vazio = pode limpar; senão, as diferenças (no máximo 20) e nada sai.
+ */
+export async function conferirParaLimpar(w: EscritaNoNucleo, d: Pick<Despejo, 'registros' | 'versoes'>, maximoDeVersoes = 50): Promise<string[]> {
+  if (!w.pos) return ['por-cima'];
+  const dif: string[] = [];
+  const anotar = (s: string) => {
+    if (dif.length < MAX_DIFERENCAS) dif.push(s);
+  };
+  let tudo: Awaited<ReturnType<EscritaNoNucleo['lerTudo']>>;
+  try {
+    tudo = await w.lerTudo();
+  } catch {
+    return ['duplicado'];
+  }
+  const novaOuIgual = (nucleo: string | undefined, antes: string | undefined) => !!nucleo && !!antes && nucleo >= antes;
+  const copias = new Map<string, string[]>();
+  for (const [, l] of tudo) {
+    const e = l.entidade as unknown as Record<string, unknown>;
+    if (l.colecao === 'cenas' && typeof e['conflito_de'] === 'string') copias.set(e['conflito_de'], [...(copias.get(e['conflito_de']) ?? []), String(e['texto'] ?? '')]);
+  }
+  const cenas = new Set<string>();
+  for (const r of d.registros) {
+    const l = tudo.get(r.id);
+    if (!l || l.colecao !== r.colecao) {
+      anotar(`${r.colecao}/${r.id}: falta`);
+      continue;
+    }
+    if (r.colecao === 'cenas') cenas.add(r.id);
+    const e = l.entidade as unknown as Record<string, unknown>;
+    const vAntes = versoesDe(r.dados);
+    if (e['apagado'] !== r.apagado && !novaOuIgual(l.entidade.versao, r.versao)) anotar(`${r.colecao}/${r.id}: apagado`);
+    for (const [c, padrao] of Object.entries(padroes(r.colecao) as unknown as Record<string, unknown>)) {
+      const bruto = r.dados[c];
+      const texto = r.colecao === 'cenas' && c === 'texto';
+      const esperado = texto ? bemFormado(typeof bruto === 'string' ? bruto : '') : bruto === undefined ? padrao : comTipo(bemFormado(bruto), padrao);
+      if (iguais(esperado, e[c]) || novaOuIgual(l.versoes[c], vAntes[c] ?? r.versao)) continue;
+      if (texto && (copias.get(r.id) ?? []).includes(esperado as string)) continue;
+      anotar(`${r.colecao}/${r.id}: ${c}`);
+    }
+  }
+  const porCena = new Map<string, VersaoCena[]>();
+  for (const v of d.versoes) if (cenas.has(v.cena)) porCena.set(v.cena, [...(porCena.get(v.cena) ?? []), v]);
+  for (const [cena, vs] of porCena) {
+    if ((await w.historicoDaCena(cena).catch(() => [])).length >= maximoDeVersoes) continue;
+    const antigas = await w.versoesAntigasDa(cena);
+    for (const v of vs) if (!antigas.some((a) => a.quando === v.criado_em && a.texto === bemFormado(v.texto))) anotar(`versoes/${cena}: ${v.criado_em}`);
+  }
+  return dif;
+}

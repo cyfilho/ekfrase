@@ -14,7 +14,10 @@
  */
 import { exportarIdeiasMd, historiaEmArquivos, nomeSeguro, type Escrita } from '@ekfrase/writer-nucleo';
 
-export async function arquivosDoEspelho(escrita: Escrita): Promise<Record<string, string>> {
+/** O que o espelho lê: a `Escrita` do banco de antes, ou o leitor do núcleo (`lerNucleo`, X8-3); os arquivos saem iguais. */
+export type LeituraDoEspelho = Pick<Escrita, 'historias' | 'completa' | 'ideias'>;
+
+export async function arquivosDoEspelho(escrita: LeituraDoEspelho): Promise<Record<string, string>> {
   const saida: Record<string, string> = {};
   const usados = new Set<string>();
   const historias = [...(await escrita.historias())].sort((a, b) => (a.id < b.id ? -1 : 1));

@@ -13,11 +13,10 @@
 import { lerNotasDoEkfr, tituloDe, type NotasNoNucleo } from '@ekfrase/notas';
 import { levarParaAConta, ligarDaConta, ligarSemConta, temNotasSemConta, type NotasLigadas, type OpcoesDoNavegador } from '@ekfrase/notas/navegador';
 import { TelaDasNotas, type AcoesDaNota, type Vista } from '@ekfrase/notas/tela';
-import { ArmazemPelaPonte, type MetodoDocs, type RespostaDocs } from '@ekfrase/sincronia';
 import { noApp } from '@ekfrase/interface';
 import { useEffect, useState } from 'preact/hooks';
 import { useComandos } from './comandos.ts';
-import { casca } from './computador/casca.ts';
+import { cofreDaCasca, docsDaCasca } from './computador/casca.ts';
 import { correioDoWriter, pedirIdeia, usarEscrita } from './correio.ts';
 import { useSessao, type Sessao } from './estado.ts';
 import { aoNotaNova } from './pedidos.ts';
@@ -29,20 +28,8 @@ import { avisar } from './ui.tsx';
 
 /** Na casca: os documentos no SQLite cifrado da pasta e a identidade sem conta no cofre (o `localStorage` dela não é cifrado). */
 function opcoesDaCasca(): OpcoesDoNavegador {
-  const docs = casca?.docs;
-  if (!casca || !docs) return {};
-  const cofre = casca.rascunhos;
-  return {
-    abrirArmazem: async (pessoa) => {
-      const alca = await docs.abrir(pessoa);
-      return new ArmazemPelaPonte({ chamar: (m: MetodoDocs, a: unknown[]) => docs.chamar(alca, m, a) as Promise<RespostaDocs>, fechar: () => docs.fechar(alca) }, 'casca');
-    },
-    apagarArmazem: (pessoa) => docs.apagar(pessoa),
-    guarda: {
-      ler: (chave) => cofre.todos()[chave] ?? null,
-      gravar: (chave, valor) => (valor === null ? cofre.tirar(chave) : void cofre.por(chave, valor)),
-    },
-  };
+  if (!docsDaCasca || !cofreDaCasca) return {};
+  return { abrirArmazem: docsDaCasca.abrir, apagarArmazem: docsDaCasca.apagar, guarda: cofreDaCasca };
 }
 
 interface Caderno {

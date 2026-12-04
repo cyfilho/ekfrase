@@ -15,6 +15,11 @@
  * **A PORTA (§14.5):** com conta, o núcleo só abre quando a ponte diz `grava` (o interruptor `docs_para_todos`, ou a
  * equipe) ou quando este navegador já passou antes (`ekfrase.writer.nucleo.<pessoa>`: daí em diante, nunca volta). Sem
  * conta, quando a `escrita/servidor` diz `nucleo: true` (visto uma vez, fica lembrado). Fora disso, o Writer de hoje.
+ *
+ * **Na casca do computador e no Writer OS (X8-3, §14.8):** os documentos vão ao SQLite cifrado da pasta (o `docs-<pessoa>.db`,
+ * pelo `ArmazemPelaPonte`, como as notas) e o que aqui fica no `localStorage` (as marcas da passagem, a identidade sem conta,
+ * o cantinho, os cursores) vai ao cofre da pasta (`usarNaCasca`): tudo é da PASTA, cifrado com a senha dela, e não do
+ * computador (duas pastas no mesmo computador, ou a mesma pasta num pendrive levado a outro, não se misturam).
  */
 import { apresentarAparelho, chaveDeCaixa, conferirCertificado, identidadeDaSemente, novaSementeDeAparelho } from '@ekfrase/identidade';
 import { chaves, ponte } from '@ekfrase/interface';
@@ -30,24 +35,62 @@ const LOCAL = 'ekfrase.writer.local';
 const CANTINHO = 'ekfrase.writer.cantinho.';
 const CURSOR = 'ekfrase.docs.cursor.';
 
-function ler(chave: string): string | null {
-  try {
-    return localStorage.getItem(chave);
-  } catch {
-    return null;
-  }
+/** Onde guardar os textos pequenos do Writer no núcleo: o `localStorage`, ou o cofre da pasta na casca. */
+export interface Guarda {
+  ler(chave: string): string | null;
+  gravar(chave: string, valor: string | null): void;
 }
 
-function gravar(chave: string, valor: string | null): void {
-  try {
-    if (valor === null) localStorage.removeItem(chave);
-    else localStorage.setItem(chave, valor);
-  } catch {
-    // barrado: segue sem lembrar
-  }
+/** De onde vem o armazém dos documentos de uma pessoa (e como apagá-lo): o IndexedDB, ou o SQLite da pasta na casca. */
+export interface ArmazensDeDocs {
+  abrir(pessoa: string): Promise<ArmazemDeDocs>;
+  apagar(pessoa: string): Promise<void>;
 }
 
-const lembranca: Lembranca = { ler: (c) => ler(CURSOR + c), gravar: (c, v) => gravar(CURSOR + c, v) };
+const guardaDoNavegador: Guarda = {
+  ler(chave) {
+    try {
+      return localStorage.getItem(chave);
+    } catch {
+      return null;
+    }
+  },
+  gravar(chave, valor) {
+    try {
+      if (valor === null) localStorage.removeItem(chave);
+      else localStorage.setItem(chave, valor);
+    } catch {
+      // barrado: segue sem lembrar
+    }
+  },
+};
+
+let guarda: Guarda = guardaDoNavegador;
+let armazens: ArmazensDeDocs = { abrir: (p) => ArmazemIndexedDB.abrir(p), apagar: (p) => ArmazemIndexedDB.apagarBanco(p) };
+
+/** Na casca: o cofre e o SQLite da pasta no lugar do `localStorage` e do IndexedDB (uma vez, ao carregar). */
+export function usarNaCasca(g: Guarda, a: ArmazensDeDocs): void {
+  guarda = g;
+  armazens = a;
+  cursores.clear();
+}
+
+const ler = (chave: string): string | null => guarda.ler(chave);
+const gravar = (chave: string, valor: string | null): void => guarda.gravar(chave, valor);
+
+/** O cursor de cada espaço: só grava quando muda (no cofre da casca, cada gravação vai ao disco). */
+const cursores = new Map<string, string | null>();
+const lembranca: Lembranca = {
+  ler: (c) => {
+    if (!cursores.has(c)) cursores.set(c, ler(CURSOR + c));
+    return cursores.get(c) ?? null;
+  },
+  gravar: (c, v) => {
+    if (cursores.get(c) === v) return;
+    cursores.set(c, v);
+    gravar(CURSOR + c, v);
+  },
+};
 const pedir = ponte.pedir as PedirAPonte;
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const inteiro = (x: unknown): number | null => (typeof x === 'number' && Number.isSafeInteger(x) && x > 0 ? x : null);
@@ -82,12 +125,10 @@ export class LocalNoNavegador implements LocalDoAparelho {
   }
 
   #gravar(c: Cantinho): void {
-    try {
-      localStorage.setItem(this.#chave, JSON.stringify(c));
-      this.#memoria = null;
-    } catch {
-      this.#memoria = c;
-    }
+    const texto = JSON.stringify(c);
+    gravar(this.#chave, texto);
+    // barrado o armazenamento, fica na memória desta página
+    this.#memoria = ler(this.#chave) === texto ? null : c;
   }
 
   async lerConfig(chave: string): Promise<unknown> {
@@ -212,7 +253,20 @@ const enderecoDoCertificado = (c: unknown): string => {
 
 /** Este navegador já passou ao núcleo com esta pessoa (ou sem conta)? Daí em diante, nunca volta ao formato de antes. */
 export const jaPassou = (pessoa: string): boolean => ler(NUCLEO + pessoa) !== null;
-export const marcarQuePassou = (pessoa: string): void => gravar(NUCLEO + pessoa, String(Date.now()));
+/** Marca a passagem (só a primeira vez: a data é a de quando ESTE aparelho passou, para a limpeza dos 30 dias, §14.9). */
+export const marcarQuePassou = (pessoa: string): void => {
+  if (!jaPassou(pessoa)) gravar(NUCLEO + pessoa, String(Date.now()));
+};
+/** Quando este aparelho passou ao núcleo com esta pessoa (`null` = sem conta; `null` também se não passou). */
+export const quandoPassou = (pessoa: string | null): number | null => {
+  const n = Number(ler(NUCLEO + (pessoa ?? SEM_CONTA)));
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+};
+
+const LIMPO = 'ekfrase.writer.limpo.';
+/** O formato de antes deste dono já saiu deste aparelho (§14.9). */
+export const formatoDeAntesLimpo = (dono: string): boolean => ler(LIMPO + dono) !== null;
+export const marcarFormatoDeAntesLimpo = (dono: string): void => gravar(LIMPO + dono, String(Date.now()));
 
 /**
  * Abre as chaves para os documentos: as da ponte, ou as lembradas deste aparelho quando não há rede (§14.5). Logo depois
@@ -251,7 +305,7 @@ export async function portaDaConta(conta: number): Promise<PortaDaConta | null> 
 export async function ligarDaConta(dono: string, local: LocalDoAparelho): Promise<EscritaNoNucleo> {
   const ap = chaves.aparelhoParaDocumentos();
   if (!ap) throw new Error('sem-chaves');
-  const armazem: ArmazemDeDocs = await ArmazemIndexedDB.abrir(ap.pessoa);
+  const armazem: ArmazemDeDocs = await armazens.abrir(ap.pessoa);
   const simples = new PorteiroSimples();
   simples.apresentar(ap.certificado);
   const conta = await chaves.aparelhosDaConta(ap.pessoa);
@@ -372,7 +426,7 @@ export async function ligarSemConta(dono: string, local: LocalDoAparelho): Promi
     pessoa: pessoa.endereco,
     identidade: aparelho,
     geracoes: () => geracoes,
-    armazem: await ArmazemIndexedDB.abrir(pessoa.endereco),
+    armazem: await armazens.abrir(pessoa.endereco),
     porteiro,
     canal: canalDoNavegador(nomeDasAbas(pessoa.endereco)),
     caminhos: () => [],
@@ -385,7 +439,7 @@ export async function ligarSemConta(dono: string, local: LocalDoAparelho): Promi
 /** Depois de levar os textos de sem conta para a conta: a cópia daqui sai (o banco, a identidade, a marca). */
 export async function apagarSemConta(): Promise<void> {
   const l = lerLocal();
-  if (l) await ArmazemIndexedDB.apagarBanco(identidadeDaSemente(hexToBytes(l.pessoa)).endereco).catch(() => undefined);
+  if (l) await armazens.apagar(identidadeDaSemente(hexToBytes(l.pessoa)).endereco).catch(() => undefined);
   gravar(LOCAL, null);
   gravar(NUCLEO + SEM_CONTA, null);
 }

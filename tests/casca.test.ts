@@ -19,6 +19,10 @@ import { escolherLuz, estadoDoCabo, lerConsulta, lerLinhaInstalar, SistemaSimula
 import { teclaProibida } from '../sistema/writer-os/casca/src/motor/teclas.ts';
 import { lerEfi } from '../sistema/writer-os/casca/src/writer/agente-teste.ts';
 import { arquivoDosDocs, DadosDoWriter, NOME_DA_PASTA } from '../sistema/writer-os/casca/src/writer/dados.ts';
+import { arquivoDoDono } from '../sistema/writer-os/casca/src/writer/armazem-sqlite.ts';
+import { arquivosDoEspelho } from '../sistema/writer-os/casca/src/writer/espelho-md.ts';
+import { ArmazemPonte } from '@ekfrase/writer-nucleo';
+import { EscritaNoNucleo, lerNucleo, LocalNaMemoria, migrar } from '@ekfrase/writer-nucleo/nucleo';
 import { apresentarAparelho, chaveDeCaixa, identidadeDaSemente, novoAparelho } from '@ekfrase/identidade';
 import { NotasNoNucleo } from '@ekfrase/notas';
 import { ArmazemPelaPonte, PorteiroSimples, type MetodoDocs } from '@ekfrase/sincronia';
@@ -1117,5 +1121,102 @@ describe('a VPN de empresa (W5a: openconnect, sem arquivo)', () => {
     // o código nunca é guardado: pede de novo
     expect(await outro.os.ligarVpn(dois)).toEqual({ ok: false, erro: 'segundo-fator' });
     await outro.dados.trancar();
+  });
+});
+
+describe('X8-3: o Writer no núcleo, no SQLite cifrado da pasta', { timeout: 120_000 }, () => {
+  const novo = (base: string) =>
+    new DadosDoWriter({
+      lembrado: join(base, 'perfil', 'casca.json'),
+      sugerida: join(base, 'Documentos'),
+      servidor: () => ({ base: 'https://ekfrase.com/api/v1/', padrao: true }),
+      atrasoDoEspelho: 0,
+    });
+  // sem conta, como o `apps/writer/src/nucleo.ts` faz (a identidade só deste aparelho)
+  const semente = new Uint8Array(16).fill(9);
+  const pessoa = identidadeDaSemente(semente);
+  const aparelho = novoAparelho().identidade;
+  const geracoes = new Map([[1, chaveDeCaixa(semente, 1).segredo]]);
+  /** Os dois armazéns pela ponte, com o "structured clone" do IPC no meio, como a página os vê. */
+  const docsDe = async (d: DadosDoWriter) => {
+    const alca = await d.abrirDocs(pessoa.endereco);
+    return new ArmazemPelaPonte({ chamar: async (m: MetodoDocs, a: unknown[]) => structuredClone(await d.chamarDocs(alca, m, structuredClone(a))), fechar: () => d.fecharAlcaDocs(alca) });
+  };
+  const v1De = async (d: DadosDoWriter) => {
+    const alca = await d.abrirArmazem(DONO_LOCAL);
+    return new ArmazemPonte(DONO_LOCAL, { chamar: async (m, a) => structuredClone(await d.chamar(alca, m, structuredClone(a))), aoMudar: () => () => undefined, fechar: () => d.fecharAlca(alca) });
+  };
+  const ligar = async (d: DadosDoWriter) => {
+    const porteiro = new PorteiroSimples();
+    porteiro.apresentar(apresentarAparelho(pessoa, aparelho, 'local'));
+    porteiro.definirPapel(pessoa.endereco, 'dono');
+    return EscritaNoNucleo.ligar({ pessoa: pessoa.endereco, identidade: aparelho, geracoes: () => geracoes, armazem: await docsDe(d), porteiro, canal: null, caminhos: () => [], lider: () => null, local: new LocalNaMemoria(), dono: DONO_LOCAL, passeioACada: 0 });
+  };
+  /** O que está na pasta do espelho (só os arquivos que o espelho escreve). */
+  const naPasta = (pasta: string, nomes: readonly string[]) => Object.fromEntries(nomes.map((n) => [n, existsSync(join(pasta, n)) ? readFileSync(join(pasta, n), 'utf8') : null]));
+
+  it('passa ao núcleo pela pasta, o espelho passa a ler o núcleo (igual), trancar depois de descarregar guarda tudo, e o banco de antes sai', async () => {
+    const base = temp();
+    const d = novo(base);
+    await d.usarPasta(d.estado().sugerida);
+    await d.criarSenha('senha dos testes');
+    await d.responderEspelho('sim');
+    // o Writer de antes na pasta
+    const v1 = await v1De(d);
+    const antes = new Escrita(v1);
+    const h = await antes.criarHistoria({ titulo: 'O farol' });
+    const c = await antes.criarCena(h.id, { titulo: 'O barco' });
+    await antes.gravarTexto(c.id, 'Era uma vez 🌊 no formato de antes.');
+    await antes.criarIdeia({ titulo: 'Solta', texto: 'uma ideia sem história' });
+    await d.descarregar();
+    const espelho = join(d.pastaDoApp!, 'espelho');
+    const deAntes = await arquivosDoEspelho(antes);
+    expect(naPasta(espelho, Object.keys(deAntes))).toEqual(deAntes);
+
+    // a passagem (sem conta), com os documentos no docs-<pessoa>.db da pasta
+    const w = await ligar(d);
+    expect(await migrar({ escrita: w, v1: { armazem: v1, sincronizar: async () => true, puxar: async () => true }, arbitro: null, local: new LocalNaMemoria() })).toMatchObject({ resultado: 'migrou' });
+    await w.descarregar();
+    await d.espelharDoNucleo(pessoa.endereco, DONO_LOCAL, w.estante.id);
+    // o espelho lido do núcleo sai igual
+    await d.descarregar();
+    expect(naPasta(espelho, Object.keys(deAntes))).toEqual(deAntes);
+    // o que muda no núcleo chega ao espelho; o que mudar no banco de antes, não mais
+    await w.gravarTexto(c.id, 'Era uma vez 🌊, agora no núcleo.');
+    await w.descarregar();
+    await antes.gravarTexto(c.id, 'O formato de antes não manda mais no espelho.');
+    await d.descarregar();
+    const doNucleo = await arquivosDoEspelho(w);
+    expect(naPasta(espelho, Object.keys(doNucleo))).toEqual(doNucleo);
+    expect(Object.values(doNucleo).some((t) => t.includes('agora no núcleo'))).toBe(true);
+
+    // trancar logo depois de escrever: a página espera o descarregar() (o antesDeTrancar) e só então tranca
+    await w.gravarTexto(c.id, 'A última frase antes de trancar.');
+    await w.descarregar();
+    await d.trancar();
+    await w.fechar().catch(() => undefined);
+    // nada em claro no disco
+    for (const f of todos(join(d.pastaDoApp!, 'dados'))) expect(readFileSync(f).includes(Buffer.from('última frase')), f).toBe(false);
+
+    // de novo, com a senha: o texto está lá (lido como o processo principal lê, sem as chaves)
+    const d2 = novo(base);
+    expect(await d2.abrir('senha dos testes')).toMatchObject({ ok: true });
+    const alca = await d2.abrirDocs(pessoa.endereco);
+    const fonte = { pedacos: async (doc: string) => ((await d2.chamarDocs(alca, 'pedacos', [doc])) as { ok: true; valor: Array<{ bytes: Uint8Array }> }).valor };
+    const lido = await lerNucleo({ fonte, estante: w.estante.id, pessoa: pessoa.endereco, dono: DONO_LOCAL });
+    expect((await lido!.completa(h.id)).soltas.map((x) => x.texto)).toEqual(['A última frase antes de trancar.']);
+
+    // a limpeza dos 30 dias: o banco de antes sai (fechado antes, se aberto), os documentos ficam
+    const deAntesNoDisco = join(d2.pastaDoApp!, 'dados', arquivoDoDono(DONO_LOCAL));
+    await d2.abrirArmazem(DONO_LOCAL);
+    expect(existsSync(deAntesNoDisco)).toBe(true);
+    await d2.apagarArmazem(DONO_LOCAL);
+    expect(existsSync(deAntesNoDisco)).toBe(false);
+    expect(existsSync(`${deAntesNoDisco}-wal`)).toBe(false);
+    expect(existsSync(join(d2.pastaDoApp!, 'dados', arquivoDosDocs(pessoa.endereco)))).toBe(true);
+    // pedidos estranhos não fazem nada
+    await d2.espelharDoNucleo('../fora', DONO_LOCAL, w.estante.id);
+    await d2.espelharDoNucleo(pessoa.endereco, DONO_LOCAL, 'não é id');
+    await d2.trancar();
   });
 });
