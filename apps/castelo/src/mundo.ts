@@ -9,7 +9,7 @@
  * o acesso de cada objeto (o ladrilho onde a pessoa fica para usá-lo).
  */
 import { CLASSES_CDD, classesComLivros } from '@ekfrase/interface/acervo.ts';
-import { CENAS_CENTRAIS, INTERIORES_COM_CENA, hallDe, portaDoApp } from './central';
+import { CENAS_CENTRAIS, INTERIORES_COM_CENA, estadoDoApp, hallDe, portaDoApp } from './central';
 import dados from './lugares.json';
 
 export { INTERIORES_COM_CENA, hallDe };
@@ -528,6 +528,13 @@ const cenas: Record<string, Cena> = {
     ],
   ),
 };
+// Um app que voltou para obras (o Vernákula, 05/12/2026, docs/REDE.md §8) perde o hall e a sala: a porta fica barrada também
+// por /#/<app>. Os desenhos ficam aqui para quando ele voltar.
+for (const app of INTERIORES_COM_CENA) {
+  if (estadoDoApp(app) === 'aberta') continue;
+  delete cenas[`${app}-hall`];
+  delete cenas[app];
+}
 
 export const CENAS: Readonly<Record<string, Cena>> = cenas;
 

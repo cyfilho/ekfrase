@@ -20,9 +20,9 @@ RewriteRule ^(apps|conta|equipe|feedback|sobre|contato|privacidade|termos|redefi
 
 # Cada app mora na sua subpasta (ekfrase.com/vernakula). Endereço interno do app
 # que não é arquivo cai no index.html dele.
-RewriteCond %{REQUEST_FILENAME} !-f
-RewriteCond %{REQUEST_FILENAME} !-d
-RewriteRule ^vernakula/ /vernakula/index.html [L]
+# O Vernákula saiu do ar como app usável em 05/12/2026 (docs/REDE.md §8): a porta fica barrada e quem
+# chega por um link antigo vai para a lista dos apps, onde ele aparece entre os que virão.
+RewriteRule ^vernakula(/.*)?$ /apps [R=302,L]
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^maker/ /maker/index.html [L]

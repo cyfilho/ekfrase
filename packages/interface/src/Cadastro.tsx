@@ -29,7 +29,7 @@ export function erroDoCadastro(t: T, r: Falha): string {
 }
 
 /** Os apps que têm o botão "Abrir o <app>" no fim do cadastro (os outros: "Continuar"). */
-const APPS_DO_FIM = ['ekfrase', 'writer', 'maker', 'biblioteca', 'vernakula'];
+const APPS_DO_FIM = ['ekfrase', 'writer', 'maker', 'biblioteca', 'notas'];
 
 /** Para onde vai o "Abrir o <app>": a entrada do app de onde a pessoa veio (o site, se veio do castelo). */
 function destinoDoApp(app: string): { href: string; chave: string } {

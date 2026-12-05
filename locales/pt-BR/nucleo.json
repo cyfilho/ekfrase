@@ -227,7 +227,6 @@
   "cadastro.abrir.writer": "Abrir o Writer",
   "cadastro.abrir.maker": "Abrir o Maker",
   "cadastro.abrir.biblioteca": "Abrir a Biblioteca",
-  "cadastro.abrir.vernakula": "Abrir o Vernákula",
   "cadastro.link.invalido.titulo": "Este link não vale mais",
   "cadastro.link.invalido": "Ele já foi usado ou passou de 24 horas. Para criar a conta, comece de novo; para confirmar o e-mail, peça outro link em Minha conta.",
   "cadastro.confirmar.titulo": "E-mail confirmado",
@@ -298,5 +297,6 @@
   "rede.aviso.dica_alheio": "Não é um aparelho seu: o que ele assinou com problema ficou de fora. Se continuar, avise quem divide o documento com você.",
   "rede.aviso.tirar": "Tirar este aparelho",
   "rede.aviso.dica_certificado": "Alguém mandou um certificado que diz que este aparelho é de outra pessoa. Nada mudou: ele continua de quem era. Se repetir, confira os seus aparelhos e troque a senha.",
-  "app.notas": "Notas"
+  "app.notas": "Notas",
+  "cadastro.abrir.notas": "Abrir o Notas"
 }
