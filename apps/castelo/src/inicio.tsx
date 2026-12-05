@@ -14,8 +14,9 @@ import { LINKS, jogo, site } from '@ekfrase/interface';
 type T = (chave: string, vars?: Record<string, string>) => string;
 
 /** Os apps abertos, na ordem da página, e os que estão a caminho. */
-const APPS = ['vernakula', 'maker', 'writer', 'biblioteca'] as const;
-const A_CAMINHO = ['persis', 'books', 'notas', 'tutti', 'aqy', 'aldeia'] as const;
+const APPS = ['maker', 'writer', 'notas', 'biblioteca'] as const;
+// O Vernákula saiu do ar como app usável em 05/12/2026 (docs/REDE.md §8): volta para a lista dos que virão.
+const A_CAMINHO = ['vernakula', 'persis', 'books', 'tutti', 'aqy', 'aldeia'] as const;
 
 /** O Pix do Ekfrase (pedido do Alcy, 02/12/2026; conta PJ do Nubank). Um jeito para quem está fora do Brasil vem depois. */
 export const PIX = { chave: '19e6b966-3d2a-4aff-a6d4-425c050ddfe9', cnpj: '51.851.955/0001-93' } as const;
@@ -129,7 +130,7 @@ export function SecoesDoInicio({ t, escuro, nome, escolhas }: { t: T; escuro: bo
         <ul class="inicio-caminho">
           {A_CAMINHO.map((id) => (
             <li key={id} class="revelar">
-              <strong>{id === 'books' || id === 'notas' ? t(`castelo.inicio.nome.${id}`) : nome(id)}</strong>
+              <strong>{id === 'books' ? t(`castelo.inicio.nome.${id}`) : nome(id)}</strong>
               <span>{t(`castelo.inicio.caminho.${id}`)}</span>
             </li>
           ))}
