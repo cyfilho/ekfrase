@@ -1,7 +1,7 @@
 {
   "comentario": "Os lugares do castelo. estado: 'aberta' (leva ao endereço) ou 'obras' (mostra a placa). x, y: canto de cima à esquerda da torre, em ladrilhos (a torre ocupa 3 x 3; a porta fica embaixo, no meio). forma: 'redonda' ou 'quadrada' (o desenho da torre); telhado: 'cone', 'piramide' ou 'cupula'. Opcionais: inicio (a página do modo normal, com todas as formas de usar), computador e pendrive (páginas de baixar; sem elas o balcão diz Em breve). Liberar uma torre = trocar 'obras' por 'aberta' e pôr o endereço. Os nomes e textos ficam em locales/<idioma>/castelo.json (lugar.<id>.nome e lugar.<id>.texto).",
   "torres": [
-    { "id": "vernakula", "estado": "aberta", "endereco": "/vernakula/", "inicio": "/vernakula/?inicio", "x": 11, "y": 10, "forma": "quadrada", "cobertura": "piramide", "telhado": "#2a6b78", "bandeira": "#d9a441" },
+    { "id": "vernakula", "estado": "obras", "endereco": "", "x": 11, "y": 10, "forma": "quadrada", "cobertura": "piramide", "telhado": "#2a6b78", "bandeira": "#d9a441" },
     { "id": "maker", "estado": "aberta", "endereco": "/maker/", "inicio": "/maker/?inicio", "x": 17, "y": 10, "forma": "redonda", "cobertura": "cone", "telhado": "#9a4430", "bandeira": "#e9c46a" },
     { "id": "aldeia", "estado": "obras", "endereco": "", "x": 23, "y": 10, "forma": "quadrada", "cobertura": "piramide", "telhado": "#5d6b2f", "bandeira": "#d6e09a" },
     { "id": "persis", "estado": "obras", "endereco": "", "x": 29, "y": 10, "forma": "redonda", "cobertura": "cone", "telhado": "#4a3f73", "bandeira": "#c9b8f0" },

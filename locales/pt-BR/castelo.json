@@ -88,14 +88,12 @@
   "inicio.apps.p": "Vários aplicativos, uma conta Ekfrase.",
   "inicio.apps.abrir": "Abrir",
   "inicio.apps.print": "Uma tela do {app}",
-  "inicio.apps.vernakula": "[EM BREVE] Uma escola de idiomas, com ferramentas para coordenação, professores e alunos. Ferramentas para facilitar o processo de ensino-aprendizagem, deixando tudo mais lúdico e divertido.",
   "inicio.apps.maker": "Um editor de mapas com zoom procedural, que vai da visão de continente até o chão de uma floresta. Para escritores de ficção e narradores de RPG gerarem seus mundos aleatoriamente, ou desenharem cada detalhe do zero!",
   "inicio.apps.writer": "O sonho de todo escritor: um editor de escrita focada para escritores, com atalhos de teclado para todas as funções. Crie capítulos, cenas, ideias e personagens. Tem versão desktop pra você escrever offline, e o Writer OS: um sistema operacional que roda até num pendrive, e abre apenas o Writer, sem outras distrações, sem acesso a um navegador de internet.",
   "inicio.apps.biblioteca": "Obras em domínio público traduzidas para o português brasileiro, para ler aqui mesmo ou baixar em EPUB, PDF, DOCX e TXT. Não precisa de conta.",
   "inicio.caminho.t": "A caminho",
   "inicio.caminho.persis": "Agenda, rotina, hábitos e estudos.",
   "inicio.caminho.books": "Para organizar seus próprios livros e manter registros de suas leituras.",
-  "inicio.caminho.notas": "Notas rápidas que podem virar ideias para outros apps como o Writer.",
   "inicio.caminho.tutti": "Para corais: acervo, partituras, ensaios e apresentações.",
   "inicio.caminho.aqy": "Um simulador completo de aquário de água doce em pixel art.",
   "inicio.caminho.aldeia": "Um party game narrativo de estratégia e diplomacia. Cada jogador encarna um Aldeão e compete por um posto de\nlíder, enquanto toda noite luta contra monstros terríveis.",
@@ -478,7 +476,6 @@
   "feedback.estado.resolvido": "Resolvido",
   "feedback.estado.arquivado": "Arquivado",
   "inicio.nome.books": "Books",
-  "inicio.nome.notas": "Notas",
   "conferir.titulo": "Conferir este site",
   "conferir.intro": "O código do ekfrase.com é aberto, no GitHub. Esta página confere que os arquivos que o seu navegador recebeu são os mesmos da última publicação, assinada pela Ekfrase.",
   "conferir.como.t": "Como funciona",
@@ -576,5 +573,7 @@
   "equipe.painel.paginas": "Páginas da lista",
   "equipe.painel.anterior": "Anterior",
   "equipe.painel.proxima": "Próxima",
-  "equipe.painel.pagina": "Página {pagina} de {paginas}"
+  "equipe.painel.pagina": "Página {pagina} de {paginas}",
+  "inicio.caminho.vernakula": "Uma escola de idiomas, com ferramentas para coordenação, professores e alunos. Volta depois que a base do Ekfrase estiver mais forte.",
+  "inicio.apps.notas": "Notas rápidas, com listas de tarefas e tabelas, que podem virar ideias no Writer. Também abre no castelo: é só sentar num banco."
 }

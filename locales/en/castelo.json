@@ -88,14 +88,12 @@
   "inicio.apps.p": "Multiple apps, one Ekfrase account.",
   "inicio.apps.abrir": "Open",
   "inicio.apps.print": "A screen of {app}",
-  "inicio.apps.vernakula": "[COMING SOON] A language school, with tools for coordination, teachers and students. Tools to facilitate the teaching-learning process, making everything more playful and fun.",
   "inicio.apps.maker": "A map editor with procedural zoom, ranging from a view of the continent to the forest floor. For fiction writers and RPG storytellers to generate their worlds randomly, or to design every detail from scratch!",
   "inicio.apps.writer": "Every writer's dream: a focused writing editor for writers, with keyboard shortcuts for every function. Create chapters, scenes, ideas and characters. There's a desktop version for you to write offline, and Writer OS: an operating system that even runs on a pendrive, and only opens Writer, without other distractions, without access to an internet browser.",
   "inicio.apps.biblioteca": "Public domain works translated into Brazilian Portuguese, to read right here or download in EPUB, PDF, DOCX and TXT. No account needed.",
   "inicio.caminho.t": "On the way",
   "inicio.caminho.persis": "Calendar, routine, habits and studies.",
   "inicio.caminho.books": "To organize your own books and keep records of your readings.",
-  "inicio.caminho.notas": "Quick notes that can become ideas for other apps like Writer.",
   "inicio.caminho.tutti": "For choirs: collection, scores, rehearsals and presentations.",
   "inicio.caminho.aqy": "A complete pixel art freshwater aquarium simulator.",
   "inicio.caminho.aldeia": "A narrative party game of strategy and diplomacy. Each player embodies a Villager and competes for a position in\nleader, while every night they fight terrible monsters.",
@@ -478,7 +476,6 @@
   "feedback.estado.resolvido": "Resolved",
   "feedback.estado.arquivado": "Archived",
   "inicio.nome.books": "Books",
-  "inicio.nome.notas": "Notes",
   "conferir.titulo": "Check this site",
   "conferir.intro": "The code of ekfrase.com is open, on GitHub. This page checks that the files your browser received are the same as in the latest release, signed by Ekfrase.",
   "conferir.como.t": "How it works",
@@ -576,5 +573,7 @@
   "equipe.painel.paginas": "List pages",
   "equipe.painel.anterior": "Previous",
   "equipe.painel.proxima": "Next",
-  "equipe.painel.pagina": "Page {pagina} of {paginas}"
+  "equipe.painel.pagina": "Page {pagina} of {paginas}",
+  "inicio.caminho.vernakula": "A language school, with tools for coordinators, teachers and students. It comes back once the Ekfrase foundation is stronger.",
+  "inicio.apps.notas": "Quick notes, with checklists and tables, that can become ideas in the Writer. It also opens in the castle: just sit on a bench."
 }
