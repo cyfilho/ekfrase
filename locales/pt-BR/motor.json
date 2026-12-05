@@ -1,6 +1,6 @@
 {
   "plugins.titulo": "Plugins",
-  "plugins.intro": "Os plugins acrescentam coisas aos apps. Ficam só neste aparelho, e cada um só faz o que você deixou.",
+  "plugins.intro": "Os plugins acrescentam coisas aos apps. Ficam só neste aparelho, e cada um só faz o que você autorizou.",
   "plugins.nenhum": "Nenhum plugin instalado neste aparelho.",
   "plugins.versao": "versão {versao}",
   "plugins.daEkfrase": "da Ekfrase",
