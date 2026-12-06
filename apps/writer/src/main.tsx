@@ -13,10 +13,11 @@ import '@ekfrase/nucleo/estilo/base.css';
 import './tema.css';
 import './writer.css';
 import { aplicarTema, definirTemaPadrao, iniciarIdioma, temaAtual } from '@ekfrase/nucleo';
-import { ponte, capturarLinks, chegouAgora, entradaDoApp, entradaPedida, linksDoApp, migrarHashAntigo, noApp, paginaDoApp, partesDoEndereco } from '@ekfrase/interface';
+import { ponte, capturarLinks, chegouAgora, definirDetalhesDoFeedback, entradaDoApp, entradaPedida, linksDoApp, migrarHashAntigo, noApp, paginaDoApp, partesDoEndereco } from '@ekfrase/interface';
 import { render } from 'preact';
 import { App } from './App.tsx';
 import { naCasca, noOS, sistemaOS } from './computador/casca.ts';
+import { textoDoDiagnostico } from './diagnostico.ts';
 import { tr } from './textos.ts';
 
 // marca a visita já ao abrir (ir do castelo para cá não conta como chegar por link direto)
@@ -35,6 +36,7 @@ migrarHashAntigo('writer', (resto) => {
 // os <a href="/writer/..."> trocam de tela sem recarregar
 capturarLinks(linksDoApp('writer'));
 iniciarIdioma(tr);
+definirDetalhesDoFeedback(() => textoDoDiagnostico() || null);
 // Writer OS: feedback sem internet fica em `Ekfrase Writer/feedbacks` e vai sozinho quando a internet volta
 if (sistemaOS) {
   const os = sistemaOS;

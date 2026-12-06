@@ -26,7 +26,7 @@ import { t, tr } from '../textos.ts';
 import { Avisos, Camada, Confirmacoes, avisar, confirmar, focaveis } from '../ui.tsx';
 import { atualizacoesDaCasca, ParteAtualizacoes } from './Atualizacoes.tsx';
 import { casca, gravarAgora, mudarEstado, mudarEstadoOS, noOS, sistemaOS, useEstadoCasca, useEstadoOS } from './casca.ts';
-import { EscolhaServidor, Moldura, PerguntaEspelho, Senha, textoDoErroCasca } from './Telas.tsx';
+import { EscolhaServidor, Moldura, PerguntaEspelho, Senha, DetalhesTecnicos, textoDoErroCasca } from './Telas.tsx';
 import { CadeadoDaVpn, ParteVpn, useVpnLigada } from './VpnOS.tsx';
 
 /** O sistema (só é usado com `noOS`; cada tela é desenhada só dentro do `PortaoOS`). */
@@ -1339,6 +1339,7 @@ function ParteDoSistema({ secao, recado }: { secao: SecaoOS; recado: (texto: str
           <p>{t('writer.os.sobre.idealizador')}</p>
           <p>{t('writer.os.sobre.licenca')}</p>
           <p>{t('writer.os.sobre.privacidade')}</p>
+          <DetalhesTecnicos />
         </Secao>
       );
   }

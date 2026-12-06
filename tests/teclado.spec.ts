@@ -450,6 +450,54 @@ export async function percorrer(nav: Browser, base: string, falar: (linha: strin
   } finally {
     await ctx.close();
   }
+
+  // ---- a tela de carregar (com o topo à vista e o Cancelar no teclado, sem mouse)
+  const ctx2 = await nav.newContext({ viewport: { width: 1280, height: 820 }, locale: 'pt-BR' });
+  await ctx2.addInitScript(() => {
+    const w = window as unknown as { __mouse: number };
+    w.__mouse = 0;
+    for (const ev of ['mousedown', 'mouseup', 'mousemove', 'pointerdown', 'pointermove', 'wheel', 'contextmenu', 'dragstart']) {
+      addEventListener(ev, (e) => e.isTrusted && w.__mouse++, true);
+    }
+  });
+  const p2 = await ctx2.newPage();
+  const r2 = new Roteiro(p2, falar);
+  const erros2: string[] = [];
+  p2.on('pageerror', (e) => erros2.push(e.message));
+  try {
+    await p2.route('**/api/v1/escrita/servidor', () => undefined);
+    await p2.goto(base, { waitUntil: 'networkidle' });
+    if (await r2.tabAte('entrada-outra-forma')) {
+      await r2.tecla('Enter');
+    }
+    r2.ok(await r2.esperar('carregando', 5000), 'carregando: tela aparece quando a abertura espera');
+    if (await r2.esperar('carregando-cancelar', 3000)) {
+      const barra = await p2.$('[data-teste="carregando-barra"]');
+      const pct = (await p2.textContent('[data-teste="carregando-pct"]').catch(() => null))?.trim() ?? '';
+      const topoOk = await p2.evaluate(() => !!document.querySelector('header.topo'));
+      const inicioOk = await p2.evaluate(() => {
+        const el = document.querySelector('[data-teste="nav-inicio"]');
+        return !!el && el.getAttribute('aria-disabled') !== 'true';
+      });
+      const estanteTravada = await p2.getAttribute('[data-teste="nav-estante"]', 'aria-disabled');
+      r2.ok(!!barra && /^\d+%$/.test(pct), `carregando: barra e porcentagem visíveis ("${pct}")`);
+      r2.ok(topoOk && inicioOk && estanteTravada === 'true', 'carregando: topo à vista com Início ativo e links do app desabilitados');
+      r2.ok(await r2.focoChega('carregando-cancelar'), 'carregando: foco começa no Cancelar');
+      await r2.passo('carregando: foco no Cancelar');
+      await r2.tecla('Escape');
+      r2.ok(await r2.esperar('tela-estante', 5000), 'carregando: Esc cancela e abre a estante');
+      await r2.passo('estante após cancelar pelo teclado');
+    }
+    r2.ok((await r2.mouse()) === 0, `carregando: nenhum evento de mouse (${await r2.mouse()})`);
+    r2.ok(erros2.length === 0, `carregando: nenhum erro na página (${erros2.join(' | ')})`);
+  } catch (e) {
+    r2.ok(false, `carregando parou: ${(e as Error).message.split('\n')[0]}`);
+  } finally {
+    await p2.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => undefined);
+    await ctx2.close();
+  }
+  r.passos += r2.passos;
+  r.falhas.push(...r2.falhas);
   return { passos: r.passos, falhas: r.falhas };
 }
 

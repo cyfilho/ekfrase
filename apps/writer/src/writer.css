@@ -60,9 +60,17 @@
   accent-color: var(--destaque, currentColor);
 }
 
-.passando-caixa .passando-passo {
+.passando-caixa .passando-passo,
+.passando-caixa .carregando-pct {
   color: inherit;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.carregando-acoes {
+  display: flex;
+  justify-content: center;
+  margin-top: 0.25rem;
 }
 
 .conteudo.writer {
@@ -92,6 +100,12 @@
 
 .topo-nav a[aria-current='page'] {
   border-bottom-color: var(--topo-filete);
+}
+
+.topo-nav a[aria-disabled='true'],
+.topo .marca[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .topo .ekf-acoes {
@@ -497,9 +511,61 @@ button.nuvem {
   white-space: nowrap;
 }
 
+.nuvem-caixa {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
 .nuvem.sem-rede .nuvem-icone,
-.nuvem.sem-conta .nuvem-icone {
-  opacity: 0.45;
+.nuvem.sem-conta .nuvem-icone,
+.nuvem.esperando .nuvem-icone {
+  opacity: 0.65;
+}
+
+.nuvem-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.35rem);
+  z-index: 45;
+  width: min(20rem, calc(100vw - 1.5rem));
+  padding: 0.75rem 0.9rem;
+  background: var(--papel);
+  color: var(--tinta);
+  border: var(--px) solid var(--borda);
+  box-shadow: 3px 3px 0 0 var(--sombra);
+  text-align: left;
+  font-size: 0.92rem;
+}
+
+.nuvem-popover p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.detalhes-tecnicos {
+  margin-top: 0.9rem;
+  border-top: var(--px) solid var(--papel-forte);
+  padding-top: 0.65rem;
+}
+
+.detalhes-tecnicos summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.detalhes-tecnicos-texto {
+  margin: 0.5rem 0;
+  padding: 0.55rem 0.65rem;
+  max-height: 14rem;
+  overflow: auto;
+  background: var(--papel-forte);
+  color: var(--tinta);
+  border: var(--px) solid var(--borda);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .nuvem.enviando .nuvem-icone {

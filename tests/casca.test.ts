@@ -75,6 +75,11 @@ describe('rede: para onde vai o pedido da página (motor/rede.ts)', () => {
   it('sem a versão no caminho, segue igual', () => {
     expect(destinoDaApi('conta/eu', 'https://ekfrase.com/api/v1/')).toBe('https://ekfrase.com/api/v1/conta/eu');
   });
+  it('preserva a query string das rotas docs/* e chaves/*', () => {
+    expect(destinoDaApi('v1/docs/fronteira?espaco=abc&depois=d1', 'https://ekfrase.com/api/v1/')).toBe('https://ekfrase.com/api/v1/docs/fronteira?espaco=abc&depois=d1');
+    expect(destinoDaApi('v1/docs/mudancas?espaco=abc&desde=0', 'https://ekfrase.com/api/v1/')).toBe('https://ekfrase.com/api/v1/docs/mudancas?espaco=abc&desde=0');
+    expect(destinoDaApi('v1/chaves/caixa?para=1234', 'https://ekfrase.com/api/v1/')).toBe('https://ekfrase.com/api/v1/chaves/caixa?para=1234');
+  });
 });
 
 // o SQLite cifrado deriva a chave a cada abertura (lento de propósito): no runner do público passava de 5 s (15/11/2026)

@@ -227,7 +227,6 @@
   "cadastro.abrir.writer": "Open Writer",
   "cadastro.abrir.maker": "Open Maker",
   "cadastro.abrir.biblioteca": "Open the Library",
-  "cadastro.abrir.vernakula": "Open Vernákula",
   "cadastro.link.invalido.titulo": "This link is no longer valid",
   "cadastro.link.invalido": "It was already used or is more than 24 hours old. To create the account, start again; to confirm your email, ask for another link in My account.",
   "cadastro.confirmar.titulo": "Email confirmed",
@@ -298,5 +297,6 @@
   "rede.aviso.dica_alheio": "It's not one of your devices: what it signed wrong was left out. If it keeps happening, tell the person you share the document with.",
   "rede.aviso.tirar": "Remove this device",
   "rede.aviso.dica_certificado": "Someone sent a certificate saying this device belongs to someone else. Nothing changed: it still belongs to whoever it did. If it happens again, check your devices and change your password.",
-  "app.notas": "Notes"
+  "app.notas": "Notes",
+  "cadastro.abrir.notas": "Open Notes"
 }

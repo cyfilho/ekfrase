@@ -71,7 +71,7 @@ export function servirApp(o: OpcoesServir): void {
     const u = new URL(pedido.url);
     if (u.host !== o.host) return new Response('', { status: 404 });
     const caminho = decodeURIComponent(u.pathname);
-    if (o.api && caminho.startsWith('/api/')) return o.api(pedido, caminho.slice('/api/'.length));
+    if (o.api && caminho.startsWith('/api/')) return o.api(pedido, u.pathname.slice('/api/'.length) + u.search);
     const a = await arquivoDoApp(o.pasta, o.base ?? '/', caminho);
     if (!a) return new Response('', { status: 404 });
     return new Response(new Uint8Array(a.corpo), { status: 200, headers: { 'content-type': a.tipo, 'content-security-policy': CSP, 'x-content-type-options': 'nosniff' } });

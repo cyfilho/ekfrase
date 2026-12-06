@@ -92,7 +92,50 @@ const lembranca: Lembranca = {
   },
 };
 const pedir = ponte.pedir as PedirAPonte;
-const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const comSinal = <T>(p: Promise<T>, sinal?: AbortSignal): Promise<T | null> => {
+  if (!sinal) return p;
+  if (sinal.aborted) return Promise.resolve(null);
+  return new Promise<T | null>((resolver, recusar) => {
+    let fim = false;
+    const parar = () => {
+      if (fim) return;
+      fim = true;
+      resolver(null);
+    };
+    sinal.addEventListener('abort', parar, { once: true });
+    p.then(
+      (v) => {
+        sinal.removeEventListener('abort', parar);
+        if (!fim) {
+          fim = true;
+          resolver(v);
+        }
+      },
+      (err) => {
+        sinal.removeEventListener('abort', parar);
+        if (!fim) {
+          fim = true;
+          recusar(err);
+        }
+      },
+    );
+  });
+};
+const dormir = (ms: number, sinal?: AbortSignal) => {
+  if (!sinal) return new Promise<void>((r) => setTimeout(r, ms));
+  if (sinal.aborted) return Promise.resolve();
+  return new Promise<void>((r) => {
+    const t = setTimeout(() => {
+      sinal.removeEventListener('abort', parar);
+      r();
+    }, ms);
+    const parar = () => {
+      clearTimeout(t);
+      r();
+    };
+    sinal.addEventListener('abort', parar, { once: true });
+  });
+};
 const inteiro = (x: unknown): number | null => (typeof x === 'number' && Number.isSafeInteger(x) && x > 0 ? x : null);
 
 // ---------- o cantinho do aparelho ----------
@@ -272,9 +315,12 @@ export const marcarFormatoDeAntesLimpo = (dono: string): void => gravar(LIMPO + 
  * Abre as chaves para os documentos: as da ponte, ou as lembradas deste aparelho quando não há rede (§14.5). Logo depois
  * de entrar, a conta aparece antes de este aparelho estar ligado: espera o `aparelhoPronto` (até 20 s).
  */
-async function aparelhoDaConta(conta: number): Promise<chaves.AparelhoParaDocumentos | null> {
-  await Promise.race([chaves.aparelhoPronto(), dormir(20_000)]);
-  const r = await chaves.verChaves().catch(() => null);
+async function aparelhoDaConta(conta: number, sinal?: AbortSignal): Promise<chaves.AparelhoParaDocumentos | null> {
+  if (sinal?.aborted) return null;
+  await Promise.race([chaves.aparelhoPronto(), dormir(20_000, sinal)]);
+  if (sinal?.aborted) return null;
+  const r = await comSinal(chaves.verChaves(), sinal).catch(() => null);
+  if (sinal?.aborted) return null;
   if (!r?.ok && !chaves.estadoDasChaves()) chaves.usarChavesLembradas(conta);
   return chaves.aparelhoParaDocumentos();
 }
@@ -289,12 +335,13 @@ export interface PortaDaConta {
  * A porta, com conta: `null` = fica o Writer de hoje (as chaves não estão abertas aqui, ou a conta não grava documentos e
  * este navegador nunca passou). Nunca lança.
  */
-export async function portaDaConta(conta: number): Promise<PortaDaConta | null> {
+export async function portaDaConta(conta: number, sinal?: AbortSignal): Promise<PortaDaConta | null> {
   try {
-    const ap = await aparelhoDaConta(conta);
-    if (!ap) return null;
+    const ap = await aparelhoDaConta(conta, sinal);
+    if (!ap || sinal?.aborted) return null;
     if (jaPassou(ap.pessoa)) return { pessoa: ap.pessoa, passou: true };
-    const r = await pedir('GET', 'docs/espacos').catch(() => null);
+    const r = await comSinal(pedir('GET', 'docs/espacos'), sinal).catch(() => null);
+    if (sinal?.aborted) return null;
     return r?.ok && r['grava'] === true ? { pessoa: ap.pessoa, passou: false } : null;
   } catch {
     return null;
@@ -399,9 +446,11 @@ function lerLocal(): Local | null {
  * A porta, sem conta: este navegador já passou, ou a ponte diz que o núcleo está aberto a todos (`escrita/servidor`
  * → `nucleo: true`; fica lembrado). Nunca lança.
  */
-export async function portaSemConta(): Promise<boolean> {
+export async function portaSemConta(sinal?: AbortSignal): Promise<boolean> {
+  if (sinal?.aborted) return false;
   if (jaPassou(SEM_CONTA)) return true;
-  const r = await pedir('GET', 'escrita/servidor').catch(() => null);
+  const r = await comSinal(pedir('GET', 'escrita/servidor'), sinal).catch(() => null);
+  if (sinal?.aborted) return false;
   return !!r?.ok && r['nucleo'] === true;
 }
 

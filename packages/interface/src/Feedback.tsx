@@ -18,6 +18,13 @@ import type { T } from './tipos.ts';
 
 const MAX_ANEXOS = 5;
 
+let detalhesDoFeedback: (() => string | null) | null = null;
+
+/** Registra detalhes técnicos opcionais (ex.: diagnóstico da abertura) que vão ao fim do feedback. */
+export function definirDetalhesDoFeedback(f: (() => string | null) | null): void {
+  detalhesDoFeedback = f;
+}
+
 /** O print da parte da tela que a pessoa está vendo (JPEG), ou null. */
 async function tirarPrint(): Promise<Blob | null> {
   const lib = await import('html2canvas-pro');
@@ -117,7 +124,14 @@ function JanelaFeedback({ t, app, print, falhou, fechar }: { t: T; app: string; 
     if (arqs.length > MAX_ANEXOS) return setErro(t('nucleo.feedback.erro.muitos', { n: MAX_ANEXOS }));
     const d = new FormData();
     d.append('tipo', tipo);
-    d.append('mensagem', mensagem.trim());
+    let texto = mensagem.trim();
+    const detalhes = detalhesDoFeedback?.()?.trim();
+    if (detalhes) {
+      const sep = '\n\n---\n';
+      const livre = 5000 - texto.length - sep.length;
+      if (livre > 20) texto += sep + detalhes.slice(-livre);
+    }
+    d.append('mensagem', texto);
     d.append('app', app);
     d.append('pagina', location.pathname + location.hash);
     d.append('tela', `${innerWidth}x${innerHeight}`);

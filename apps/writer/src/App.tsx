@@ -14,14 +14,14 @@
  */
 import { AcoesTopo, EntradaApp, RodapeEkfrase, chaves, definirAmbienteFechado, entradaDoApp, jogo, noApp, voltarAoModoDoApp } from '@ekfrase/interface';
 import { DONO_LOCAL } from '@ekfrase/writer-nucleo';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { Ajustes } from './Ajustes.tsx';
 import { Abrir, Arquivos } from './Arquivos.tsx';
 import { useContaDoWriter } from './conta.ts';
 import { comandosDeAgora, emCampo, teclaDe, useComandos } from './comandos.ts';
+import { registrarDiagnostico } from './diagnostico.ts';
 import { Estante, novaHistoria } from './Estante.tsx';
-import { ProvedorDeSessao, abrirSessao, fecharSessao, levarLocais, perguntaDoSair, textosLocais, useSessao, type Sessao } from './estado.ts';
-import { arbitroDaPonte } from './nucleo.ts';
+import { ProvedorDeSessao, abrirSessao, fecharSessao, levarLocais, perguntaDoSair, prepararNoNucleoPorTras, proximaEsperaPorTras, textosLocais, useSessao, type Sessao } from './estado.ts';
 import { Historia } from './Historia.tsx';
 import { Historico } from './Historico.tsx';
 import { IconeEngrenagem, IconeLampada, IconeLupa, IconePena, IconeTeclado } from './icones.tsx';
@@ -29,7 +29,7 @@ import { IdeiaRapida, Ideias } from './Ideias.tsx';
 import logo from './img/logo-writer.png';
 import { Nuvem } from './Nuvem.tsx';
 import { Atalhos, Paleta } from './Paleta.tsx';
-import { aoPedido, pedir, pedirNotaNova, type Pedido } from './pedidos.ts';
+import { aoPedido, definirTentarAgora, pedir, pedirNotaNova, type Pedido } from './pedidos.ts';
 import { Personagens } from './Personagens.tsx';
 import { mudarPrefs, usePrefs } from './prefs.ts';
 import { ir, lerRota, useRota, type Rota } from './rotas.ts';
@@ -100,80 +100,148 @@ function AppDoWriter() {
     if (!naCasca && lerRota().tela === 'inicio') voltarAoModoDoApp('writer');
   }, [carregando, conta]);
   const [sessao, setSessao] = useState<Sessao | null>(null);
+  const sessaoRef = useRef<Sessao | null>(null);
+  sessaoRef.current = sessao;
+  const sessaoProntaRef = useRef<Sessao | null>(null);
+  const [temSessaoPronta, setTemSessaoPronta] = useState(false);
   const dono = carregando ? null : conta ? String(conta.id) : p.semConta ? DONO_LOCAL : null;
   // saiu da conta (ou a sessão do servidor acabou) com o Writer aberto: a tela diz que o texto ficou guardado
   const [saiu, setSaiu] = useState(false);
   const donoAntes = useRef<string | null>(null);
-  // X8-2: a passagem ao núcleo em andamento (1 a 7), e quantas vezes a sessão foi aberta de novo para tentar
-  const [passo, setPasso] = useState<number | null>(null);
-  const [reabrir, setReabrir] = useState(0);
+  const [andamento, setAndamento] = useState(0);
+  const controladorAbertura = useRef<AbortController | null>(null);
+  const cancelarAbertura = useCallback(() => {
+    registrarDiagnostico({ passo: 'carregando', resultado: 'cancelado-pelo-usuario' });
+    controladorAbertura.current?.abort();
+  }, []);
 
   useEffect(() => {
     if (donoAntes.current !== null && donoAntes.current !== DONO_LOCAL && dono !== donoAntes.current && !conta) setSaiu(true);
     if (conta) setSaiu(false);
     if (dono !== null) donoAntes.current = dono;
+    if (sessaoProntaRef.current) {
+      void fecharSessao(sessaoProntaRef.current);
+      sessaoProntaRef.current = null;
+      setTemSessaoPronta(false);
+    }
     setSessao(null);
-    setPasso(null);
+    setAndamento(0);
     if (dono === null) return;
     let viva = true;
     let aberta: Sessao | null = null;
-    // passo 0 = a conta já passou noutro aparelho e a estante está vindo da nuvem
-    void abrirSessao(conta, { aoPasso: (n) => viva && setPasso(n), aoBaixar: () => viva && setPasso(0) }).then((s) => {
+    const ctrl = new AbortController();
+    controladorAbertura.current = ctrl;
+    void abrirSessao(conta, {
+      aoAndamento: (f) => viva && setAndamento(f),
+      sinal: ctrl.signal,
+    }).then((s) => {
       if (!viva) return void fecharSessao(s);
       aberta = s;
-      setPasso(null);
       setSessao(s);
     });
     return () => {
       viva = false;
+      ctrl.abort();
+      if (controladorAbertura.current === ctrl) controladorAbertura.current = null;
       // a folha aberta grava o que falta ANTES de o armazém fechar (ver fecharSessao)
       if (aberta) void fecharSessao(aberta);
+      if (sessaoRef.current && sessaoRef.current !== aberta) void fecharSessao(sessaoRef.current);
+      if (sessaoProntaRef.current) {
+        void fecharSessao(sessaoProntaRef.current);
+        sessaoProntaRef.current = null;
+      }
       // o caderno das notas é da sessão (a conta): fecha junto, se chegou a abrir
       fecharNotasSeAbertas();
     };
-  }, [dono, reabrir]);
+  }, [dono]);
 
-  // a passagem ao núcleo ficou para depois (outro aparelho no meio, sem rede): olha de novo, sem atrapalhar quem escreve,
-  // e só abre a sessão de novo quando a ponte deixa (ninguém passando, ou a conta já passou)
+  // troca pela sessão nova preparada por trás assim que a pessoa sair da folha de escrever
   useEffect(() => {
-    if (!sessao?.passagemPendente || !conta) return;
-    let vivo = true;
-    const olhar = async () => {
-      const e = await arbitroDaPonte().ver();
-      if (vivo && e && (e.estado !== 'migrando' || e.prazo < Date.now())) setReabrir((n) => n + 1);
-    };
-    // a conta já passou (só falta abrir aqui): olha mais cedo
-    const relogio = setInterval(() => void olhar(), sessao.contaNoNucleo ? 30_000 : 2 * 60_000);
-    const voltou = () => void olhar();
-    addEventListener('online', voltou);
-    return () => {
-      vivo = false;
-      clearInterval(relogio);
-      removeEventListener('online', voltou);
-    };
-  }, [sessao]);
+    if (!temSessaoPronta || rotaAgora.tela === 'escrever') return;
+    const nova = sessaoProntaRef.current;
+    sessaoProntaRef.current = null;
+    setTemSessaoPronta(false);
+    if (!nova) return;
+    const antiga = sessaoRef.current;
+    setSessao(nova);
+    if (antiga) void fecharSessao(antiga);
+  }, [temSessaoPronta, rotaAgora.tela]);
 
-  // a sessão abriu no formato de antes porque as chaves não estavam aqui (o cofre trancado, o aparelho ainda sendo
-  // ligado) e elas chegaram: abre de novo, para a porta do núcleo ser olhada outra vez (§14.5)
+  // um único "tentar por trás" com espera crescente (30 s → 2 min → 5 min → 15 min): nunca desmonta a sessão nem volta à tela de carregar
   useEffect(() => {
     if (!sessao || sessao.modo !== 'v1' || !conta || (naCasca && !docsDaCasca)) return;
-    let feito = false;
-    const deNovo = () => {
-      if (feito || !chaves.aparelhoParaDocumentos()) return;
-      feito = true;
-      setReabrir((n) => n + 1);
+    if (!sessao.passagemPendente && !sessao.contaNoNucleo && chaves.aparelhoParaDocumentos()) return;
+    let vivo = true;
+    let tentativa = 0;
+    let emCurso = false;
+    let relogio: ReturnType<typeof setTimeout> | null = null;
+    let ctrl: AbortController | null = null;
+    let chavesJaTentou = Boolean(chaves.aparelhoParaDocumentos());
+
+    const agendar = () => {
+      if (!vivo || relogio !== null) return;
+      const espera = proximaEsperaPorTras(tentativa);
+      relogio = setTimeout(() => {
+        relogio = null;
+        void tentar();
+      }, espera);
     };
-    // FB-0050/0052: as chaves podem ter chegado enquanto esta sessão abria (depois de a porta olhar): abre de novo já
-    if (chaves.aparelhoParaDocumentos()) {
-      deNovo();
-      return;
-    }
-    const pararChaves = chaves.aoMudarChaves(deNovo);
-    // a ponte respondeu `migrou` (outro aparelho passou a conta agora): abre de novo no núcleo, sem pedir para recarregar
+
+    const tentar = async () => {
+      if (!vivo || emCurso || sessaoProntaRef.current) return;
+      if (relogio !== null) {
+        clearTimeout(relogio);
+        relogio = null;
+      }
+      emCurso = true;
+      const meu = new AbortController();
+      ctrl = meu;
+      try {
+        const r = await prepararNoNucleoPorTras(conta, meu.signal);
+        if (!vivo || meu.signal.aborted) {
+          if (r.sessao) void fecharSessao(r.sessao);
+          return;
+        }
+        if (r.sessao) {
+          if (lerRota().tela !== 'escrever') {
+            registrarDiagnostico({ passo: 'trocarPorTras', resultado: 'trocou-na-hora' });
+            const antiga = sessaoRef.current;
+            setSessao(r.sessao);
+            if (antiga) void fecharSessao(antiga);
+          } else {
+            registrarDiagnostico({ passo: 'trocarPorTras', resultado: 'esperando-sair-da-folha' });
+            sessaoProntaRef.current = r.sessao;
+            setTemSessaoPronta(true);
+          }
+          return;
+        }
+        tentativa++;
+        agendar();
+      } finally {
+        if (ctrl === meu) ctrl = null;
+        emCurso = false;
+      }
+    };
+
+    definirTentarAgora(() => void tentar());
+    agendar();
+    const voltou = () => void tentar();
+    addEventListener('online', voltou);
+    const pararChaves = chaves.aoMudarChaves(() => {
+      if (!chavesJaTentou && chaves.aparelhoParaDocumentos()) {
+        chavesJaTentou = true;
+        void tentar();
+      }
+    });
     const pararSinc = sessao.sinc.aoMudar((e) => {
-      if (e.erro === 'migrou') deNovo();
+      if (e.erro === 'migrou') void tentar();
     });
     return () => {
+      vivo = false;
+      definirTentarAgora(null);
+      if (relogio !== null) clearTimeout(relogio);
+      ctrl?.abort();
+      removeEventListener('online', voltou);
       pararChaves();
       pararSinc();
     };
@@ -199,7 +267,16 @@ function AppDoWriter() {
   // a página de download do app do computador abre também sem conta (no computador, não há)
   if (rotaAgora.tela === 'computador' && !naCasca) return <Baixar />;
   if (rotaAgora.tela === 'os' && !naCasca) return <BaixarOS />;
-  if (carregando) return <div class="tela-cheia-carregando" aria-busy="true" />;
+  if (carregando) {
+    return (
+      <div class="casca">
+        <TopoDoWriter rota={rotaAgora} carregando />
+        <main class="conteudo writer tela-cheia-carregando" id="conteudo" aria-busy="true" />
+        <RodapeEkfrase t={t} />
+        {noOS ? <SistemaForaDoApp /> : <Avisos />}
+      </div>
+    );
+  }
   // o hall: os caminhos para escrever (web, computador, pendrive). Sem onde escrever, é a própria tela inicial.
   if (rotaAgora.tela === 'inicio' && dono !== null) return <Hall />;
   if (dono === null) {
@@ -237,9 +314,7 @@ function AppDoWriter() {
       </>
     );
   }
-  if (!sessao && passo !== null && passo > 0) return <Passando passo={passo} />;
-  // FB-0049/0052: entrar e abrir os textos pode levar um tempo (as chaves, a estante que vem da nuvem): nunca a tela vazia
-  if (!sessao) return <Abrindo baixando={passo === 0} />;
+  if (!sessao) return <Carregando fracao={andamento} aoCancelar={cancelarAbertura} rota={rotaAgora} />;
   return (
     <ProvedorDeSessao value={sessao}>
       {avisoDeSaida}
@@ -248,33 +323,118 @@ function AppDoWriter() {
   );
 }
 
-/**
- * A PASSAGEM AO FORMATO NOVO (X8-2, `docs/writer/PLANO.md` §14.6): uma vez por conta (e por aparelho sem conta), os textos
- * passam aos documentos cifrados do núcleo. Nada é apagado antes de ser conferido; se cair no meio, tenta de novo depois.
- */
-function Passando({ passo }: { passo: number }) {
+/** O topo comum do Writer: sempre à vista (na carga e no app); só a folha no modo sem menus o esconde. */
+function TopoDoWriter({ rota, carregando = false }: { rota: Rota; carregando?: boolean }) {
+  const bloqueado = (e: Event) => e.preventDefault();
+  const linkDoApp = (tela: 'estante' | 'ideias' | 'notas' | 'arquivos', caminho: string, rotulo: string, teste: string) => (
+    <a
+      href={caminho}
+      aria-current={!carregando && rota.tela === tela ? 'page' : undefined}
+      aria-disabled={carregando ? 'true' : undefined}
+      tabIndex={carregando ? -1 : undefined}
+      onClick={carregando ? bloqueado : undefined}
+      data-teste={teste}
+    >
+      {rotulo}
+    </a>
+  );
   return (
-    <main class="tela-cheia-carregando passando" aria-busy="true" data-teste="passando">
-      <div class="passando-caixa" role="status" aria-live="polite">
-        <h1>{t('writer.passagem.titulo')}</h1>
-        <p>{t('writer.passagem.texto')}</p>
-        <progress max={7} value={passo} aria-label={t('writer.passagem.andamento', { passo, total: 7 })} />
-        <p class="passando-passo">{t(`writer.passagem.passo-${Math.min(7, Math.max(1, passo))}`)}</p>
-      </div>
-    </main>
+    <header class="topo">
+      <a
+        class="marca"
+        href={noApp('writer')}
+        aria-disabled={carregando ? 'true' : undefined}
+        tabIndex={carregando ? -1 : undefined}
+        onClick={carregando ? bloqueado : undefined}
+        data-teste="marca"
+      >
+        <img src={logo} width={48} height={48} alt="" class="pixel" />
+        <span>{t(noOS ? 'writer.os.nome' : 'writer.nome')}</span>
+      </a>
+      <nav class="topo-nav" aria-label={t('writer.nav.rotulo')}>
+        {/* "Início" antes de todas as outras (pedido do Alcy em 18/11) */}
+        <a href={entradaDoApp('writer')} data-teste="nav-inicio">
+          {t('writer.nav.inicio')}
+        </a>
+        {linkDoApp('estante', noApp('writer'), t('writer.estante.titulo'), 'nav-estante')}
+        {linkDoApp('ideias', noApp('writer', 'ideias'), t('writer.ideias.titulo'), 'nav-ideias')}
+        {linkDoApp('notas', noApp('writer', 'notas'), t('writer.notas.titulo'), 'nav-notas')}
+        {linkDoApp('arquivos', noApp('writer', 'arquivos'), t('writer.arquivos.curto'), 'nav-arquivos')}
+      </nav>
+      <AcoesTopo
+        t={t}
+        tr={tr}
+        app="writer"
+        entrar={!noOS}
+        semConta={noOS}
+        {...(noOS ? {} : { passeio: naCasca ? passeioDoComputador : jogo.sala('writer') })}
+        antes={
+          carregando ? undefined : (
+            <>
+              <Nuvem />
+              <button type="button" class="ekf-icone" title={t('writer.cmd.ideia')} aria-label={t('writer.cmd.ideia')} onClick={() => pedir('ideia')} data-teste="botao-ideia">
+                <IconeLampada />
+              </button>
+              <button type="button" class="ekf-icone" title={`${t('writer.cmd.paleta')} (Ctrl+K)`} aria-label={t('writer.cmd.paleta')} onClick={() => pedir('paleta')} data-teste="botao-paleta">
+                <IconeLupa />
+              </button>
+              <button type="button" class="ekf-icone" title={`${t('writer.cmd.atalhos')} (F1)`} aria-label={t('writer.cmd.atalhos')} onClick={() => pedir('atalhos')} data-teste="botao-atalhos">
+                <IconeTeclado />
+              </button>
+              {/* no Writer OS os Ajustes moram no menu do sistema (a engrenagem é dele, na ponta direita: `depois`) */}
+              {!noOS && (
+                <button type="button" class="ekf-icone" title={`${t('writer.cmd.ajustes')} (Ctrl+,)`} aria-label={t('writer.cmd.ajustes')} onClick={() => pedir('ajustes')} data-teste="botao-ajustes">
+                  <IconeEngrenagem />
+                </button>
+              )}
+            </>
+          )
+        }
+        {...(noOS ? { depois: <BotaoSistema /> } : {})}
+      />
+    </header>
   );
 }
 
-/** Enquanto a sessão abre: o mesmo padrão da "Passando", com o andamento sem fim (FB-0049/0052). */
-function Abrindo({ baixando }: { baixando: boolean }) {
+/**
+ * A tela única de abertura (enquanto as chaves ou a estante chegam): mantém o topo à vista, mostra a porcentagem
+ * (0–100%) e oferece o Cancelar (também por Esc) para abrir logo os textos deste aparelho e seguir tentando por trás.
+ */
+function Carregando({ fracao, aoCancelar, rota }: { fracao: number; aoCancelar: () => void; rota: Rota }) {
+  const pct = Math.max(0, Math.min(100, Math.round(fracao * 100)));
+  const botao = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!camadaAberta()) botao.current?.focus();
+  }, []);
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || camadaAberta() || e.key !== 'Escape') return;
+      e.preventDefault();
+      aoCancelar();
+    };
+    addEventListener('keydown', tecla);
+    return () => removeEventListener('keydown', tecla);
+  }, [aoCancelar]);
   return (
-    <main class="tela-cheia-carregando passando" aria-busy="true" data-teste="abrindo">
-      <div class="passando-caixa" role="status" aria-live="polite">
-        <h1>{t('writer.abrindo.titulo')}</h1>
-        <p>{t(baixando ? 'writer.abrindo.baixando' : 'writer.abrindo.texto')}</p>
-        <progress aria-label={t('writer.abrindo.titulo')} />
-      </div>
-    </main>
+    <div class="casca">
+      <TopoDoWriter rota={rota} carregando />
+      <main class="conteudo writer passando" id="conteudo" aria-busy="true" data-teste="carregando">
+        <div class="passando-caixa" role="status" aria-live="polite">
+          <h1>{t('writer.carregando.titulo')}</h1>
+          <progress max={100} value={pct} aria-label={t('writer.carregando.andamento', { pct })} data-teste="carregando-barra" />
+          <p class="carregando-pct" data-teste="carregando-pct">
+            {pct}%
+          </p>
+          <div class="carregando-acoes">
+            <button type="button" ref={botao} class="botao" onClick={aoCancelar} data-teste="carregando-cancelar">
+              {t('writer.carregando.cancelar')}
+            </button>
+          </div>
+        </div>
+      </main>
+      <RodapeEkfrase t={t} />
+      {noOS ? <SistemaForaDoApp /> : <Avisos />}
+    </div>
   );
 }
 
@@ -398,59 +558,7 @@ function Casca() {
       <a class="pular" href="#conteudo" onClick={(e) => (e.preventDefault(), document.getElementById('conteudo')?.focus())}>
         {t('writer.pular')}
       </a>
-      <header class="topo">
-        <a class="marca" href={noApp('writer')} data-teste="marca">
-          <img src={logo} width={48} height={48} alt="" class="pixel" />
-          <span>{t(noOS ? 'writer.os.nome' : 'writer.nome')}</span>
-        </a>
-        <nav class="topo-nav" aria-label={t('writer.nav.rotulo')}>
-          {/* "Início" antes de todas as outras (pedido do Alcy em 18/11) */}
-          <a href={entradaDoApp('writer')} data-teste="nav-inicio">
-            {t('writer.nav.inicio')}
-          </a>
-          <a href={noApp('writer')} aria-current={rota.tela === 'estante' ? 'page' : undefined} data-teste="nav-estante">
-            {t('writer.estante.titulo')}
-          </a>
-          <a href={noApp('writer', 'ideias')} aria-current={rota.tela === 'ideias' ? 'page' : undefined} data-teste="nav-ideias">
-            {t('writer.ideias.titulo')}
-          </a>
-          <a href={noApp('writer', 'notas')} aria-current={rota.tela === 'notas' ? 'page' : undefined} data-teste="nav-notas">
-            {t('writer.notas.titulo')}
-          </a>
-          <a href={noApp('writer', 'arquivos')} aria-current={rota.tela === 'arquivos' ? 'page' : undefined} data-teste="nav-arquivos">
-            {t('writer.arquivos.curto')}
-          </a>
-        </nav>
-        <AcoesTopo
-          t={t}
-          tr={tr}
-          app="writer"
-          entrar={!noOS}
-          semConta={noOS}
-          {...(noOS ? {} : { passeio: naCasca ? passeioDoComputador : jogo.sala('writer') })}
-          antes={
-            <>
-              <Nuvem />
-              <button type="button" class="ekf-icone" title={t('writer.cmd.ideia')} aria-label={t('writer.cmd.ideia')} onClick={() => pedir('ideia')} data-teste="botao-ideia">
-                <IconeLampada />
-              </button>
-              <button type="button" class="ekf-icone" title={`${t('writer.cmd.paleta')} (Ctrl+K)`} aria-label={t('writer.cmd.paleta')} onClick={() => pedir('paleta')} data-teste="botao-paleta">
-                <IconeLupa />
-              </button>
-              <button type="button" class="ekf-icone" title={`${t('writer.cmd.atalhos')} (F1)`} aria-label={t('writer.cmd.atalhos')} onClick={() => pedir('atalhos')} data-teste="botao-atalhos">
-                <IconeTeclado />
-              </button>
-              {/* no Writer OS os Ajustes moram no menu do sistema (a engrenagem é dele, na ponta direita: `depois`) */}
-              {!noOS && (
-                <button type="button" class="ekf-icone" title={`${t('writer.cmd.ajustes')} (Ctrl+,)`} aria-label={t('writer.cmd.ajustes')} onClick={() => pedir('ajustes')} data-teste="botao-ajustes">
-                  <IconeEngrenagem />
-                </button>
-              )}
-            </>
-          }
-          {...(noOS ? { depois: <BotaoSistema /> } : {})}
-        />
-      </header>
+      <TopoDoWriter rota={rota} />
       <main class="conteudo writer" id="conteudo" tabIndex={-1}>
         <Tela rota={rota} />
       </main>

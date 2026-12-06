@@ -118,3 +118,15 @@ export function aoNotaNova(f: () => void): () => void {
   }
   return () => ouvintesDaNota.delete(f);
 }
+
+// ---------- tentar abrir no núcleo agora ("Esperando a nuvem → Tentar agora") ----------
+
+let tentarAgoraFn: (() => void) | null = null;
+
+export function definirTentarAgora(f: (() => void) | null): void {
+  tentarAgoraFn = f;
+}
+
+export function tentarNuvemAgora(): void {
+  tentarAgoraFn?.();
+}

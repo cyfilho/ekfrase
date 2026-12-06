@@ -184,8 +184,34 @@ interface Ligacao {
 }
 
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const dormirComSinal = (ms: number, sinal?: AbortSignal): Promise<void> => {
+  if (!sinal) return dormir(ms);
+  if (sinal.aborted) return Promise.resolve();
+  return new Promise((r) => {
+    const t = setTimeout(() => {
+      sinal.removeEventListener('abort', parar);
+      r();
+    }, ms);
+    const parar = () => {
+      clearTimeout(t);
+      r();
+    };
+    sinal.addEventListener('abort', parar, { once: true });
+  });
+};
 const ehEspaco = (v: unknown): v is Espaco =>
   typeof v === 'object' && v !== null && typeof (v as Espaco).nome === 'string' && typeof (v as Espaco).sal === 'string';
+
+/** Resumo curto do núcleo para diagnóstico (sem texto, título nem chave). */
+export interface DiagnosticoDoNucleo {
+  readonly espaco: string;
+  readonly fronteira: 'nao-consultada' | 'sem-resposta' | 'vazia' | 'ok';
+  readonly docsNaFronteira: number;
+  readonly recusados: Readonly<Record<string, number>>;
+  readonly tentativas: readonly number[];
+  readonly pronta: boolean;
+  readonly rede: EstadoDaRede | null;
+}
 
 /** Um UUID v4 (o id de um documento novo). */
 export function idDeDocumento(): string {
@@ -238,9 +264,13 @@ export class EscritaNoNucleo {
   #comRede = false;
   readonly #ouvintes = new Set<(m: Mudanca) => void>();
   readonly #ouvintesDaRede = new Set<(e: EstadoDaRede) => void>();
+  readonly #recusados: Record<string, number>;
+  #fronteira: DiagnosticoDoNucleo['fronteira'] = 'nao-consultada';
+  #docsNaFronteira = 0;
 
-  private constructor(d: DependenciasDoWriter, estante: Documento, espaco: Espaco) {
+  private constructor(d: DependenciasDoWriter, estante: Documento, espaco: Espaco, recusados: Record<string, number>) {
     this.#d = d;
+    this.#recusados = recusados;
     this.pessoa = d.pessoa;
     this.eu = d.identidade.endereco;
     this.dono = d.dono;
@@ -263,16 +293,25 @@ export class EscritaNoNucleo {
     const { doc, sal } = indiceDaPessoa(g1, 'writer');
     const nome = nomeDoEspaco(d.pessoa, sal);
     if (!nome) throw new ErroDoNucleo('sem-geracao');
+    const recusados: Record<string, number> = {};
+    const porteiro: Porteiro = {
+      aparelho: (e) => {
+        const r = d.porteiro.aparelho(e);
+        if (!r.ok) recusados[r.erro] = (recusados[r.erro] ?? 0) + 1;
+        return r;
+      },
+      papel: (p, docId) => d.porteiro.papel(p, docId),
+    };
     const estante = await Documento.abrir({
       id: doc,
       tipo: TIPO_ESTANTE,
       armazem: d.armazem,
       identidade: d.identidade,
       chaveiro: chaveiroDaPessoa(doc, d.geracoes()),
-      porteiro: d.porteiro,
+      porteiro,
       canal: d.canal,
     });
-    const w = new EscritaNoNucleo(d, estante, { nome, sal });
+    const w = new EscritaNoNucleo({ ...d, porteiro }, estante, { nome, sal }, recusados);
     w.#lembrarRestos();
     w.#indice = await w.#ligar('indice', w.espacoDaEstante, () => w.#docsDoIndice(), (id) => w.#paraReceberNoIndice(id));
     w.#tentativa = w.#tentativaFeita();
@@ -877,8 +916,20 @@ export class EscritaNoNucleo {
    */
   async #emDia(espaco: Espaco, docs: readonly string[], sentido: 'subir' | 'baixar'): Promise<boolean> {
     if (!this.#d.nuvem) return true;
+    const daEstante = espaco.nome === this.espacoDaEstante.nome;
     const nuvem = await this.#d.nuvem(espaco).catch(() => null);
-    if (!nuvem) return false;
+    if (!nuvem) {
+      if (daEstante) {
+        this.#fronteira = 'sem-resposta';
+        this.#docsNaFronteira = 0;
+      }
+      return false;
+    }
+    if (daEstante) {
+      const n = Object.keys(nuvem.docs).length;
+      this.#docsNaFronteira = n;
+      this.#fronteira = n === 0 ? 'vazia' : 'ok';
+    }
     const meu = await resumoDoArmazem(this.#d.armazem, docs);
     if (sentido === 'subir') return docs.every((d) => !meu.docs[d] || !faltaAqui(nuvem.docs[d], meu.docs[d]!));
     // só os documentos que valem (o de uma tentativa que caiu pode estar lá até alguém apagar); a lista cresce quando a
@@ -886,16 +937,18 @@ export class EscritaNoNucleo {
     return docs.every((d) => !nuvem.docs[d] || !faltaAqui(meu.docs[d], nuvem.docs[d]!));
   }
 
-  async #esperarEmDia(espaco: Espaco, docs: () => readonly string[], sentidos: ReadonlyArray<'subir' | 'baixar'>, espera = this.#d.esperaDaNuvem ?? MINUTO): Promise<boolean> {
+  async #esperarEmDia(espaco: Espaco, docs: () => readonly string[], sentidos: ReadonlyArray<'subir' | 'baixar'>, espera = this.#d.esperaDaNuvem ?? MINUTO, sinal?: AbortSignal): Promise<boolean> {
     const fim = this.#agoraReal() + espera;
     const cada = this.#d.perguntarACada ?? 500;
     for (;;) {
+      if (sinal?.aborted) return false;
       await Promise.all([...this.#abertos.values()].filter((a) => a.espaco === espaco.nome).map((a) => a.doc.descarregar().catch(() => undefined)));
+      if (sinal?.aborted) return false;
       let ok = true;
       for (const s of sentidos) if (!(await this.#emDia(espaco, docs(), s))) ok = false;
       if (ok) return true;
-      if (this.#fechado || this.#agoraReal() >= fim) return false;
-      await dormir(cada);
+      if (this.#fechado || sinal?.aborted || this.#agoraReal() >= fim) return false;
+      await dormirComSinal(cada, sinal);
     }
   }
 
@@ -907,14 +960,15 @@ export class EscritaNoNucleo {
    * Visita o espaço de uma história que não está ligada (liga, espera ficar em dia com a nuvem nos dois sentidos, desliga).
    * Devolve se ficou em dia.
    */
-  async #visitarHistoria(id: string, sentidos: ReadonlyArray<'subir' | 'baixar'> = ['subir', 'baixar'], espera?: number): Promise<boolean> {
+  async #visitarHistoria(id: string, sentidos: ReadonlyArray<'subir' | 'baixar'> = ['subir', 'baixar'], espera?: number, sinal?: AbortSignal): Promise<boolean> {
+    if (sinal?.aborted) return false;
     const h = await this.#historia(id).catch(() => null);
-    if (!h || this.#fechado) return false;
+    if (!h || this.#fechado || sinal?.aborted) return false;
     const ja = this.#ligacoes.get(h.espaco.nome);
-    if (ja) return this.#esperarEmDia(h.espaco, () => this.#docsDaHistoria(h), sentidos, espera);
+    if (ja) return this.#esperarEmDia(h.espaco, () => this.#docsDaHistoria(h), sentidos, espera, sinal);
     const l = await this.#ligarDaHistoria(h);
     try {
-      return await this.#esperarEmDia(h.espaco, () => this.#docsDaHistoria(h), sentidos, espera);
+      return await this.#esperarEmDia(h.espaco, () => this.#docsDaHistoria(h), sentidos, espera, sinal);
     } finally {
       if (this.#ligada !== id) await this.#desligar(l);
     }
@@ -954,16 +1008,29 @@ export class EscritaNoNucleo {
    * do site confere antes de apagar (§14.5) e o que a migração confere antes de dizer `feita` (§14.6, passo 6).
    * Devolve as histórias que não ficaram em dia (vazio = tudo certo).
    */
-  async sincronizarTudo(o: { readonly sentidos?: ReadonlyArray<'subir' | 'baixar'>; readonly espera?: number; readonly soEstante?: boolean } = {}): Promise<{ readonly estante: boolean; readonly historias: string[] }> {
+  async sincronizarTudo(o: { readonly sentidos?: ReadonlyArray<'subir' | 'baixar'>; readonly espera?: number; readonly soEstante?: boolean; readonly sinal?: AbortSignal } = {}): Promise<{ readonly estante: boolean; readonly historias: string[] }> {
     this.#vivo();
+    if (o.sinal?.aborted) return { estante: false, historias: [] };
     const sentidos = o.sentidos ?? ['subir', 'baixar'];
     await this.descarregar();
-    const estante = await this.#esperarEmDia(this.espacoDaEstante, () => this.#docsDoIndice(), sentidos, o.espera);
+    const estante = await this.#esperarEmDia(this.espacoDaEstante, () => this.#docsDoIndice(), sentidos, o.espera, o.sinal);
     // FB-0049/0052: quem chega a uma conta que já passou só precisa da estante (as histórias vêm pelo passeio, por trás)
-    if (o.soEstante) return { estante, historias: [] };
+    if (o.soEstante || o.sinal?.aborted) return { estante, historias: [] };
     const faltam: string[] = [];
-    for (const e of this.#entradas()) if (!(await this.#visitarHistoria(e.id, sentidos, o.espera))) faltam.push(e.id);
+    for (const e of this.#entradas()) if (!(await this.#visitarHistoria(e.id, sentidos, o.espera, o.sinal))) faltam.push(e.id);
     return { estante, historias: faltam };
+  }
+
+  diagnostico(): DiagnosticoDoNucleo {
+    return {
+      espaco: this.espacoDaEstante.nome.slice(0, 8),
+      fronteira: this.#fronteira,
+      docsNaFronteira: this.#docsNaFronteira,
+      recusados: { ...this.#recusados },
+      tentativas: this.tentativas().map((x) => x.tentativa),
+      pronta: this.pronta,
+      rede: this.estadoDaRede(),
+    };
   }
 
   estadoDaRede(): EstadoDaRede | null {

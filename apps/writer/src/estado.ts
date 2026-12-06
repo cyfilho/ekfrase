@@ -3,11 +3,13 @@
 import { ponte, type Conta } from '@ekfrase/interface';
 import type { EstadoDaRede } from '@ekfrase/transporte';
 import { ArmazemIndexedDB, ArmazemMemoria, DONO_LOCAL, Escrita, Sincronizador, TransporteHttp, adotar, type Armazem, type EstadoSinc, type Mudanca } from '@ekfrase/writer-nucleo';
-import { conferirParaLimpar, levarMetaEDias, levarParaAConta, migrar, passosDoV1, porCima, type EscritaNoNucleo, type LocalDoAparelho, type PassosV1 } from '@ekfrase/writer-nucleo/nucleo';
+import { ESPERAS_POR_TRAS, conferirParaLimpar, levarMetaEDias, levarParaAConta, migrar, passosDoV1, porCima, proximaEsperaPorTras, type EscritaNoNucleo, type LocalDoAparelho, type PassosV1 } from '@ekfrase/writer-nucleo/nucleo';
+export { ESPERAS_POR_TRAS, proximaEsperaPorTras };
 import { createContext } from 'preact';
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { avisarQueLevou, avisarQuePassa, ligarAbas } from './abas.ts';
 import { antesDeTrancar, armazemDaCasca, casca, cofreDaCasca, docsDaCasca, naCasca } from './computador/casca.ts';
+import { registrarDiagnostico } from './diagnostico.ts';
 import {
   apagarSemConta,
   arbitroDaPonte,
@@ -102,6 +104,10 @@ export interface AoAbrir {
   readonly aoPasso?: (passo: number) => void;
   /** A conta já passou noutro aparelho e a estante está vindo da nuvem (a tela "Abrindo os seus textos"). */
   readonly aoBaixar?: () => void;
+  /** Fração monotônica de 0 a 1 (chaves 0–0,2; estante/migração 0,2–0,9; abrir 0,9–1). */
+  readonly aoAndamento?: (fracao: number) => void;
+  /** Cancelar: abre os textos já guardados neste aparelho sem esperar a nuvem. */
+  readonly sinal?: AbortSignal;
 }
 
 async function abrirArmazem(dono: string): Promise<{ armazem: Armazem; soMemoria: boolean }> {
@@ -126,15 +132,63 @@ function recarregar(s: Sessao): void {
 
 export async function abrirSessao(conta: Conta | null, o: AoAbrir = {}): Promise<Sessao> {
   const dono = conta ? String(conta.id) : DONO_LOCAL;
+  const t0 = Date.now();
+  let maior = 0;
+  const progredir = (f: number) => {
+    const clamped = Math.max(0, Math.min(1, f));
+    if (clamped > maior) {
+      maior = clamped;
+      o.aoAndamento?.(clamped);
+    }
+  };
   let pendente = false;
-  if (nucleoPossivel) {
-    const n = await abrirNoNucleo(conta, dono, o).catch(() => null);
-    if (n && 'sessao' in n) return n.sessao;
+  if (nucleoPossivel && !o.sinal?.aborted) {
+    const n = await abrirNoNucleo(conta, dono, { ...o, aoAndamento: progredir }, false).catch(() => null);
+    if (n && 'sessao' in n) {
+      progredir(1);
+      if (conta) registrarDiagnostico({ passo: 'abrirSessao', resultado: 'nucleo', ms: Date.now() - t0, ...(n.sessao.nucleo ? { nucleo: n.sessao.nucleo.diagnostico() } : {}) });
+      return n.sessao;
+    }
     pendente = n?.pendente === true;
+  }
+  if (o.sinal?.aborted) {
+    progredir(1);
+    const contaNoNucleo = conta !== null && nucleoPossivel;
+    if (conta) registrarDiagnostico({ passo: 'abrirSessao', resultado: 'v1', motivo: 'cancelado', ms: Date.now() - t0 });
+    return abrirNoFormatoDeAntes(conta, dono, true, contaNoNucleo);
   }
   // a conta que já passou (noutro aparelho) não envia mais pelo formato de antes: a ponte responderia `migrou`
   const contaNoNucleo = conta !== null && nucleoPossivel && (await arbitroDaPonte().ver().catch(() => null))?.estado === 'nucleo';
+  progredir(1);
+  if (conta) registrarDiagnostico({ passo: 'abrirSessao', resultado: 'v1', motivo: contaNoNucleo ? 'conta-no-nucleo' : 'porta-ou-pendente', ms: Date.now() - t0 });
   return abrirNoFormatoDeAntes(conta, dono, pendente || contaNoNucleo, contaNoNucleo);
+}
+
+export type ResultadoPorTras =
+  | { readonly sessao: Sessao; readonly motivo: null }
+  | { readonly sessao: null; readonly motivo: string };
+
+/**
+ * Tenta abrir a sessão da conta no núcleo **por trás**, sem desmontar a tela em uso nem voltar à tela de carregar.
+ */
+export async function prepararNoNucleoPorTras(conta: Conta, sinal?: AbortSignal): Promise<ResultadoPorTras> {
+  if (!nucleoPossivel) return { sessao: null, motivo: 'sem-suporte' };
+  if (sinal?.aborted) return { sessao: null, motivo: 'cancelado' };
+  const t0 = Date.now();
+  const dono = String(conta.id);
+  const n = await abrirNoNucleo(conta, dono, sinal ? { sinal } : {}, true).catch(() => null);
+  if (sinal?.aborted) {
+    if (n && 'sessao' in n) await fecharSessao(n.sessao).catch(() => undefined);
+    registrarDiagnostico({ passo: 'porTras', resultado: 'cancelado', motivo: 'cancelado', ms: Date.now() - t0 });
+    return { sessao: null, motivo: 'cancelado' };
+  }
+  if (n && 'sessao' in n) {
+    registrarDiagnostico({ passo: 'porTras', resultado: 'ok', ms: Date.now() - t0, ...(n.sessao.nucleo ? { nucleo: n.sessao.nucleo.diagnostico() } : {}) });
+    return { sessao: n.sessao, motivo: null };
+  }
+  const motivo = n?.motivo ?? 'erro';
+  registrarDiagnostico({ passo: 'porTras', resultado: 'falha', motivo, ms: Date.now() - t0 });
+  return { sessao: null, motivo };
 }
 
 async function abrirNoFormatoDeAntes(conta: Conta | null, dono: string, passagemPendente: boolean, contaNoNucleo = false): Promise<Sessao> {
@@ -175,23 +229,67 @@ async function abrirNoFormatoDeAntes(conta: Conta | null, dono: string, passagem
 
 // ---------- o núcleo ----------
 
-type NoNucleo = { sessao: Sessao } | { pendente: boolean };
+type NoNucleo = { sessao: Sessao } | { pendente: boolean; motivo: string };
 
 /**
  * A porta e a passagem (§14.5 e §14.6). `null` = fica o formato de antes (a porta fechada); `pendente` = a porta abriu, mas
  * a passagem ficou para depois.
  */
-async function abrirNoNucleo(conta: Conta | null, dono: string, o: AoAbrir): Promise<NoNucleo | null> {
-  if (conta ? !(await portaDaConta(conta.id)) : !(await portaSemConta())) return null;
+async function abrirNoNucleo(conta: Conta | null, dono: string, o: AoAbrir, porTras: boolean): Promise<NoNucleo | null> {
+  if (o.sinal?.aborted) return { pendente: true, motivo: 'cancelado' };
+  let fChaves = 0.02;
+  o.aoAndamento?.(fChaves);
+  const relogioChaves =
+    !porTras && o.aoAndamento
+      ? setInterval(() => {
+          if (o.sinal?.aborted) return;
+          fChaves = Math.min(0.18, fChaves + 0.02);
+          o.aoAndamento?.(fChaves);
+        }, 400)
+      : null;
+  let porta: unknown;
+  try {
+    porta = conta ? await portaDaConta(conta.id, o.sinal) : await portaSemConta(o.sinal);
+  } finally {
+    if (relogioChaves) clearInterval(relogioChaves);
+  }
+  if (o.sinal?.aborted) return { pendente: true, motivo: 'cancelado' };
+  if (!porta) {
+    if (conta) registrarDiagnostico({ passo: porTras ? 'porTras:porta' : 'abrir:porta', resultado: 'fechada', motivo: 'porta-fechada' });
+    return conta ? { pendente: false, motivo: 'porta-fechada' } : null;
+  }
+  o.aoAndamento?.(0.2);
+
   const local = new LocalNoNavegador(dono);
   const w = conta ? await ligarDaConta(dono, local) : await ligarSemConta(dono, local);
+  if (o.sinal?.aborted) {
+    await w.fechar().catch(() => undefined);
+    return { pendente: true, motivo: 'cancelado' };
+  }
   if (!w.pronta) {
-    const r = await comTrava(`ekfrase-writer-passagem:${w.pessoa}`, () => passar(w, conta, dono, local, o));
-    if (r !== 'pronta') {
+    const tPassar = Date.now();
+    const opPassar: AoAbrir = {
+      ...o,
+      ...(o.aoAndamento ? { aoAndamento: (f: number) => o.aoAndamento!(0.2 + f * 0.7) } : {}),
+    };
+    const r = await comTrava(`ekfrase-writer-passagem:${w.pessoa}`, () => passar(w, conta, dono, local, opPassar, porTras));
+    registrarDiagnostico({
+      passo: porTras ? 'porTras:passar' : 'abrir:passar',
+      resultado: r.estado,
+      motivo: r.motivo,
+      ms: Date.now() - tPassar,
+      nucleo: w.diagnostico(),
+    });
+    if (r.estado !== 'pronta') {
       await w.fechar().catch(() => undefined);
-      return { pendente: r === 'depois' };
+      return { pendente: r.estado === 'depois', motivo: r.motivo };
     }
   }
+  if (o.sinal?.aborted) {
+    await w.fechar().catch(() => undefined);
+    return { pendente: true, motivo: 'cancelado' };
+  }
+  o.aoAndamento?.(0.9);
   if (conta) marcarQuePassou(w.pessoa);
   else marcarQuePassouSemConta();
   return { sessao: await sessaoDoNucleo(w, conta, dono, local) };
@@ -209,19 +307,44 @@ async function comTrava<T>(nome: string, f: () => Promise<T>): Promise<T> {
  * conferidos. `pronta` = a conta (ou o sem conta) já está no núcleo; `depois` = tentar de novo (outro aparelho no meio, sem
  * rede, caiu); `nunca` = a conferência achou diferença (nada passou; nesta visita fica o formato de antes).
  */
-async function passar(w: EscritaNoNucleo, conta: Conta | null, dono: string, local: LocalDoAparelho, o: AoAbrir): Promise<'pronta' | 'depois' | 'nunca'> {
+async function passar(
+  w: EscritaNoNucleo,
+  conta: Conta | null,
+  dono: string,
+  local: LocalDoAparelho,
+  o: AoAbrir,
+  porTras: boolean,
+): Promise<{ estado: 'pronta' | 'depois' | 'nunca'; motivo: string }> {
   // outra aba já passou enquanto esta esperava a trava
-  if (w.pronta) return 'pronta';
+  if (w.pronta) return { estado: 'pronta', motivo: 'pronta' };
+  if (o.sinal?.aborted) return { estado: 'depois', motivo: 'cancelado' };
   // as abas deste dono no formato de antes guardam o que falta e recarregam (abrem no núcleo depois)
-  avisarQuePassa(dono);
+  if (!porTras) avisarQuePassa(dono);
   const { armazem } = await abrirArmazem(dono);
   const sinc = conta ? new Sincronizador({ armazem, transporte: new TransporteHttp() }) : null;
   const v1: PassosV1 = sinc ? passosDoV1(armazem, sinc) : { armazem, sincronizar: async () => true, puxar: async () => true };
   try {
-    const r = await migrar({ escrita: w, v1, arbitro: conta ? arbitroDaPonte() : null, local, ...(o.aoPasso ? { aoPasso: o.aoPasso } : {}), ...(o.aoBaixar ? { aoBaixar: o.aoBaixar } : {}) });
-    if (r.resultado === 'migrou' || r.resultado === 'ja-migrou') return 'pronta';
-    if (r.resultado === 'conferencia') console.warn('[ekfrase-writer] a passagem ao núcleo não conferiu:', r.diferencas);
-    return r.resultado === 'conferencia' ? 'nunca' : 'depois';
+    const r = await migrar({
+      escrita: w,
+      v1,
+      arbitro: conta ? arbitroDaPonte() : null,
+      local,
+      ...(o.aoPasso ? { aoPasso: o.aoPasso } : {}),
+      ...(o.aoBaixar ? { aoBaixar: o.aoBaixar } : {}),
+      ...(o.aoAndamento ? { aoAndamento: o.aoAndamento } : {}),
+      ...(o.sinal ? { sinal: o.sinal } : {}),
+    });
+    if (r.resultado === 'migrou' || r.resultado === 'ja-migrou') {
+      if (porTras && r.resultado === 'migrou') avisarQuePassa(dono);
+      return { estado: 'pronta', motivo: r.resultado };
+    }
+    if (r.resultado === 'conferencia') {
+      console.warn('[ekfrase-writer] a passagem ao núcleo não conferiu:', r.diferencas);
+      return { estado: 'nunca', motivo: 'conferencia' };
+    }
+    if (r.resultado === 'sem-rede') return { estado: 'depois', motivo: r.motivo ?? 'sem-rede' };
+    if (r.resultado === 'caiu') return { estado: 'depois', motivo: r.motivo };
+    return { estado: 'depois', motivo: r.resultado };
   } finally {
     sinc?.desligar();
     armazem.fechar();
