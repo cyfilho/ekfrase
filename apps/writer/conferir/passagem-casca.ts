@@ -13,16 +13,20 @@
  *    continua na folha.
  *
  *   node apps/writer/conferir/passagem-casca.ts [--sem-montar]
+ *   node apps/writer/conferir/passagem-casca.ts --conta-ja-passou [--sem-montar] [--conta=perfil@exemplo.local]
  *
  * Precisa do Electron da casca (`npm ci` em sistema/writer-os/casca). Sai com 0 se tudo aconteceu; 1 senão.
  */
+import { spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { _electron, type ElectronApplication, type Page } from 'playwright';
+import { _electron, chromium, type ElectronApplication, type Page } from 'playwright';
+import { banco, escreverSegredos, esperarPorta, garantirMariaDB, instalarPonte, ligarPonte } from '../../../scripts/ambiente.ts';
+import { trocarContasDeExemplo } from '../../../scripts/contas-exemplo.ts';
 import { electron, montar } from '../../../sistema/writer-os/casca/scripts/montar.ts';
 import { Roteiro } from '../../../tests/teclado.spec.ts';
 
@@ -31,6 +35,8 @@ const SENHA = 'senha da passagem';
 const ANTES = 'Escrito no formato de antes.';
 const DEPOIS = ' E mais isto, logo antes de fechar.';
 const DIA = 24 * 60 * 60 * 1000;
+const CONTA_JA_PASSOU = process.argv.includes('--conta-ja-passou');
+const CONTA = process.argv.find((a) => a.startsWith('--conta='))?.slice(8) ?? 'perfil@exemplo.local';
 
 function arquivos(pasta: string): string[] {
   if (!existsSync(pasta)) return [];
@@ -40,6 +46,292 @@ function arquivos(pasta: string): string[] {
   });
 }
 
+if (!process.argv.includes('--sem-montar')) await montar();
+
+async function portaLivre(): Promise<number> {
+  return new Promise((ok, erro) => {
+    const s = createServer();
+    s.once('error', erro);
+    s.listen(0, '127.0.0.1', () => {
+      const p = (s.address() as AddressInfo).port;
+      s.close(() => ok(p));
+    });
+  });
+}
+
+function sql(comandos: string): string {
+  const b = banco('ekfrase_dev');
+  const mysql = existsSync('C:/xampp/mysql/bin/mysql.exe') ? 'C:/xampp/mysql/bin/mysql.exe' : 'mysql';
+  const r = spawnSync(mysql, ['-h' + b.host, '-P' + String(b.porta), '-u' + b.usuario, ...(b.senha ? ['-p' + b.senha] : []), '--default-character-set=utf8mb4', '-N', '-B', b.nome], {
+    input: comandos,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (r.status !== 0) throw new Error(`mysql: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+const escSql = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+
+const TIPOS: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+};
+
+function lerCorpo(req: IncomingMessage): Promise<Buffer> {
+  return new Promise((ok, erro) => {
+    const pedacos: Buffer[] = [];
+    req.on('data', (c: Buffer) => pedacos.push(c));
+    req.on('end', () => ok(Buffer.concat(pedacos)));
+    req.on('error', erro);
+  });
+}
+
+async function rodarContaJaPassou(): Promise<void> {
+  const base = mkdtempSync(join(tmpdir(), 'ekfrase-conta-ja-passou-'));
+  const pastaOS = join(base, 'os');
+  const dadosOS = join(pastaOS, 'dados', 'Ekfrase Writer');
+  const distWriter = join(RAIZ, 'apps', 'writer', 'dist');
+  const falhas: string[] = [];
+  const erros: string[] = [];
+  const registroApi: string[] = [];
+  let registrarCasca = false;
+  let passos = 0;
+  let ponteProc: ChildProcess | null = null;
+  let proxy: Server | null = null;
+  let app: ElectronApplication | null = null;
+
+  const contar = (r: Roteiro) => {
+    passos += r.passos;
+    falhas.push(...r.falhas);
+  };
+  const ok = (certo: boolean, frase: string) => {
+    passos++;
+    console.log(`${certo ? '✓' : '✗'} ${frase}`);
+    if (!certo) falhas.push(frase);
+  };
+
+  try {
+    await garantirMariaDB();
+    const portaPonte = await portaLivre();
+    const portaProxy = await portaLivre();
+    const segredos = escreverSegredos(join(base, 'segredos.php'), banco('ekfrase_dev'), 'dev', {
+      site: `http://127.0.0.1:${portaProxy}`,
+      email_pasta: join(base, 'emails'),
+      docs_para_todos: '1',
+    });
+    instalarPonte(segredos, ['--exemplo']);
+    ponteProc = ligarPonte(segredos, portaPonte);
+    if (!(await esperarPorta(portaPonte, 10))) throw new Error('a ponte PHP local não ligou');
+    await trocarContasDeExemplo(portaPonte);
+
+    proxy = createServer(async (req, res) => {
+      const url = req.url ?? '/';
+      if (url.startsWith('/api/')) {
+        const corpo = req.method === 'GET' || req.method === 'HEAD' ? undefined : await lerCorpo(req);
+        const volta = await new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: Buffer }>((resolver, recusar) => {
+          const headers = { ...req.headers };
+          delete headers['host'];
+          const p = httpRequest({ host: '127.0.0.1', port: portaPonte, path: url, method: req.method, headers }, (r) => {
+            const pedacos: Buffer[] = [];
+            r.on('data', (c: Buffer) => pedacos.push(c));
+            r.on('end', () => resolver({ status: r.statusCode ?? 500, headers: r.headers, body: Buffer.concat(pedacos) }));
+          });
+          p.on('error', recusar);
+          if (corpo) p.write(corpo);
+          p.end();
+        });
+        if (registrarCasca) {
+          let resumo = '';
+          try {
+            const j = JSON.parse(volta.body.toString('utf8')) as Record<string, unknown>;
+            resumo = j['ok'] === true ? (Array.isArray(j['docs']) ? `ok docs=${j['docs'].length}` : typeof j['estado'] === 'string' ? `ok estado=${j['estado']}` : 'ok') : `erro=${String(j['erro'])}`;
+          } catch {
+            resumo = `bytes=${volta.body.length}`;
+          }
+          registroApi.push(`${req.method} ${url} -> ${volta.status} (${resumo})`);
+        }
+        const outHeaders: Record<string, string | string[]> = {};
+        for (const [k, v] of Object.entries(volta.headers)) if (v !== undefined && k.toLowerCase() !== 'transfer-encoding') outHeaders[k] = v;
+        res.writeHead(volta.status, outHeaders);
+        res.end(volta.body);
+        return;
+      }
+      const bruto = (url.split('?')[0] ?? '/').replace(/^\/writer\/?/, '');
+      const alvo = join(distWriter, bruto || 'index.html');
+      const arquivo = existsSync(alvo) && statSync(alvo).isFile() ? alvo : !extname(bruto) ? join(distWriter, 'index.html') : null;
+      if (!arquivo || !existsSync(arquivo)) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': TIPOS[extname(arquivo)] ?? 'application/octet-stream' });
+      res.end(readFileSync(arquivo));
+    });
+    await new Promise<void>((r) => proxy!.listen(portaProxy, '127.0.0.1', r));
+
+    // Zera a conta no ekfrase_dev e semeia os registros congelados de antes
+    const bancoV1 = JSON.parse(readFileSync(join(RAIZ, 'tests', 'writer-x8', 'banco-v1.json'), 'utf8')) as {
+      registros: Array<{ id: string; colecao: string; versao: string; apagado: boolean; dados: Record<string, unknown> }>;
+    };
+    for (const r of bancoV1.registros) {
+      const t = r.dados['texto'] as { $repetir?: string } | string | undefined;
+      if (t && typeof t === 'object' && typeof t.$repetir === 'string') {
+        r.dados['texto'] = t.$repetir.repeat(200);
+        r.dados['palavras'] = t.$repetir.trim().split(/\s+/).length * 200;
+      }
+    }
+    const id = Number(sql(`SELECT id FROM contas WHERE email = ${escSql(CONTA)};`));
+    if (!id) throw new Error(`conta ${CONTA} não encontrada no ekfrase_dev`);
+    let cmds = `SET NAMES utf8mb4;
+DELETE FROM wri_registros WHERE conta_id = ${id};
+DELETE FROM wri_contas WHERE conta_id = ${id};
+DELETE FROM wri_migracao WHERE conta_id = ${id};
+DELETE FROM doc_espacos WHERE dono_conta = ${id};
+DELETE FROM doc_uso WHERE conta_id = ${id};
+DELETE FROM id_aparelhos WHERE conta_id = ${id};
+`;
+    let seq = 0;
+    let bytes = 0;
+    for (const r of bancoV1.registros) {
+      const json = JSON.stringify(r.dados);
+      const t = Buffer.byteLength(json);
+      seq++;
+      bytes += t;
+      cmds += `INSERT INTO wri_registros (conta_id, id, colecao, versao, apagado, dados, tamanho, seq) VALUES (${id}, '${r.id}', '${r.colecao}', '${r.versao}', ${r.apagado ? 1 : 0}, ${escSql(json)}, ${t}, ${seq});\n`;
+    }
+    cmds += `INSERT INTO wri_contas (conta_id, seq, bytes) VALUES (${id}, ${seq}, ${bytes});\n`;
+    sql(cmds);
+    console.log(`· conta ${CONTA} (${id}) semeada com ${seq} registros v1`);
+
+    // 1. Um navegador passa a conta para o núcleo
+    const nav = await chromium.launch();
+    try {
+      const ctx = await nav.newContext({ viewport: { width: 1280, height: 860 }, locale: 'pt-BR' });
+      const pg = await ctx.newPage();
+      await pg.goto(`http://127.0.0.1:${portaProxy}/writer/`, { waitUntil: 'load', timeout: 60_000 });
+      await pg.getByRole('button', { name: /^(Entrar|Sign in|Log in)$/ }).first().click({ timeout: 30_000 });
+      await pg.waitForSelector('form input[name="email"]', { timeout: 30_000 });
+      await pg.fill('form input[name="email"]', CONTA);
+      await pg.fill('form input[type="password"]', 'vernakula');
+      await pg.press('form input[type="password"]', 'Enter');
+      await pg.waitForFunction(() => !document.querySelector('form input[name="email"]'), undefined, { timeout: 60_000 });
+      await pg.goto(`http://127.0.0.1:${portaProxy}/writer/app`, { waitUntil: 'load', timeout: 60_000 });
+      await pg.waitForSelector('[data-teste="tela-estante"]', { timeout: 120_000 });
+      await pg.waitForFunction(() => (document.querySelector('[data-teste="tela-estante"]')?.textContent ?? '').includes('O farol do fim do mundo'), undefined, { timeout: 60_000 });
+      await pg.waitForTimeout(2000);
+      ok(true, 'navegador passou a conta ao núcleo e abriu a estante');
+    } finally {
+      await nav.close();
+    }
+
+    // 2. Casca no modo OS simulado entra nessa mesma conta como aparelho novo
+    registrarCasca = true;
+    const env: Record<string, string> = {
+      ...(Object.fromEntries(Object.entries(process.env).filter(([k, v]) => k !== 'ELECTRON_RUN_AS_NODE' && v !== undefined)) as Record<string, string>),
+      EKFRASE_CASCA_PERFIL: join(base, 'perfil'),
+      EKFRASE_CASCA_OS: 'simulado',
+      EKFRASE_CASCA_OS_RAIZ: pastaOS,
+      EKFRASE_CASCA_OS_DADOS: 'pendrive',
+      EKFRASE_CASCA_ESPELHO_MS: '200',
+      EKFRASE_CASCA_SERVIDOR: `http://127.0.0.1:${portaProxy}/api/v1/`,
+    };
+    app = await _electron.launch({ executablePath: electron(), args: [join(RAIZ, 'sistema', 'writer-os', 'casca')], env });
+    const p = await app.firstWindow();
+    await p.waitForLoadState('domcontentloaded');
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setIgnoreMouseEvents(true));
+    p.on('pageerror', (e) => erros.push(e.message));
+    const r = new Roteiro(p, console.log);
+    try {
+      for (const tela of ['os-idioma', 'os-uso', 'os-teclado', 'os-fuso']) {
+        r.ok(await r.esperar(tela, 15000), `OS primeiro uso: ${tela}`);
+        await p.waitForSelector(`[data-teste="${tela}"] [data-foco-inicial]`, { timeout: 10000 });
+        await r.passo(`${tela}: foco na opção padrão`);
+        await r.tecla('Enter');
+      }
+      r.ok(await r.esperar('casca-criar-senha', 15000), 'OS pede senha da pasta');
+      await p.waitForSelector('[data-teste="casca-senha"]', { timeout: 10000 });
+      await p.keyboard.type(SENHA);
+      await r.tecla('Tab');
+      await p.keyboard.type(SENHA);
+      await r.tecla('Enter');
+      r.ok(await r.esperar('casca-espelho', 15000), 'OS pergunta do espelho');
+      await r.passo('casca-espelho: foco na opção padrão');
+      await r.tecla('Enter');
+      r.ok(await r.esperar('os-wifi', 15000), 'OS mostra Wi-Fi');
+      await r.passo('os-wifi: foco na opção padrão');
+      await r.tecla('Enter');
+      await p.waitForSelector('[data-teste="entrada-outra-forma"]', { timeout: 15000 });
+      await r.tecla('Control+Alt+s');
+      r.ok(await r.esperar('os-conta-entrar', 10000), 'menu do sistema tem Entrar');
+      await p.click('[data-teste="os-conta-entrar"]');
+      await p.waitForSelector('form input[name="email"]', { timeout: 15000 });
+      await p.fill('form input[name="email"]', CONTA);
+      await p.fill('form input[type="password"]', 'vernakula');
+      await p.press('form input[type="password"]', 'Enter');
+      await p.waitForFunction(() => !document.querySelector('form input[name="email"]'), undefined, { timeout: 60_000 });
+
+      // Observa por até 75 s se a estante abre no núcleo e se volta à tela de carregamento
+      let estanteAbriu = false;
+      let voltasCarregando = 0;
+      let estavaCarregando = false;
+      const fim = Date.now() + 75_000;
+      while (Date.now() < fim) {
+        const estado = await p.evaluate(() => ({
+          estante: document.querySelector('[data-teste="tela-estante"]')?.textContent ?? '',
+          carregando: Boolean(document.querySelector('[data-teste="abrindo"], [data-teste="passando"], [data-teste="carregando"]')),
+          texto: document.body.innerText.slice(0, 120),
+        }));
+        if (estado.carregando && !estavaCarregando) voltasCarregando++;
+        estavaCarregando = estado.carregando;
+        if (estado.estante.includes('O farol do fim do mundo')) {
+          estanteAbriu = true;
+          break;
+        }
+        await p.waitForTimeout(500);
+      }
+
+      const docs = arquivos(join(dadosOS, 'dados')).filter((f) => /docs-[0-9a-f]{32}\.db$/.test(f));
+      ok(docs.length === 1, `docs-<pessoa>.db criado no OS (${docs.length})`);
+      ok(estanteAbriu, `estante da conta que já passou abriu no OS com "O farol do fim do mundo" (voltas na tela de carregar: ${voltasCarregando})`);
+      ok(voltasCarregando <= 1, `não entrou em laço na tela de carregar (voltas=${voltasCarregando})`);
+
+      const suspeitas = registroApi.filter((l) => /docs\/(fronteira|mudancas|presenca|base)/.test(l));
+      console.log(`\n· pedidos docs/* da casca ao servidor (${suspeitas.length}):`);
+      for (const l of suspeitas.slice(0, 20)) console.log(`  ${l}`);
+      if (suspeitas.length > 20) console.log(`  ... (+${suspeitas.length - 20})`);
+      const semQuery = suspeitas.filter((l) => !l.includes('?'));
+      if (semQuery.length) console.log(`! ACHADO (suspeita 4): ${semQuery.length} pedido(s) docs/* chegaram SEM query string!`);
+    } finally {
+      contar(r);
+      if (app) {
+        const saiu = new Promise<void>((rOk) => app!.once('close', () => rOk()));
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close()).catch(() => undefined);
+        await Promise.race([saiu, new Promise((rOk) => setTimeout(rOk, 15000))]);
+      }
+    }
+    if (erros.length) falhas.push(`erros na página: ${erros.join(' | ')}`);
+  } catch (e) {
+    falhas.push(`parou: ${e instanceof Error ? e.stack : String(e)}`);
+  } finally {
+    proxy?.closeAllConnections?.();
+    proxy?.close();
+    ponteProc?.kill();
+    rmSync(base, { recursive: true, force: true, maxRetries: 5 });
+  }
+  console.log(`\n${passos} passos, ${falhas.length} falhas`);
+  for (const f of falhas) console.log(`  XX ${f}`);
+  process.exit(falhas.length ? 1 : 0);
+}
+
+async function rodarSemConta(): Promise<void> {
 // ---------- o servidor de mentira ----------
 
 let aberto = false;
@@ -60,7 +352,6 @@ const porta = (servidor.address() as AddressInfo).port;
 
 // ---------- a casca ----------
 
-if (!process.argv.includes('--sem-montar')) await montar();
 const base = mkdtempSync(join(tmpdir(), 'ekfrase-passagem-casca-'));
 const pasta = join(base, 'Documentos', 'Ekfrase Writer');
 const env: Record<string, string> = {
@@ -241,3 +532,10 @@ try {
 console.log(`\n${passos} passos, ${falhas.length} falhas`);
 for (const f of falhas) console.log(`  XX ${f}`);
 process.exit(falhas.length ? 1 : 0);
+}
+
+if (CONTA_JA_PASSOU) {
+  await rodarContaJaPassou();
+} else {
+  await rodarSemConta();
+}

@@ -793,5 +793,16 @@
   "abrindo.titulo": "Abrindo os seus textos",
   "abrindo.texto": "Um instante: preparando as chaves desta conta neste aparelho.",
   "abrindo.baixando": "Os seus textos já estão no formato novo. Trazendo a estante da nuvem para este aparelho…",
-  "os.sobre.idealizador": "O Ekfrase Writer e o Writer OS foram idealizados por Alcy Filho, que criou a família Ekfrase."
+  "os.sobre.idealizador": "O Ekfrase Writer e o Writer OS foram idealizados por Alcy Filho, que criou a família Ekfrase.",
+  "carregando.titulo": "Abrindo os seus textos",
+  "carregando.andamento": "Abrindo os seus textos: {pct}%",
+  "carregando.cancelar": "Cancelar",
+  "nuvem.esperando": "Esperando a nuvem. Seus textos ficam salvos neste aparelho e entram na nuvem assim que der.",
+  "nuvem.esperando.curto": "Esperando a nuvem",
+  "nuvem.tentar-agora": "Tentar agora",
+  "diagnostico.titulo": "Detalhes técnicos",
+  "diagnostico.vazio": "Nenhum registro ainda.",
+  "diagnostico.copiar": "Copiar",
+  "diagnostico.copiado": "Detalhes copiados.",
+  "diagnostico.cabeca": "Registros de abertura (sem textos nem chaves):"
 }

@@ -91,7 +91,7 @@ describe('idiomas', () => {
       ...STATUS_CENA.map((s) => `status.${s}`),
       ...TIPOS_IDEIA.map((x) => `tipo.${x}`),
       ...VIROU.flatMap((v) => [`virou.${v}`, `transformar.${v}`, `transformar.feito-${v}`]),
-      ...['em-dia', 'enviando', 'sem-rede', 'sem-conta', 'pendentes', 'memoria'].map((s) => `nuvem.${s}`),
+      ...['em-dia', 'enviando', 'sem-rede', 'sem-conta', 'pendentes', 'memoria', 'esperando'].map((s) => `nuvem.${s}`),
       ...['salvo', 'gravando', 'erro'].map((g) => `gravacao.${g}`),
       // da ponte (/api/v1/escrita/*), do transporte e do núcleo
       ...['login', 'csrf', 'dados', 'vazio', 'muitos', 'cota', 'grande', 'servidor', 'rede', 'recusado', 'invalido', 'grande_demais', 'nao-existe', 'sem-historia'].map((c) => `erro.${c}`),

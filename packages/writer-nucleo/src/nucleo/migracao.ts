@@ -23,6 +23,14 @@ import { levarMetaEDias, type LocalDoAparelho } from './local.ts';
 
 const MINUTO = 60_000;
 
+/** Esperas crescentes para tentar abrir/passar no núcleo por trás (30 s, 2 min, 5 min, depois 15 min). */
+export const ESPERAS_POR_TRAS = [30_000, 2 * MINUTO, 5 * MINUTO, 15 * MINUTO] as const;
+
+export function proximaEsperaPorTras(tentativa: number): number {
+  const i = Math.min(Math.max(0, tentativa), ESPERAS_POR_TRAS.length - 1);
+  return ESPERAS_POR_TRAS[i]!;
+}
+
 /** O que a ponte diz da conta (`GET escrita/migracao`). */
 export type EstadoNaPonte =
   | { readonly estado: 'antigo' }
@@ -68,6 +76,8 @@ export function passosDoV1(armazem: Armazem, sinc: Sincronizador): PassosV1 {
   };
 }
 
+export type MotivoSemRede = 'nuvem-sem-resposta' | 'estante-nao-chegou' | 'sem-tentativa' | 'cancelado';
+
 export type ResultadoDaMigracao =
   /** Este aparelho migrou com a tentativa `tentativa`. */
   | { readonly resultado: 'migrou'; readonly tentativa: number }
@@ -76,7 +86,7 @@ export type ResultadoDaMigracao =
   /** Outro aparelho está migrando agora: tentar de novo depois. */
   | { readonly resultado: 'ocupado' }
   /** Sem rede (ou a fila de hoje não subiu): tentar de novo depois. */
-  | { readonly resultado: 'sem-rede' }
+  | { readonly resultado: 'sem-rede'; readonly motivo?: MotivoSemRede }
   /** Lendo de volta, algo não ficou igual: nada passou; o Writer continua como hoje. */
   | { readonly resultado: 'conferencia'; readonly diferencas: readonly string[] }
   /** Caiu no meio (o prazo, a nuvem, a ponte): nada passou; tentar de novo depois. */
@@ -99,6 +109,10 @@ export interface OpcoesDaMigracao {
   readonly aoPasso?: (passo: number) => void | Promise<void>;
   /** A conta já passou noutro aparelho e a estante ainda não está aqui: começou a baixá-la (a tela mostra). */
   readonly aoBaixar?: () => void;
+  /** Interrompe esperas e tentativas (Cancelar na tela). */
+  readonly sinal?: AbortSignal;
+  /** Fração monotônica de 0 a 1 durante a passagem ou espera pela estante. */
+  readonly aoAndamento?: (fracao: number) => void;
 }
 
 class Caiu extends Error {
@@ -116,25 +130,44 @@ class Caiu extends Error {
 export async function migrar(o: OpcoesDaMigracao): Promise<ResultadoDaMigracao> {
   const w = o.escrita;
   const agora = o.agora ?? Date.now;
-  if (w.pronta && w.tentativa !== null) return { resultado: 'ja-migrou', tentativa: w.tentativa };
-  const passo = async (n: number) => o.aoPasso?.(n);
+  if (o.sinal?.aborted) return { resultado: 'sem-rede', motivo: 'cancelado' };
+  if (w.pronta && w.tentativa !== null) {
+    o.aoAndamento?.(1);
+    return { resultado: 'ja-migrou', tentativa: w.tentativa };
+  }
+  const passo = async (n: number) => {
+    if (o.sinal?.aborted) throw new Caiu('cancelado');
+    o.aoAndamento?.(n / 7);
+    await o.aoPasso?.(n);
+  };
 
   if (!o.arbitro) return migrarSemConta(o, passo, agora);
   const arbitro = o.arbitro;
 
   const estado = await arbitro.ver().catch(() => null);
-  if (!estado) return { resultado: 'sem-rede' };
-  if (estado.estado === 'nucleo') return jaMigrou(w, estado.tentativa, o.aoBaixar);
+  if (o.sinal?.aborted) return { resultado: 'sem-rede', motivo: 'cancelado' };
+  if (!estado) return { resultado: 'sem-rede', motivo: 'nuvem-sem-resposta' };
+  if (estado.estado === 'nucleo') return jaMigrou(w, estado.tentativa, o.aoBaixar, o.sinal, o.aoAndamento);
   if (estado.estado === 'migrando' && estado.aparelho !== w.eu) return { resultado: 'ocupado' };
 
-  await passo(1);
-  if (!(await o.v1.sincronizar().catch(() => false))) return { resultado: 'sem-rede' };
+  try {
+    await passo(1);
+  } catch (e) {
+    if (e instanceof Caiu && e.motivo === 'cancelado') return { resultado: 'sem-rede', motivo: 'cancelado' };
+    throw e;
+  }
+  if (!(await o.v1.sincronizar().catch(() => false))) return { resultado: 'sem-rede', motivo: o.sinal?.aborted ? 'cancelado' : 'nuvem-sem-resposta' };
 
-  await passo(2);
+  try {
+    await passo(2);
+  } catch (e) {
+    if (e instanceof Caiu && e.motivo === 'cancelado') return { resultado: 'sem-rede', motivo: 'cancelado' };
+    throw e;
+  }
   const c = await arbitro.comecar(w.eu).catch((): Comeco => ({ ok: false, erro: 'rede' }));
   if (!c.ok) {
-    if (c.erro === 'feita' && c.tentativa !== undefined) return jaMigrou(w, c.tentativa);
-    return c.erro === 'ocupado' ? { resultado: 'ocupado' } : { resultado: 'sem-rede' };
+    if (c.erro === 'feita' && c.tentativa !== undefined) return jaMigrou(w, c.tentativa, o.aoBaixar, o.sinal, o.aoAndamento);
+    return c.erro === 'ocupado' ? { resultado: 'ocupado' } : { resultado: 'sem-rede', motivo: o.sinal?.aborted ? 'cancelado' : 'nuvem-sem-resposta' };
   }
   const t = c.tentativa;
   let renovada = agora();
@@ -215,14 +248,47 @@ async function desfazer(w: EscritaNoNucleo, arbitro: Arbitro | null, t: number):
  * novo): baixa SÓ ela (as histórias vêm depois, pelo passeio) e tenta de novo até 3 vezes (FB-0049/0052: num aparelho
  * lento, a estante não chegava em 20 s, o Writer abria no formato de antes e a ponte respondia `migrou`).
  */
-async function jaMigrou(w: EscritaNoNucleo, t: number, aoBaixar?: () => void): Promise<ResultadoDaMigracao> {
-  if (await w.definirTentativa(t)) return { resultado: 'ja-migrou', tentativa: t };
-  aoBaixar?.();
-  for (let i = 0; i < 3; i++) {
-    await w.sincronizarTudo({ sentidos: ['baixar'], espera: 20_000, soEstante: true }).catch(() => undefined);
-    if (await w.definirTentativa(t)) return { resultado: 'ja-migrou', tentativa: t };
+async function jaMigrou(w: EscritaNoNucleo, t: number, aoBaixar?: () => void, sinal?: AbortSignal, aoAndamento?: (fracao: number) => void): Promise<ResultadoDaMigracao> {
+  if (sinal?.aborted) return { resultado: 'sem-rede', motivo: 'cancelado' };
+  if (await w.definirTentativa(t)) {
+    aoAndamento?.(1);
+    return { resultado: 'ja-migrou', tentativa: t };
   }
-  return { resultado: 'sem-rede' };
+  aoBaixar?.();
+  let maior = 0;
+  const progredir = (f: number) => {
+    const limitado = Math.max(0, Math.min(1, f));
+    if (limitado > maior) {
+      maior = limitado;
+      aoAndamento?.(limitado);
+    }
+  };
+  let motivo: Exclude<MotivoSemRede, 'cancelado'> = 'estante-nao-chegou';
+  for (let i = 0; i < 3; i++) {
+    if (sinal?.aborted) return { resultado: 'sem-rede', motivo: 'cancelado' };
+    progredir(i / 3);
+    const inicio = Date.now();
+    const relogio = setInterval(() => {
+      if (!sinal?.aborted) progredir((i + Math.min(0.95, (Date.now() - inicio) / 20_000)) / 3);
+    }, 500);
+    let res: { readonly estante: boolean; readonly historias: string[] } | null = null;
+    try {
+      res = await w.sincronizarTudo({ sentidos: ['baixar'], espera: 20_000, soEstante: true, ...(sinal ? { sinal } : {}) }).catch(() => null);
+    } finally {
+      clearInterval(relogio);
+    }
+    if (sinal?.aborted) return { resultado: 'sem-rede', motivo: 'cancelado' };
+    if (await w.definirTentativa(t)) {
+      progredir(1);
+      return { resultado: 'ja-migrou', tentativa: t };
+    }
+    const diag = typeof (w as { diagnostico?: () => { fronteira?: string } }).diagnostico === 'function' ? w.diagnostico() : null;
+    if (res === null || diag?.fronteira === 'sem-resposta') motivo = 'nuvem-sem-resposta';
+    else if (!res.estante) motivo = 'estante-nao-chegou';
+    else motivo = 'sem-tentativa';
+  }
+  progredir(1);
+  return { resultado: 'sem-rede', motivo };
 }
 
 async function migrarSemConta(o: OpcoesDaMigracao, passo: (n: number) => Promise<void>, agora: () => number): Promise<ResultadoDaMigracao> {

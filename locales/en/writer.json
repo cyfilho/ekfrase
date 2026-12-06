@@ -793,5 +793,16 @@
   "abrindo.titulo": "Opening your texts",
   "abrindo.texto": "Just a moment: getting this account's keys ready on this device.",
   "abrindo.baixando": "Your texts are already in the new format. Bringing your shelf from the cloud to this device…",
-  "os.sobre.idealizador": "Ekfrase Writer and Writer OS were conceived by Alcy Filho, who created the Ekfrase family."
+  "os.sobre.idealizador": "Ekfrase Writer and Writer OS were conceived by Alcy Filho, who created the Ekfrase family.",
+  "carregando.titulo": "Opening your texts",
+  "carregando.andamento": "Opening your texts: {pct}%",
+  "carregando.cancelar": "Cancel",
+  "nuvem.esperando": "Waiting for the cloud. Your texts are saved on this device and will sync as soon as possible.",
+  "nuvem.esperando.curto": "Waiting for cloud",
+  "nuvem.tentar-agora": "Try now",
+  "diagnostico.titulo": "Technical details",
+  "diagnostico.vazio": "No records yet.",
+  "diagnostico.copiar": "Copy",
+  "diagnostico.copiado": "Details copied.",
+  "diagnostico.cabeca": "Opening log (no texts or keys):"
 }

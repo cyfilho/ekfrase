@@ -223,7 +223,7 @@ const a = await entrar(ctxA);
 await a.goto(`${BASE}app`, { waitUntil: 'load', timeout: 120_000 });
 let viuPassando = false;
 try {
-  await a.waitForSelector('[data-teste="passando"]', { timeout: 60_000 });
+  await a.waitForSelector('[data-teste="carregando"]', { timeout: 60_000 });
   viuPassando = true;
   await a.waitForTimeout(500);
   await prints(a, 'passando');

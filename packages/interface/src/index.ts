@@ -7,7 +7,7 @@ export { BotaoTema } from './BotaoTema.tsx';
 export { SeletorIdioma } from './SeletorIdioma.tsx';
 export { Menu } from './Menu.tsx';
 export { Janela } from './Janela.tsx';
-export { BotaoFeedback } from './Feedback.tsx';
+export { BotaoFeedback, definirDetalhesDoFeedback } from './Feedback.tsx';
 export { BarraDaSenha, FormConta, FormRedefinir, chaveDoErro, definirAntesDoEntrar, textoDoErro, type ModoConta } from './Conta.tsx';
 export { ConfirmarEmail, PassosDoCadastro, TelaDoCadastro, erroDoCadastro } from './Cadastro.tsx';
 export { TelaDoKit } from './Kit.tsx';

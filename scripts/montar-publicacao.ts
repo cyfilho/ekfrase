@@ -4,7 +4,7 @@
  *
  *   index.html, assets/            ← apps/castelo/dist (o castelo é a página inicial)
  *   .htaccess, img/                ← publicar/
- *   vernakula/                     ← apps/vernakula/dist (rode `npm run build` antes)
+ *   (o Vernákula saiu do ar em 05/12/2026: /vernakula/ vai para /apps pelo .htaccess)
  *   maker/                         ← apps/maker/dist
  *   biblioteca/                    ← apps/biblioteca/dist (com o acervo: biblioteca/acervo/)
  *   writer/                        ← apps/writer/dist (com o sw.js e o manifest: abre sem internet)
@@ -22,7 +22,8 @@ import { RAIZ } from './raiz.ts';
 
 const SAIDA = join(RAIZ, 'publicacao');
 /** Os apps publicados: cada um na sua subpasta de ekfrase.com. App novo = uma linha aqui e uma no .htaccess. */
-const APPS = ['vernakula', 'maker', 'biblioteca', 'writer', 'notas'] as const;
+// O Vernákula saiu do ar em 05/12/2026 (docs/REDE.md §8): não é publicado, e o .htaccess manda /vernakula/ para /apps.
+const APPS = ['maker', 'biblioteca', 'writer', 'notas'] as const;
 for (const app of [...APPS, 'castelo']) {
   if (!existsSync(join(RAIZ, 'apps', app, 'dist', 'index.html'))) {
     console.error(`Falta o build de apps/${app}: rode "npm run build" antes.`);

@@ -3,7 +3,7 @@
  * Os prints da página inicial (PI-2): uma tela de cada app e um recorte do castelo no modo jogo, claro e escuro,
  * em WebP de 720 × 450, gravados em `apps/castelo/public/inicio/`. Só dados de exemplo (as contas `*@exemplo.local`).
  *
- * Com os apps ligados aqui (`node scripts/abrir.ts <app> --sem-abrir` para castelo, vernakula, maker e writer):
+ * Com os apps ligados aqui (`node scripts/abrir.ts <app> --sem-abrir` para castelo, maker e writer; o Notas com `npm run notas`):
  *   node apps/castelo/conferir/prints-inicio.mjs [<pasta dos PNG para olhar>] [--so=<app>]
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -18,8 +18,6 @@ const so = args.find((a) => a.startsWith('--so='))?.slice(5);
 
 /** O que cada print mostra: o endereço, a conta de exemplo (se precisa entrar) e passos antes do print. */
 const PRINTS = [
-  // o Vernákula por dentro ainda está em obras (02/12/2026): a tela de entrada dele é o que existe
-  { id: 'vernakula', url: 'http://127.0.0.1:5310/vernakula/', espera: 1200 },
   { id: 'maker', url: 'http://127.0.0.1:5173/maker/app', entrar: 'professora@exemplo.local', inicio: 'http://127.0.0.1:5173/maker/', espera: 3000, passos: async (p) => { await p.getByLabel(/Nome do mundo|World name/).fill('Ilha do Farol'); await p.keyboard.press('Tab'); } },
   {
     id: 'writer',
@@ -44,6 +42,18 @@ const PRINTS = [
         'O farol acendeu sozinho naquela noite. Ninguém na vila sabia quem tinha subido a escada, mas todos viram a luz girar sobre o mar, devagar, como quem procura alguém.\n\n-- Foi o vento -- disse a velha Rosa, sem tirar os olhos da janela.',
         { delay: 2 },
       );
+      await p.waitForTimeout(800);
+    },
+  },
+  {
+    id: 'notas',
+    url: 'http://127.0.0.1:5360/notas/app',
+    // sem conta (npm run notas): uma nota nova com o título e duas linhas
+    passos: async (p) => {
+      await p.click('[data-teste="entrada-outra-forma"] >> visible=true', { timeout: 5000 }).catch(() => undefined);
+      await p.click('[data-teste="nota-nova"] >> visible=true');
+      await p.waitForTimeout(600);
+      await p.keyboard.type('Ideias para o capítulo 3\nO farol acende sozinho.\nQuem subiu a escada?', { delay: 2 });
       await p.waitForTimeout(800);
     },
   },

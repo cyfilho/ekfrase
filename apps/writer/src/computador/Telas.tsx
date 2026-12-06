@@ -19,8 +19,10 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import logo from '../img/logo-writer.png';
 import { atualizacoesDaCasca, ParteAtualizacoes } from './Atualizacoes.tsx';
+import { aoMudarDiagnostico, textoDoDiagnostico } from '../diagnostico.ts';
 import { enderecoDe, useRelease } from './releases.ts';
 import { t, tr } from '../textos.ts';
+import { avisar } from '../ui.tsx';
 import { casca as pontePossivel, mudarEstado, naCasca, noOS, trancar, useEstadoCasca } from './casca.ts';
 
 /** A ponte da casca (só é usada com `naCasca`; cada tela confere antes, em tempo de execução). */
@@ -350,7 +352,36 @@ export function AjustesDaCasca({ fechar }: { fechar: () => void }) {
       </div>
       {/* as atualizações (U2): só quando a casca sabe aplicar (o instalador do Windows, o AppImage) */}
       {atualizacoesDaCasca && <ParteAtualizacoes focoInicial={false} />}
+      <DetalhesTecnicos />
     </fieldset>
+  );
+}
+
+/** Os últimos 30 acontecimentos da abertura (sem textos nem chaves), em "Sobre → Detalhes técnicos". */
+export function DetalhesTecnicos() {
+  const [, setV] = useState(0);
+  useEffect(() => aoMudarDiagnostico(() => setV((n) => n + 1)), []);
+  const texto = textoDoDiagnostico();
+  const copiar = async () => {
+    if (!texto) return;
+    await navigator.clipboard?.writeText(texto).catch(() => undefined);
+    avisar(t('writer.diagnostico.copiado'));
+  };
+  return (
+    <details class="detalhes-tecnicos" data-teste="os-sobre-detalhes">
+      <summary>{t('writer.diagnostico.titulo')}</summary>
+      <p class="dica">{t('writer.diagnostico.cabeca')}</p>
+      <pre class="detalhes-tecnicos-texto" data-teste="diagnostico-texto">
+        {texto || t('writer.diagnostico.vazio')}
+      </pre>
+      {texto && (
+        <div class="acoes-linha esquerda">
+          <button type="button" class="botao pequeno" onClick={() => void copiar()} data-teste="diagnostico-copiar">
+            {t('writer.diagnostico.copiar')}
+          </button>
+        </div>
+      )}
+    </details>
   );
 }
 

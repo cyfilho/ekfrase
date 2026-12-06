@@ -36,6 +36,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { conferirAparelho, declararCaixa, derivarDaSenha, fecharCofre, novaPessoa, novosParametros, publicasParaJson } from '@ekfrase/identidade';
 import type { ElectronApplication, Page } from 'playwright';
 import { assinadorTeste } from './gravador/imagem-teste.ts';
 import { Roteiro, type Resultado } from './teclado.spec.ts';
@@ -543,6 +544,9 @@ export async function percorrerCascaOS(abrir: Abrir, falar: (linha: string) => v
 
   // ================= 7. a VPN de empresa (PLANO §7) =================
   await percorrerVpnEmpresa(abrir, base, comum, falar, foto, somar);
+
+  // ================= 8. abertura travada, Carregando e espera por trás =================
+  await percorrerAberturaTravada(abrir, base, comum, falar, foto, somar);
 
   return { passos, falhas };
 }
@@ -1211,4 +1215,255 @@ async function percorrerVpnEmpresa(abrir: Abrir, base: string, comum: Record<str
 async function esperarVpn(p: Page, n: number): Promise<string[]> {
   await p.waitForFunction((k) => document.querySelectorAll('[data-teste="os-vpn"]').length >= k, n, { timeout: 8000 }).catch(() => undefined);
   return p.$$eval('[data-teste="os-vpn"]', (l) => l.map((e) => e.getAttribute('data-nome') ?? ''));
+}
+
+/**
+ * 8. Abertura travada no Writer OS: conta já passada para o núcleo, mas a estante nunca chega (`docs/fronteira`
+ * devolve vazio). A tela `Carregando` mostra a barra, a porcentagem, o `TopoDoWriter` com links do app bloqueados
+ * e a engrenagem funcionando (`Sobre → Detalhes técnicos`). Cancelar abre a estante; a `Nuvem` entra em `esperando`
+ * e a tentativa por trás continua sem nunca voltar para a tela `Carregando`.
+ */
+async function percorrerAberturaTravada(
+  abrir: Abrir,
+  base: string,
+  comum: Record<string, string>,
+  falar: (linha: string) => void,
+  foto: (p: Page, nome: string) => Promise<void>,
+  somar: (r: Roteiro) => void,
+): Promise<void> {
+  falar('— Writer OS (simulado), conta já passada cuja estante não chega: Carregando, Cancelar e espera por trás');
+  const pessoa = novaPessoa('pt');
+  const kdf = novosParametros();
+  const senha = await derivarDaSenha('segredo123', kdf);
+  const cofre = fecharCofre(pessoa.kit.semente, senha.cofre, kdf);
+  const caixa = declararCaixa(pessoa.kit.semente, 1);
+  const pub = publicasParaJson(pessoa.identidade.publicas);
+  const CONTA = {
+    id: 77,
+    nome: 'Ana Teste',
+    email: 'ana@exemplo.local',
+    papeis: ['usuario'],
+    organizacoes: [],
+    equipe: false,
+    email_confirmado: true,
+  };
+  const desafio = randomBytes(32).toString('hex');
+  let logado = false;
+  let aparelhoLigado: string | null = null;
+  const aparelhos: Array<{ endereco: string; nome: string; criado: number; visto_em: string | null; revogacao: null; tirado_em: null; este: boolean; certificado: unknown }> = [];
+  let fronteiraHits = 0;
+  const fronteiraUrls: string[] = [];
+
+  const estadoChaves = () => ({
+    antiga: false,
+    kdf,
+    pessoa: { endereco: pessoa.identidade.endereco, assinar: pub.assinar, cifrar: pub.cifrar },
+    cofre,
+    trancado: false,
+    redefinida_em: null,
+    espera_ate: null,
+    caixa,
+    geracao: 1,
+    kit_conferido: true,
+    aparelho: aparelhoLigado,
+    desafio,
+  });
+
+  const srv = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const bodyText = Buffer.concat(chunks).toString('utf8');
+    let body: Record<string, unknown> = {};
+    try {
+      if (bodyText) body = JSON.parse(bodyText) as Record<string, unknown>;
+    } catch {
+      body = {};
+    }
+    const u = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const rota = u.pathname.replace(/^\/api\/v1\//, '');
+    const json = (status: number, d: unknown) => {
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(d));
+    };
+
+    if (rota === 'saude') return json(200, { ok: true, sodium: true });
+    if (rota === 'conta/eu') return json(200, { ok: true, conta: logado ? CONTA : null, csrf: 'csrf-teste', desafio });
+    if (rota === 'conta/parametros') return json(200, { ok: true, kdf });
+    if (rota === 'conta/entrar') {
+      logado = true;
+      return json(200, { ok: true, conta: CONTA, csrf: 'csrf-teste', chaves: estadoChaves() });
+    }
+    if (rota === 'conta/sair') {
+      logado = false;
+      return json(200, { ok: true });
+    }
+    if (rota === 'chaves/eu') return json(200, { ok: true, chaves: estadoChaves() });
+    if (rota === 'chaves/aparelhos') {
+      if (req.method === 'POST') {
+        const c = conferirAparelho(body['certificado'], { pessoa: pessoa.identidade.endereco });
+        if (c.ok) {
+          aparelhoLigado = c.aparelho;
+          if (!aparelhos.some((a) => a.endereco === c.aparelho)) {
+            aparelhos.push({
+              endereco: c.aparelho,
+              nome: c.nome || 'Writer OS',
+              criado: Date.now(),
+              visto_em: null,
+              revogacao: null,
+              tirado_em: null,
+              este: true,
+              certificado: body['certificado'],
+            });
+          }
+        }
+        return json(200, { ok: true, chaves: estadoChaves() });
+      }
+      return json(200, { ok: true, aparelhos });
+    }
+    if (rota === 'chaves/caixa') return json(200, { ok: true, caixas: [], declaracoes: {} });
+    if (rota === 'docs/espacos') return json(200, { ok: true, grava: true, espacos: [] });
+    if (rota === 'escrita/migracao') return json(200, { ok: true, estado: 'nucleo', tentativa: 1, feita: 1 });
+    if (rota === 'escrita/mudancas') return json(200, { ok: true, registros: [], cursor: 0, mais: false });
+    if (rota === 'docs/fronteira') {
+      fronteiraHits++;
+      fronteiraUrls.push(req.url ?? '');
+      if (!u.searchParams.get('espaco')) return json(400, { ok: false, erro: 'dados' });
+      // simula nuvem que não responde: cada tentativa espera os 20 s completos na tela Carregando
+      return json(503, { ok: false, erro: 'rede' });
+    }
+    if (rota === 'docs/mudancas') return json(200, { ok: true, envelopes: [], cursor: null, mais: false });
+    if (rota === 'docs/envelopes') return json(200, { ok: true, aceitos: [], recusados: [] });
+    if (rota === 'docs/presenca') return json(200, { ok: true, presencas: [] });
+    return json(200, { ok: true });
+  });
+
+  await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', () => ok()));
+  const end = srv.address();
+  const porta = typeof end === 'object' && end ? end.port : 0;
+
+  const raiz = join(base, 'abertura-travada');
+  mkdirSync(join(raiz, 'dados', 'Ekfrase Writer'), { recursive: true });
+  writeFileSync(join(raiz, 'dados', 'Ekfrase Writer', 'sistema.json'), JSON.stringify({ idioma: 'pt-BR', teclado: 'br', fuso: 'America/Sao_Paulo', wifiVisto: true, espelho: 'nao', uso: 'pendrive' }));
+  const env = {
+    ...comum,
+    EKFRASE_CASCA_SERVIDOR: `http://127.0.0.1:${porta}/api/v1/`,
+    EKFRASE_CASCA_OS_RAIZ: raiz,
+    EKFRASE_CASCA_OS_DADOS: 'pendrive',
+    EKFRASE_CASCA_OS_TESTE: '1',
+    EKFRASE_CASCA_PERFIL: join(raiz, 'perfil'),
+  };
+  let app: SessaoOS | null = null;
+  let r: Roteiro | null = null;
+  try {
+    app = await abrir(env);
+    const p = await app.pagina();
+    r = new Roteiro(p, falar);
+
+    r.ok(await r.esperar('casca-criar-senha', 10000), 'abertura travada: senha nova');
+    await r.focoChega('casca-senha');
+    await p.keyboard.type(SENHA);
+    if (await r.tabAte('casca-senha-repetir')) await p.keyboard.type(SENHA);
+    await r.tecla('Enter');
+    await p.waitForSelector('[data-teste="entrada-outra-forma"]', { timeout: 10000 }).catch(() => null);
+    if (await r.tabAte('entrada-outra-forma')) await r.tecla('Enter');
+    r.ok(await r.esperar('nova-historia', 10000), 'abertura travada: entra na estante local antes do login');
+
+    // entra na conta pelo menu do sistema
+    await r.tecla('Control+Alt+s');
+    if (await r.esperar('menu-sistema', 5000)) {
+      for (let i = 0; i < 10 && !(await r.focoEm('os-conta-entrar')); i++) await r.tecla('ArrowDown');
+      await r.tecla('Enter');
+      await p.waitForSelector('input[name="email"]', { timeout: 6000 }).catch(() => null);
+      for (let i = 0; i < 10 && !(await p.evaluate(() => document.activeElement?.getAttribute('name') === 'email')); i++) await r.tecla('Tab');
+      await p.keyboard.type('ana@exemplo.local');
+      await r.tecla('Tab');
+      await p.keyboard.type('segredo123');
+      await r.tecla('Enter');
+    } else r.ok(false, 'Ctrl+Alt+S abriu o menu para entrar na conta');
+
+    // tela Carregando
+    r.ok(await r.esperar('carregando', 15000), 'abertura travada: tela Carregando aparece');
+    if (await r.esperar('carregando-cancelar', 5000)) {
+      const barra = await p.$('[data-teste="carregando-barra"]');
+      const pct = (await p.textContent('[data-teste="carregando-pct"]').catch(() => null))?.trim() ?? '';
+      const topoOk = await p.evaluate(() => !!document.querySelector('header.topo'));
+      const inicioAtivo = await p.evaluate(() => {
+        const el = document.querySelector('[data-teste="nav-inicio"]');
+        return !!el && el.getAttribute('aria-disabled') !== 'true';
+      });
+      const estanteTravada = await p.getAttribute('[data-teste="nav-estante"]', 'aria-disabled');
+      const temSistema = !!(await p.$('[data-teste="botao-sistema"]'));
+      r.ok(!!barra && /^\d+%$/.test(pct), `Carregando: barra e porcentagem visíveis ("${pct}")`);
+      r.ok(topoOk && inicioAtivo && estanteTravada === 'true' && temSistema, 'Carregando: TopoDoWriter à vista com links do app travados e engrenagem visível');
+      r.ok(await r.focoChega('carregando-cancelar'), 'Carregando: foco inicial em Cancelar');
+      await foto(p, '51-carregando');
+
+      // aguarda a 1ª chamada à fronteira chegar com query string
+      await p.waitForFunction(() => true, null, { timeout: 500 }).catch(() => undefined);
+      const limiteHits = Date.now() + 8000;
+      while (fronteiraHits === 0 && Date.now() < limiteHits) await p.waitForTimeout(200);
+      r.ok(fronteiraHits > 0 && fronteiraUrls.every((u) => u.includes('espaco=')), `docs/fronteira recebeu ?espaco= (${fronteiraHits} pedidos)`);
+
+      // engrenagem + Sobre → Detalhes técnicos funcionam DURANTE a carga
+      await r.tecla('Control+Alt+s');
+      if (await r.esperar('menu-sistema', 5000)) {
+        await r.focoChega('os-desligar');
+        for (let i = 0; i < 20 && !(await r.focoEm('os-menu-sobre')); i++) await r.tecla('ArrowDown');
+        const noSobre = await r.focoEm('os-menu-sobre');
+        if (noSobre) {
+          await r.tecla('Enter');
+          if (await r.esperar('os-painel-sobre', 5000)) {
+            await p.waitForSelector('[data-teste="os-sobre-detalhes"] summary', { timeout: 5000 }).catch(() => null);
+            for (let i = 0; i < 8 && !(await p.evaluate(() => document.activeElement?.tagName === 'SUMMARY')); i++) await r.tecla('Tab');
+            await r.tecla('Enter');
+            const diag = ((await p.textContent('[data-teste="diagnostico-texto"]').catch(() => null)) ?? '').trim();
+            r.ok(diag.length > 0, `Sobre → Detalhes técnicos mostra diagnóstico durante a carga (${diag.length} chars)`);
+          } else r.ok(false, 'Sobre abre durante a carga');
+        } else {
+          r.ok(false, `os-menu-sobre não recebeu foco (foco em ${(await r.foco()).descricao})`);
+        }
+        await r.tecla('Escape');
+        if (await p.$('[data-teste="menu-sistema"]')) await r.tecla('Escape');
+      } else r.ok(false, 'engrenagem (Ctrl+Alt+S) abre durante a carga');
+
+      r.ok(!!(await p.$('[data-teste="carregando"]')), 'fechar o menu do sistema mantém a tela Carregando sem cancelar');
+      if (!(await r.focoEm('carregando-cancelar'))) await r.tabAte('carregando-cancelar');
+      await r.tecla('Enter');
+    }
+
+    if (await r.esperar('nova-historia', 10000)) {
+      r.ok(true, 'Cancelar na Carregando abre logo a estante');
+    } else r.ok(false, 'Cancelar na Carregando abre logo a estante');
+    await p.waitForSelector('[data-teste="nuvem"][data-situacao="esperando"]', { timeout: 5000 }).catch(() => null);
+    const situacaoNuvem = await p.getAttribute('[data-teste="nuvem"]', 'data-situacao').catch(() => null);
+    r.ok(situacaoNuvem === 'esperando', `nuvem entra em "esperando" (${situacaoNuvem})`);
+
+    // observa se a tela Carregando volta em algum momento pelos próximos 32 s
+    await p.evaluate(() => {
+      const w = window as unknown as { __voltouCarregando: boolean };
+      w.__voltouCarregando = false;
+      new MutationObserver(() => {
+        if (document.querySelector('[data-teste="carregando"]')) w.__voltouCarregando = true;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+
+    const hitsNoCancelar = fronteiraHits;
+    if (await r.tabAte('nuvem')) {
+      await r.tecla('Enter');
+      r.ok(await r.esperar('nuvem-esperando', 3000), 'nuvem: popover "esperando" abre pelo teclado');
+      r.ok(await r.focoChega('nuvem-tentar-agora'), 'nuvem: foco começa em "Tentar agora"');
+      await foto(p, '52-nuvem-esperando');
+      await r.tecla('Enter');
+    }
+
+    await p.waitForTimeout(32000);
+    const voltou = await p.evaluate(() => (window as unknown as { __voltouCarregando: boolean }).__voltouCarregando);
+    r.ok(!voltou, 'a tela Carregando nunca volta sozinha durante 32 s de tentativas por trás');
+    r.ok(fronteiraHits > hitsNoCancelar, `tentativa por trás bateu na nuvem (${hitsNoCancelar} → ${fronteiraHits})`);
+    r.ok(!!(await p.$('[data-teste="tela-estante"]')), 'a estante continua aberta depois da espera');
+  } finally {
+    if (app) await app.fechar().catch(() => undefined);
+    if (r) somar(r);
+    await new Promise<void>((ok) => srv.close(() => ok()));
+  }
 }
