@@ -765,3 +765,36 @@ export function usePresencaHistoria(historiaId: string | null | undefined): Pres
   }, [s, historiaId]);
   return p;
 }
+
+/** Quantas mensagens da conversa dos autores ainda não foram lidas neste aparelho (0 fora do núcleo ou sem acesso). */
+export function useNaoLidas(historiaId: string | null | undefined, ativo: boolean): number {
+  const s = useSessao();
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const nuc = s.nucleo;
+    if (!nuc || !s.conta || !historiaId || !ativo) {
+      setN(0);
+      return;
+    }
+    let vivo = true;
+    const ler = () => {
+      void nuc
+        .naoLidas(historiaId)
+        .then((x) => vivo && setN(x))
+        .catch(() => vivo && setN(0));
+    };
+    ler();
+    const p1 = s.aoMudar((ev) => {
+      if (ev.ids.includes(historiaId)) ler();
+    });
+    const p2 = nuc.aoMudarMembros((id) => id === historiaId && ler());
+    pulsos.add(ler);
+    return () => {
+      vivo = false;
+      p1();
+      p2();
+      pulsos.delete(ler);
+    };
+  }, [s, historiaId, ativo]);
+  return n;
+}

@@ -14,24 +14,27 @@
 import { AcoesTopo, noApp } from '@ekfrase/interface';
 import { Y, type Documento } from '@ekfrase/sincronia';
 import { contarPalavras, type Cena } from '@ekfrase/writer-nucleo';
+import type { FioDeComentario } from '@ekfrase/writer-nucleo/nucleo';
 import type { EditorView } from '@codemirror/view';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { NivelDeBateria } from './bateria.tsx';
 import { useComandos } from './comandos.ts';
+import { GavetaComentarios, type NovoFioInicial } from './Comentarios.tsx';
 import { corDoIndice, papelTexto } from './Compartilhar.tsx';
+import { GavetaConversa } from './Conversa.tsx';
 import { Nuvem } from './Nuvem.tsx';
 import { SeletorStatus } from './SeletorStatus.tsx';
 import { noOS } from './computador/casca.ts';
 import { BotaoSistema, RelogioOS } from './computador/SistemaOS.tsx';
-import { alternar, alternarTitulo, criarEditor, type CursorRemoto, type Editor, type PresencaDaFolha } from './editor.ts';
-import { pulsar, useMembros, usePresencaHistoria, useSessao, useVivo } from './estado.ts';
-import { IconeEngrenagem, IconeLampada, IconeLupa, IconeNotas, IconeRelogio, IconeVoltar } from './icones.tsx';
+import { alternar, alternarTitulo, criarEditor, type CursorRemoto, type DestaqueDeComentario, type Editor, type PresencaDaFolha } from './editor.ts';
+import { pulsar, useMembros, useNaoLidas, usePresencaHistoria, useSessao, useVivo } from './estado.ts';
+import { IconeComentario, IconeConversa, IconeEngrenagem, IconeLampada, IconeLupa, IconeNotas, IconeRelogio, IconeVoltar } from './icones.tsx';
 import { pedir, useHistoriaDeAgora } from './pedidos.ts';
 import { mudarPrefs, usePrefs } from './prefs.ts';
 import { esquecerRascunho, guardarRascunho, resumo } from './rascunho.ts';
 import { ir } from './rotas.ts';
 import { t, textoDoErro, tr } from './textos.ts';
-import { Camada, Campo, ESPERA_GRAVAR, avisar, camadaAberta } from './ui.tsx';
+import { Camada, Campo, ESPERA_GRAVAR, avisar, useCamadaAberta } from './ui.tsx';
 
 type Gravacao = 'salvo' | 'gravando' | 'erro';
 
@@ -92,11 +95,19 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
   const somenteLeitura = Boolean(!docPodeEscrever || membros?.fora || (membros && !membros.souDono && membros.papel !== 'editor' && membros.papel !== 'escritor'));
   const somenteLeituraRef = useRef(somenteLeitura);
   somenteLeituraRef.current = somenteLeitura;
+  const podeComentar = Boolean(
+    s.nucleo &&
+      membros?.compartilhada &&
+      !membros.fora &&
+      (membros.souDono || membros.papel === 'editor' || membros.papel === 'escritor' || membros.papel === 'comentador'),
+  );
+  const naoLidas = useNaoLidas(cena.historia, podeComentar);
 
   const lugar = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor | null>(null);
   /** No núcleo: o documento do texto da cena, aberto enquanto a folha está na tela. */
   const docAberto = useRef<Documento | null>(null);
+  const [docCenaEstado, setDocCenaEstado] = useState<Documento | null>(null);
   const pendente = useRef<string | null>(null);
   /** O texto que está sendo gravado agora (já saiu de `pendente`, ainda não chegou ao armazém). */
   const emVoo = useRef<string | null>(null);
@@ -115,6 +126,11 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
   semMenusRef.current = semMenus;
   const [digitando, setDigitando] = useState(false);
   const [notas, setNotas] = useState(false);
+  const [comentariosAberto, setComentariosAberto] = useState(false);
+  const [conversaAberta, setConversaAberta] = useState(false);
+  const [novoFio, setNovoFio] = useState<NovoFioInicial | null>(null);
+  const [fioAtivo, setFioAtivo] = useState<string | null>(null);
+  const [fios, setFios] = useState<FioDeComentario[]>([]);
   const [selecao, setSelecao] = useState<{ x: number; y: number } | null>(null);
   const parouDeDigitar = useRef<ReturnType<typeof setTimeout> | null>(null);
   const palavrasNaFolha = useRef(cena.palavras);
@@ -133,6 +149,63 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
   useEffect(() => {
     if (docAberto.current) setDocPodeEscrever(docAberto.current.podeEscrever);
   }, [membros]);
+
+  const carregarFiosSeq = useRef(0);
+  const carregarFios = () => {
+    const n = s.nucleo;
+    const seq = ++carregarFiosSeq.current;
+    if (!n || !podeComentar) {
+      setFios([]);
+      return;
+    }
+    void n
+      .comentarios(id)
+      .then((lista) => {
+        if (carregarFiosSeq.current === seq) setFios(lista);
+      })
+      .catch(() => {
+        if (carregarFiosSeq.current === seq) setFios([]);
+      });
+  };
+
+  useEffect(() => {
+    if (!podeComentar) {
+      carregarFiosSeq.current++;
+      setFios([]);
+      setComentariosAberto(false);
+      setConversaAberta(false);
+      setNovoFio(null);
+      setFioAtivo(null);
+      return;
+    }
+    carregarFios();
+    const n = s.nucleo;
+    if (!n) return undefined;
+    const p1 = s.aoMudar((ev) => {
+      if (ev.ids.includes(id)) carregarFios();
+    });
+    const p2 = n.aoMudarMembros((hid) => hid === cena.historia && carregarFios());
+    return () => {
+      carregarFiosSeq.current++;
+      p1();
+      p2();
+    };
+  }, [s, id, cena.historia, podeComentar]);
+
+  const destaquesAtuais = (): { lista: DestaqueDeComentario[]; ativo: string | null } => {
+    if (!podeComentar) return { lista: [], ativo: null };
+    return {
+      lista: fios
+        .filter((f) => f.estado === 'aberto')
+        .map((f) => ({ id: f.id, tipo: f.tipo, de: f.de, ate: f.ate, trecho: f.trecho })),
+      ativo: fioAtivo,
+    };
+  };
+
+  useEffect(() => {
+    const d = destaquesAtuais();
+    editor.current?.destaques(d.lista, d.ativo);
+  }, [fios, fioAtivo, podeComentar]);
 
   // anuncia presença nesta cena quando a história é compartilhada (sem vazar capítulo fechado)
   useEffect(() => {
@@ -234,6 +307,7 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
         (doc) => {
           if (!vivo) return void nucleo.fecharCena(id).catch(() => undefined);
           docAberto.current = doc;
+          setDocCenaEstado(doc);
           setDocPodeEscrever(doc.podeEscrever);
           desmontar = montar(pai, doc);
         },
@@ -246,6 +320,7 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       vivo = false;
       desmontar?.();
       docAberto.current = null;
+      setDocCenaEstado(null);
     };
   }, [id, recarregar]);
 
@@ -317,6 +392,11 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       ...(presenca ? { presenca } : {}),
       somenteLeitura: leituraInicial,
       cursores,
+      aoAbrirComentario: (fid) => {
+        setFioAtivo(fid);
+        setNovoFio(null);
+        setComentariosAberto(true);
+      },
       aoChegar: (texto) => {
         const n = contarPalavras(texto);
         palavrasNaFolha.current = n;
@@ -353,12 +433,14 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
         }
         const c = v.coordsAtPos(r.from);
         const caixa = pai.getBoundingClientRect();
-        setSelecao(c ? { x: Math.max(8, Math.min(c.left - caixa.left, caixa.width - 200)), y: c.top - caixa.top + pai.scrollTop } : null);
+        setSelecao(c ? { x: Math.max(8, Math.min(c.left - caixa.left, Math.max(8, caixa.width - 280))), y: c.top - caixa.top + pai.scrollTop } : null);
       },
       aoIdeia: () => pedir('ideia'),
       aoNovaCena: () => void novaCenaRef.current(),
     });
     editor.current = ed;
+    const dIniciais = destaquesAtuais();
+    ed.destaques(dIniciais.lista, dIniciais.ativo);
     ed.view.focus();
     const sairDaJanela = () => void gravarRef.current();
     // a página vai sumir: o que falta vai para o rascunho na hora (o IndexedDB pode não dar tempo)
@@ -461,6 +543,21 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
 
   const voltarAoTexto = () => editor.current?.view.focus();
 
+  const abrirNovoComentario = (modo: 'comentario' | 'sugestao') => {
+    if (!podeComentar) return;
+    const v = editor.current?.view;
+    if (!v) return;
+    const r = v.state.selection.main;
+    if (modo === 'comentario' && r.empty && fios.length > 0) {
+      setNovoFio(null);
+      setComentariosAberto(true);
+      return;
+    }
+    const trecho = v.state.doc.sliceString(r.from, r.to);
+    setNovoFio({ modo, de: r.from, ate: r.to, trecho });
+    setComentariosAberto(true);
+  };
+
   useComandos(() => [
     {
       id: 'topo',
@@ -474,6 +571,35 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       atalho: 'Alt+M',
       fazer: () => mudarPrefs({ semMenus: !semMenus }),
     },
+    ...(podeComentar
+      ? [
+          {
+            id: 'comentar',
+            rotulo: t('writer.cmd.comentar'),
+            atalho: 'Alt+C',
+            fazer: () => abrirNovoComentario('comentario'),
+          },
+          {
+            id: 'sugerir',
+            rotulo: t('writer.cmd.sugerir'),
+            atalho: 'Alt+S',
+            fazer: () => abrirNovoComentario('sugestao'),
+          },
+          {
+            id: 'comentarios',
+            rotulo: t('writer.cmd.comentarios'),
+            fazer: () => {
+              setNovoFio(null);
+              setComentariosAberto(true);
+            },
+          },
+          {
+            id: 'conversa',
+            rotulo: t('writer.cmd.conversa'),
+            fazer: () => setConversaAberta(true),
+          },
+        ]
+      : []),
     ...(membros?.compartilhada
       ? [
           {
@@ -501,8 +627,10 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
 
   const metaCena = cena.meta_palavras;
   const agora = useRelogio();
-  const mostraTopo = topo && !camadaAberta();
+  const temCamada = useCamadaAberta();
+  const mostraTopo = topo && !temCamada && !notas && !comentariosAberto && !conversaAberta;
   const presentesNaCena = presencaHistoria?.porCena[id] ?? [];
+  const abertosCount = fios.filter((f) => f.estado === 'aberto').length;
 
   return (
     <div class={`folha-fundo${digitando ? ' digitando' : ''}${semMenus ? ' sem-menus' : ''}${semMenus && mostraTopo ? ' menus-vistos' : ''}${somenteLeitura ? ' somente-leitura' : ''}`} data-teste="tela-escrever" style={{ '--letra-folha': `${letra}px`, '--altura-topo': `${alturaTopo}px` }}>
@@ -523,6 +651,43 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
           )}
         </div>
         <div class="folha-topo-dir">
+          {podeComentar && (
+            <>
+              <button
+                type="button"
+                class="botao-modo botao-com-contador"
+                title={`${t('writer.comentarios.botao')} (Alt+C)`}
+                aria-label={t('writer.comentarios.botao')}
+                onClick={() => {
+                  setNovoFio(null);
+                  setComentariosAberto(true);
+                }}
+                data-teste="folha-comentarios"
+              >
+                <IconeComentario tamanho={16} />
+                {abertosCount > 0 && (
+                  <span class="contador-badge" data-teste="comentarios-contador">
+                    {abertosCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                class="botao-modo botao-com-contador"
+                title={t('writer.conversa.titulo')}
+                aria-label={t('writer.conversa.titulo')}
+                onClick={() => setConversaAberta(true)}
+                data-teste="folha-conversa"
+              >
+                <IconeConversa tamanho={16} />
+                {naoLidas > 0 && (
+                  <span class="contador-badge" data-teste="conversa-nao-lidas">
+                    {naoLidas}
+                  </span>
+                )}
+              </button>
+            </>
+          )}
           <button type="button" class="ekf-icone" title={t('writer.cmd.notas')} aria-label={t('writer.cmd.notas')} onClick={() => setNotas(true)} data-teste="abrir-notas">
             <IconeNotas tamanho={16} />
           </button>
@@ -566,17 +731,31 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       )}
 
       <main class="folha" ref={lugar} data-teste="folha">
-        {selecao && !somenteLeitura && (
-          <div class="menu-selecao" style={{ left: `${selecao.x}px`, top: `${Math.max(0, selecao.y - 48)}px` }} role="toolbar" aria-label={t('writer.selecao.rotulo')}>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.current && alternar(editor.current.view, '**')} title={t('writer.cmd.negrito')}>
-              <strong>{t('writer.selecao.negrito')}</strong>
-            </button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.current && alternar(editor.current.view, '*')} title={t('writer.cmd.italico')}>
-              <em>{t('writer.selecao.italico')}</em>
-            </button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.current && alternarTitulo(editor.current.view)} title={t('writer.cmd.titulo-texto')}>
-              {t('writer.selecao.titulo')}
-            </button>
+        {selecao && (!somenteLeitura || podeComentar) && (
+          <div class="menu-selecao" style={{ left: `${selecao.x}px`, top: `${Math.max(0, selecao.y - 48)}px` }} role="toolbar" aria-label={t('writer.selecao.rotulo')} data-teste="menu-selecao">
+            {!somenteLeitura && (
+              <>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.current && alternar(editor.current.view, '**')} title={t('writer.cmd.negrito')}>
+                  <strong>{t('writer.selecao.negrito')}</strong>
+                </button>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.current && alternar(editor.current.view, '*')} title={t('writer.cmd.italico')}>
+                  <em>{t('writer.selecao.italico')}</em>
+                </button>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.current && alternarTitulo(editor.current.view)} title={t('writer.cmd.titulo-texto')}>
+                  {t('writer.selecao.titulo')}
+                </button>
+              </>
+            )}
+            {podeComentar && (
+              <>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => abrirNovoComentario('comentario')} title={`${t('writer.cmd.comentar')} (Alt+C)`} data-teste="selecao-comentar">
+                  {t('writer.selecao.comentar')}
+                </button>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => abrirNovoComentario('sugestao')} title={`${t('writer.cmd.sugerir')} (Alt+S)`} data-teste="selecao-sugerir">
+                  {t('writer.selecao.sugerir')}
+                </button>
+              </>
+            )}
           </div>
         )}
       </main>
@@ -608,6 +787,28 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       </footer>
 
       {notas && <NotasDaCena cena={cena} somenteLeitura={somenteLeitura} fechar={() => setNotas(false)} />}
+      {comentariosAberto && podeComentar && membros && (
+        <GavetaComentarios
+          cenaId={id}
+          docCena={docCenaEstado}
+          membros={membros}
+          fios={fios}
+          podeEscrever={!somenteLeitura}
+          novoInicial={novoFio}
+          limparNovo={() => setNovoFio(null)}
+          fioAtivo={fioAtivo}
+          aoSelecionarFio={setFioAtivo}
+          aoIrParaTrecho={(de, ate) => {
+            setComentariosAberto(false);
+            setTimeout(() => editor.current?.irPara(de, ate), 0);
+          }}
+          recarregar={carregarFios}
+          fechar={() => setComentariosAberto(false)}
+        />
+      )}
+      {conversaAberta && podeComentar && membros && (
+        <GavetaConversa historiaId={cena.historia} membros={membros} fechar={() => setConversaAberta(false)} />
+      )}
     </div>
   );
 }

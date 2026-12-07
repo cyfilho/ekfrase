@@ -15,10 +15,12 @@ import type { TargetedKeyboardEvent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Capa, capaDe, proximaCapa } from './Capa.tsx';
 import { Compartilhar, corDoIndice, papelTexto } from './Compartilhar.tsx';
+import { GavetaAlteracoes } from './Alteracoes.tsx';
+import { GavetaConversa } from './Conversa.tsx';
 import { SeletorStatus } from './SeletorStatus.tsx';
 import { teclaDe, useComandos } from './comandos.ts';
-import { pulsar, useMembros, usePresencaHistoria, useSessao, useVivo } from './estado.ts';
-import { IconeAlca, IconeAviso, IconeMais, IconeNotas, IconePena } from './icones.tsx';
+import { pulsar, useMembros, useNaoLidas, usePresencaHistoria, useSessao, useVivo } from './estado.ts';
+import { IconeAlca, IconeAlteracoes, IconeAviso, IconeComentario, IconeConversa, IconeMais, IconeNotas, IconePena } from './icones.tsx';
 import { useHistoriaDeAgora } from './pedidos.ts';
 import { ir } from './rotas.ts';
 import { diaEHora, palavras, t, textoDoErro, tr } from './textos.ts';
@@ -43,6 +45,9 @@ export function Historia({ id }: { id: string }) {
 
   const [ficha, setFicha] = useState(false);
   const [compartilhar, setCompartilhar] = useState(false);
+  const [conversa, setConversa] = useState(false);
+  const [alteracoes, setAlteracoes] = useState(false);
+  const [comentariosPorCena, setComentariosPorCena] = useState<Record<string, number>>({});
   const [renomear, setRenomear] = useState<Item | null>(null);
   const focarDepois = useRef<string | null>(null);
   /** Depois de apagar pelo teclado: a linha nesta posição (ou a última, ou o título) recebe o foco. */
@@ -111,7 +116,39 @@ export function Historia({ id }: { id: string }) {
   const podeCriarCapitulo = podeEscreverFicha;
   const podeVerPlan = !fora && (souDono || !membros?.compartilhada || Boolean(membros.escopos?.includes('*') || membros.escopos?.includes('plan')));
   const podeEscreverSoltas = podeEscreverTexto && podeVerPlan;
+  const podeComentar = Boolean(s.nucleo && membros?.compartilhada && !fora && (souDono || papel === 'editor' || papel === 'escritor' || papel === 'comentador'));
   const acessoParcial = Boolean(membros?.acessoParcial);
+  const naoLidas = useNaoLidas(id, podeComentar);
+
+  // contagem de comentários abertos por cena visível (nunca para leitor nem quando fora)
+  useEffect(() => {
+    const nuc = s.nucleo;
+    if (!nuc || !podeComentar || !dados) {
+      setComentariosPorCena({});
+      return;
+    }
+    let vivo = true;
+    const cenas = [...dados.arvore.soltas, ...dados.arvore.capitulos.flatMap((c) => c.cenas)];
+    const carregar = () => {
+      void Promise.all(
+        cenas.map(async (c) => {
+          const lista = await nuc.comentarios(c.id).catch(() => []);
+          return [c.id, lista.filter((f) => f.estado === 'aberto').length] as const;
+        }),
+      ).then((pares) => {
+        if (!vivo) return;
+        const mapa: Record<string, number> = {};
+        for (const [cid, qtd] of pares) if (qtd > 0) mapa[cid] = qtd;
+        setComentariosPorCena(mapa);
+      });
+    };
+    carregar();
+    const p1 = s.aoMudar(() => carregar());
+    return () => {
+      vivo = false;
+      p1();
+    };
+  }, [s, dados, podeComentar]);
 
   const novoCapitulo = async () => {
     if (!dados || !podeCriarCapitulo) return;
@@ -171,6 +208,8 @@ export function Historia({ id }: { id: string }) {
     ...(podeEscreverTexto ? [{ id: 'nova-cena', rotulo: t('writer.cmd.nova-cena'), atalho: 'Ctrl+Enter', fazer: () => void novaCena() }] : []),
     { id: 'ficha', rotulo: t('writer.cmd.ficha'), fazer: () => setFicha(true) },
     ...(podeCompartilhar ? [{ id: 'compartilhar', rotulo: t('writer.compartilhar.titulo'), fazer: () => setCompartilhar(true) }] : []),
+    ...(podeComentar ? [{ id: 'conversa', rotulo: t('writer.cmd.conversa'), fazer: () => setConversa(true) }] : []),
+    ...(s.nucleo && membros?.compartilhada ? [{ id: 'alteracoes', rotulo: t('writer.cmd.alteracoes'), fazer: () => setAlteracoes(true) }] : []),
     { id: 'escrever', rotulo: t(podeEscreverTexto ? 'writer.cmd.escrever' : 'writer.cmd.ler'), fazer: escreverPrimeira },
     ...(podeVerPlan
       ? [
@@ -355,6 +394,11 @@ export function Historia({ id }: { id: string }) {
               ))}
             </span>
           )}
+          {(comentariosPorCena[c.id] ?? 0) > 0 && (
+            <span class="selo-comentarios" title={t('writer.comentarios.contagem', { count: comentariosPorCena[c.id]!, n: comentariosPorCena[c.id]! })} data-teste="comentarios-cena">
+              <IconeComentario tamanho={12} /> {comentariosPorCena[c.id]}
+            </span>
+          )}
           {c.conflito_de && (
             <span class="selo-conflito" title={t('writer.conflito.dica', { aparelho: c.conflito_aparelho ?? '', quando: c.conflito_em ? diaEHora(c.conflito_em) : '' })}>
               <IconeAviso tamanho={12} /> {t('writer.conflito.selo')}
@@ -422,6 +466,21 @@ export function Historia({ id }: { id: string }) {
           {podeCompartilhar && (
             <button type="button" class="botao" onClick={() => setCompartilhar(true)} data-teste="abrir-compartilhar">
               {t('writer.compartilhar.titulo')}
+            </button>
+          )}
+          {podeComentar && (
+            <button type="button" class="botao botao-com-contador" onClick={() => setConversa(true)} data-teste="abrir-conversa">
+              <IconeConversa tamanho={16} /> {t('writer.conversa.botao')}
+              {naoLidas > 0 && (
+                <span class="contador-badge" data-teste="conversa-nao-lidas">
+                  {naoLidas}
+                </span>
+              )}
+            </button>
+          )}
+          {s.nucleo && membros?.compartilhada && (
+            <button type="button" class="botao" onClick={() => setAlteracoes(true)} data-teste="abrir-alteracoes">
+              <IconeAlteracoes tamanho={16} /> {t('writer.alteracoes.botao')}
             </button>
           )}
           <MenuAcoes
@@ -538,6 +597,8 @@ export function Historia({ id }: { id: string }) {
 
       {ficha && <Ficha historia={h} somenteLeitura={!podeEscreverFicha} fechar={() => setFicha(false)} />}
       {compartilhar && <Compartilhar historiaId={id} fechar={() => setCompartilhar(false)} />}
+      {conversa && podeComentar && membros && <GavetaConversa historiaId={id} membros={membros} fechar={() => setConversa(false)} />}
+      {alteracoes && membros?.compartilhada && <GavetaAlteracoes historiaId={id} membros={membros} fechar={() => setAlteracoes(false)} />}
       {renomear && <Renomear item={renomear} fechar={() => setRenomear(null)} />}
     </div>
   );

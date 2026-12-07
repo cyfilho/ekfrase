@@ -1135,6 +1135,8 @@ a.linha-titulo:hover {
   position: absolute;
   z-index: 15;
   display: flex;
+  flex-wrap: wrap;
+  max-width: calc(100% - 16px);
   gap: 2px;
   padding: 2px;
   background: var(--topo);
@@ -2519,3 +2521,258 @@ kbd {
 .cm-cursor-3 .cm-cursor-barra, .cm-cursor-3 .cm-cursor-etiqueta { background: var(--cursor-3); }
 .cm-cursor-4 .cm-cursor-barra, .cm-cursor-4 .cm-cursor-etiqueta { background: var(--cursor-4); }
 .cm-cursor-5 .cm-cursor-barra, .cm-cursor-5 .cm-cursor-etiqueta { background: var(--cursor-5); }
+
+/* ---------- X9-4: destaques de comentários/sugestões, GavetaComentarios, GavetaConversa e Alteracoes ---------- */
+.cm-comentario {
+  background: var(--comentario-bg);
+  border-bottom: 2px solid var(--comentario-borda);
+  cursor: pointer;
+}
+
+.cm-sugestao {
+  background: var(--sugestao-bg);
+  border-bottom: 2px dashed var(--sugestao-borda);
+  cursor: pointer;
+}
+
+.cm-comentario.cm-comentario-ativo {
+  background: var(--comentario-ativo-bg);
+}
+
+.cm-sugestao.cm-comentario-ativo {
+  background: var(--sugestao-ativo-bg);
+}
+
+.botao-com-contador {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.contador-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  background: var(--destaque);
+  color: var(--destaque-texto);
+}
+
+.folha-topo .contador-badge {
+  background: var(--topo-filete);
+  color: var(--topo);
+}
+
+.selo-comentarios {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1rem 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: var(--comentario-bg);
+  color: var(--tinta);
+  border: 1px solid var(--comentario-borda);
+  white-space: nowrap;
+}
+
+.comentarios-gaveta,
+.conversa-caixa,
+.alteracoes-caixa {
+  display: grid;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.comentarios-novo {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.75rem;
+  background: var(--papel-forte);
+  border: var(--px) solid var(--borda);
+}
+
+.comentarios-abastipo,
+.comentarios-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.comentarios-abastipo button[aria-pressed='true'],
+.comentarios-filtros button[aria-pressed='true'] {
+  background: var(--destaque);
+  color: var(--destaque-texto);
+  border-color: var(--destaque);
+}
+
+.comentarios-lista,
+.conversa-lista,
+.alteracoes-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.fio-card {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.7rem;
+  background: var(--papel);
+  border: var(--px) solid var(--borda);
+  min-width: 0;
+}
+
+.fio-card.fio-ativo {
+  outline: 2px solid var(--destaque);
+  outline-offset: -2px;
+}
+
+.fio-topo,
+.conversa-topo,
+.alteracao-topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.5rem;
+  min-width: 0;
+}
+
+.fio-meta,
+.alteracao-tipo {
+  font-size: 0.82rem;
+  color: var(--tinta-suave);
+}
+
+.fio-trecho {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0.35rem 0.55rem;
+  background: var(--papel-forte);
+  color: var(--tinta);
+  border: 0;
+  border-left: 3px solid var(--comentario-borda);
+  font: inherit;
+  font-size: 0.9rem;
+  font-style: italic;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.fio-card[data-tipo='sugestao'] .fio-trecho {
+  border-left-color: var(--sugestao-borda);
+}
+
+.fio-trecho-estatico {
+  cursor: default;
+}
+
+.fio-diff {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.45rem 0.55rem;
+  background: var(--papel-forte);
+  border: 1px solid var(--borda);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.fio-diff-del {
+  text-decoration: line-through;
+  color: var(--tinta-suave);
+}
+
+.fio-diff-ins {
+  font-weight: 700;
+  color: var(--tinta);
+}
+
+.fio-texto,
+.conversa-texto {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.fio-respostas {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 0.7rem;
+  border-left: 2px solid var(--papel-forte);
+  display: grid;
+  gap: 0.45rem;
+}
+
+.fio-resposta {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.92rem;
+}
+
+.fio-responder,
+.conversa-form {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.fio-responder textarea,
+.conversa-form textarea,
+.comentarios-novo textarea {
+  width: 100%;
+  min-width: 0;
+}
+
+.fio-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.fio-confirmar {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.6rem;
+  background: var(--aviso-fundo);
+  border: var(--px) solid var(--aviso);
+  overflow-wrap: anywhere;
+}
+
+.conversa-lista {
+  max-height: 55vh;
+  overflow-y: auto;
+  padding-right: 0.15rem;
+}
+
+.conversa-msg,
+.alteracao-item {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.6rem 0.7rem;
+  background: var(--papel);
+  border: var(--px) solid var(--borda);
+  min-width: 0;
+}
+
+.conversa-msg.propria {
+  background: var(--papel-forte);
+}
+
+.alteracao-rodape {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--tinta-suave);
+}

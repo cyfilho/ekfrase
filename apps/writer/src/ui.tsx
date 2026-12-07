@@ -25,8 +25,25 @@ export function focaveis(raiz: HTMLElement): HTMLElement[] {
 }
 
 let abertas = 0;
+const ouvintesCamada = new Set<() => void>();
+const avisarCamada = () => queueMicrotask(() => {
+  for (const f of [...ouvintesCamada]) f();
+});
 /** Há uma janela ou gaveta aberta? (Os atalhos gerais esperam ela fechar.) */
 export const camadaAberta = (): boolean => abertas > 0;
+/** Hook reativo para telas que escondem/mostram elementos conforme há uma camada aberta. */
+export function useCamadaAberta(): boolean {
+  const [v, setV] = useState(abertas > 0);
+  useEffect(() => {
+    const f = () => setV(abertas > 0);
+    f();
+    ouvintesCamada.add(f);
+    return () => {
+      ouvintesCamada.delete(f);
+    };
+  }, []);
+  return v;
+}
 
 // quem usa o teclado nunca pode ficar com o foco perdido no <body> (PLANO §2.4)
 let peloTeclado = false;
@@ -73,6 +90,7 @@ export function Camada({ titulo, fechar, children, tipo = 'janela', teste, class
   // antes de pintar: o que se digitar logo depois de abrir já cai dentro da janela
   useLayoutEffect(() => {
     abertas += 1;
+    avisarCamada();
     const antes = document.activeElement as HTMLElement | null;
     const c = caixa.current;
     if (c) {
@@ -81,6 +99,7 @@ export function Camada({ titulo, fechar, children, tipo = 'janela', teste, class
     }
     return () => {
       abertas -= 1;
+      avisarCamada();
       // devolve o foco (se quem tinha ainda existe; senão, o próximo da tela recebe pelo Tab)
       if (antes && antes !== document.body && document.contains(antes)) antes.focus();
       else focarTela();

@@ -65,7 +65,7 @@ const PESSOA = /^[0-9a-f]{32}$/;
 /** O id de um documento (a estante do Writer). */
 const DOC = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Os métodos do armazém de documentos que mudam o que o espelho mostra. */
-const MUDAM_O_TEXTO = new Set(['gravar', 'guardarPedaco', 'apagarDocumento']);
+const MUDAM_O_TEXTO = new Set(['gravar', 'guardarPedaco', 'trocarPedacos', 'apagarDocumento']);
 
 /** Onde o Writer de um dono mora no núcleo (o que a página disse em `espelharDoNucleo`). */
 interface NoNucleo {
