@@ -1401,6 +1401,177 @@ ul.livros-conversa {
   border: var(--px) dashed var(--borda);
 }
 
+.futuro-diagrama {
+  margin: 1.1rem 0;
+  padding: 1rem;
+  background: var(--papel-forte);
+  border: var(--px) solid var(--borda);
+  box-shadow: var(--px) var(--px) 0 0 var(--sombra);
+}
+
+.futuro-diag-titulo {
+  margin: 0 0 0.85rem;
+  font-size: 1.1rem;
+}
+
+.futuro-diagrama figcaption {
+  margin-top: 0.85rem;
+  font-size: 0.92rem;
+  color: var(--tinta-suave);
+}
+
+.futuro-diag-grade {
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+
+.futuro-diag-cartao {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  padding: 0.85rem;
+  background: var(--papel);
+  border: var(--px) solid var(--borda);
+}
+
+.futuro-diag-cartao.destaque {
+  border-color: var(--frio);
+}
+
+.futuro-diag-cartao h4 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.futuro-diag-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: var(--fonte-texto);
+}
+
+.futuro-diag-nota {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--tinta-suave);
+}
+
+.futuro-icone {
+  width: 1.75rem;
+  height: 1.75rem;
+  color: var(--destaque);
+  flex-shrink: 0;
+}
+
+.futuro-caminhos-origem {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.55rem 0.9rem;
+  margin-bottom: 0.85rem;
+  background: var(--frio-claro);
+  border: var(--px) solid var(--frio);
+}
+
+.futuro-caminhos-origem .futuro-icone {
+  color: var(--frio);
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+.futuro-caminhos {
+  display: grid;
+  gap: 0.7rem;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 540px) {
+  .futuro-caminhos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.futuro-caminho-item {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+  padding: 0.8rem;
+  background: var(--papel);
+  border: var(--px) solid var(--borda);
+}
+
+.futuro-caminho-item span {
+  font-size: 0.9rem;
+  color: var(--tinta-suave);
+}
+
+.futuro-fluxo {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.55rem;
+}
+
+.futuro-fluxo-passo {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+  flex: 1;
+  padding: 0.85rem;
+  background: var(--papel);
+  border: var(--px) solid var(--borda);
+}
+
+.futuro-fluxo-passo.destaque {
+  border-color: var(--destaque);
+}
+
+.futuro-fluxo-passo span {
+  font-size: 0.9rem;
+  color: var(--tinta-suave);
+}
+
+.futuro-etiqueta-caixa {
+  display: inline-block;
+  width: fit-content;
+  margin-top: 0.25rem;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  background: var(--frio-claro);
+  border: var(--px) solid var(--frio);
+}
+
+.futuro-seta {
+  width: 1.6rem;
+  height: 1.6rem;
+  align-self: center;
+  color: var(--destaque);
+  transform: rotate(90deg);
+  flex-shrink: 0;
+}
+
+.futuro-diag-controle {
+  margin: 0.8rem 0 0;
+  padding: 0.55rem 0.8rem;
+  font-size: 0.92rem;
+  font-weight: 700;
+  background: var(--papel);
+  border-left: calc(var(--px) * 2) solid var(--frio);
+}
+
+@media (min-width: 720px) {
+  .futuro-fluxo {
+    flex-direction: row;
+    align-items: stretch;
+  }
+
+  .futuro-seta {
+    transform: none;
+  }
+}
+
 /* O mapa do castelo (DEC-P073): o pergaminho com o desenho e a lista (`mapa.tsx`). */
 .mapa-pergaminho {
   position: fixed;

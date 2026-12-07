@@ -15,7 +15,7 @@ import { portaDoApp } from '../apps/castelo/src/central';
 import { CENAS, CLASSES_DO_ACERVO, TORRES, altura, caminho, formasDe, hallDe, ladrilho, largura, montarBiblioteca } from '../apps/castelo/src/mundo';
 import { pastasDeLivros } from '../scripts/biblioteca';
 import { PAGINAS_LEGAIS, SECOES } from '../apps/castelo/src/legal';
-import { FASES, FUNDACAO, LIMITES, PILARES } from '../apps/castelo/src/futuro';
+import { CHAVES_DIAG, FASES, FUNDACAO, LIMITES, PILARES } from '../apps/castelo/src/futuro';
 import { ENTRADA_A, escalaDaEntrada } from '../apps/castelo/src/entrada';
 import { LINKS } from '../packages/interface/src/config';
 
@@ -69,6 +69,7 @@ describe('página Para onde vamos (/futuro)', () => {
       expect(m[`futuro.fase.${FASES + 1}.t`]).toBeUndefined();
       for (let i = 1; i <= LIMITES; i++) expect(m[`futuro.limite.${i}`], `limite.${i}`).toBeTruthy();
       expect(m[`futuro.limite.${LIMITES + 1}`]).toBeUndefined();
+      for (const k of CHAVES_DIAG) expect(m[`futuro.${k}`], `futuro.${k}`).toBeTruthy();
     });
   }
 });
