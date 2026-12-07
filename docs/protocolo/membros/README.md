@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
-# A lista de membros de um espaço (versão 1)
+# A lista de membros de um espaço (versões 1 e 2)
 
-Quem participa de um espaço e com que papel (`docs/ARQUITETURA.md` §6.3), e como as chaves das épocas chegam a cada um.
-A implementação de referência é `packages/sincronia` (`src/membros.ts`); os casos de conformidade estão em `casos.json`
+Quem participa de um espaço e com que papel (`docs/ARQUITETURA.md` §6.3 e §12.3), e como as chaves das épocas chegam a cada um.
+A implementação de referência é `packages/sincronia` (`src/membros.ts`); os casos de conformidade estão em `casos.json` (v1) e `casos-v2.json` (v2)
 (lidos por `tests/membros-conformidade.test.ts`, `npm run conformidade`). As peças são as da identidade
 (`../identidade/README.md`: a assinatura com contexto §2, o JSON canônico §3, o certificado §4, a caixa §5, a chave por
 época §7, as gerações da chave de caixa §9 e as épocas do dono §14.1). As rotas da ponte: `../transporte/README.md` §5.9.
@@ -115,12 +115,84 @@ O dono assina um `convite` com o `codigo` = SHA-256 de 32 bytes sorteados (o **s
 - O convite vale **uma vez** e até `ate`. O cancelado, o usado, o vencido, o segredo errado e o espaço que não existe
   dão a mesma resposta (`convite` 404).
 
-## 6. O que fica para depois
-- O convite para uma pessoa pela caixa de entrada (sem link) e o "sair" por conta própria.
+## 6. A versão 2: vários documentos, papéis de escrita/comentário e escopos por capítulo (X9)
+
+A **versão 1** (acima) permanece inalterada para espaços de um único documento (como o Maker). A **versão 2** serve a espaços com vários documentos e controle de acesso por capítulo (Writer X9 e futuros apps). Uma lista não mistura `v: 1` e `v: 2` (misturar dá `regra`).
+
+### 6.1 A entrada `v: 2`
+Cada entrada `v: 2` tem **exatamente** os 20 campos: os 17 da `v: 1` (com `"v": 2`) mais `"escopos"`, `"escopo"` e `"fechado"`:
+
+```json
+{ "v": 2, "espaco": "<nome do espaço>", "n": 2, "anterior": "<id da entrada 1>", "quando": 1796300001000,
+  "certificado": <certificado do aparelho>, "acao": "convite",
+  "pessoa": null, "papel": "escritor", "escopos": ["capa", "cap:0123456789abcdef"], "escopo": null, "fechado": null,
+  "sal": null, "epoca": null, "codigo": "<b64u, 32 bytes>", "ate": 1796900000000, "alvo": null, "segredo": null,
+  "chaves": [], "assinatura": "<b64u, 64 bytes>" }
+```
+
+- **`papel`:** na `v: 2`, aceita `dono`, `editor`, `escritor`, `comentador` e `leitor` (os quatro últimos para convite e `papel`).
+- **`escopos`:** lista não vazia de até 100 strings únicas casando com `^[a-z0-9:*_-]{1,32}$` (ex.: `["*"]`, `["*", "cap:<tag>"]`, `["capa", "plan", "cap:<tag>"]`).
+- **`escopo`:** `^cap:[a-z0-9_-]{1,28}$` (na ação `escopo`).
+- **`fechado`:** booleano (`true` ou `false`, na ação `escopo`).
+- **`epoca` na `dono` `v: 2`:** deve ser `>= 2²⁰` (`epocaSeguinte`, geração ≥ 1), senão `regra`.
+- **`chaves` na `v: 2`:** entregas com 5 campos `{ "para", "escopo", "epoca", "geracao", "caixa" }`:
+  - `escopo`: string de até 32 letras casando com `^[a-z0-9_-]{1,32}(:[a-z0-9_-]{1,28})?$` (`abertos`, `capa`, `plan`, `cap:<tag>`).
+  - `epoca`: `>= 2²⁰` e válida em `geracaoDaEpoca`.
+  - `caixa`: HPKE para a pública da geração `geracao` do destinatário com contexto **`chave-escopo:<espaco>:<escopo>:<epoca>`** levando os 32 bytes de `K_escopo`.
+
+**Os campos por ação na `v: 2`** (os demais são `null`, e `chaves` é `[]`):
+
+| `acao` | usa | quem assina |
+|---|---|---|
+| `dono` | `pessoa`, `papel` (`= dono`), `sal`, `epoca` (`>= 2²⁰`) | um aparelho da `pessoa` |
+| `convite` | `papel` (`editor`/`escritor`/`comentador`/`leitor`), `escopos`, `codigo`, `ate` | um aparelho do dono |
+| `cancela` | `alvo` (o convite) | um aparelho do dono |
+| `aceita` | `pessoa`, `papel`, `escopos`, `alvo`, `segredo`, `chaves` | um aparelho da `pessoa` |
+| `papel` | `pessoa`, `papel` (`editor`/`escritor`/`comentador`/`leitor`), `escopos`, `chaves` | um aparelho do dono |
+| `sai` | `pessoa`, `epoca`, `chaves` | um aparelho do dono |
+| `sair` | `pessoa` | um aparelho da própria `pessoa` (não o dono) |
+| `epoca` | `epoca`, `chaves` | um aparelho do dono |
+| `escopo` | `escopo` (`cap:<tag>`), `fechado` (bool), `epoca`, `chaves` | um aparelho do dono |
+
+### 6.2 Regras da `v: 2`
+- `aceita`: `escopos` deve ser idêntico ao do convite (mesmos itens e ordem); todas as entregas em `chaves` devem ter `para = autor` e escopo permitido ao conjunto `escopos` do membro considerando os capítulos fechados atuais (`abertos` exige `'*'`; `cap:<tag>` fechado exige `'cap:<tag>'` explícito).
+- `papel`: atualiza `papel` e `escopos`; entregas só para `alvo` e dentro dos novos `escopos`.
+- `sai`: época `> atual`; avança as épocas globais (e registra a época para todo capítulo fechado ativo); entregas nessa `epoca` apenas para membros que ficam e dentro dos escopos de cada destinatário.
+- `sair`: assinada pelo próprio membro (`alvo = autor`, que não é o dono e é membro ativo; senão `quem` / `regra`). Remove da lista de membros e grava saída com época `atual + 1` (sem criar época nova na lista: o que já escreveu até `atual` continua valendo; assim que o dono abrir a próxima época `>= atual + 1`, nada novo dele entra).
+- `epoca`: época `> atual`; avança as épocas globais (e registra para capítulos fechados); entregas nessa `epoca` apenas para membros ativos e dentro dos escopos de cada um.
+- `escopo`: só o dono (`quem`); época `> atual` (`regra`). Atualiza o estado fechado de `escopo` (`cap:<tag>`) e registra a época apenas para aquele capítulo (sem avançar as épocas globais dos demais capítulos nem da capa). Todas as entregas devem ter `epoca` igual à da entrada, `escopo` igual ao alvo da entrada, e `para` membro ativo autorizado: quando `fechado = true`, apenas membros que possuem `'cap:<tag>'` explicitamente em `escopos`; quando `fechado = false`, membros com `'*'` ou `'cap:<tag>'`.
+
+### 6.3 Árvore de chaves HKDF (`v: 2`)
+A partir do segredo `segredo_g` (32 bytes) da geração `g = geracaoDaEpoca(e)` (`e >= 2²⁰`) do dono:
+- `K_abertos(e) = HKDF-SHA256(ikm = segredo_g, sal = "ekfrase/da-pessoa/v1", info = "espaco:" ‖ espaco ‖ ":abertos:" ‖ e, 32)`
+- De `K_abertos(e)`, para cada escopo aberto (`"capa"`, `"plan"`, `"cap:" ‖ tag`):
+  `K_escopo(e) = HKDF-SHA256(ikm = K_abertos(e), sal = "ekfrase/escopo/v1", info = escopo, 32)`
+- Para capítulo fechado (`fechado = true`), a chave sai direto do segredo do dono (fora de `K_abertos`):
+  `K_cap_fechado(tag, e) = HKDF-SHA256(ikm = segredo_g, sal = "ekfrase/da-pessoa/v1", info = "espaco:" ‖ espaco ‖ ":cap:" ‖ tag ‖ ":" ‖ e, 32)`
+- Para qualquer documento `doc` pertencente a um escopo com chave `K_escopo(e)`:
+  `K_doc(doc, e) = HKDF-SHA256(ikm = K_escopo(e), sal = "ekfrase/chave-doc-escopo/v1", info = doc ‖ ":" ‖ e, 32)`
+
+### 6.4 Mapeamento de documentos para escopos e papéis no `PorteiroDoEspaco`
+- `p.<uuid>` e `c.p.<uuid>` → `plan`
+- `k.<tag>.<uuid>` e `c.<tag>.<uuid>` → `cap:<tag>` (`tag` em `^[a-z0-9_-]{1,28}$`)
+- `c.<docHistoria>` (`^c\.[A-Za-z0-9_-]+$`) → `capa` (conversa)
+- `<uuid>` (demais ids válidos sem prefixo reservado) → `capa`
+- Prefixo reservado malformado (`p.`, `k.`, `c.`) → inválido (recusado).
+- Documentos com prefixo `c.` são documentos de comentário/conversa (aceitam também `comentador`).
+- No `PorteiroDoEspaco`: na `v: 2`, `papel(pessoa, doc, epoca)` verifica se a pessoa tinha acesso ao escopo de `doc` na `epoca` (considerando capítulos fechados naquela época). Para `escritor` ou `editor` sem `'*'` (acesso restrito), o papel retornado para o documento `historia` (`escopo === 'capa'` sem prefixo `c.`) é rebaixado para `leitor` (lê capa e anuncia presença, mas não altera a ficha nem o esqueleto).
+
+### 6.5 O link de convite `v: 2`
+```
+2~<espaço>~<n do convite>~<b64u do segredo>~<doc>~<escopo>.<época>.<b64u da chave>,<escopo>.<época>.<b64u da chave>…
+```
+Leva de 1 a 64 chaves de escopo (`abertos`, `capa`, `plan`, `cap:<tag>`), sempre em épocas `>= 2²⁰`. Quem aceita refecha cada chave como `EntregaV2` para a própria chave de caixa com contexto `chave-escopo:<espaco>:<escopo>:<epoca>`. Casos congelados da `v: 2`: `casos-v2.json`.
+
+## 7. O que fica para depois
+- O convite para uma pessoa pela caixa de entrada (sem link).
 - Quem saiu ainda tem a chave das épocas antigas: um envelope novo dele **numa época antiga** seria aceito por quem o
   recebesse de outro membro (pelo pendrive ou pelo par). A ponte não aceita (ele não é mais membro). Fechar isso pede o
   marco da saída (até onde vai a cadeia de cada aparelho dele), com o Servidor Ekfrase (X13).
-- Mais de um administrador (a ordem pelo relógio lógico e "o dono vence", §6.3): na versão 1 só o dono muda a lista, e o
+- Mais de um administrador (a ordem pelo relógio lógico e "o dono vence", §6.3): na versão 1 e 2 só o dono administra a lista (embora membros possam `sair`), e o
   servidor põe as entradas em ordem (a segunda que chega com o mesmo `n` recebe `ordem` e assina de novo).
 - O tipo de envelope `membros` (3) continua reservado: a lista anda em JSON pela ponte; no pacote e no par ela vai junto
   quando os outros caminhos de outras pessoas chegarem (X13, X15).

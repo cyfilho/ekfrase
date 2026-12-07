@@ -14,10 +14,13 @@ export const PAPEIS = ['dono', 'escritor', 'editor', 'comentador', 'leitor'] as 
 export type Papel = (typeof PAPEIS)[number];
 
 /**
- * Os papéis que mudam o documento. O comentador ainda NÃO escreve: os comentários ancorados precisam ficar separados
- * do texto (ou ser conferidos um a um) para que um comentador não mude o texto; é decisão da X9 (escrever junto).
+ * Os papéis que mudam o documento por padrão. O comentador só escreve em documentos abertos com
+ * `papeisQueEscrevem: PAPEIS_QUE_COMENTAM` (`comentarios` e `conversa`, X9), nunca no texto da cena.
  */
 export const PAPEIS_QUE_ESCREVEM: ReadonlySet<Papel> = new Set<Papel>(['dono', 'escritor', 'editor']);
+
+/** Os papéis que comentam (documentos `comentarios` e `conversa`, X9): o comentador escreve ali, nunca no texto. */
+export const PAPEIS_QUE_COMENTAM: ReadonlySet<Papel> = new Set<Papel>(['dono', 'editor', 'escritor', 'comentador']);
 
 /**
  * Os papéis que fazem BASE (R2e A4): a base diz "o documento inteiro é isto", então só quem cuida do documento a faz. O

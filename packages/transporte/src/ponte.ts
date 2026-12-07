@@ -168,6 +168,8 @@ export class TransportePonte implements Transporte {
   }
 
   abrir(espaco: string, fonte: Fonte, sal?: string): Promise<void> {
+    // ao reabrir o espaço com chave/escopo novo (X9), bases antes recusadas por `sem-chave` podem voltar a descer
+    this.#basesVistas.delete(espaco);
     this.#espacos.set(espaco, { fonte, ...(sal ? { sal } : {}), precisaTroca: true, mandados: new Set(), basesPedidas: new Set(), acompanhado: false, presencas: new Map(), ultimaPresenca: 0 });
     return this.#rodarAgora();
   }

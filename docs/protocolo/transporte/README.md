@@ -147,8 +147,11 @@ nenhuma; confere a forma do envelope (§1 de `../envelopes/`), a assinatura do a
 - Espaço que não existe, ou de que a conta não é membro: `espaco` 404 (as duas coisas iguais) nas rotas que só leem e
   na presença; nas que fazem nascer (`docs/enviar`, `docs/base`), `espaco-alheio` 403 quando o nome não é o da pessoa.
 - **O aparelho do envelope** tem de estar apresentado por uma conta membro, ser da pessoa de agora dela e não estar
-  revogado nem tirado (`desconhecido`, `revogado`). A atualização e a base são só de quem escreve (`dono`, `escritor`,
-  `editor`; senão `sem-permissao`); a presença, de qualquer membro.
+  revogado nem tirado (`desconhecido`, `revogado`). A atualização é só de quem pode escrever naquele documento (`dono`,
+  `escritor`, `editor`, ou `comentador` em documentos `c.*`; `escritor`/`editor` sem `'*'` não escreve na capa; senão
+  `sem-permissao`); a **base** é só de `dono` e `editor` com escrita no documento (R2e A4); a presença, de qualquer
+  membro que possa ver o documento. Em espaços `v: 2` com escopos, `docs/mudancas`, `docs/fronteira`, `docs/base` e
+  `docs/presenca` filtram fora documentos fora dos escopos da conta (`doc_membros.escopos` / `doc_espacos.escopos_fechados`).
 - **Quem manda** pode ser outro membro (o que trouxe do pendrive): a assinatura é do aparelho que fez.
 - **A cadeia:** o mesmo `(documento, aparelho, seq)` com outro id, ou um vizinho que não bate com o `anterior`, é
   `bifurcacao`. Buraco não é erro, mas o `seq` não salta mais de 2²⁴ além do maior daquele aparelho no documento
@@ -190,7 +193,8 @@ e o nome que não é da pessoa (§5.1): `espaco-alheio` 403.
 ### 5.4 `GET docs/mudancas?espaco=&desde=&limite=`
 Os envelopes depois do cursor, na ordem do servidor: `{envelopes: [{seq, b}], cursor, mais, bases}`. A página fecha em
 500 envelopes (ou `limite`) ou 4 MiB. `bases` = as bases novas no trecho (`{doc, id, aparelho, seq, tamanho, partes}`;
-os bytes vêm por `docs/base`). Uma base também anda o cursor.
+os bytes vêm por `docs/base`). Uma base também anda o cursor. Documentos fora dos escopos da conta (`v: 2`) ficam de
+fora, mas o `cursor` continua avançando até o contador atual.
 
 ### 5.5 `GET docs/fronteira?espaco=&depois=`
 O que o servidor tem, para a troca (§2): `{docs: [{doc, aparelhos: [{aparelho, ate, n, seqs?}], bases}], mais, depois,
@@ -242,10 +246,10 @@ A aba líder faz a troca ao abrir (e quando a ligação volta); se o servidor te
 aparelho conhece, lê tudo de novo desde o cursor 0. Depois, `docs/mudancas` a cada 2 s quando há mais alguém no espaço
 (a presença) e a cada 20 s sozinho; a presença vai no máximo a cada 5 s. O cursor fica guardado por aparelho e espaço.
 
-### 5.9 A lista de membros: `GET docs/membros?espaco=`, `POST docs/membros {espaco, entrada}`, `POST docs/convite {espaco, n, segredo}` (X6b)
-A lista em si (as entradas, as regras, o link): `../membros/README.md`. **Ela manda em quem é membro:** o `aceita` põe a
-conta de quem entrou com o papel do convite, o `papel` muda, o `sai` tira (e a presença dela no espaço some); as rotas
-de antes (§5.1) seguem o papel de cada conta.
+### 5.9 A lista de membros: `GET docs/membros?espaco=`, `POST docs/membros {espaco, entrada}`, `POST docs/convite {espaco, n, segredo}` (X6b/X9)
+A lista em si (as entradas `v: 1` e `v: 2`, as regras, o link): `../membros/README.md`. **Ela manda em quem é membro:** o `aceita` põe a
+conta de quem entrou com o papel (e `escopos` na `v: 2`) do convite, o `papel` muda, o `sai` (dono) ou `sair` (próprio membro, `v: 2`) tira (e a presença dela no espaço some), e `escopo` (`v: 2`) atualiza os capítulos fechados do espaço; as rotas
+de antes (§5.1) seguem o papel e os escopos de cada conta.
 - `GET docs/membros?espaco=` (só membros; os outros, `espaco` 404): `{registro: [entradas em ordem], aparelhos:
   [{certificado, revogacao}], declaracoes: [a última declaração de caixa de cada pessoa], nomes: {endereço da pessoa:
   nome da conta}, papel}`. Os aparelhos e as declarações são das pessoas que aparecem na lista (o dono, os membros e quem

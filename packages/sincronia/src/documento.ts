@@ -100,6 +100,8 @@ export interface OpcoesDoDocumento {
   readonly misturaGrande?: number;
   /** A partir de quantos pedaços o armazém junta tudo num só ao abrir. */
   readonly pedacosParaJuntar?: number;
+  /** Papéis que podem gravar atualizações neste documento (padrão: `PAPEIS_QUE_ESCREVEM`). Em comentários/conversa (X9): `PAPEIS_QUE_COMENTAM`. */
+  readonly papeisQueEscrevem?: ReadonlySet<Papel>;
 }
 
 const ORIGEM_ARMAZEM = Symbol('ekfrase:armazem');
@@ -154,6 +156,7 @@ export class Documento {
   readonly #aoMisturar = new Set<(v: Versao) => void>();
   readonly #aoRecusarLocal = new Set<() => void>();
   readonly #tirarDoCanal: (() => void) | null;
+  readonly #papeisQueEscrevem: ReadonlySet<Papel>;
 
   private constructor(o: OpcoesDoDocumento, y: Y.Doc, vinculos: Map<number, string>, ultimaVersao: number, sessao: string) {
     this.#o = o;
@@ -166,6 +169,7 @@ export class Documento {
     this.#agora = o.agora ?? Date.now;
     this.#vinculos = vinculos;
     this.#ultimaVersao = ultimaVersao;
+    this.#papeisQueEscrevem = o.papeisQueEscrevem ?? PAPEIS_QUE_ESCREVEM;
     y.on('update', (u: Uint8Array, origem: unknown) => {
       if (origem === ORIGEM_ARMAZEM || origem === ORIGEM_REMOTA || this.#fechado) return;
       if (!this.podeEscrever) {
@@ -240,7 +244,7 @@ export class Documento {
 
   get podeEscrever(): boolean {
     const p = this.papel;
-    return p !== null && PAPEIS_QUE_ESCREVEM.has(p);
+    return p !== null && this.#papeisQueEscrevem.has(p);
   }
 
   /** Pode fazer base (o dono e o editor; o escritor manda mudanças, R2e A4)? */
@@ -540,7 +544,7 @@ export class Documento {
     if (!conferirEnvelope(e, ap.publicas.assinar)) return recusa('assinatura');
     // o papel NA ÉPOCA do envelope (X6b): quem saiu continua valendo no que escreveu antes de sair
     const papel = this.#o.porteiro.papel(ap.pessoa, this.id, e.epoca);
-    const papeis = e.tipo === 'base' ? PAPEIS_QUE_FAZEM_BASE : e.tipo === 'atualizacao' ? PAPEIS_QUE_ESCREVEM : null;
+    const papeis = e.tipo === 'base' ? PAPEIS_QUE_FAZEM_BASE : e.tipo === 'atualizacao' ? this.#papeisQueEscrevem : null;
     if (papel === null || (papeis && !papeis.has(papel))) return recusa('sem-permissao');
     const chave = this.#o.chaveiro.daEpoca(e.epoca);
     if (!chave) return recusa('sem-chave');

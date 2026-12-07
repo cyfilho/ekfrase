@@ -16,16 +16,39 @@ import {
   chaveDeCaixa,
   chaveDoDono,
   chaveDeDocumento,
+  declararCaixa,
+  EPOCAS_POR_GERACAO,
   epocaSeguinte,
   identidadeDaSemente,
   paraBase64url,
   publicasParaJson,
   type Identidade,
 } from '../packages/identidade/src/index.ts';
-import { cabeNoRegistro, codigoDoSegredo, escreverLink, idDaEntrada, lerLink, lerRegistro, montarEntrada, nomeDoEspacoDe, type EntradaDeMembros } from '../packages/sincronia/src/index.ts';
+import {
+  cabeNoRegistro,
+  chaveAbertos,
+  chaveDeCapituloFechado,
+  chaveDeEscopoDoDono,
+  chaveDoDocNoEscopo,
+  codigoDoSegredo,
+  derivarDoEscopoAberto,
+  entregarEscopo,
+  escreverLink,
+  escreverLinkV2,
+  idDaEntrada,
+  lerLink,
+  lerLinkV2,
+  lerRegistro,
+  montarEntrada,
+  montarEntradaV2,
+  nomeDoEspacoDe,
+  type EntradaDeMembros,
+  type EntradaDeMembrosV2,
+} from '../packages/sincronia/src/index.ts';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 
 const ARQUIVO = new URL('../docs/protocolo/membros/casos.json', import.meta.url);
+const ARQUIVO_V2 = new URL('../docs/protocolo/membros/casos-v2.json', import.meta.url);
 const semente = (n: number, b: number) => new Uint8Array(n).map((_, i) => (b + i) & 0xff);
 
 function gerar() {
@@ -156,5 +179,205 @@ describe('a lista de membros: os casos congelados (docs/protocolo/membros/casos.
       chaves: k.link.chaves,
     });
     expect(chaveDeDocumento(k.link.doc, 0, hexToBytes(k.chavesDoDono[0]!.chave)).epoca).toBe(0);
+  });
+});
+
+function gerarV2() {
+  const pessoa = (b: number) => identidadeDaSemente(semente(16, b));
+  const aparelho = (b: number) => identidadeDaSemente(semente(32, b));
+  const ana = pessoa(0x11);
+  const bia = pessoa(0x22);
+  const caio = pessoa(0x33);
+  const davi = pessoa(0x44);
+  const g1Ana = chaveDeCaixa(semente(16, 0x11), 1);
+  const decBia = declararCaixa(semente(16, 0x22), 1);
+  const quem = (p: Identidade, a: Identidade, nome: string) => ({ identidade: a, certificado: apresentarAparelho(p, a, nome, 1_796_000_000_000) });
+  const qa = quem(ana, aparelho(0x51), 'PC da Ana');
+  const qb = quem(bia, aparelho(0x61), 'Notebook da Bia');
+  const qc = quem(caio, aparelho(0x71), 'Celular do Caio');
+  const qd = quem(davi, aparelho(0x81), 'Tablet do Davi');
+  const sal = paraBase64url(semente(16, 0x91));
+  const espaco = nomeDoEspacoDe(ana.endereco, sal) as string;
+  const segredos = [semente(32, 0xa1), semente(32, 0xb1), semente(32, 0xc1), semente(32, 0xd1)];
+  const T = 1_796_300_000_000;
+  const TAG = '0011223344556677';
+  const ESCOPO_CAP = `cap:${TAG}`;
+  const DOC_HIST = '019d0000-0000-4000-8000-000000000001';
+  const DOC_PLAN = `p.${DOC_HIST}`;
+  const DOC_CENA = `k.${TAG}.019d0000-0000-4000-8000-000000000011`;
+  const DOC_COM = `c.${TAG}.019d0000-0000-4000-8000-000000000011`;
+
+  const reg: EntradaDeMembrosV2[] = [];
+  const ult = () => (reg.length ? { n: reg.length, id: idDaEntrada(reg[reg.length - 1] as EntradaDeMembros) } : null);
+  const por = (q: typeof qa, acao: Parameters<typeof montarEntradaV2>[3], c: Parameters<typeof montarEntradaV2>[4]) => {
+    const e = montarEntradaV2(q, espaco, ult(), acao, c, T + reg.length * 1000);
+    reg.push(e);
+    return e;
+  };
+  const e1 = EPOCAS_POR_GERACAO;
+  por(qa, 'dono', { pessoa: publicasParaJson(ana.publicas), papel: 'dono', sal, epoca: e1 });
+  const kAb1 = chaveDeEscopoDoDono(g1Ana.segredo, espaco, 'abertos', e1);
+  const c1 = por(qa, 'convite', { papel: 'escritor', escopos: ['*'], codigo: codigoDoSegredo(segredos[0]!), ate: T + 86_400_000 });
+  por(qb, 'aceita', {
+    pessoa: publicasParaJson(bia.publicas),
+    papel: 'escritor',
+    escopos: ['*'],
+    alvo: c1.n,
+    segredo: paraBase64url(segredos[0]!),
+  });
+  const c2 = por(qa, 'convite', { papel: 'comentador', escopos: ['capa', ESCOPO_CAP], codigo: codigoDoSegredo(segredos[1]!), ate: T + 86_400_000 });
+  por(qc, 'aceita', {
+    pessoa: publicasParaJson(caio.publicas),
+    papel: 'comentador',
+    escopos: ['capa', ESCOPO_CAP],
+    alvo: c2.n,
+    segredo: paraBase64url(segredos[1]!),
+  });
+  por(qa, 'papel', { pessoa: publicasParaJson(caio.publicas), papel: 'leitor', escopos: ['capa', ESCOPO_CAP] });
+  const e2 = e1 + 1;
+  por(qa, 'escopo', {
+    escopo: ESCOPO_CAP,
+    fechado: true,
+    epoca: e2,
+  });
+  por(qc, 'sair', { pessoa: publicasParaJson(caio.publicas) });
+  const e3 = e2 + 1;
+  por(qa, 'epoca', { epoca: e3 });
+  const e4 = e3 + 1;
+  por(qa, 'escopo', { escopo: ESCOPO_CAP, fechado: false, epoca: e4 });
+  const c3 = por(qa, 'convite', { papel: 'leitor', escopos: ['capa'], codigo: codigoDoSegredo(segredos[2]!), ate: T + 86_400_000 });
+  por(qa, 'cancela', { alvo: c3.n });
+  const c4 = por(qa, 'convite', { papel: 'escritor', escopos: ['*'], codigo: codigoDoSegredo(segredos[3]!), ate: T + 86_400_000 });
+  por(qd, 'aceita', { pessoa: publicasParaJson(davi.publicas), papel: 'escritor', escopos: ['*'], alvo: c4.n, segredo: paraBase64url(segredos[3]!) });
+  const e5 = e4 + 1;
+  por(qa, 'sai', { pessoa: publicasParaJson(davi.publicas), epoca: e5 });
+
+  const depois = { n: reg.length, id: idDaEntrada(reg[reg.length - 1] as EntradaDeMembros) };
+  const recusadas: Array<{ nome: string; entrada: unknown; erro: string }> = [];
+  const r = (nome: string, entrada: unknown, erro: string) => recusadas.push({ nome, entrada, erro });
+  r('misturar entrada v1 em lista v2', montarEntrada(qa, espaco, depois, 'cancela', { alvo: c3.n }, T + 30_000), 'regra');
+  r('sair assinado pelo dono em nome do membro', montarEntradaV2(qa, espaco, depois, 'sair', { pessoa: publicasParaJson(bia.publicas) }, T + 30_000), 'quem');
+  r('escopo assinado por quem não é o dono', montarEntradaV2(qb, espaco, depois, 'escopo', { escopo: ESCOPO_CAP, fechado: true, epoca: e5 + 1 }, T + 30_000), 'quem');
+  const kCap6F = chaveDeEscopoDoDono(g1Ana.segredo, espaco, ESCOPO_CAP, e5 + 1, true);
+  r('escopo fechado entregue a quem só tem *', montarEntradaV2(qa, espaco, depois, 'escopo', { escopo: ESCOPO_CAP, fechado: true, epoca: e5 + 1, chaves: [entregarEscopo(kCap6F, decBia)!] }, T + 30_000), 'regra');
+  r('escopos vazio', { ...montarEntradaV2(qa, espaco, depois, 'convite', { papel: 'leitor', escopos: ['capa'], codigo: codigoDoSegredo(segredos[2]!), ate: T * 2 }, T + 30_000), escopos: [] }, 'formato');
+  r('convite cancelado', montarEntradaV2(qc, espaco, depois, 'aceita', { pessoa: publicasParaJson(caio.publicas), papel: 'leitor', escopos: ['capa'], alvo: c3.n, segredo: paraBase64url(segredos[2]!) }, T + 30_000), 'regra');
+  r('dono v2 com época menor que 2^20', montarEntradaV2(qa, espaco, null, 'dono', { pessoa: publicasParaJson(ana.publicas), papel: 'dono', sal, epoca: 0 }, T), 'regra_inicial');
+
+  const hkdfAbertos = chaveAbertos(g1Ana.segredo, espaco, e1);
+  const hkdfCapa = derivarDoEscopoAberto(hkdfAbertos, 'capa');
+  const hkdfPlan = derivarDoEscopoAberto(hkdfAbertos, 'plan');
+  const hkdfCap = derivarDoEscopoAberto(hkdfAbertos, ESCOPO_CAP);
+  const hkdfCapFechado = chaveDeCapituloFechado(g1Ana.segredo, espaco, TAG, e1);
+  return {
+    versao: 2,
+    pessoas: {
+      ana: { semente: bytesToHex(semente(16, 0x11)), endereco: ana.endereco },
+      bia: { semente: bytesToHex(semente(16, 0x22)), endereco: bia.endereco },
+      caio: { semente: bytesToHex(semente(16, 0x33)), endereco: caio.endereco },
+      davi: { semente: bytesToHex(semente(16, 0x44)), endereco: davi.endereco },
+    },
+    espaco,
+    sal,
+    registro: reg,
+    ids: reg.map(idDaEntrada),
+    estado: {
+      versao: 2,
+      dono: ana.endereco,
+      membros: { [bia.endereco]: { papel: 'escritor', escopos: ['*'] } },
+      saidas: {
+        [caio.endereco]: { papel: 'leitor', epoca: e2 + 1 },
+        [davi.endereco]: { papel: 'escritor', epoca: e5 },
+      },
+      fechados: [],
+      epocas: [e1, e2, e3, e4, e5],
+      atual: e5,
+    },
+    recusadas,
+    chavesDeEscopo: {
+      geracao1: bytesToHex(g1Ana.segredo),
+      epoca: e1,
+      tag: TAG,
+      kAbertos: bytesToHex(hkdfAbertos),
+      kCapa: bytesToHex(hkdfCapa),
+      kPlan: bytesToHex(hkdfPlan),
+      kCap: bytesToHex(hkdfCap),
+      kCapFechado: bytesToHex(hkdfCapFechado),
+      docs: [
+        { doc: DOC_HIST, escopo: 'capa', chave: bytesToHex(chaveDoDocNoEscopo(hkdfCapa, DOC_HIST, e1).chave) },
+        { doc: DOC_PLAN, escopo: 'plan', chave: bytesToHex(chaveDoDocNoEscopo(hkdfPlan, DOC_PLAN, e1).chave) },
+        { doc: DOC_CENA, escopo: ESCOPO_CAP, chave: bytesToHex(chaveDoDocNoEscopo(hkdfCap, DOC_CENA, e1).chave) },
+        { doc: DOC_COM, escopo: ESCOPO_CAP, chave: bytesToHex(chaveDoDocNoEscopo(hkdfCap, DOC_COM, e1).chave) },
+      ],
+    },
+    linkV2: {
+      texto: escreverLinkV2({ espaco, n: c1.n, segredo: segredos[0]!, doc: DOC_HIST, chaves: [kAb1] }),
+      espaco,
+      n: c1.n,
+      segredo: paraBase64url(segredos[0]!),
+      doc: DOC_HIST,
+      chaves: [{ escopo: 'abertos', epoca: e1, chave: paraBase64url(kAb1.chave) }],
+    },
+  };
+}
+
+type CasosV2 = ReturnType<typeof gerarV2>;
+
+describe('a lista de membros v2: os casos congelados (docs/protocolo/membros/casos-v2.json)', () => {
+  it('o arquivo existe (ou é gerado com EKFRASE_GERAR_CASOS=1) e o mesmo código dá os mesmos bytes', () => {
+    const novo = gerarV2();
+    if (process.env['EKFRASE_GERAR_CASOS'] === '1' || !existsSync(ARQUIVO_V2)) writeFileSync(ARQUIVO_V2, `${JSON.stringify(novo, null, 2)}\n`);
+    const c = JSON.parse(readFileSync(ARQUIVO_V2, 'utf8')) as CasosV2;
+    expect(new TextDecoder().decode(bytesCanonicos(c.registro as never))).toBe(new TextDecoder().decode(bytesCanonicos(novo.registro as never)));
+  });
+
+  const c2 = (): CasosV2 => JSON.parse(readFileSync(ARQUIVO_V2, 'utf8')) as CasosV2;
+
+  it('a lista v2 confere e dá o estado do arquivo', () => {
+    const k = c2();
+    expect(k.registro.map((e) => idDaEntrada(e as EntradaDeMembros))).toEqual(k.ids);
+    const r = lerRegistro(k.espaco, k.registro);
+    expect(r.ok).toBe(true);
+    if (!r.ok || !r.estado) return;
+    expect(r.estado.versao).toBe(2);
+    expect(r.estado.dono.endereco).toBe(k.estado.dono);
+    expect(Object.fromEntries([...r.estado.membros].map(([e, m]) => [e, { papel: m.papel, escopos: m.escopos }]))).toEqual(k.estado.membros);
+    expect(Object.fromEntries([...r.estado.saidas].map(([e, s]) => [e, { papel: s.papel, epoca: s.epoca }]))).toEqual(k.estado.saidas);
+    expect([...r.estado.fechados]).toEqual(k.estado.fechados);
+    expect(r.estado.epocas).toEqual(k.estado.epocas);
+    expect(r.estado.atual).toBe(k.estado.atual);
+  });
+
+  it('cada entrada recusada v2 dá o erro do arquivo', () => {
+    const k = c2();
+    const r = lerRegistro(k.espaco, k.registro);
+    if (!r.ok) throw new Error('lista v2');
+    for (const x of k.recusadas) {
+      if (x.erro === 'regra_inicial') expect([x.nome, cabeNoRegistro(null, k.espaco, x.entrada)]).toEqual([x.nome, { ok: false, erro: 'regra' }]);
+      else expect([x.nome, cabeNoRegistro(r.estado, k.espaco, x.entrada)]).toEqual([x.nome, { ok: false, erro: x.erro }]);
+    }
+  });
+
+  it('as chaves HKDF por escopo e o link v2', () => {
+    const k = c2();
+    const g1 = hexToBytes(k.chavesDeEscopo.geracao1);
+    const ab = chaveAbertos(g1, k.espaco, k.chavesDeEscopo.epoca);
+    expect(bytesToHex(ab)).toBe(k.chavesDeEscopo.kAbertos);
+    expect(bytesToHex(derivarDoEscopoAberto(ab, 'capa'))).toBe(k.chavesDeEscopo.kCapa);
+    expect(bytesToHex(derivarDoEscopoAberto(ab, 'plan'))).toBe(k.chavesDeEscopo.kPlan);
+    expect(bytesToHex(derivarDoEscopoAberto(ab, `cap:${k.chavesDeEscopo.tag}`))).toBe(k.chavesDeEscopo.kCap);
+    expect(bytesToHex(chaveDeCapituloFechado(g1, k.espaco, k.chavesDeEscopo.tag, k.chavesDeEscopo.epoca))).toBe(k.chavesDeEscopo.kCapFechado);
+    for (const d of k.chavesDeEscopo.docs) {
+      const kEsc = d.escopo === 'capa' ? derivarDoEscopoAberto(ab, 'capa') : d.escopo === 'plan' ? derivarDoEscopoAberto(ab, 'plan') : derivarDoEscopoAberto(ab, d.escopo);
+      expect(bytesToHex(chaveDoDocNoEscopo(kEsc, d.doc, k.chavesDeEscopo.epoca).chave)).toBe(d.chave);
+    }
+    const l = lerLinkV2(k.linkV2.texto);
+    expect(l && { espaco: l.espaco, n: l.n, segredo: paraBase64url(l.segredo), doc: l.doc, chaves: l.chaves.map((x) => ({ escopo: x.escopo, epoca: x.epoca, chave: paraBase64url(x.chave) })) }).toEqual({
+      espaco: k.linkV2.espaco,
+      n: k.linkV2.n,
+      segredo: k.linkV2.segredo,
+      doc: k.linkV2.doc,
+      chaves: k.linkV2.chaves,
+    });
   });
 });

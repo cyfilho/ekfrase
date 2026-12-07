@@ -676,7 +676,7 @@ describe('os consertos da R2e no transporte (X4c-2)', () => {
     for (const m of mandadas) expect(m.length).toBeLessThanOrEqual(BANDA_ESTREITA.maxEnvelope);
   });
 
-  it('B1: a base recusada não desce de novo; partes demais e o SHA-256 errado não chegam', async () => {
+  it('B1: a base recusada não desce de novo ao reconectar; ao reabrir o espaço (X9), #basesVistas limpa', async () => {
     const lixo = crypto.getRandomValues(new Uint8Array(300));
     const fronteira = [
       {
@@ -692,7 +692,9 @@ describe('os consertos da R2e no transporte (X4c-2)', () => {
         ],
       },
     ];
-    const { ponte, pedidos } = servidorDeMentira(fronteira, lixo);
+    let conectado = true;
+    const { pedir, pedidos } = servidorDeMentira(fronteira, lixo);
+    const ponte = new TransportePonte({ pedir, eu: AP.anaPC.endereco, temConta: () => true, online: () => conectado, sozinho: 60_000 });
     const chegadas: Chegada[] = [];
     ponte.aoReceber((c) => chegadas.push(c));
     const meu: Resumo = { v: 1, docs: { d: doc({ fronteira: [{ aparelho: A, seq: 1, id: '' }], ultimos: [{ aparelho: A, seq: 1 }] }) } };
@@ -700,10 +702,18 @@ describe('os consertos da R2e no transporte (X4c-2)', () => {
     await ponte.abrir('espaco-dos-testes', fonteFixa(meu));
     expect(bases()).toBe(2);
     expect(chegadas.map((c) => c.envelopes.map((e) => idDoEnvelope(e)))).toEqual([[idDoEnvelope(lixo)]]);
-    // a próxima troca (o espaço aberto de novo) não baixa nenhuma das duas
-    await ponte.abrir('espaco-dos-testes', fonteFixa(meu));
-    expect(pedidos.filter((p) => p === 'GET docs/fronteira').length).toBe(2);
+    // ao cair e voltar a conexão, a troca roda de novo sem rebaixar as bases recusadas
+    conectado = false;
+    ponte.acordar();
+    await vi.waitFor(() => expect(ponte.capacidade()).toEqual({ disponivel: false, porque: 'sem-internet' }));
+    conectado = true;
+    ponte.acordar();
+    await vi.waitFor(() => expect(pedidos.filter((p) => p === 'GET docs/fronteira').length).toBe(2));
     expect(bases()).toBe(2);
+    // ao reabrir o mesmo espaço (chave/escopo novo na X9), #basesVistas é limpa e a base pode descer novamente
+    await ponte.abrir('espaco-dos-testes', fonteFixa(meu));
+    expect(pedidos.filter((p) => p === 'GET docs/fronteira').length).toBe(3);
+    expect(bases()).toBe(4);
     await ponte.fechar();
   });
 

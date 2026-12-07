@@ -1,0 +1,997 @@
+{
+  "versao": 2,
+  "pessoas": {
+    "ana": {
+      "semente": "1112131415161718191a1b1c1d1e1f20",
+      "endereco": "642fbcbe94a6796fe1f526cb54febbbf"
+    },
+    "bia": {
+      "semente": "22232425262728292a2b2c2d2e2f3031",
+      "endereco": "60d1b4aaa463547b8e64ef65a7661106"
+    },
+    "caio": {
+      "semente": "333435363738393a3b3c3d3e3f404142",
+      "endereco": "b71ba03769f0cb2dae4d8cd44d2a34f6"
+    },
+    "davi": {
+      "semente": "4445464748494a4b4c4d4e4f50515253",
+      "endereco": "62138c697b085a87ed3619a9f9f748e3"
+    }
+  },
+  "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+  "sal": "kZKTlJWWl5iZmpucnZ6foA",
+  "registro": [
+    {
+      "v": 2,
+      "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+      "n": 1,
+      "anterior": "",
+      "quando": 1796300000000,
+      "certificado": {
+        "v": 2,
+        "pessoa": {
+          "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+          "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+        },
+        "aparelho": {
+          "assinar": "qVVMEjlD2qDD1iHkSC_n3iScixSvLEwpNruAoZzgEMw",
+          "cifrar": "_xBtEngO6FM7BvIht7qj_zkA1a2K7wTEndGkip53SD0"
+        },
+        "nome": "PC da Ana",
+        "criado": 1796000000000,
+        "posse": "t_GJF4CjBP4tVWto3DAKJx4cN0eGUUPS_GUv9ajOOSpf9ntye7IDE7ZxB6A_3sLfn5K7-e_8_EO0B5v_0zUsDA",
+        "assinatura": "k2PW9qbYL6Ij3EF0GCBjHZnCBPe5VB5cxucPyQyPS4TuDGfR0tB2zQ-bmpAjFznBaFSVAHWiMy4ifRBHaFR2Dw"
+      },
+      "pessoa": {
+        "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+        "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+      },
+      "papel": "dono",
+      "sal": "kZKTlJWWl5iZmpucnZ6foA",
+      "epoca": 1048576,
+      "codigo": null,
+      "ate": null,
+      "alvo": null,
+      "segredo": null,
+      "acao": "dono",
+      "escopos": null,
+      "escopo": null,
+      "fechado": null,
+      "chaves": [],
+      "assinatura": "1wmGnDrhyKQRi4ndnSMBUmF1J9nuBIHBw2-4RT5N-2249_ZkhzZqn_p-Q0rWHm1NSONPOFKtEn1WdMG60qFEDQ"
+    },
+    {
+      "v": 2,
+      "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+      "n": 2,
+      "anterior": "JYSoraW_ltKxlicNYXkDO9X5hLvlZBKAfvZLg2ak9pE",
+      "quando": 1796300001000,
+      "certificado": {
+        "v": 2,
+        "pessoa": {
+          "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+          "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+        },
+        "aparelho": {
+          "assinar": "qVVMEjlD2qDD1iHkSC_n3iScixSvLEwpNruAoZzgEMw",
+          "cifrar": "_xBtEngO6FM7BvIht7qj_zkA1a2K7wTEndGkip53SD0"
+        },
+        "nome": "PC da Ana",
+        "criado": 1796000000000,
+        "posse": "t_GJF4CjBP4tVWto3DAKJx4cN0eGUUPS_GUv9ajOOSpf9ntye7IDE7ZxB6A_3sLfn5K7-e_8_EO0B5v_0zUsDA",
+        "assinatura": "k2PW9qbYL6Ij3EF0GCBjHZnCBPe5VB5cxucPyQyPS4TuDGfR0tB2zQ-bmpAjFznBaFSVAHWiMy4ifRBHaFR2Dw"
+      },
+      "pessoa": null,
+      "papel": "escritor",
+      "sal": null,
+      "epoca": null,
+      "codigo": "y8MvQbuxtwSyAAZ4WakNTEN24ONLRmnUEgYX5VXgHiA",
+      "ate": 1796386400000,
+      "alvo": null,
+      "segredo": null,
+      "acao": "convite",
+      "escopos": [
+        "*"
+      ],
+      "escopo": null,
+      "fechado": null,
+      "chaves": [],
+      "assinatura": "tVD2BnBIuexFomLGpVbEqDpRAzkxL_o__660Wk5ibm_s0dBqD5dQEByXVM-BM1XJQqTdZvVQDHaLjosLTDRnDA"
+    },
+    {
+      "v": 2,
+      "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+      "n": 3,
+      "anterior": "H44aKc78mVuK0ffP5z6q0EiceqzV4Kp2--JHV1NQzn8",
+      "quando": 1796300002000,
+      "certificado": {
+        "v": 2,
+        "pessoa": {
+          "assinar": "bJgYumyYCXTj26DgQcemRlyY8Cd-kGodFpOm_zNnUBs",
+          "cifrar": "QI0k0v7HwAtrQcH6TuKT2GNgOLpy0-HOyoZV19ceGkg"
+        },
+        "aparelho": {
+          "assinar": "nv6xSTx6gY1taD6JEy8xnZGjdOboQyxGX-i8jYNUSAA",
+          "cifrar": "Fibp2T5shT2A8PbErFwL4HIiW8zvvSIBHUTDyOqS0jE"
+        },
+        "nome": "Notebook da Bia",
+        "criado": 1796000000000,
+        "posse": "iiBCDp1FdXEZtkqETK6AqvBLiqvX-GpYvhjQCHDhnUePN6w_yJDw3rvGiziSLIMjf9E0Y7aqIj_OFZmUAtGICA",
+        "assinatura": "ER65_GaXuiVrmz3h8m2_78rbUHhvsyWjfzSreNzxPuGANNiUBK_QuB8D4WTh6ljq71WkT6j_VfILBp0wuookAg"
+      },
+      "pessoa": {
+        "assinar": "bJgYumyYCXTj26DgQcemRlyY8Cd-kGodFpOm_zNnUBs",
+        "cifrar": "QI0k0v7HwAtrQcH6TuKT2GNgOLpy0-HOyoZV19ceGkg"
+      },
+      "papel": "escritor",
+      "sal": null,
+      "epoca": null,
+      "codigo": null,
+      "ate": null,
+      "alvo": 2,
+      "segredo": "oaKjpKWmp6ipqqusra6vsLGys7S1tre4ubq7vL2-v8A",
+      "acao": "aceita",
+      "escopos": [
+        "*"
+      ],
+      "escopo": null,
+      "fechado": null,
+      "chaves": [],
+      "assinatura": "1YdWOFecBc7908CB9L3q5VzNufAFjrxgINp82K8O9_X_OWvOmAvlmB1zeRYNJHyq18tHhKBPC9N5SmYY8NhlDw"
+    },
+    {
+      "v": 2,
+      "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+      "n": 4,
+      "anterior": "w42E43iBzcjNvHeOkyI14CQ42PlfngE9POCzNzS_ISg",
+      "quando": 1796300003000,
+      "certificado": {
+        "v": 2,
+        "pessoa": {
+          "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+          "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+        },
+        "aparelho": {
+          "assinar": "qVVMEjlD2qDD1iHkSC_n3iScixSvLEwpNruAoZzgEMw",
+          "cifrar": "_xBtEngO6FM7BvIht7qj_zkA1a2K7wTEndGkip53SD0"
+        },
+        "nome": "PC da Ana",
+        "criado": 1796000000000,
+        "posse": "t_GJF4CjBP4tVWto3DAKJx4cN0eGUUPS_GUv9ajOOSpf9ntye7IDE7ZxB6A_3sLfn5K7-e_8_EO0B5v_0zUsDA",
+        "assinatura": "k2PW9qbYL6Ij3EF0GCBjHZnCBPe5VB5cxucPyQyPS4TuDGfR0tB2zQ-bmpAjFznBaFSVAHWiMy4ifRBHaFR2Dw"
+      },
+      "pessoa": null,
+      "papel": "comentador",
+      "sal": null,
+      "epoca": null,
+      "codigo": "_FFbYDAZYVAmo_IU2ScColG494uXo2sZJSGmhmQCqvM",
+      "ate": 1796386400000,
+      "alvo": null,
+      "segredo": null,
+      "acao": "convite",
+      "escopos": [
+        "capa",
+        "cap:0011223344556677"
+      ],
+      "escopo": null,
+      "fechado": null,
+      "chaves": [],
+      "assinatura": "-R-R5vuBAjw6ZZfbHA4jWWWvZS1B7lIqrQthH2nnT9nYN1ikB6kuiNdRqWwC-BBhXhK5YKKgIm3CXhSnzEWYAw"
+    },
+    {
+      "v": 2,
+      "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+      "n": 5,
+      "anterior": "KcldFCfdKELJRp-ZJCdyVKy99PX4mGei6UVbiApfM2w",
+      "quando": 1796300004000,
+      "certificado": {
+        "v": 2,
+        "pessoa": {
+          "assinar": "V8z7a0dmgthztltX36EnmCnCaen9Qq_cNnGlrrGp0hQ",
+          "cifrar": "5f73aD8-_MPykv4s8srt7e7ZM9_4oCFCFlCS7zNDFgY"
+        },
+        "aparelho": {
+          "assinar": "30jcu5J7bGAThy9mr8y1Ev6vQimy1C-SCnzd7yMUrtc",
+          "cifrar": "_07yUP8qIq0GJdAOxmUvvYWv9f6Y9SskU0TRqe8P9jI"
+        },
+        "nome": "Celular do Caio",
+        "criado": 1796000000000,
+        "posse": "eu6O4C66BoJZtPxn_ayBr9UCndya8RDDlY35RU3co88V95wWfcQ6Ij2Cr8ByULYU-mHnBffgeAgCEgnT-xsEDg",
+        "assinatura": "ypdeEYAqW6A0w7Ieax2yASyc_0rC59KXEWuECWM1iFaeQDJo-CMYcImcW1dnEvevAouUvZZ0JrAKjjiKJIg5AA"
+      },
+      "pessoa": {
+        "assinar": "V8z7a0dmgthztltX36EnmCnCaen9Qq_cNnGlrrGp0hQ",
+        "cifrar": "5f73aD8-_MPykv4s8srt7e7ZM9_4oCFCFlCS7zNDFgY"
+      },
+      "papel": "comentador",
+      "sal": null,
+      "epoca": null,
+      "codigo": null,
+      "ate": null,
+      "alvo": 4,
+      "segredo": "sbKztLW2t7i5uru8vb6_wMHCw8TFxsfIycrLzM3Oz9A",
+      "acao": "aceita",
+      "escopos": [
+        "capa",
+        "cap:0011223344556677"
+      ],
+      "escopo": null,
+      "fechado": null,
+      "chaves": [],
+      "assinatura": "owItF96u-VHbLjkc2lRRijw6EIgX2ds6PJo6tQTtLcdyMfJZ1qRvE7uaFCBnanMuoeYzQWAcjkhaceaGR_hICA"
+    },
+    {
+      "v": 2,
+      "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+      "n": 6,
+      "anterior": "Ry23_kSS9UEmBU-t3ym8TL9JW-AXcRcknkQUQc780bw",
+      "quando": 1796300005000,
+      "certificado": {
+        "v": 2,
+        "pessoa": {
+          "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+          "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+        },
+        "aparelho": {
+          "assinar": "qVVMEjlD2qDD1iHkSC_n3iScixSvLEwpNruAoZzgEMw",
+          "cifrar": "_xBtEngO6FM7BvIht7qj_zkA1a2K7wTEndGkip53SD0"
+        },
+        "nome": "PC da Ana",
+        "criado": 1796000000000,
+        "posse": "t_GJF4CjBP4tVWto3DAKJx4cN0eGUUPS_GUv9ajOOSpf9ntye7IDE7ZxB6A_3sLfn5K7-e_8_EO0B5v_0zUsDA",
+        "assinatura": "k2PW9qbYL6Ij3EF0GCBjHZnCBPe5VB5cxucPyQyPS4TuDGfR0tB2zQ-bmpAjFznBaFSVAHWiMy4ifRBHaFR2Dw"
+      },
+      "pessoa": {
+        "assinar": "V8z7a0dmgthztltX36EnmCnCaen9Qq_cNnGlrrGp0hQ",
+        "cifrar": "5f73aD8-_MPykv4s8srt7e7ZM9_4oCFCFlCS7zNDFgY"
+      },
+      "papel": "leitor",
+      "sal": null,
+      "epoca": null,
+      "codigo": null,
+      "ate": null,
+      "alvo": null,
+      "segredo": null,
+      "acao": "papel",
+      "escopos": [
+        "capa",
+        "cap:0011223344556677"
+      ],
+      "escopo": null,
+      "fechado": null,
+      "chaves": [],
+      "assinatura": "fuFcTfwpO3bSqg7ucIYYXAvPXTUZ2X8nJEn-Szzd4EVprGMw4XXb5OH1uC_3xsx8GifpZ8KiEzr7dZAuzbETCA"
+    },
+    {
+      "v": 2,
+      "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+      "n": 7,
+      "anterior": "wLr3Mm_2lu84rPi_ZvX9HhrOCJI9RDIaUmEWyQHiN2M",
+      "quando": 1796300006000,
+      "certificado": {
+        "v": 2,
+        "pessoa": {
+          "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+          "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+        },
+        "aparelho": {
+          "assinar": "qVVMEjlD2qDD1iHkSC_n3iScixSvLEwpNruAoZzgEMw",
+          "cifrar": "_xBtEngO6FM7BvIht7qj_zkA1a2K7wTEndGkip53SD0"
+        },
+        "nome": "PC da Ana",
+        "criado": 1796000000000,
+        "posse": "t_GJF4CjBP4tVWto3DAKJx4cN0eGUUPS_GUv9ajOOSpf9ntye7IDE7ZxB6A_3sLfn5K7-e_8_EO0B5v_0zUsDA",
+        "assinatura": "k2PW9qbYL6Ij3EF0GCBjHZnCBPe5VB5cxucPyQyPS4TuDGfR0tB2zQ-bmpAjFznBaFSVAHWiMy4ifRBHaFR2Dw"
+      },
+      "pessoa": null,
+      "papel": null,
+      "sal": null,
+      "epoca": 1048577,
+      "codigo": null,
+      "ate": null,
+      "alvo": null,
+      "segredo": null,
+      "acao": "escopo",
+      "escopos": null,
+      "escopo": "cap:0011223344556677",
+      "fechado": true,
+      "chaves": [],
+      "assinatura": "79AotahUhIp_L8UinBIeUkcwNzyDL_2dmrfVPBg2yYJOJWRt3iiUcBSNwHui6tfMQbBpjm80G0X_Uv6iG0d2Dg"
+    },
+    {
+      "v": 2,
+      "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+      "n": 8,
+      "anterior": "mBmZcKjJczE2rfIt2IbT2lnTcPRXCWKWfpiILVdqUx4",
+      "quando": 1796300007000,
+      "certificado": {
+        "v": 2,
+        "pessoa": {
+          "assinar": "V8z7a0dmgthztltX36EnmCnCaen9Qq_cNnGlrrGp0hQ",
+          "cifrar": "5f73aD8-_MPykv4s8srt7e7ZM9_4oCFCFlCS7zNDFgY"
+        },
+        "aparelho": {
+          "assinar": "30jcu5J7bGAThy9mr8y1Ev6vQimy1C-SCnzd7yMUrtc",
+          "cifrar": "_07yUP8qIq0GJdAOxmUvvYWv9f6Y9SskU0TRqe8P9jI"
+        },
+        "nome": "Celular do Caio",
+        "criado": 1796000000000,
+        "posse": "eu6O4C66BoJZtPxn_ayBr9UCndya8RDDlY35RU3co88V95wWfcQ6Ij2Cr8ByULYU-mHnBffgeAgCEgnT-xsEDg",
+        "assinatura": "ypdeEYAqW6A0w7Ieax2yASyc_0rC59KXEWuECWM1iFaeQDJo-CMYcImcW1dnEvevAouUvZZ0JrAKjjiKJIg5AA"
+      },
+      "pessoa": {
+        "assinar": "V8z7a0dmgthztltX36EnmCnCaen9Qq_cNnGlrrGp0hQ",
+        "cifrar": "5f73aD8-_MPykv4s8srt7e7ZM9_4oCFCFlCS7zNDFgY"
+      },
+      "papel": null,
+      "sal": null,
+      "epoca": null,
+      "codigo": null,
+      "ate": null,
+      "alvo": null,
+      "segredo": null,
+      "acao": "sair",
+      "escopos": null,
+      "escopo": null,
+      "fechado": null,
+      "chaves": [],
+      "assinatura": "K8zDnyU4-QAEyk6VLEaJKPxWTtFDAAU5nYONe7rG06r6e_sEfnTAVs9jC-M833UShLSwdIIPiNByrTr3mf0nCg"
+    },
+    {
+      "v": 2,
+      "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+      "n": 9,
+      "anterior": "2eJS2ma9sVzefHur1BdaRtxENfv_s3_r0UXzLniBKUg",
+      "quando": 1796300008000,
+      "certificado": {
+        "v": 2,
+        "pessoa": {
+          "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+          "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+        },
+        "aparelho": {
+          "assinar": "qVVMEjlD2qDD1iHkSC_n3iScixSvLEwpNruAoZzgEMw",
+          "cifrar": "_xBtEngO6FM7BvIht7qj_zkA1a2K7wTEndGkip53SD0"
+        },
+        "nome": "PC da Ana",
+        "criado": 1796000000000,
+        "posse": "t_GJF4CjBP4tVWto3DAKJx4cN0eGUUPS_GUv9ajOOSpf9ntye7IDE7ZxB6A_3sLfn5K7-e_8_EO0B5v_0zUsDA",
+        "assinatura": "k2PW9qbYL6Ij3EF0GCBjHZnCBPe5VB5cxucPyQyPS4TuDGfR0tB2zQ-bmpAjFznBaFSVAHWiMy4ifRBHaFR2Dw"
+      },
+      "pessoa": null,
+      "papel": null,
+      "sal": null,
+      "epoca": 1048578,
+      "codigo": null,
+      "ate": null,
+      "alvo": null,
+      "segredo": null,
+      "acao": "epoca",
+      "escopos": null,
+      "escopo": null,
+      "fechado": null,
+      "chaves": [],
+      "assinatura": "DxMl-HpnqU7nFNOTyolaILmBrM8CPVHgZe9qomfuG7kwJf0rID70KMT99KtocnQZhDqZF-FCgSsXfX7B6hlJCQ"
+    },
+    {
+      "v": 2,
+      "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+      "n": 10,
+      "anterior": "pwqFj0Yj4Vv-mdQVjC_m5xgk0TO4Ajd-7vLvGv-KY4M",
+      "quando": 1796300009000,
+      "certificado": {
+        "v": 2,
+        "pessoa": {
+          "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+          "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+        },
+        "aparelho": {
+          "assinar": "qVVMEjlD2qDD1iHkSC_n3iScixSvLEwpNruAoZzgEMw",
+          "cifrar": "_xBtEngO6FM7BvIht7qj_zkA1a2K7wTEndGkip53SD0"
+        },
+        "nome": "PC da Ana",
+        "criado": 1796000000000,
+        "posse": "t_GJF4CjBP4tVWto3DAKJx4cN0eGUUPS_GUv9ajOOSpf9ntye7IDE7ZxB6A_3sLfn5K7-e_8_EO0B5v_0zUsDA",
+        "assinatura": "k2PW9qbYL6Ij3EF0GCBjHZnCBPe5VB5cxucPyQyPS4TuDGfR0tB2zQ-bmpAjFznBaFSVAHWiMy4ifRBHaFR2Dw"
+      },
+      "pessoa": null,
+      "papel": null,
+      "sal": null,
+      "epoca": 1048579,
+      "codigo": null,
+      "ate": null,
+      "alvo": null,
+      "segredo": null,
+      "acao": "escopo",
+      "escopos": null,
+      "escopo": "cap:0011223344556677",
+      "fechado": false,
+      "chaves": [],
+      "assinatura": "zpICISozNHFNDR-cfFpu9FcOsFCrFT96_U94_KMIsfVpeELPHqQl88g2Pp2DyiCddP2QojoZU9_eMEnHMlqeCw"
+    },
+    {
+      "v": 2,
+      "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+      "n": 11,
+      "anterior": "_nD1Bk6URuN7cF15LNL2vzKbfGbxep_ORyqT3TFmksY",
+      "quando": 1796300010000,
+      "certificado": {
+        "v": 2,
+        "pessoa": {
+          "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+          "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+        },
+        "aparelho": {
+          "assinar": "qVVMEjlD2qDD1iHkSC_n3iScixSvLEwpNruAoZzgEMw",
+          "cifrar": "_xBtEngO6FM7BvIht7qj_zkA1a2K7wTEndGkip53SD0"
+        },
+        "nome": "PC da Ana",
+        "criado": 1796000000000,
+        "posse": "t_GJF4CjBP4tVWto3DAKJx4cN0eGUUPS_GUv9ajOOSpf9ntye7IDE7ZxB6A_3sLfn5K7-e_8_EO0B5v_0zUsDA",
+        "assinatura": "k2PW9qbYL6Ij3EF0GCBjHZnCBPe5VB5cxucPyQyPS4TuDGfR0tB2zQ-bmpAjFznBaFSVAHWiMy4ifRBHaFR2Dw"
+      },
+      "pessoa": null,
+      "papel": "leitor",
+      "sal": null,
+      "epoca": null,
+      "codigo": "Xm_wtTyhnNY_goKfAqJ105EaFPSxxYxoSYLdPi9TsKg",
+      "ate": 1796386400000,
+      "alvo": null,
+      "segredo": null,
+      "acao": "convite",
+      "escopos": [
+        "capa"
+      ],
+      "escopo": null,
+      "fechado": null,
+      "chaves": [],
+      "assinatura": "1NLzmQzdmtM82rdHECNN3IZcCm1HkN0cmh_Upxke6VAIfn0n1dGUb8Iz88JvrjzvHC3bxyg93gboCdBmGGPnDw"
+    },
+    {
+      "v": 2,
+      "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+      "n": 12,
+      "anterior": "C14LnczDJB6sMgZDregZyjg0vbBp8YeWDq5qMAQ2UAk",
+      "quando": 1796300011000,
+      "certificado": {
+        "v": 2,
+        "pessoa": {
+          "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+          "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+        },
+        "aparelho": {
+          "assinar": "qVVMEjlD2qDD1iHkSC_n3iScixSvLEwpNruAoZzgEMw",
+          "cifrar": "_xBtEngO6FM7BvIht7qj_zkA1a2K7wTEndGkip53SD0"
+        },
+        "nome": "PC da Ana",
+        "criado": 1796000000000,
+        "posse": "t_GJF4CjBP4tVWto3DAKJx4cN0eGUUPS_GUv9ajOOSpf9ntye7IDE7ZxB6A_3sLfn5K7-e_8_EO0B5v_0zUsDA",
+        "assinatura": "k2PW9qbYL6Ij3EF0GCBjHZnCBPe5VB5cxucPyQyPS4TuDGfR0tB2zQ-bmpAjFznBaFSVAHWiMy4ifRBHaFR2Dw"
+      },
+      "pessoa": null,
+      "papel": null,
+      "sal": null,
+      "epoca": null,
+      "codigo": null,
+      "ate": null,
+      "alvo": 11,
+      "segredo": null,
+      "acao": "cancela",
+      "escopos": null,
+      "escopo": null,
+      "fechado": null,
+      "chaves": [],
+      "assinatura": "pk5cpGIrS-kLoTUmF3Nv1OvF0iaqpxuMi90Vt4w_sgPj5MblPl_UyKxnJIFFcmtA76A4XAEZVamaF6WBkMYTBw"
+    },
+    {
+      "v": 2,
+      "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+      "n": 13,
+      "anterior": "EgAIHVB7EEPMnv-Gv40ZMxH3LU_cD0INFgSPPVahoEM",
+      "quando": 1796300012000,
+      "certificado": {
+        "v": 2,
+        "pessoa": {
+          "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+          "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+        },
+        "aparelho": {
+          "assinar": "qVVMEjlD2qDD1iHkSC_n3iScixSvLEwpNruAoZzgEMw",
+          "cifrar": "_xBtEngO6FM7BvIht7qj_zkA1a2K7wTEndGkip53SD0"
+        },
+        "nome": "PC da Ana",
+        "criado": 1796000000000,
+        "posse": "t_GJF4CjBP4tVWto3DAKJx4cN0eGUUPS_GUv9ajOOSpf9ntye7IDE7ZxB6A_3sLfn5K7-e_8_EO0B5v_0zUsDA",
+        "assinatura": "k2PW9qbYL6Ij3EF0GCBjHZnCBPe5VB5cxucPyQyPS4TuDGfR0tB2zQ-bmpAjFznBaFSVAHWiMy4ifRBHaFR2Dw"
+      },
+      "pessoa": null,
+      "papel": "escritor",
+      "sal": null,
+      "epoca": null,
+      "codigo": "CMf2bBrphNL3-8519jtHACWXkmr-gtmi6PYqm3WBY80",
+      "ate": 1796386400000,
+      "alvo": null,
+      "segredo": null,
+      "acao": "convite",
+      "escopos": [
+        "*"
+      ],
+      "escopo": null,
+      "fechado": null,
+      "chaves": [],
+      "assinatura": "ZEhvHmt3NRrbtspQie_j4M74E8wRCqR5sBSmh440VsMso3JiTWrPlmpshCijr3jqOCsJZdC9IZ2i0O7XaZTkBA"
+    },
+    {
+      "v": 2,
+      "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+      "n": 14,
+      "anterior": "bXq0kcPGPl1wmdogOWsWxHonHQr-7fyKnIHGwWcB1W8",
+      "quando": 1796300013000,
+      "certificado": {
+        "v": 2,
+        "pessoa": {
+          "assinar": "S8Jmi-nBeJdrY0i-Xb8sMY4fmJLbuPJeffs028OE3Vo",
+          "cifrar": "fREFqtqWqOZlwhMhw_dLuO3AK29isvcNHPjKO0IGPm4"
+        },
+        "aparelho": {
+          "assinar": "t2v0WgdUdzMSo-5DXS2ZhNrl1zwck4swjDnBKNYk120",
+          "cifrar": "G1336awiRASQRcjYcTmOKEWA18CMCjll-qyjUPvdUlE"
+        },
+        "nome": "Tablet do Davi",
+        "criado": 1796000000000,
+        "posse": "C4xWeHnPg5U5SDZQYG4wOsLmedskB0-nPrOXIpNtvBs_7GzAZMf60iHBsIE9zKE-3iqCnJO5SlTl6rh5IcpODg",
+        "assinatura": "ox7qXJqVN0CmqBkovxCqvksGzOXtVtvdSijhT0_43tkBy_xHX6iEVsHTI-CjcXVNaPqswSQeFe2-OB2urzLbBQ"
+      },
+      "pessoa": {
+        "assinar": "S8Jmi-nBeJdrY0i-Xb8sMY4fmJLbuPJeffs028OE3Vo",
+        "cifrar": "fREFqtqWqOZlwhMhw_dLuO3AK29isvcNHPjKO0IGPm4"
+      },
+      "papel": "escritor",
+      "sal": null,
+      "epoca": null,
+      "codigo": null,
+      "ate": null,
+      "alvo": 13,
+      "segredo": "0dLT1NXW19jZ2tvc3d7f4OHi4-Tl5ufo6err7O3u7_A",
+      "acao": "aceita",
+      "escopos": [
+        "*"
+      ],
+      "escopo": null,
+      "fechado": null,
+      "chaves": [],
+      "assinatura": "hzFB-6UO1wKz_CswyoTo8E96iE3lDe0A_kbN1ydonlHWxZqfW8snTJ7fvTrv5NHQSOWtL5MnViFdTJoylLkNBA"
+    },
+    {
+      "v": 2,
+      "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+      "n": 15,
+      "anterior": "eSwxN4WKu5lKwNYAZjYlqwJvOE0fUpi_x8SX4wVgrV8",
+      "quando": 1796300014000,
+      "certificado": {
+        "v": 2,
+        "pessoa": {
+          "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+          "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+        },
+        "aparelho": {
+          "assinar": "qVVMEjlD2qDD1iHkSC_n3iScixSvLEwpNruAoZzgEMw",
+          "cifrar": "_xBtEngO6FM7BvIht7qj_zkA1a2K7wTEndGkip53SD0"
+        },
+        "nome": "PC da Ana",
+        "criado": 1796000000000,
+        "posse": "t_GJF4CjBP4tVWto3DAKJx4cN0eGUUPS_GUv9ajOOSpf9ntye7IDE7ZxB6A_3sLfn5K7-e_8_EO0B5v_0zUsDA",
+        "assinatura": "k2PW9qbYL6Ij3EF0GCBjHZnCBPe5VB5cxucPyQyPS4TuDGfR0tB2zQ-bmpAjFznBaFSVAHWiMy4ifRBHaFR2Dw"
+      },
+      "pessoa": {
+        "assinar": "S8Jmi-nBeJdrY0i-Xb8sMY4fmJLbuPJeffs028OE3Vo",
+        "cifrar": "fREFqtqWqOZlwhMhw_dLuO3AK29isvcNHPjKO0IGPm4"
+      },
+      "papel": null,
+      "sal": null,
+      "epoca": 1048580,
+      "codigo": null,
+      "ate": null,
+      "alvo": null,
+      "segredo": null,
+      "acao": "sai",
+      "escopos": null,
+      "escopo": null,
+      "fechado": null,
+      "chaves": [],
+      "assinatura": "n4sr9qnr3pxgqYkMoPCDgb7WQyb09xMUao_u6f4F-8SmFpPpSauMA_rHl2b5kf5mPQkIrTJh7ENSMvM1bp8GDA"
+    }
+  ],
+  "ids": [
+    "JYSoraW_ltKxlicNYXkDO9X5hLvlZBKAfvZLg2ak9pE",
+    "H44aKc78mVuK0ffP5z6q0EiceqzV4Kp2--JHV1NQzn8",
+    "w42E43iBzcjNvHeOkyI14CQ42PlfngE9POCzNzS_ISg",
+    "KcldFCfdKELJRp-ZJCdyVKy99PX4mGei6UVbiApfM2w",
+    "Ry23_kSS9UEmBU-t3ym8TL9JW-AXcRcknkQUQc780bw",
+    "wLr3Mm_2lu84rPi_ZvX9HhrOCJI9RDIaUmEWyQHiN2M",
+    "mBmZcKjJczE2rfIt2IbT2lnTcPRXCWKWfpiILVdqUx4",
+    "2eJS2ma9sVzefHur1BdaRtxENfv_s3_r0UXzLniBKUg",
+    "pwqFj0Yj4Vv-mdQVjC_m5xgk0TO4Ajd-7vLvGv-KY4M",
+    "_nD1Bk6URuN7cF15LNL2vzKbfGbxep_ORyqT3TFmksY",
+    "C14LnczDJB6sMgZDregZyjg0vbBp8YeWDq5qMAQ2UAk",
+    "EgAIHVB7EEPMnv-Gv40ZMxH3LU_cD0INFgSPPVahoEM",
+    "bXq0kcPGPl1wmdogOWsWxHonHQr-7fyKnIHGwWcB1W8",
+    "eSwxN4WKu5lKwNYAZjYlqwJvOE0fUpi_x8SX4wVgrV8",
+    "tW1OW7KCsqRdY9-pqxq0ftnhwn632scCN2qqMfsvDUc"
+  ],
+  "estado": {
+    "versao": 2,
+    "dono": "642fbcbe94a6796fe1f526cb54febbbf",
+    "membros": {
+      "60d1b4aaa463547b8e64ef65a7661106": {
+        "papel": "escritor",
+        "escopos": [
+          "*"
+        ]
+      }
+    },
+    "saidas": {
+      "b71ba03769f0cb2dae4d8cd44d2a34f6": {
+        "papel": "leitor",
+        "epoca": 1048578
+      },
+      "62138c697b085a87ed3619a9f9f748e3": {
+        "papel": "escritor",
+        "epoca": 1048580
+      }
+    },
+    "fechados": [],
+    "epocas": [
+      1048576,
+      1048577,
+      1048578,
+      1048579,
+      1048580
+    ],
+    "atual": 1048580
+  },
+  "recusadas": [
+    {
+      "nome": "misturar entrada v1 em lista v2",
+      "entrada": {
+        "v": 1,
+        "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+        "n": 16,
+        "anterior": "tW1OW7KCsqRdY9-pqxq0ftnhwn632scCN2qqMfsvDUc",
+        "quando": 1796300030000,
+        "certificado": {
+          "v": 2,
+          "pessoa": {
+            "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+            "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+          },
+          "aparelho": {
+            "assinar": "qVVMEjlD2qDD1iHkSC_n3iScixSvLEwpNruAoZzgEMw",
+            "cifrar": "_xBtEngO6FM7BvIht7qj_zkA1a2K7wTEndGkip53SD0"
+          },
+          "nome": "PC da Ana",
+          "criado": 1796000000000,
+          "posse": "t_GJF4CjBP4tVWto3DAKJx4cN0eGUUPS_GUv9ajOOSpf9ntye7IDE7ZxB6A_3sLfn5K7-e_8_EO0B5v_0zUsDA",
+          "assinatura": "k2PW9qbYL6Ij3EF0GCBjHZnCBPe5VB5cxucPyQyPS4TuDGfR0tB2zQ-bmpAjFznBaFSVAHWiMy4ifRBHaFR2Dw"
+        },
+        "pessoa": null,
+        "papel": null,
+        "sal": null,
+        "epoca": null,
+        "codigo": null,
+        "ate": null,
+        "alvo": 11,
+        "segredo": null,
+        "acao": "cancela",
+        "chaves": [],
+        "assinatura": "Gn5zAi27yWKahnzqNufzCEBYOHcmDBQKlZiJFH93cAcB2S7iFBkj7CEL4r661gNUbM0ltoq8NIa9wN9W3MdgBw"
+      },
+      "erro": "regra"
+    },
+    {
+      "nome": "sair assinado pelo dono em nome do membro",
+      "entrada": {
+        "v": 2,
+        "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+        "n": 16,
+        "anterior": "tW1OW7KCsqRdY9-pqxq0ftnhwn632scCN2qqMfsvDUc",
+        "quando": 1796300030000,
+        "certificado": {
+          "v": 2,
+          "pessoa": {
+            "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+            "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+          },
+          "aparelho": {
+            "assinar": "qVVMEjlD2qDD1iHkSC_n3iScixSvLEwpNruAoZzgEMw",
+            "cifrar": "_xBtEngO6FM7BvIht7qj_zkA1a2K7wTEndGkip53SD0"
+          },
+          "nome": "PC da Ana",
+          "criado": 1796000000000,
+          "posse": "t_GJF4CjBP4tVWto3DAKJx4cN0eGUUPS_GUv9ajOOSpf9ntye7IDE7ZxB6A_3sLfn5K7-e_8_EO0B5v_0zUsDA",
+          "assinatura": "k2PW9qbYL6Ij3EF0GCBjHZnCBPe5VB5cxucPyQyPS4TuDGfR0tB2zQ-bmpAjFznBaFSVAHWiMy4ifRBHaFR2Dw"
+        },
+        "pessoa": {
+          "assinar": "bJgYumyYCXTj26DgQcemRlyY8Cd-kGodFpOm_zNnUBs",
+          "cifrar": "QI0k0v7HwAtrQcH6TuKT2GNgOLpy0-HOyoZV19ceGkg"
+        },
+        "papel": null,
+        "sal": null,
+        "epoca": null,
+        "codigo": null,
+        "ate": null,
+        "alvo": null,
+        "segredo": null,
+        "acao": "sair",
+        "escopos": null,
+        "escopo": null,
+        "fechado": null,
+        "chaves": [],
+        "assinatura": "ZxWMumwZ3N1v6SwjfOqNsEgCTQ-2EUEhncxaHkIhTwMUpz5Tq6owTUgJyWiguyYyGzdxq2XkB5w5OHLfaXaBAw"
+      },
+      "erro": "quem"
+    },
+    {
+      "nome": "escopo assinado por quem não é o dono",
+      "entrada": {
+        "v": 2,
+        "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+        "n": 16,
+        "anterior": "tW1OW7KCsqRdY9-pqxq0ftnhwn632scCN2qqMfsvDUc",
+        "quando": 1796300030000,
+        "certificado": {
+          "v": 2,
+          "pessoa": {
+            "assinar": "bJgYumyYCXTj26DgQcemRlyY8Cd-kGodFpOm_zNnUBs",
+            "cifrar": "QI0k0v7HwAtrQcH6TuKT2GNgOLpy0-HOyoZV19ceGkg"
+          },
+          "aparelho": {
+            "assinar": "nv6xSTx6gY1taD6JEy8xnZGjdOboQyxGX-i8jYNUSAA",
+            "cifrar": "Fibp2T5shT2A8PbErFwL4HIiW8zvvSIBHUTDyOqS0jE"
+          },
+          "nome": "Notebook da Bia",
+          "criado": 1796000000000,
+          "posse": "iiBCDp1FdXEZtkqETK6AqvBLiqvX-GpYvhjQCHDhnUePN6w_yJDw3rvGiziSLIMjf9E0Y7aqIj_OFZmUAtGICA",
+          "assinatura": "ER65_GaXuiVrmz3h8m2_78rbUHhvsyWjfzSreNzxPuGANNiUBK_QuB8D4WTh6ljq71WkT6j_VfILBp0wuookAg"
+        },
+        "pessoa": null,
+        "papel": null,
+        "sal": null,
+        "epoca": 1048581,
+        "codigo": null,
+        "ate": null,
+        "alvo": null,
+        "segredo": null,
+        "acao": "escopo",
+        "escopos": null,
+        "escopo": "cap:0011223344556677",
+        "fechado": true,
+        "chaves": [],
+        "assinatura": "zexvOOr10Ij9uoET9ewQna28rBGssJcbf7Ew5_M7dnpwBHwuSCxXRPtjlssGE_nAPaLvUyomcxpKHiQXYsmEBw"
+      },
+      "erro": "quem"
+    },
+    {
+      "nome": "escopo fechado entregue a quem só tem *",
+      "entrada": {
+        "v": 2,
+        "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+        "n": 16,
+        "anterior": "tW1OW7KCsqRdY9-pqxq0ftnhwn632scCN2qqMfsvDUc",
+        "quando": 1796300030000,
+        "certificado": {
+          "v": 2,
+          "pessoa": {
+            "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+            "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+          },
+          "aparelho": {
+            "assinar": "qVVMEjlD2qDD1iHkSC_n3iScixSvLEwpNruAoZzgEMw",
+            "cifrar": "_xBtEngO6FM7BvIht7qj_zkA1a2K7wTEndGkip53SD0"
+          },
+          "nome": "PC da Ana",
+          "criado": 1796000000000,
+          "posse": "t_GJF4CjBP4tVWto3DAKJx4cN0eGUUPS_GUv9ajOOSpf9ntye7IDE7ZxB6A_3sLfn5K7-e_8_EO0B5v_0zUsDA",
+          "assinatura": "k2PW9qbYL6Ij3EF0GCBjHZnCBPe5VB5cxucPyQyPS4TuDGfR0tB2zQ-bmpAjFznBaFSVAHWiMy4ifRBHaFR2Dw"
+        },
+        "pessoa": null,
+        "papel": null,
+        "sal": null,
+        "epoca": 1048581,
+        "codigo": null,
+        "ate": null,
+        "alvo": null,
+        "segredo": null,
+        "acao": "escopo",
+        "escopos": null,
+        "escopo": "cap:0011223344556677",
+        "fechado": true,
+        "chaves": [
+          {
+            "para": "60d1b4aaa463547b8e64ef65a7661106",
+            "escopo": "cap:0011223344556677",
+            "epoca": 1048581,
+            "geracao": 1,
+            "caixa": "unL_thrmz5s0f_z6WcI-T9hGQkgdw7mRVobZ6gSOUhUe5h96xdO1lE-lxKwNzGnR7kHgXCyD2C5MG1bzCcXaI0L_aYplIyEjyXD8MvQjQ1o"
+          }
+        ],
+        "assinatura": "05yXk_g6Y0LQShkv_RuqIiszLlhgIoxlrD2pkADOzYVGLOAc5eAcKS7QgIPMzs3YJvYfWOegr5gywmE-K_qHDw"
+      },
+      "erro": "regra"
+    },
+    {
+      "nome": "escopos vazio",
+      "entrada": {
+        "v": 2,
+        "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+        "n": 16,
+        "anterior": "tW1OW7KCsqRdY9-pqxq0ftnhwn632scCN2qqMfsvDUc",
+        "quando": 1796300030000,
+        "certificado": {
+          "v": 2,
+          "pessoa": {
+            "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+            "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+          },
+          "aparelho": {
+            "assinar": "qVVMEjlD2qDD1iHkSC_n3iScixSvLEwpNruAoZzgEMw",
+            "cifrar": "_xBtEngO6FM7BvIht7qj_zkA1a2K7wTEndGkip53SD0"
+          },
+          "nome": "PC da Ana",
+          "criado": 1796000000000,
+          "posse": "t_GJF4CjBP4tVWto3DAKJx4cN0eGUUPS_GUv9ajOOSpf9ntye7IDE7ZxB6A_3sLfn5K7-e_8_EO0B5v_0zUsDA",
+          "assinatura": "k2PW9qbYL6Ij3EF0GCBjHZnCBPe5VB5cxucPyQyPS4TuDGfR0tB2zQ-bmpAjFznBaFSVAHWiMy4ifRBHaFR2Dw"
+        },
+        "pessoa": null,
+        "papel": "leitor",
+        "sal": null,
+        "epoca": null,
+        "codigo": "Xm_wtTyhnNY_goKfAqJ105EaFPSxxYxoSYLdPi9TsKg",
+        "ate": 3592600000000,
+        "alvo": null,
+        "segredo": null,
+        "acao": "convite",
+        "escopos": [],
+        "escopo": null,
+        "fechado": null,
+        "chaves": [],
+        "assinatura": "8nvqknCHIGRaSECIrAl0g3jVR1wyNW85kvEOYlEHMck1PaOxZKbHZerYgXKyGfxB6En0tRze-t-THo7urbWgCQ"
+      },
+      "erro": "formato"
+    },
+    {
+      "nome": "convite cancelado",
+      "entrada": {
+        "v": 2,
+        "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+        "n": 16,
+        "anterior": "tW1OW7KCsqRdY9-pqxq0ftnhwn632scCN2qqMfsvDUc",
+        "quando": 1796300030000,
+        "certificado": {
+          "v": 2,
+          "pessoa": {
+            "assinar": "V8z7a0dmgthztltX36EnmCnCaen9Qq_cNnGlrrGp0hQ",
+            "cifrar": "5f73aD8-_MPykv4s8srt7e7ZM9_4oCFCFlCS7zNDFgY"
+          },
+          "aparelho": {
+            "assinar": "30jcu5J7bGAThy9mr8y1Ev6vQimy1C-SCnzd7yMUrtc",
+            "cifrar": "_07yUP8qIq0GJdAOxmUvvYWv9f6Y9SskU0TRqe8P9jI"
+          },
+          "nome": "Celular do Caio",
+          "criado": 1796000000000,
+          "posse": "eu6O4C66BoJZtPxn_ayBr9UCndya8RDDlY35RU3co88V95wWfcQ6Ij2Cr8ByULYU-mHnBffgeAgCEgnT-xsEDg",
+          "assinatura": "ypdeEYAqW6A0w7Ieax2yASyc_0rC59KXEWuECWM1iFaeQDJo-CMYcImcW1dnEvevAouUvZZ0JrAKjjiKJIg5AA"
+        },
+        "pessoa": {
+          "assinar": "V8z7a0dmgthztltX36EnmCnCaen9Qq_cNnGlrrGp0hQ",
+          "cifrar": "5f73aD8-_MPykv4s8srt7e7ZM9_4oCFCFlCS7zNDFgY"
+        },
+        "papel": "leitor",
+        "sal": null,
+        "epoca": null,
+        "codigo": null,
+        "ate": null,
+        "alvo": 11,
+        "segredo": "wcLDxMXGx8jJysvMzc7P0NHS09TV1tfY2drb3N3e3-A",
+        "acao": "aceita",
+        "escopos": [
+          "capa"
+        ],
+        "escopo": null,
+        "fechado": null,
+        "chaves": [],
+        "assinatura": "Y3Mqr252CeCL2jQ_EykxM2sM738biGg8Bmc7UD5Ef-YWgxNaQvRvagj3c_BcOfxcmxpMkOSzCl_VPt9OxPrRDA"
+      },
+      "erro": "regra"
+    },
+    {
+      "nome": "dono v2 com época menor que 2^20",
+      "entrada": {
+        "v": 2,
+        "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+        "n": 1,
+        "anterior": "",
+        "quando": 1796300000000,
+        "certificado": {
+          "v": 2,
+          "pessoa": {
+            "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+            "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+          },
+          "aparelho": {
+            "assinar": "qVVMEjlD2qDD1iHkSC_n3iScixSvLEwpNruAoZzgEMw",
+            "cifrar": "_xBtEngO6FM7BvIht7qj_zkA1a2K7wTEndGkip53SD0"
+          },
+          "nome": "PC da Ana",
+          "criado": 1796000000000,
+          "posse": "t_GJF4CjBP4tVWto3DAKJx4cN0eGUUPS_GUv9ajOOSpf9ntye7IDE7ZxB6A_3sLfn5K7-e_8_EO0B5v_0zUsDA",
+          "assinatura": "k2PW9qbYL6Ij3EF0GCBjHZnCBPe5VB5cxucPyQyPS4TuDGfR0tB2zQ-bmpAjFznBaFSVAHWiMy4ifRBHaFR2Dw"
+        },
+        "pessoa": {
+          "assinar": "lkoYVYgkc8jYKiI37FXr9eFADBrnuFU1xRkClZqsZT8",
+          "cifrar": "Mw6sRtn-VaTWoeSRO0SQbSEgRA54ioZDysTr7mVQu0Q"
+        },
+        "papel": "dono",
+        "sal": "kZKTlJWWl5iZmpucnZ6foA",
+        "epoca": 0,
+        "codigo": null,
+        "ate": null,
+        "alvo": null,
+        "segredo": null,
+        "acao": "dono",
+        "escopos": null,
+        "escopo": null,
+        "fechado": null,
+        "chaves": [],
+        "assinatura": "omnFXMkM17hmYdJH8FyBcCqsNJcbrydU-kIXT6mpQrU25bm4dxhh9sizF0wCRKGqJRbKIQnFFgnb2czcvURkCw"
+      },
+      "erro": "regra_inicial"
+    }
+  ],
+  "chavesDeEscopo": {
+    "geracao1": "d97fcf12d6d840cc4d226ddd0e402f277a25b2871e9b7f09683e0adf69da6638",
+    "epoca": 1048576,
+    "tag": "0011223344556677",
+    "kAbertos": "4f1c783c1f13bf9aac7e0eb210b212ff7d0e3780fe76ce58af0080a8dc244b42",
+    "kCapa": "1b98917e12c879c250f45123411299c7707c63a416f2ab42afaebb548baeea35",
+    "kPlan": "d6cef44608cacf9ec964739827dc8f44f1c8db95fe7ede0ade13735929e810ac",
+    "kCap": "23d8b0a045d0aa8917f641e616c3a25b36f7bdd84f91080adb85ea9e67f16d35",
+    "kCapFechado": "46b660419607eab17145772cc1f2b2ea9b9d55bc7c43eb2d3d1cb47394180075",
+    "docs": [
+      {
+        "doc": "019d0000-0000-4000-8000-000000000001",
+        "escopo": "capa",
+        "chave": "f3be1f3b626dbc05cb6838d72b64536a2ca11ac0c443cf497779b4facee27c04"
+      },
+      {
+        "doc": "p.019d0000-0000-4000-8000-000000000001",
+        "escopo": "plan",
+        "chave": "1b9e915e72b9d7550a7a989d71f56852ab5dda70603bc3ffa636b37dc43ca8ce"
+      },
+      {
+        "doc": "k.0011223344556677.019d0000-0000-4000-8000-000000000011",
+        "escopo": "cap:0011223344556677",
+        "chave": "ea573b698d46434a6a925ec6eef578868b5e8044a791d9426fd94dd30b9dba51"
+      },
+      {
+        "doc": "c.0011223344556677.019d0000-0000-4000-8000-000000000011",
+        "escopo": "cap:0011223344556677",
+        "chave": "f7c997a713fa6bc98c38c29a134b65be4bc58c4fdd50a3b1668da93c01dcf8ec"
+      }
+    ]
+  },
+  "linkV2": {
+    "texto": "2~Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk~2~oaKjpKWmp6ipqqusra6vsLGys7S1tre4ubq7vL2-v8A~019d0000-0000-4000-8000-000000000001~abertos.1048576.Txx4PB8Tv5qsfg6yELIS_30ON4D-ds5YrwCAqNwkS0I",
+    "espaco": "Qh4PV5_3Dvs2RRJLMFh309JsIR-UWZqzAzHvje_5zFk",
+    "n": 2,
+    "segredo": "oaKjpKWmp6ipqqusra6vsLGys7S1tre4ubq7vL2-v8A",
+    "doc": "019d0000-0000-4000-8000-000000000001",
+    "chaves": [
+      {
+        "escopo": "abertos",
+        "epoca": 1048576,
+        "chave": "Txx4PB8Tv5qsfg6yELIS_30ON4D-ds5YrwCAqNwkS0I"
+      }
+    ]
+  }
+}
