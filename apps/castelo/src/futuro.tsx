@@ -61,7 +61,7 @@ function Cadeado({ x, y }: { x: number; y: number }) {
   );
 }
 
-/** Diagrama 1: comparação visual entre internet centralizada e Rede Ékfrase (P2P). */
+/** Diagrama 1: comparação visual entre internet centralizada e Rede Ekfrase (P2P). */
 function DiagramaRede({ t }: { t: T }) {
   return (
     <figure class="futuro-diagrama" role="group" aria-label={t('castelo.futuro.diag.rede.aria')}>
@@ -258,7 +258,7 @@ function DiagramaPagina({ t }: { t: T }) {
 
 /**
  * A página pública "Para onde vamos" (`/futuro`; `docs/REDE.md` §5, §8 e §9): explica em linguagem
- * clara a visão da Rede Ékfrase, com diagramas ilustrativos, o que já está de pé hoje, as etapas e os limites honestos.
+ * clara a visão da Rede Ekfrase, com diagramas ilustrativos, o que já está de pé hoje, as etapas e os limites honestos.
  */
 export function ParaOndeVamos({ t }: { t: T }) {
   const repositorio = LINKS.codigo;
