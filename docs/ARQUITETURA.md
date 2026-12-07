@@ -12,7 +12,7 @@
 > **Respondido em 26/11/2026:** o Alcy aceitou todas as recomendações do §19; as decisões são a DEC-P076 a P081 do
 > `DECISOES.md`. **A X1 foi feita em 26/11** (`packages/identidade`, a especificação em `docs/protocolo/identidade/`);
 > dois ajustes dela estão no §5.2 e no §13.3.
-> **Atualizado em 05/12/2026 (Rede Ékfrase, DEC-P085 a P088, §20):** o Vernákula foi adiado e a etapa **X11** saiu do
+> **Atualizado em 05/12/2026 (Rede Ekfrase, DEC-P085 a P088, §20):** o Vernákula foi adiado e a etapa **X11** saiu do
 > roteiro atual (volta quando ele voltar); entram a visão de rede sem dono (papel `guarda`, descritor de nó,
 > computador servindo via Motor sem abrir porta, enxame fechado vs torrents públicos) e as etapas **X19 a X25**.
 
@@ -53,7 +53,7 @@
   hora, os seus aparelhos em dia pela nuvem cifrada, escrever junto quase ao vivo (com 1 a 3 segundos de atraso) e levar e
   trazer pelo pendrive. A rede local, o cabo e o Bluetooth chegam com o Motor (a parte 2).
 - **O tamanho:** o plano inicial tinha 18 etapas (§16); em 05/12/2026 (§20, DEC-P085 a P088) a X11 saiu com o adiamento do
-  Vernákula e entraram as etapas X19 a X25 da Rede Ékfrase. Cada etapa tem um PR, entrega algo que funciona sozinho, e o site
+  Vernákula e entraram as etapas X19 a X25 da Rede Ekfrase. Cada etapa tem um PR, entrega algo que funciona sozinho, e o site
   nunca fica quebrado no meio do caminho.
 - **As suas respostas (26/11):** todas as minhas recomendações do §19 (13 perguntas).
 
@@ -882,7 +882,7 @@ A ordem do Alcy: (1) o núcleo e cada app em Yjs e plugins; (2) o núcleo offlin
 | **X8** (**feita em 04/12**: desenhada em 03/12, `docs/writer/PLANO.md` §14; respondida em 04/12, DEC-P084; as três partes, X8-1 a X8-3, em 04/12) | o Writer: os dados no Yjs (a migração do §12, o `y-codemirror.next`, as versões; web, computador e Writer OS) | a migração com os arquivos congelados; dois aparelhos que escreveram sem rede se juntam sem duplicar e sem perder nada (o primeiro que volta migra, o outro põe por cima); `npm run teclado` | Opus, Extra High |
 | **X9** (**feita em 07/12**: X9-1 a X9-4; DEC-P089) | o Writer: escrever junto (§12.3) | duas pessoas na mesma cena; o leitor não escreve; o capítulo fechado não chega a quem não pode | Opus, alto |
 | **X10** (**feita em 07/12**) | a Biblioteca, o castelo e a conta (as leituras, as anotações, o `pessoal`; o castelo pelos manifestos) | as anotações de antes estão lá | Sonnet, médio (com este plano à mão) |
-| **Parte 2: o núcleo offline (Fase 1 da Rede Ékfrase: X12 → X13 → X14, com Writer, Notas e Maker na rede local)** | | | |
+| **Parte 2: o núcleo offline (Fase 1 da Rede Ekfrase: X12 → X13 → X14, com Writer, Notas e Maker na rede local)** | | | |
 | **X12** | o Motor desktop v0 (`sistema/motor`, da casca do Writer): os pacotes dos apps, o castelo offline, o gerenciador, as atualizações dos pacotes; o Writer dentro; os instaladores pelo público | instala sem internet a partir de uma pasta; o castelo mostra só os instalados; a atualização de um app chega e volta se falhar | Opus, alto |
 | **X13** | o Servidor Ekfrase (`sistema/servidor`): o contrato da ponte que os apps usam + `docs/*` + WebSocket + os apps; dentro do Motor e sozinho; **+ descritor de nó (`docs/protocolo/nos/`) e papel `guarda` no protocolo (§20.2)** | `tests/ponte.test.ts` passa contra a ponte e contra ele | Opus, alto |
 | **X14** | o Assistente de Rede (§9) + `packages/regras` | os caminhos 1, 2 e 3 em duas máquinas virtuais (CI do público) e no notebook do Alcy; o 4 com prints | Opus, alto |
@@ -891,8 +891,8 @@ A ordem do Alcy: (1) o núcleo e cada app em Yjs e plugins; (2) o núcleo offlin
 | **X16** | "No computador" em todo app (o Motor com o app), o pendrive "El Paquete", o servidor próprio empacotado, as fontes de atualização (servidor da rede e pendrive), o "Só quando eu mandar" | o começo 100% sem internet a partir do pendrive | Opus, alto (as partes de página podem ir em Sonnet, médio) |
 | **X17** | o ZIM (§14.1) | o teste de conhecimento estático | Opus, alto |
 | **X18** | o Reticulum/LXMF (§7.8) + correio por rádio (só texto, guardar e passar adiante) + guia de nó repetidor LoRa/Yggdrasil/LibreMesh | duas máquinas trocam um pacote pelo Reticulum; com rádio, se houver | Opus, alto |
-| **Parte 4: a Rede Ékfrase (05/12/2026, §20, DEC-P085 a P088)** | | | |
-| **X19** | contatos por consentimento (código de uso único, licença assinada em `docs/protocolo/contatos/`, bloquear) + **Correio Ékfrase e conversa ao vivo** (texto, fotos, áudios; mesmo espaço, dois ritmos) + caixa de entrada nos nós | ninguém recebe mensagem sem licença assinada; dois contatos trocam mensagens e áudios pela ponte e pela rede local | Opus, Extra High |
+| **Parte 4: a Rede Ekfrase (05/12/2026, §20, DEC-P085 a P088)** | | | |
+| **X19** | contatos por consentimento (código de uso único, licença assinada em `docs/protocolo/contatos/`, bloquear) + **Correio Ekfrase e conversa ao vivo** (texto, fotos, áudios; mesmo espaço, dois ritmos) + caixa de entrada nos nós | ninguém recebe mensagem sem licença assinada; dois contatos trocam mensagens e áudios pela ponte e pela rede local | Opus, Extra High |
 | **X19b** | **MLS** (RFC 9420) nas conversas e correio (sigilo das mensagens antigas) + revisão de segurança | vazar uma chave atual não abre o histórico antigo; revisão de segurança verde | Opus, Extra High |
 | **X20** | o `blobs/*` endereçado pelo conteúdo (§20.2: árvore de Merkle SHA-256, pedaços de 16 KiB) + **enxame fechado** para arquivos privados (álbuns, anexos, materiais entre membros autenticados) | pedaço vale igual venha de onde vier e é conferido pelo hash; não-membro não baixa nem abre | Opus, alto |
 | **X21** | arquivos públicos por torrent (**WebTorrent** + BitTorrent v2): materiais abertos, álbuns públicos, Biblioteca | download de múltiplos pares no navegador e no computador, só quando marcado como público | Opus, alto |
@@ -1012,7 +1012,7 @@ Wikcionário em português, e o acervo em `.zim` depois da X17; P13 sim (Mac e c
 
 ---
 
-## 20. A Rede Ékfrase: a visão de médio e longo prazo (05/12/2026; DEC-P085 a P088)
+## 20. A Rede Ekfrase: a visão de médio e longo prazo (05/12/2026; DEC-P085 a P088)
 
 Consolida a proposta e as respostas do Alcy em `docs/REDE.md` (§8 e §9 prevalecem), ampliando a arquitetura sem desfazer o que já foi construído nas etapas X1 a X8.
 
@@ -1046,8 +1046,8 @@ Sobre a fundação já construída (Yjs local-first, Ed25519/X25519, envelopes c
   - Álbum ou material privado (ex.: futuro Ekfrase Fotos): espaço em que **só o dono convida**; arquivos cifrados com a chave do espaço; os computadores dos membros trocam pedaços estilo torrent **somente** com quem prova pela chave que é membro. Limite honesto: quem vê uma foto pode tirar print/copiar; o protocolo garante que o link vazado não abre nada e repassar pelo Ekfrase exige autorização do dono.
   - Arquivo explicitamente marcado como público (X21): usa WebTorrent + BitTorrent v2 para baixar de vários pares.
 
-### 20.4 Correio Ékfrase e conversa ao vivo (X19 e X19b)
-- **Mesmo espaço, dois ritmos de tela:** a conversa é um espaço de duas pessoas ou grupo pequeno sincronizado pelos mesmos envelopes (1 a 3 s pela ponte; na hora na rede local; entregue pela caixa do guarda quando alguém está desligado). O Correio Ékfrase e a conversa ao vivo (texto, fotos, áudios) compartilham essa mesma base (**X19**, web e computador).
+### 20.4 Correio Ekfrase e conversa ao vivo (X19 e X19b)
+- **Mesmo espaço, dois ritmos de tela:** a conversa é um espaço de duas pessoas ou grupo pequeno sincronizado pelos mesmos envelopes (1 a 3 s pela ponte; na hora na rede local; entregue pela caixa do guarda quando alguém está desligado). O Correio Ekfrase e a conversa ao vivo (texto, fotos, áudios) compartilham essa mesma base (**X19**, web e computador).
 - **MLS (RFC 9420) na X19b:** sigilo das mensagens antigas caso uma chave vaze, com revisão de segurança em Opus Extra High antes de se apresentar como alternativa completa a mensageiros com sigilo futuro.
 - **Celular e chamadas (depois da Fase 4):** app de celular, avisos em segundo plano (**UnifiedPush** no Android sem Google; no iPhone, aviso vazio sem conteúdo por limite da Apple) e chamadas de voz/vídeo (WebRTC com relés TURN da comunidade) ficam em fase própria após a Fase 4.
 
@@ -1055,10 +1055,10 @@ Sobre a fundação já construída (Yjs local-first, Ed25519/X25519, envelopes c
 - **Usar:** Ed25519/X25519 + HPKE + XChaCha20-Poly1305 (`@noble`), Yjs, `ts-mls` (conferir maturidade na X19b), WebRTC com `coturn` próprio/comunitário, `libp2p` ou `Hyperswarm` (decidir na X23; o transporte `par` já abstrai o fio de bytes), WebTorrent (MIT) + BitTorrent v2 só para público, Reticulum + LXMF (como programa à parte por restrição de licença), Yggdrasil e OpenWrt/LibreMesh em guias comunitários, Meshtastic opcional só para texto curto.
 - **Não usar:** IPFS como base (lento, DHT vaza quem guarda o quê), Hypercore (duplicaria o modelo de sincronia), Matrix/Nostr/e-mail como base (Nostr é público; Matrix/e-mail aceitam desconhecidos sem consentimento), feed por algoritmo ou contagem pública de curtidas (cada grupo tem mural cronológico).
 
-### 20.6 As fases da Rede Ékfrase
+### 20.6 As fases da Rede Ekfrase
 - **Fase 0 (05–06/12/2026 — feita):** Vernákula adiado (`rede-ekfrase-vernakula-adiado`), decisões DEC-P085 a P088, atualização deste documento (§16 e §20), página pública `/futuro` ("Para onde vamos") e guia `docs/SERVIDOR.md` no repositório público.
 - **Fase 1 — A rede local (sem depender de internet):** **X12** (Motor desktop v0) → **X13** (Servidor Ekfrase + descritor de nó + papel `guarda`) → **X14** (Assistente de Rede), validados primeiro com **Writer, Notas e Maker**.
-- **Fase 2 — Contatos e correio:** **X19** (consentimento + Correio Ékfrase + conversa ao vivo) → **X19b** (MLS).
+- **Fase 2 — Contatos e correio:** **X19** (consentimento + Correio Ekfrase + conversa ao vivo) → **X19b** (MLS).
 - **Fase 3 — Arquivos P2P:** **X20** (`blobs/*` + enxame fechado) → **X15** (WebRTC) → **X21** (WebTorrent público).
 - **Fase 4 — A rede sem dono:** **X22** (nós da comunidade com papel `guarda`) → **X23** (descoberta sem servidor central + relés comunitários) → **X24** (páginas pessoais com horário).
 - **Fase 5 — Rádio:** **X18** (Reticulum/LXMF + correio por rádio + guia de repetidores/redes comunitárias).

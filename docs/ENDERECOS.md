@@ -42,7 +42,7 @@ castelo e vai ao endereço do modo normal daquela tela (`ekfrase.com/writer/app/
 
 `apps` (a lista de apps), `conta` (Minha conta Ekfrase; `conta/inventario`), `equipe` (a área da equipe;
 `equipe/pedidos`, `equipe/escolas`; `feedback` é o mesmo que `equipe`), `sobre`, `contato`, `privacidade`, `termos`,
-`conferir` (Conferir este site), `futuro` (Para onde vamos: a visão da Rede Ékfrase),
+`conferir` (Conferir este site), `futuro` (Para onde vamos: a visão da Rede Ekfrase),
 `redefinir/<código>` (o link do e-mail de senha) e `cadastro/<código>` (o link do e-mail de criar conta, de confirmar
 o e-mail e de trocar o e-mail, X2c-2; de todo app que não tem tema de e-mail próprio). **Nenhum app pode ter um destes nomes.** A lista mora em
 `PAGINAS_DO_SITE` (`packages/interface/src/enderecos.ts`) e no `publicar/.htaccess`; o teste cobra que sejam iguais.

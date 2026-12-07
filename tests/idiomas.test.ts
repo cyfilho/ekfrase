@@ -60,6 +60,17 @@ describe('idiomas', () => {
     }
   });
 
+  it('a marca Ekfrase nunca leva acento no E', () => {
+    const errados: string[] = [];
+    for (const idioma of idiomas) {
+      const msgs = ler(idioma);
+      for (const [arq, m] of Object.entries(msgs)) {
+        for (const [k, v] of Object.entries(m)) if (/[Éé]kfrase/i.test(v)) errados.push(`${idioma}/${arq}.json → ${k}`);
+      }
+    }
+    expect(errados).toEqual([]);
+  });
+
   it('toda chave escrita no código existe no português', () => {
     const faltando: string[] = [];
     for (const f of [...codigo(join(raiz, 'apps')), ...codigo(join(raiz, 'packages'))]) {

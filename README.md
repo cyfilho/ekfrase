@@ -13,7 +13,7 @@
 | **Writer** (`apps/writer` + `packages/writer-nucleo`) | escrita focada: histórias, capítulos e cenas, banco de ideias, folha em tela cheia; funciona sem internet e todo pelo teclado; arquivo `.ekfr`, `.md` e `.docx` | [ekfrase.com/writer](https://ekfrase.com/writer/) |
 | **Notas** (`apps/notas` + `packages/notas`) | notas rápidas com listas de tarefas, tabelas, pastas, lixeira e notas trancadas por senha; funciona no navegador, no Writer e dentro do castelo | [ekfrase.com/notas](https://ekfrase.com/notas/) |
 
-*(O **Vernákula**, `apps/vernakula`, está temporariamente pausado no site enquanto a base local-first da Rede Ékfrase avança; veja [ekfrase.com/futuro](https://ekfrase.com/futuro).)*
+*(O **Vernákula**, `apps/vernakula`, está temporariamente pausado no site enquanto a base local-first da Rede Ekfrase avança; veja [ekfrase.com/futuro](https://ekfrase.com/futuro).)*
 
 Todos os apps têm:
 - interface em português e inglês;
