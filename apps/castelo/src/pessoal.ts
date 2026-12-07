@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/**
+ * OS DADOS PESSOAIS NO NÚCLEO (X10; `docs/ARQUITETURA.md` §6.2 e §12.2): preferências e dados privados da pessoa
+ * (`tema`, `idioma`, `passeio`, `faixa`, `zoom`, `onde`), guardados no documento `pessoal` cifrado em Yjs e
+ * sincronizados entre os aparelhos da conta.
+ *
+ * Perfil, foto e inventário permanecem na ponte porque são públicos. Não há migração pesada: quando o documento nasce
+ * vazio, ele é semeado de forma leve a partir do que já estiver salvo localmente no navegador.
+ */
+import { chaveiroDaPessoa, indiceDaPessoa, type Identidade } from '@ekfrase/identidade';
+import { Documento, nomeDasAbas, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
+import { nomeDoEspaco, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Transporte } from '@ekfrase/transporte';
+
+export const TIPO_PESSOAL = 'pessoal';
+
+export interface OndeNoCastelo {
+  readonly cena: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface PreferenciasPessoais {
+  readonly tema?: 'claro' | 'escuro' | 'sistema';
+  readonly idioma?: string;
+  readonly passeio?: 'sim' | 'nao';
+  readonly faixa?: boolean;
+  readonly zoom?: number;
+  readonly onde?: OndeNoCastelo | null;
+}
+
+export interface DependenciasDoPessoal {
+  readonly pessoa: string;
+  readonly identidade: Identidade;
+  readonly geracoes: () => ReadonlyMap<number, Uint8Array>;
+  readonly armazem: Armazem;
+  readonly porteiro: Porteiro;
+  readonly canal: CanalDeAbas | null;
+  readonly caminhos: () => Transporte[];
+  readonly lider: (nome: string) => Lider | null;
+  readonly conflitos?: () => readonly ConflitoDeAparelho[];
+}
+
+const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const TEMAS = new Set(['claro', 'escuro', 'sistema']);
+const IDIOMA = /^[a-z]{2}(-[A-Z]{2})?$/;
+
+function lerOnde(v: unknown): OndeNoCastelo | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  if (typeof v !== 'object') return undefined;
+  const o = v as Partial<OndeNoCastelo>;
+  if (typeof o.cena === 'string' && o.cena.length <= 64 && Number.isInteger(o.x) && Number.isInteger(o.y)) {
+    return { cena: o.cena, x: o.x!, y: o.y! };
+  }
+  return undefined;
+}
+
+function mesmoOnde(a: OndeNoCastelo | null | undefined, b: OndeNoCastelo | null | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.cena === b.cena && a.x === b.x && a.y === b.y;
+}
+
+export class PessoalNoNucleo {
+  readonly pessoa: string;
+  readonly doc: Documento;
+  readonly espaco: Espaco;
+  readonly #d: DependenciasDoPessoal;
+  #sinc: Sincronizador | null = null;
+  #lider: Lider | null = null;
+  readonly #parar: Array<() => void> = [];
+  readonly #ouvintes = new Set<(p: PreferenciasPessoais) => void>();
+  readonly #ouvintesDaRede = new Set<(e: EstadoDaRede) => void>();
+  #fechado = false;
+
+  private constructor(d: DependenciasDoPessoal, doc: Documento, espaco: Espaco) {
+    this.#d = d;
+    this.pessoa = d.pessoa;
+    this.doc = doc;
+    this.espaco = espaco;
+    doc.y.on('update', () => {
+      if (this.#fechado) return;
+      const atual = this.ler();
+      for (const f of this.#ouvintes) f(atual);
+    });
+  }
+
+  /** Abre o documento `pessoal` da pessoa e liga a sincronia. */
+  static async abrir(d: DependenciasDoPessoal): Promise<PessoalNoNucleo> {
+    const g1 = d.geracoes().get(1);
+    if (!g1) throw new Error('sem-geracao');
+    const { doc: docId, sal } = indiceDaPessoa(g1, 'pessoal');
+    const nome = nomeDoEspaco(d.pessoa, sal);
+    if (!nome) throw new Error('sem-geracao');
+    const doc = await Documento.abrir({
+      id: docId,
+      tipo: TIPO_PESSOAL,
+      esquema: 1,
+      armazem: d.armazem,
+      identidade: d.identidade,
+      chaveiro: chaveiroDaPessoa(docId, d.geracoes()),
+      porteiro: d.porteiro,
+      canal: d.canal,
+    });
+    const p = new PessoalNoNucleo(d, doc, { nome, sal });
+    await p.#ligarRede();
+    return p;
+  }
+
+  get #prefs(): Y.Map<unknown> {
+    return this.doc.y.getMap('preferencias');
+  }
+
+  /** O mapa de preferências ainda está vazio? */
+  vazio(): boolean {
+    return this.#prefs.size === 0;
+  }
+
+  /** Lê e valida as preferências privadas do documento. */
+  ler(): PreferenciasPessoais {
+    const m = this.#prefs;
+    const out: {
+      tema?: 'claro' | 'escuro' | 'sistema';
+      idioma?: string;
+      passeio?: 'sim' | 'nao';
+      faixa?: boolean;
+      zoom?: number;
+      onde?: OndeNoCastelo | null;
+    } = {};
+    const tema = m.get('tema');
+    if (typeof tema === 'string' && TEMAS.has(tema)) out.tema = tema as 'claro' | 'escuro' | 'sistema';
+    const idioma = m.get('idioma');
+    if (typeof idioma === 'string' && IDIOMA.test(idioma)) out.idioma = idioma;
+    const passeio = m.get('passeio');
+    if (passeio === 'sim' || passeio === 'nao') out.passeio = passeio;
+    const faixa = m.get('faixa');
+    if (typeof faixa === 'boolean') out.faixa = faixa;
+    const zoom = m.get('zoom');
+    if (typeof zoom === 'number' && Number.isInteger(zoom) && zoom >= 0 && zoom <= 12) out.zoom = zoom;
+    const onde = lerOnde(m.get('onde'));
+    if (onde !== undefined) out.onde = onde;
+    return out;
+  }
+
+  /** Atualiza apenas as preferências que mudaram (cada chave independente no CRDT). */
+  atualizar(parcial: Partial<PreferenciasPessoais>): void {
+    if (this.#fechado || !this.doc.podeEscrever) return;
+    const atual = this.ler();
+    const mudancas: Array<[string, unknown]> = [];
+    if (parcial.tema !== undefined && TEMAS.has(parcial.tema) && parcial.tema !== atual.tema) mudancas.push(['tema', parcial.tema]);
+    if (parcial.idioma !== undefined && IDIOMA.test(parcial.idioma) && parcial.idioma !== atual.idioma) mudancas.push(['idioma', parcial.idioma]);
+    if (parcial.passeio !== undefined && (parcial.passeio === 'sim' || parcial.passeio === 'nao') && parcial.passeio !== atual.passeio)
+      mudancas.push(['passeio', parcial.passeio]);
+    if (parcial.faixa !== undefined && typeof parcial.faixa === 'boolean' && parcial.faixa !== atual.faixa) mudancas.push(['faixa', parcial.faixa]);
+    if (parcial.zoom !== undefined && Number.isInteger(parcial.zoom) && parcial.zoom >= 0 && parcial.zoom <= 12 && parcial.zoom !== atual.zoom)
+      mudancas.push(['zoom', parcial.zoom]);
+    if (parcial.onde !== undefined && !mesmoOnde(parcial.onde, atual.onde)) {
+      const limpo = lerOnde(parcial.onde);
+      if (limpo !== undefined) mudancas.push(['onde', limpo]);
+    }
+    if (mudancas.length === 0) return;
+    this.doc.mudar(() => {
+      for (const [k, v] of mudancas) this.#prefs.set(k, v);
+    });
+  }
+
+  /** Semeia de forma leve apenas se o documento ainda estiver vazio (sem sobrescrever dados já sincronizados). */
+  semearSeVazio(local: PreferenciasPessoais): boolean {
+    if (!this.vazio() || this.#fechado || !this.doc.podeEscrever) return false;
+    const antes = this.#prefs.size;
+    this.atualizar(local);
+    return this.#prefs.size > antes;
+  }
+
+  aoMudar(f: (p: PreferenciasPessoais) => void): () => void {
+    this.#ouvintes.add(f);
+    return () => void this.#ouvintes.delete(f);
+  }
+
+  aoMudarRede(f: (e: EstadoDaRede) => void): () => void {
+    this.#ouvintesDaRede.add(f);
+    return () => void this.#ouvintesDaRede.delete(f);
+  }
+
+  async sincronizarAgora(): Promise<void> {
+    await this.descarregar();
+    await this.#sinc?.abrirEspaco(this.espaco.nome, async () => [this.doc.id], this.espaco.sal);
+  }
+
+  async descarregar(): Promise<void> {
+    await this.doc.descarregar().catch(() => undefined);
+  }
+
+  async fechar(): Promise<void> {
+    if (this.#fechado) return;
+    this.#fechado = true;
+    await this.doc.fechar().catch(() => undefined);
+    for (const f of this.#parar) f();
+    this.#parar.length = 0;
+    await this.#sinc?.fechar().catch(() => undefined);
+    this.#lider?.soltar();
+    this.#ouvintes.clear();
+    this.#ouvintesDaRede.clear();
+  }
+
+  async #ligarRede(): Promise<void> {
+    const lider = this.#d.lider(`${nomeDasAbas(this.pessoa)}:pessoal`);
+    this.#lider = lider;
+    const sinc = new Sincronizador({
+      armazem: this.#d.armazem,
+      abrir: async (id, esp) => (!this.#fechado && esp === this.espaco.nome && id === this.doc.id ? this.doc : null),
+      transportes: this.#d.caminhos(),
+      aparelho: new TransporteAparelho(this.#d.canal),
+      lider,
+      ...(this.#d.conflitos ? { conflitos: this.#d.conflitos } : {}),
+    });
+    this.#sinc = sinc;
+    this.#parar.push(
+      sinc.vigiar(this.doc),
+      sinc.aoMudar((e) => {
+        for (const f of this.#ouvintesDaRede) f(e);
+      }),
+    );
+    if (lider && !lider.ehLider) await Promise.race([lider.quandoLider(), dormir(1500)]);
+    await sinc.abrirEspaco(this.espaco.nome, async () => [this.doc.id], this.espaco.sal);
+  }
+}

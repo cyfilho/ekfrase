@@ -25,6 +25,7 @@ import {
   acervo,
   aoMudarEndereco,
   capturarLinks,
+  chaves,
   chegouAgora,
   gravarPasseio,
   irPara as irAoEndereco,
@@ -47,7 +48,9 @@ import { SecoesDoInicio } from './inicio';
 import { PAGINAS_LEGAIS, PaginaLegal } from './legal';
 import { ParaOndeVamos } from './futuro';
 import { ConferirSite } from './conferir';
-import { Jogo, gravarOnde, ondeEstava, type Encontro } from './jogo';
+import { Jogo, aoMudarPreferenciaDoJogo, gravarOnde, gravarOndeLocal, gravarZoomLocal, ondeEstava, type Encontro } from './jogo';
+import { ligarPessoalNoNavegador } from './nucleo-pessoal';
+import type { PessoalNoNucleo, PreferenciasPessoais } from './pessoal';
 import { AREAS, noPatio } from './central';
 import { MapaDoCastelo, type QualMapa } from './mapa';
 import { CENAS, TORRES, atualizarBiblioteca, formasDe, hallDe, type Cena, type Objeto, type Ponto } from './mundo';
@@ -224,14 +227,101 @@ function useTema(): boolean {
 
 function App() {
   const rota = useRota();
+  const { conta, carregando } = useConta();
   const [, setVersao] = useState(0);
+  const [chavesVer, setChavesVer] = useState(0);
+  const pessoalRef = useRef<PessoalNoNucleo | null>(null);
+  const aplicandoRemoto = useRef(false);
+
   useEffect(() => tr.aoTrocar(() => setVersao((n) => n + 1)), []);
+  useEffect(() => chaves.aoMudarChaves(() => setChavesVer((n) => n + 1)), []);
+
+  // X10: preferências privadas da pessoa no documento `pessoal` cifrado no núcleo
+  useEffect(() => {
+    if (carregando || !conta) {
+      if (pessoalRef.current) {
+        const p = pessoalRef.current;
+        pessoalRef.current = null;
+        void p.fechar();
+      }
+      return;
+    }
+    let ativo = true;
+    let ligada: PessoalNoNucleo | null = null;
+    const aplicar = (p: PreferenciasPessoais) => {
+      aplicandoRemoto.current = true;
+      try {
+        let mudou = false;
+        if (p.tema && p.tema !== temaAtual()) aplicarTema(p.tema);
+        if (p.idioma && p.idioma !== tr.idioma()) tr.trocarIdioma(p.idioma);
+        if (p.passeio && p.passeio !== passeioEscolhido()) {
+          gravarPasseio(p.passeio === 'sim');
+          mudou = true;
+        }
+        if (typeof p.faixa === 'boolean') {
+          const antes = lerFaixaLocal();
+          if (antes !== p.faixa) gravarFaixaLocal(p.faixa);
+        }
+        if (typeof p.zoom === 'number') gravarZoomLocal(p.zoom);
+        if (p.onde !== undefined) gravarOndeLocal(p.onde);
+        if (mudou) setVersao((n) => n + 1);
+      } finally {
+        aplicandoRemoto.current = false;
+      }
+    };
+
+    const pararIdioma = tr.aoTrocar(() => {
+      if (!aplicandoRemoto.current) pessoalRef.current?.atualizar({ idioma: tr.idioma() });
+    });
+    const obsTema = new MutationObserver(() => {
+      if (!aplicandoRemoto.current) pessoalRef.current?.atualizar({ tema: temaAtual() });
+    });
+    obsTema.observe(document.documentElement, { attributes: true, attributeFilter: ['data-tema'] });
+    const pararJogo = aoMudarPreferenciaDoJogo((d) => {
+      if (!aplicandoRemoto.current) pessoalRef.current?.atualizar(d);
+    });
+    const aoSairPagina = () => void pessoalRef.current?.descarregar();
+    addEventListener('pagehide', aoSairPagina);
+
+    let pararPessoal: (() => void) | null = null;
+    void ligarPessoalNoNavegador().then((res) => {
+      if (!ativo) {
+        if (res) void res.pessoal.fechar();
+        return;
+      }
+      if (!res) return;
+      ligada = res.pessoal;
+      pessoalRef.current = ligada;
+      aplicar(ligada.ler());
+      pararPessoal = ligada.aoMudar((novo) => {
+        if (ativo) aplicar(novo);
+      });
+    });
+
+    return () => {
+      ativo = false;
+      pararIdioma();
+      obsTema.disconnect();
+      pararJogo();
+      removeEventListener('pagehide', aoSairPagina);
+      pararPessoal?.();
+      if (pessoalRef.current === ligada) pessoalRef.current = null;
+      if (ligada) void ligada.descarregar().then(() => ligada?.fechar());
+    };
+  }, [conta?.id, carregando, chavesVer]);
+
   const [lista, setLista] = useState(false);
   const [bolsa, setBolsa] = useState(false);
   const passeando = rota.tipo === 'passeio';
   useEffect(() => {
-    if (rota.tipo === 'passeio') gravarPasseio(true);
-    if (rota.tipo === 'apps') gravarPasseio(false);
+    if (rota.tipo === 'passeio') {
+      gravarPasseio(true);
+      pessoalRef.current?.atualizar({ passeio: 'sim' });
+    }
+    if (rota.tipo === 'apps') {
+      gravarPasseio(false);
+      pessoalRef.current?.atualizar({ passeio: 'nao' });
+    }
     if (rota.tipo !== 'passeio') {
       setLista(false);
       setBolsa(false);
@@ -303,7 +393,12 @@ function App() {
         aria-pressed={passeando}
         title={rotuloModo}
         aria-label={rotuloModo}
-        onClick={() => desligarEm && gravarPasseio(false)}
+        onClick={() => {
+          if (desligarEm) {
+            gravarPasseio(false);
+            pessoalRef.current?.atualizar({ passeio: 'nao' });
+          }
+        }}
       >
         <IconePasseio />
       </a>
@@ -315,7 +410,7 @@ function App() {
       <TopoEkfrase t={t} tr={tr} app="castelo" antes={antes} entrar />
       {rota.tipo === 'entrada' && <Entrada />}
       {rota.tipo === 'apps' && <ListaApps />}
-      {rota.tipo === 'passeio' && <Passeio cena={rota.cena} lista={lista} setLista={setLista} />}
+      {rota.tipo === 'passeio' && <Passeio cena={rota.cena} lista={lista} setLista={setLista} aoMudarFaixa={(v) => pessoalRef.current?.atualizar({ faixa: v })} />}
       {rota.tipo === 'feedback' && <PainelFeedback t={t} />}
       {rota.tipo === 'pedidos' && <PainelPedidos t={t} />}
       {rota.tipo === 'escolas' && <PainelEscolas t={t} />}
@@ -455,26 +550,39 @@ function AbrirArquivo() {
 // ---------- o passeio ----------
 
 const CHAVE_FAIXA = 'ekfrase.castelo.faixa';
+const ouvintesFaixa = new Set<(v: boolean) => void>();
 
-/** A faixa de ajuda do passeio: quem fechou não a vê mais (neste aparelho). */
-function useFaixa(): [boolean, (v: boolean) => void] {
-  const [aberta, setAberta] = useState(() => {
-    try {
-      return localStorage.getItem(CHAVE_FAIXA) !== 'fechada';
-    } catch {
-      return true;
-    }
-  });
+function lerFaixaLocal(): boolean {
+  try {
+    return localStorage.getItem(CHAVE_FAIXA) !== 'fechada';
+  } catch {
+    return true;
+  }
+}
+
+function gravarFaixaLocal(v: boolean): void {
+  try {
+    if (v) localStorage.removeItem(CHAVE_FAIXA);
+    else localStorage.setItem(CHAVE_FAIXA, 'fechada');
+  } catch {
+    // sem armazenamento: vale até recarregar
+  }
+  for (const f of ouvintesFaixa) f(v);
+}
+
+/** A faixa de ajuda do passeio: quem fechou não a vê mais (neste aparelho e no `pessoal` da conta). */
+function useFaixa(aoMudar?: (v: boolean) => void): [boolean, (v: boolean) => void] {
+  const [aberta, setAberta] = useState(lerFaixaLocal);
+  useEffect(() => {
+    ouvintesFaixa.add(setAberta);
+    return () => void ouvintesFaixa.delete(setAberta);
+  }, []);
   return [
     aberta,
     (v) => {
       setAberta(v);
-      try {
-        if (v) localStorage.removeItem(CHAVE_FAIXA);
-        else localStorage.setItem(CHAVE_FAIXA, 'fechada');
-      } catch {
-        // sem armazenamento: vale até recarregar
-      }
+      gravarFaixaLocal(v);
+      aoMudar?.(v);
     },
   ];
 }
@@ -486,7 +594,7 @@ let jogoAberto: Jogo | null = null;
 let janelaDasNotas: Promise<ComponentType<PropsDaJanela>> | null = null;
 const carregarJanelaDasNotas = () => (janelaDasNotas ??= import('./janela-notas').then((m) => m.JanelaDasNotas));
 
-function Passeio({ cena, lista, setLista }: { cena: string; lista: boolean; setLista: (v: boolean) => void }) {
+function Passeio({ cena, lista, setLista, aoMudarFaixa }: { cena: string; lista: boolean; setLista: (v: boolean) => void; aoMudarFaixa?: (v: boolean) => void }) {
   const tela = useRef<HTMLCanvasElement>(null);
   const jogo = useRef<Jogo | null>(null);
   const atual = useRef(cena);
@@ -636,7 +744,7 @@ function Passeio({ cena, lista, setLista }: { cena: string; lista: boolean; setL
   }, [encontro, lista, mapa]);
 
   const app = c.app;
-  const [faixa, setFaixa] = useFaixa();
+  const [faixa, setFaixa] = useFaixa(aoMudarFaixa);
   return (
     <main class="palco">
       <canvas ref={tela} class="mapa-castelo" role="img" aria-label={t('castelo.canvas.rotulo')} />
