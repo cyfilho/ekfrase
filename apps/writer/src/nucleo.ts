@@ -22,11 +22,21 @@
  * computador (duas pastas no mesmo computador, ou a mesma pasta num pendrive levado a outro, não se misturam).
  */
 import { apresentarAparelho, chaveDeCaixa, conferirCertificado, identidadeDaSemente, novaSementeDeAparelho } from '@ekfrase/identidade';
-import { chaves, ponte } from '@ekfrase/interface';
+import { chaves, noApp, ponte, telaNoApp } from '@ekfrase/interface';
 import { ArmazemIndexedDB, canalDoNavegador, Lider, nomeDasAbas, PorteiroSimples, type Armazem as ArmazemDeDocs, type Porteiro } from '@ekfrase/sincronia';
 import { RESUMO_VAZIO, resumoDoServidor, TransportePonte, type Espaco, type Lembranca, type PedirAPonte, type Resumo } from '@ekfrase/transporte';
 import type { EscritaDia } from '@ekfrase/writer-nucleo';
-import { EscritaNoNucleo, type Arbitro, type Comeco, type EstadoNaPonte, type LocalDoAparelho } from '@ekfrase/writer-nucleo/nucleo';
+import {
+  EscritaNoNucleo,
+  lerListaDaPonte,
+  type Arbitro,
+  type Comeco,
+  type ConviteDaPonte,
+  type EstadoNaPonte,
+  type Guardado,
+  type LocalDoAparelho,
+  type PonteDosMembros,
+} from '@ekfrase/writer-nucleo/nucleo';
 import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils.js';
 
 const NUCLEO = 'ekfrase.writer.nucleo.';
@@ -77,6 +87,71 @@ export function usarNaCasca(g: Guarda, a: ArmazensDeDocs): void {
 
 const ler = (chave: string): string | null => guarda.ler(chave);
 const gravar = (chave: string, valor: string | null): void => guarda.gravar(chave, valor);
+
+// ---------- X9-3: lista de membros na ponte e convite em sessionStorage ----------
+
+const CONVITE_SESSAO = 'ekfrase.writer.convite';
+
+/**
+ * O link do convite (`/writer/app/convite#<fragmento>`): guarda o que veio depois do `#` só na `sessionStorage`
+ * (esta aba; nunca vai ao servidor nem ao histórico) e limpa o `#` da URL para `/writer/app/convite`.
+ */
+export function guardarConviteDoEndereco(): void {
+  if (telaNoApp('writer')?.[0] !== 'convite') return;
+  if (location.hash.length > 1) {
+    try {
+      sessionStorage.setItem(CONVITE_SESSAO, location.hash.slice(1));
+    } catch {
+      // barrado: o convite se perde (a pessoa abre o link de novo)
+    }
+  }
+  history.replaceState(null, '', noApp('writer', 'convite') + location.search);
+}
+
+export function lerConviteGuardado(): string | null {
+  try {
+    return sessionStorage.getItem(CONVITE_SESSAO);
+  } catch {
+    return null;
+  }
+}
+
+export function guardarConvite(frag: string): void {
+  try {
+    sessionStorage.setItem(CONVITE_SESSAO, frag);
+  } catch {
+    // barrado
+  }
+}
+
+export function limparConviteGuardado(): void {
+  try {
+    sessionStorage.removeItem(CONVITE_SESSAO);
+  } catch {
+    // barrado
+  }
+}
+
+/** A lista de membros de cada história, guardada no navegador ou no cofre da pasta (para abrir sem internet). */
+const guardadoDeMembros: Guardado = { ler, gravar };
+
+/** As rotas da lista de membros na ponte (`docs/membros`, `docs/convite`). */
+const membrosDaPonte: PonteDosMembros = {
+  listar: async (espaco) => {
+    const r = await ponte.pedir('GET', `docs/membros?espaco=${encodeURIComponent(espaco)}`);
+    if (!r.ok) return r.erro === 'espaco' ? 'fora' : null;
+    return lerListaDaPonte(r);
+  },
+  escrever: async (espaco, entrada) => {
+    const r = await ponte.pedir('POST', 'docs/membros', { espaco, entrada });
+    return r.ok ? { ok: true } : { ok: false, erro: r.erro };
+  },
+  convite: async (espaco, n, segredo) => {
+    const r = await ponte.pedir<Partial<ConviteDaPonte>>('POST', 'docs/convite', { espaco, n, segredo });
+    if (!r.ok || !r.ultimo || typeof r.nome !== 'string') return null;
+    return { dono: r.dono, convite: r.convite, ultimo: r.ultimo, nome: r.nome, membro: typeof r.membro === 'string' ? r.membro : null };
+  },
+};
 
 /** O cursor de cada espaço: só grava quando muda (no cofre da casca, cada gravação vai ao disco). */
 const cursores = new Map<string, string | null>();
@@ -351,6 +426,7 @@ export async function portaDaConta(conta: number, sinal?: AbortSignal): Promise<
 /** Liga o Writer da conta no núcleo (depois de a porta abrir). Lança se não der (as chaves, o armazém). */
 export async function ligarDaConta(dono: string, local: LocalDoAparelho): Promise<EscritaNoNucleo> {
   const ap = chaves.aparelhoParaDocumentos();
+  const publicas = chaves.estadoDasChaves()?.pessoa;
   if (!ap) throw new Error('sem-chaves');
   const armazem: ArmazemDeDocs = await armazens.abrir(ap.pessoa);
   const simples = new PorteiroSimples();
@@ -416,6 +492,10 @@ export async function ligarDaConta(dono: string, local: LocalDoAparelho): Promis
     local,
     dono,
     conflitos: () => simples.conflitos(),
+    ...(publicas ? { publicas: { assinar: publicas.assinar, cifrar: publicas.cifrar } } : {}),
+    certificado: ap.certificado,
+    membros: membrosDaPonte,
+    guardado: guardadoDeMembros,
   });
   return w;
 }

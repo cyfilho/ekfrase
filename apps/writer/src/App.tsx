@@ -17,6 +17,7 @@ import { DONO_LOCAL } from '@ekfrase/writer-nucleo';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { Ajustes } from './Ajustes.tsx';
 import { Abrir, Arquivos } from './Arquivos.tsx';
+import { EntrarComConvite, TelaConvite } from './Compartilhar.tsx';
 import { useContaDoWriter } from './conta.ts';
 import { comandosDeAgora, emCampo, teclaDe, useComandos } from './comandos.ts';
 import { registrarDiagnostico } from './diagnostico.ts';
@@ -454,6 +455,8 @@ function Tela({ rota }: { rota: Rota }) {
       return <Abrir chave={rota.id} />;
     case 'notas':
       return <NotasSobDemanda {...(rota.id ? { id: rota.id } : {})} />;
+    case 'convite':
+      return <TelaConvite />;
     default:
       return <Estante />;
   }
@@ -503,6 +506,7 @@ function Casca() {
     { id: 'notas', rotulo: t('writer.cmd.notas'), fazer: () => ir({ tela: 'notas' }) },
     { id: 'nota-nova', rotulo: t('writer.cmd.nota-nova'), atalho: 'Alt+N', fazer: () => (pedirNotaNova() ? undefined : ir({ tela: 'notas' })) },
     { id: 'arquivos', rotulo: t('writer.cmd.arquivos'), fazer: () => ir({ tela: 'arquivos' }) },
+    ...(s.conta && s.nucleo ? [{ id: 'entrar-convite', rotulo: t('writer.cmd.entrar-convite'), fazer: () => pedir('entrar-convite') }] : []),
     s.conta
       ? { id: 'sincronizar', rotulo: t('writer.cmd.sincronizar'), fazer: () => void s.sinc.sincronizar() }
       : { id: 'entrar', rotulo: t('writer.cmd.entrar'), fazer: () => (noOS ? pedir('conta') : document.querySelector<HTMLElement>(`.ekf-acoes button[aria-label="${t('nucleo.conta.entrar.ekfrase')}"]`)?.click()) },
@@ -539,6 +543,7 @@ function Casca() {
       {aberta === 'levar' && <Levar fechar={fechar} />}
       {(aberta === 'sistema' || aberta === 'hora') && <MenuSistema fechar={fechar} {...(aberta === 'hora' ? { secaoInicial: 'fuso' as const } : {})} />}
       {aberta === 'conta' && <EntrarOS fechar={fechar} />}
+      {aberta === 'entrar-convite' && <EntrarComConvite fechar={fechar} />}
       <Confirmacoes />
       <Avisos />
     </>

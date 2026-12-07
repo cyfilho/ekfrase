@@ -3,7 +3,21 @@
 import { ponte, type Conta } from '@ekfrase/interface';
 import type { EstadoDaRede } from '@ekfrase/transporte';
 import { ArmazemIndexedDB, ArmazemMemoria, DONO_LOCAL, Escrita, Sincronizador, TransporteHttp, adotar, type Armazem, type EstadoSinc, type Mudanca } from '@ekfrase/writer-nucleo';
-import { ESPERAS_POR_TRAS, conferirParaLimpar, levarMetaEDias, levarParaAConta, migrar, passosDoV1, porCima, proximaEsperaPorTras, type EscritaNoNucleo, type LocalDoAparelho, type PassosV1 } from '@ekfrase/writer-nucleo/nucleo';
+import {
+  ESPERAS_POR_TRAS,
+  conferirParaLimpar,
+  levarMetaEDias,
+  levarParaAConta,
+  migrar,
+  passosDoV1,
+  porCima,
+  proximaEsperaPorTras,
+  type EscritaNoNucleo,
+  type LocalDoAparelho,
+  type MembrosDaHistoria,
+  type PassosV1,
+  type PresencaNaHistoria,
+} from '@ekfrase/writer-nucleo/nucleo';
 export { ESPERAS_POR_TRAS, proximaEsperaPorTras };
 import { createContext } from 'preact';
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
@@ -26,7 +40,7 @@ import {
   quandoPassou,
   usarNaCasca,
 } from './nucleo.ts';
-import { ligarAHistoriaDeAgora } from './pedidos.ts';
+import { historiaDeAgora, ligarAHistoriaDeAgora } from './pedidos.ts';
 import { recuperarRascunhos } from './rascunho.ts';
 
 /**
@@ -481,11 +495,19 @@ async function sessaoDoNucleo(w: EscritaNoNucleo, conta: Conta | null, dono: str
   const pararAbas = ligarAbas(dono, null, () => recarregar(s));
   const pararPorCima = porCimaPorTras(w, dono, local, conta !== null);
   const pararHistoria = ligarAHistoriaDeAgora(w);
+  // ao voltar para a aba/janela com uma história aberta, renova a lista assinada de membros e escopos
+  const aoVisivel = () => {
+    if (document.visibilityState !== 'visible') return;
+    const hid = historiaDeAgora();
+    if (hid) void w.atualizarMembros(hid).catch(() => undefined);
+  };
+  document.addEventListener('visibilitychange', aoVisivel);
   // §14.5: no site, antes de a conta sair, a folha grava e a nuvem tem de ter tudo; no computador e no Writer OS, sair
   // nunca apaga (a pasta é da pessoa e é cifrada), então não há o que conferir
   const pararSair = conta && !naCasca ? ponte.aoPedirSair(() => conferirAntesDeSair(s)) : () => undefined;
   const pararCasca = naCasca ? ligarNaCasca(s, w, dono) : () => undefined;
   s.pararAbas = () => {
+    document.removeEventListener('visibilitychange', aoVisivel);
     pararAbas();
     pararPorCima();
     pararHistoria();
@@ -680,4 +702,66 @@ export function useSinc(): EstadoSinc {
     return s.sinc.aoMudar(setEstado);
   }, [s]);
   return estado;
+}
+
+/** Os membros, papel e escopos de uma história no núcleo (`null` fora do núcleo ou sem conta). */
+export function useMembros(historiaId: string | null | undefined): MembrosDaHistoria | null | undefined {
+  const s = useSessao();
+  const [m, setM] = useState<MembrosDaHistoria | null | undefined>(() => (!s.nucleo || !s.conta || !historiaId ? null : undefined));
+  useEffect(() => {
+    const n = s.nucleo;
+    if (!n || !s.conta || !historiaId) {
+      setM(null);
+      return;
+    }
+    let vivo = true;
+    const ler = () => {
+      void n
+        .membros(historiaId)
+        .then((x) => vivo && setM(x))
+        .catch(() => vivo && setM(null));
+    };
+    setM(undefined);
+    ler();
+    void n.atualizarMembros(historiaId).catch(() => undefined);
+    const p1 = n.aoMudarMembros((id) => id === historiaId && ler());
+    const p2 = s.aoMudar((ev) => {
+      if (ev.ids.includes(historiaId)) ler();
+    });
+    return () => {
+      vivo = false;
+      p1();
+      p2();
+    };
+  }, [s, historiaId]);
+  return m;
+}
+
+/** Quem está online na história e em cada cena visível (agrupado por pessoa; `null` fora do núcleo). */
+export function usePresencaHistoria(historiaId: string | null | undefined): PresencaNaHistoria | null {
+  const s = useSessao();
+  const [p, setP] = useState<PresencaNaHistoria | null>(null);
+  useEffect(() => {
+    const n = s.nucleo;
+    if (!n || !s.conta || !historiaId) {
+      setP(null);
+      return;
+    }
+    let vivo = true;
+    const ler = () => {
+      void n
+        .presencaDaHistoria(historiaId)
+        .then((x) => vivo && setP(x))
+        .catch(() => vivo && setP(null));
+    };
+    ler();
+    const p1 = n.aoMudarPresenca((id) => id === historiaId && ler());
+    const p2 = n.aoMudarMembros((id) => id === historiaId && ler());
+    return () => {
+      vivo = false;
+      p1();
+      p2();
+    };
+  }, [s, historiaId]);
+  return p;
 }

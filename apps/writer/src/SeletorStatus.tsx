@@ -8,12 +8,13 @@ import { STATUS_CENA, type Cena, type StatusCena } from '@ekfrase/writer-nucleo'
 import { useSessao } from './estado.ts';
 import { t } from './textos.ts';
 
-export function SeletorStatus({ cena, teste }: { cena: Cena; teste?: string }) {
+export function SeletorStatus({ cena, teste, desabilitado }: { cena: Cena; teste?: string; desabilitado?: boolean }) {
   const s = useSessao();
   return (
     <select
       class="seletor-status"
       value={cena.status}
+      disabled={desabilitado}
       aria-label={t('writer.cena.status')}
       onChange={(e) => void s.escrita.editarCena(cena.id, { status: e.currentTarget.value as StatusCena })}
       data-teste={teste}

@@ -120,6 +120,13 @@ describe('idiomas', () => {
       ...['parado', 'procurando', 'em-dia', 'disponivel', 'baixando', 'aplicando', 'pronta', 'erro'].map((s) => `atualizacoes.situacao.${s}`),
       ...['sem-rede', 'lacre', 'sem-espaco', 'sem-dados', 'pendente', 'falhou'].map((e) => `atualizacoes.erro.${e}`),
       ...['situacao.parado', 'situacao.aplicando', 'situacao.pronta', 'modo.automaticas.dica', 'erro.sem-espaco'].map((k) => `atualizacoes.${k}.pc`),
+      // X9-3: compartilhamento e papéis
+      ...['dono', 'editor', 'escritor', 'comentador', 'leitor', 'nenhum'].map((p) => `compartilhar.papel.${p}`),
+      ...['editor', 'escritor', 'comentador', 'leitor'].map((p) => `compartilhar.papel-dica.${p}`),
+      ...['sem-geracao', 'sem-migracao', 'fechado', 'sem-rede', 'so-dono', 'so-membro', 'sem-permissao', 'nao-compartilhada', 'link', 'convite', 'proprio', 'recusado', 'muitas-chaves'].map(
+        (c) => `compartilhar.erro.${c}`,
+      ),
+      ...['todas', 'minhas', 'compartilhadas'].map((f) => `estante.filtro.${f}`),
     ];
     for (const k of montadas) if (!tem(k)) faltando.push(k);
     // os atalhos fixos da lista de atalhos (apps/writer/src/Paleta.tsx) são chaves inteiras no código

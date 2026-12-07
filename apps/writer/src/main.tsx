@@ -18,10 +18,13 @@ import { render } from 'preact';
 import { App } from './App.tsx';
 import { naCasca, noOS, sistemaOS } from './computador/casca.ts';
 import { textoDoDiagnostico } from './diagnostico.ts';
+import { guardarConviteDoEndereco } from './nucleo.ts';
 import { tr } from './textos.ts';
 
 // marca a visita já ao abrir (ir do castelo para cá não conta como chegar por link direto)
 chegouAgora();
+// o fragmento # de um convite vai na hora para a sessionStorage (nunca ao servidor nem ao histórico)
+guardarConviteDoEndereco();
 // o sinal `?inicio` (o botão do modo jogo) é lido e apagado do endereço
 if (!naCasca) entradaPedida();
 // dentro da casca a janela abre em app://writer/writer/ (o mesmo caminho do site), mas o app abre direto na estante

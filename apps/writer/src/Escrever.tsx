@@ -1,42 +1,36 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * ESCREVER (o coração, PLANO §2.1 item 3): uma folha só, em tela cheia. O topo se esconde quando a
+ * ESCREVER (o coração, PLANO §2.1 item 3 e §15.3): uma folha só, em tela cheia. O topo se esconde quando a
  * pessoa começa a digitar e volta com Esc, com o Tab de trás para a frente, levando o mouse para
  * cima ou, no toque, tocando no alto da tela (e sozinho, quando a pessoa para de digitar). O rodapé
  * discreto (palavras da cena e do dia, meta, nuvem, relógio) some enquanto se digita.
  *
- * Grava a cena inteira a cada pausa de 400 ms, ao sair do texto, ao sair da cena e quando a janela
- * perde o foco (PLANO §4.2). As gravações vão em fila (uma de cada vez). O texto que chega de fora
- * (da nuvem ou de outra aba, ver `abas.ts`) só entra na folha quando não há nada por gravar; se há,
- * a gravação confere o texto em que se baseou (`gravarTextoSobre`) e o de fora vai para o histórico.
- * Quando a página vai sumir, o que falta gravar vai na hora para o rascunho de emergência
- * (`rascunho.ts`); quando a sessão fecha, a folha grava antes de o armazém fechar.
- *
- * **No núcleo (X8-2, `docs/writer/PLANO.md` §14.3):** a folha liga direto ao texto da cena no Yjs (`abrirCena`, o
- * `y-codemirror.next`): cada tecla vai ao documento, que grava e junta sozinho (300 ms); outra aba e a nuvem entram na
- * hora, letra por letra. A pausa de 400 ms só conta as palavras (`contarPalavrasDaCena`). O desfazer é o do Yjs (só o
- * que esta pessoa escreveu). A "mistura grande" avisa e guarda a versão de antes no histórico.
+ * **No núcleo (X8-2 / X9-3):** a folha liga direto ao texto da cena no Yjs (`abrirCena`, `yCollab(texto, null)`),
+ * adiciona o plugin próprio `cursoresRemotos` sobre `doc.presenca` (R2e B4: classes `--cursor-0..5`, nome da lista
+ * assinada), aplica `EditorState.readOnly.of(true)` acessível por teclado quando sem permissão de escrita e guarda
+ * `doc.aoRecusarLocal` recarregando a cena do armazém.
  */
 import { AcoesTopo, noApp } from '@ekfrase/interface';
 import { Y, type Documento } from '@ekfrase/sincronia';
 import { contarPalavras, type Cena } from '@ekfrase/writer-nucleo';
 import type { EditorView } from '@codemirror/view';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { useComandos } from './comandos.ts';
-import { SeletorStatus } from './SeletorStatus.tsx';
-import { alternar, alternarTitulo, criarEditor, type Editor } from './editor.ts';
-import { pulsar, useSessao, useVivo } from './estado.ts';
-import { IconeEngrenagem, IconeLampada, IconeLupa, IconeNotas, IconeRelogio, IconeVoltar } from './icones.tsx';
 import { NivelDeBateria } from './bateria.tsx';
+import { useComandos } from './comandos.ts';
+import { corDoIndice, papelTexto } from './Compartilhar.tsx';
+import { Nuvem } from './Nuvem.tsx';
+import { SeletorStatus } from './SeletorStatus.tsx';
 import { noOS } from './computador/casca.ts';
 import { BotaoSistema, RelogioOS } from './computador/SistemaOS.tsx';
-import { Nuvem } from './Nuvem.tsx';
+import { alternar, alternarTitulo, criarEditor, type CursorRemoto, type Editor, type PresencaDaFolha } from './editor.ts';
+import { pulsar, useMembros, usePresencaHistoria, useSessao, useVivo } from './estado.ts';
+import { IconeEngrenagem, IconeLampada, IconeLupa, IconeNotas, IconeRelogio, IconeVoltar } from './icones.tsx';
 import { pedir, useHistoriaDeAgora } from './pedidos.ts';
 import { mudarPrefs, usePrefs } from './prefs.ts';
 import { esquecerRascunho, guardarRascunho, resumo } from './rascunho.ts';
 import { ir } from './rotas.ts';
-import { t, tr, textoDoErro } from './textos.ts';
+import { t, textoDoErro, tr } from './textos.ts';
 import { Camada, Campo, ESPERA_GRAVAR, avisar, camadaAberta } from './ui.tsx';
 
 type Gravacao = 'salvo' | 'gravando' | 'erro';
@@ -59,7 +53,20 @@ export function Escrever({ id }: { id: string }) {
     );
   }
   if (cena === undefined) return <main class="folha-fundo" aria-busy="true" />;
-  return <Folha key={id} cena={cena} palavrasDoDia={dia?.palavras ?? 0} metaDoDia={dia?.meta ?? 0} maquina={p.maquina} foco={p.foco} semMenus={p.semMenus} letra={p.letra} soMemoria={s.soMemoria} />;
+  return (
+    <Folha
+      key={id}
+      cena={cena}
+      palavrasDoDia={dia?.palavras ?? 0}
+      metaDoDia={dia?.meta ?? 0}
+      maquina={p.maquina}
+      foco={p.foco}
+      semMenus={p.semMenus}
+      letra={p.letra}
+      cursores={p.cursores}
+      soMemoria={s.soMemoria}
+    />
+  );
 }
 
 interface FolhaProps {
@@ -70,12 +77,22 @@ interface FolhaProps {
   foco: boolean;
   semMenus: boolean;
   letra: number;
+  cursores: boolean;
   soMemoria: boolean;
 }
 
-function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra, soMemoria }: FolhaProps) {
+function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra, cursores, soMemoria }: FolhaProps) {
   const s = useSessao();
   const id = cena.id;
+  const membros = useMembros(cena.historia);
+  const presencaHistoria = usePresencaHistoria(cena.historia);
+  const [docPodeEscrever, setDocPodeEscrever] = useState(true);
+  const [recarregar, setRecarregar] = useState(0);
+
+  const somenteLeitura = Boolean(!docPodeEscrever || membros?.fora || (membros && !membros.souDono && membros.papel !== 'editor' && membros.papel !== 'escritor'));
+  const somenteLeituraRef = useRef(somenteLeitura);
+  somenteLeituraRef.current = somenteLeitura;
+
   const lugar = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor | null>(null);
   /** No núcleo: o documento do texto da cena, aberto enquanto a folha está na tela. */
@@ -103,6 +120,7 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
   const palavrasNaFolha = useRef(cena.palavras);
   const topoRef = useRef<HTMLElement>(null);
   const [alturaTopo, setAlturaTopo] = useState(56);
+
   useEffect(() => {
     const el = topoRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -110,6 +128,24 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  // atualiza `docPodeEscrever` quando os membros/papéis mudam
+  useEffect(() => {
+    if (docAberto.current) setDocPodeEscrever(docAberto.current.podeEscrever);
+  }, [membros]);
+
+  // anuncia presença nesta cena quando a história é compartilhada (sem vazar capítulo fechado)
+  useEffect(() => {
+    const n = s.nucleo;
+    if (!n || !membros?.compartilhada || membros.fora) return;
+    const anunciar = () => void n.anunciarPresenca(cena.historia, { onde: 'cena', cena: id }).catch(() => undefined);
+    anunciar();
+    const timer = setInterval(anunciar, 15_000);
+    return () => {
+      clearInterval(timer);
+      void n.anunciarPresenca(cena.historia, null).catch(() => undefined);
+    };
+  }, [s.nucleo, cena.historia, id, membros?.compartilhada, membros?.fora]);
 
   // ---------- gravar ----------
   const gravarAgora = (): Promise<void> => {
@@ -119,6 +155,11 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       const texto = pendente.current;
       if (texto === null) return;
       pendente.current = null;
+      if (somenteLeituraRef.current || (docAberto.current && !docAberto.current.podeEscrever)) {
+        esquecerRascunho(id);
+        setGravacao('salvo');
+        return;
+      }
       emVoo.current = texto;
       try {
         // no núcleo o texto já está no documento (cada tecla): aqui só as palavras, e o documento grava o que falta
@@ -146,6 +187,7 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
   };
   /** Guarda na hora (síncrono) o que ainda não foi gravado. `false` = havia texto e não coube. */
   const guardarJa = (): boolean => {
+    if (somenteLeituraRef.current) return true;
     const texto = pendente.current ?? emVoo.current;
     if (texto === null) return true;
     return guardarRascunho({ dono: s.dono, cena: id, texto, base: resumo(base.current), quando: Date.now() });
@@ -157,13 +199,15 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
     await gravarRef.current();
     if (saiu.current) return;
     saiu.current = true;
-    // no núcleo, também solta o documento da cena (a versão de "ao sair" vai junto)
+    if (somenteLeituraRef.current && !s.nucleo) return;
+    // no núcleo, também solta o documento da cena (a versão de "ao sair" vai junto se houve mudança)
     await (s.nucleo ? s.nucleo.fecharCena(id) : s.escrita.sairDaCena(id)).catch(() => undefined);
   };
   const gravarRef = useRef(gravarAgora);
   gravarRef.current = gravarAgora;
 
   const novaCena = async () => {
+    if (somenteLeituraRef.current) return;
     await gravarRef.current();
     try {
       const nova = await s.escrita.criarCena(cena.historia, { titulo: t('writer.cena.nova'), capitulo: cena.capitulo }, { depoisDe: id });
@@ -181,6 +225,7 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
     if (!pai) return;
     let vivo = true;
     let desmontar: (() => void) | null = null;
+    saiu.current = false;
     const nucleo = s.nucleo;
     if (!nucleo) desmontar = montar(pai, null);
     else {
@@ -189,6 +234,7 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
         (doc) => {
           if (!vivo) return void nucleo.fecharCena(id).catch(() => undefined);
           docAberto.current = doc;
+          setDocPodeEscrever(doc.podeEscrever);
           desmontar = montar(pai, doc);
         },
         (e: unknown) => {
@@ -201,7 +247,45 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       desmontar?.();
       docAberto.current = null;
     };
-  }, [id]);
+  }, [id, recarregar]);
+
+  /** Presença na folha sobre `doc.presenca`: resolve nomes e cores sempre pela lista assinada de membros (R2e B4). */
+  function presencaDaFolha(doc: Documento): PresencaDaFolha | undefined {
+    const n = s.nucleo;
+    if (!n) return undefined;
+    const meuNome = (s.conta?.nome ?? '').slice(0, 60);
+    return {
+      publicar: (cursor) => doc.presenca.definir(cursor ? { nome: meuNome, cursor } : null),
+      outros: () => {
+        const lista: CursorRemoto[] = [];
+        for (const p of doc.presenca.outros()) {
+          const ident = n.identidadeDoAparelho(cena.historia, p.aparelho);
+          if (!ident) continue;
+          const cur = p.estado['cursor'];
+          if (!cur || typeof cur !== 'object') continue;
+          const c = cur as { anchor?: unknown; head?: unknown };
+          if (!c.anchor || !c.head) continue;
+          const nome = (ident.nome || p.tela.nome || t('writer.compartilhar.alguem')).slice(0, 60);
+          lista.push({
+            id: `${ident.pessoa}:${p.cliente}`,
+            nome,
+            corIndice: corDoIndice(ident.pessoa),
+            anchor: c.anchor,
+            head: c.head,
+          });
+        }
+        return lista;
+      },
+      aoMudar: (f) => {
+        const p1 = doc.presenca.aoMudar(f);
+        const p2 = n.aoMudarMembros((hid) => hid === cena.historia && f());
+        return () => {
+          p1();
+          p2();
+        };
+      },
+    };
+  }
 
   /** Monta o editor (no núcleo, ligado ao documento da cena) e tudo o que o acompanha; devolve como desmontar. */
   function montar(pai: HTMLDivElement, doc: Documento | null): () => void {
@@ -211,10 +295,28 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
     if (ytexto) base.current = ytexto.toString();
     // a mistura grande (o texto de outro aparelho chegou sobre o daqui): a versão de antes ficou no histórico
     const pararMistura = doc ? doc.aoMisturar(() => avisar(t('writer.escrever.misturou'))) : () => undefined;
+    // guarda contra mudança local recusada (R2e): recarrega a cena do armazém para nunca divergir
+    let recarregando = false;
+    const pararRecusa = doc
+      ? doc.aoRecusarLocal(() => {
+          if (recarregando) return;
+          recarregando = true;
+          setDocPodeEscrever(doc.podeEscrever);
+          avisar(t('writer.escrever.somente-leitura'), 'erro');
+          queueMicrotask(() => setRecarregar((n) => n + 1));
+        })
+      : () => undefined;
+
+    const presenca = doc ? presencaDaFolha(doc) : undefined;
+    const leituraInicial = Boolean((doc && !doc.podeEscrever) || somenteLeituraRef.current);
+
     const ed = criarEditor({
       pai,
       texto: ytexto ? ytexto.toString() : cena.texto,
       ...(ytexto && desfazer ? { yjs: { texto: ytexto, desfazer } } : {}),
+      ...(presenca ? { presenca } : {}),
+      somenteLeitura: leituraInicial,
+      cursores,
       aoChegar: (texto) => {
         const n = contarPalavras(texto);
         palavrasNaFolha.current = n;
@@ -225,6 +327,7 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       maquina,
       foco,
       aoMudar: (texto) => {
+        if (somenteLeituraRef.current || (docAberto.current && !docAberto.current.podeEscrever)) return;
         pendente.current = texto;
         setGravacao('gravando');
         const n = contarPalavras(texto);
@@ -308,9 +411,6 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       removeEventListener('beforeunload', fechando);
       document.removeEventListener('visibilitychange', escondida);
       if (parouDeDigitar.current) clearTimeout(parouDeDigitar.current);
-      // ao sair da cena: grava o que falta e guarda uma versão no histórico (com a sessão fechando,
-      // `antesDeFechar` já fez isso). Se a sessão fechar logo depois, o armazém espera esta gravação
-      // (`emCurso`); e o rascunho de emergência cobre o caso de ela não chegar ao fim.
       if (!s.fechando) {
         guardarJaRef.current();
         const fim: Promise<void> = sair().finally(() => s.emCurso.delete(fim));
@@ -320,10 +420,11 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       editor.current = null;
       desfazer?.destroy();
       pararMistura();
+      pararRecusa();
     };
   }
 
-  useEffect(() => editor.current?.modos({ maquina, foco }), [maquina, foco]);
+  useEffect(() => editor.current?.modos({ maquina, foco, somenteLeitura, cursores }), [maquina, foco, somenteLeitura, cursores]);
   // ligou ou desligou o "sem menus": o topo e o rodapé somem ou voltam, e a pessoa continua no texto
   const primeira = useRef(true);
   useEffect(() => {
@@ -373,30 +474,53 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       atalho: 'Alt+M',
       fazer: () => mudarPrefs({ semMenus: !semMenus }),
     },
-    { id: 'nova-cena', rotulo: t('writer.cmd.nova-cena-abaixo'), atalho: 'Ctrl+Enter', fazer: () => void novaCena() },
+    ...(membros?.compartilhada
+      ? [
+          {
+            id: 'alternar-cursores',
+            rotulo: t(cursores ? 'writer.cmd.cursores-esconder' : 'writer.cmd.cursores-mostrar'),
+            fazer: () => mudarPrefs({ cursores: !cursores }),
+          },
+        ]
+      : []),
+    ...(!somenteLeitura ? [{ id: 'nova-cena', rotulo: t('writer.cmd.nova-cena-abaixo'), atalho: 'Ctrl+Enter', fazer: () => void novaCena() }] : []),
     { id: 'notas', rotulo: t('writer.cmd.notas'), fazer: () => setNotas(true) },
     { id: 'historico', rotulo: t('writer.cmd.historico'), fazer: () => ir({ tela: 'historico', id }) },
     { id: 'voltar-historia', rotulo: t('writer.cmd.voltar-historia'), fazer: () => ir({ tela: 'historia', id: cena.historia }) },
     { id: 'modo-maquina', rotulo: maquina ? t('writer.cmd.maquina-desligar') : t('writer.cmd.maquina-ligar'), fazer: () => mudarPrefs({ maquina: !maquina }) },
     { id: 'modo-foco', rotulo: foco ? t('writer.cmd.foco-desligar') : t('writer.cmd.foco-ligar'), fazer: () => mudarPrefs({ foco: !foco }) },
     { id: 'voltar-texto', rotulo: t('writer.cmd.voltar-texto'), fazer: voltarAoTexto },
-    { id: 'negrito', rotulo: t('writer.cmd.negrito'), fazer: () => editor.current && alternar(editor.current.view, '**') },
-    { id: 'italico', rotulo: t('writer.cmd.italico'), fazer: () => editor.current && alternar(editor.current.view, '*') },
-    { id: 'titulo-texto', rotulo: t('writer.cmd.titulo-texto'), fazer: () => editor.current && alternarTitulo(editor.current.view) },
+    ...(!somenteLeitura
+      ? [
+          { id: 'negrito', rotulo: t('writer.cmd.negrito'), fazer: () => editor.current && alternar(editor.current.view, '**') },
+          { id: 'italico', rotulo: t('writer.cmd.italico'), fazer: () => editor.current && alternar(editor.current.view, '*') },
+          { id: 'titulo-texto', rotulo: t('writer.cmd.titulo-texto'), fazer: () => editor.current && alternarTitulo(editor.current.view) },
+        ]
+      : []),
   ]);
 
   const metaCena = cena.meta_palavras;
   const agora = useRelogio();
   const mostraTopo = topo && !camadaAberta();
+  const presentesNaCena = presencaHistoria?.porCena[id] ?? [];
 
   return (
-    <div class={`folha-fundo${digitando ? ' digitando' : ''}${semMenus ? ' sem-menus' : ''}${semMenus && mostraTopo ? ' menus-vistos' : ''}`} data-teste="tela-escrever" style={{ '--letra-folha': `${letra}px`, '--altura-topo': `${alturaTopo}px` }}>
+    <div class={`folha-fundo${digitando ? ' digitando' : ''}${semMenus ? ' sem-menus' : ''}${semMenus && mostraTopo ? ' menus-vistos' : ''}${somenteLeitura ? ' somente-leitura' : ''}`} data-teste="tela-escrever" style={{ '--letra-folha': `${letra}px`, '--altura-topo': `${alturaTopo}px` }}>
       <header ref={topoRef} class={`folha-topo${mostraTopo ? '' : ' escondido'}`} onFocusIn={() => setTopo(true)} data-teste="folha-topo">
         <div class="folha-topo-esq">
           <a class="ekf-icone" href={noApp('writer', `historia/${cena.historia}`)} title={t('writer.cmd.voltar-historia')} aria-label={t('writer.cmd.voltar-historia')} data-teste="voltar-historia">
             <IconeVoltar tamanho={16} />
           </a>
-          <TituloDaCena cena={cena} />
+          <TituloDaCena cena={cena} somenteLeitura={somenteLeitura} />
+          {membros?.compartilhada && presentesNaCena.length > 0 && (
+            <div class="folha-presentes" aria-label={t('writer.presenca.na-cena')} data-teste="folha-presentes">
+              {presentesNaCena.map((p) => (
+                <span key={p.pessoa} class={`cracha cracha-${corDoIndice(p.pessoa)}`}>
+                  {p.nome || t('writer.compartilhar.alguem')}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
         <div class="folha-topo-dir">
           <button type="button" class="ekf-icone" title={t('writer.cmd.notas')} aria-label={t('writer.cmd.notas')} onClick={() => setNotas(true)} data-teste="abrir-notas">
@@ -431,8 +555,18 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
         </div>
       </header>
 
+      {somenteLeitura && (
+        <div class="faixa-leitura" role="status" data-teste="faixa-leitura">
+          {membros?.fora
+            ? t('writer.compartilhar.fora')
+            : membros?.papel === 'comentador'
+              ? t('writer.escrever.modo-comentario')
+              : t('writer.escrever.modo-leitura', { papel: papelTexto(membros?.papel ?? 'leitor') })}
+        </div>
+      )}
+
       <main class="folha" ref={lugar} data-teste="folha">
-        {selecao && (
+        {selecao && !somenteLeitura && (
           <div class="menu-selecao" style={{ left: `${selecao.x}px`, top: `${Math.max(0, selecao.y - 48)}px` }} role="toolbar" aria-label={t('writer.selecao.rotulo')}>
             <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.current && alternar(editor.current.view, '**')} title={t('writer.cmd.negrito')}>
               <strong>{t('writer.selecao.negrito')}</strong>
@@ -473,7 +607,7 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
         )}
       </footer>
 
-      {notas && <NotasDaCena cena={cena} fechar={() => setNotas(false)} />}
+      {notas && <NotasDaCena cena={cena} somenteLeitura={somenteLeitura} fechar={() => setNotas(false)} />}
     </div>
   );
 }
@@ -488,7 +622,7 @@ function useRelogio(): string {
   return agora;
 }
 
-function TituloDaCena({ cena }: { cena: Cena }) {
+function TituloDaCena({ cena, somenteLeitura }: { cena: Cena; somenteLeitura: boolean }) {
   const s = useSessao();
   const [local, setLocal] = useState(cena.titulo);
   const editando = useRef(false);
@@ -497,6 +631,7 @@ function TituloDaCena({ cena }: { cena: Cena }) {
   }, [cena.titulo]);
   const gravar = () => {
     editando.current = false;
+    if (somenteLeitura) return;
     const v = local.trim();
     if (v !== cena.titulo) void s.escrita.editarCena(cena.id, { titulo: v });
   };
@@ -504,9 +639,11 @@ function TituloDaCena({ cena }: { cena: Cena }) {
     <input
       class="titulo-cena"
       value={local}
+      readOnly={somenteLeitura}
       placeholder={t('writer.cena.sem-titulo')}
       aria-label={t('writer.cena.titulo')}
       onInput={(e) => {
+        if (somenteLeitura) return;
         editando.current = true;
         setLocal(e.currentTarget.value);
       }}
@@ -524,7 +661,7 @@ function TituloDaCena({ cena }: { cena: Cena }) {
 }
 
 /** As notas da cena (como no Persis): resumo, objetivo, conflito e desfecho, o status e a meta. */
-function NotasDaCena({ cena, fechar }: { cena: Cena; fechar: () => void }) {
+function NotasDaCena({ cena, somenteLeitura, fechar }: { cena: Cena; somenteLeitura: boolean; fechar: () => void }) {
   const s = useSessao();
   const editar = (campo: 'resumo' | 'objetivo' | 'conflito' | 'desfecho') => (v: string) => s.escrita.editarCena(cena.id, { [campo]: v });
   return (
@@ -532,13 +669,13 @@ function NotasDaCena({ cena, fechar }: { cena: Cena; fechar: () => void }) {
       <div class="campo">
         <label>
           {t('writer.cena.status')}
-          <SeletorStatus cena={cena} />
+          <SeletorStatus cena={cena} desabilitado={somenteLeitura} />
         </label>
       </div>
-      <Campo rotulo={t('writer.notas.resumo')} valor={cena.resumo} tipo="area" gravar={editar('resumo')} focoInicial teste="nota-resumo" />
-      <Campo rotulo={t('writer.notas.objetivo')} valor={cena.objetivo} tipo="area" gravar={editar('objetivo')} teste="nota-objetivo" />
-      <Campo rotulo={t('writer.notas.conflito')} valor={cena.conflito} tipo="area" gravar={editar('conflito')} teste="nota-conflito" />
-      <Campo rotulo={t('writer.notas.desfecho')} valor={cena.desfecho} tipo="area" gravar={editar('desfecho')} teste="nota-desfecho" />
+      <Campo rotulo={t('writer.notas.resumo')} valor={cena.resumo} tipo="area" gravar={editar('resumo')} focoInicial teste="nota-resumo" somenteLeitura={somenteLeitura} />
+      <Campo rotulo={t('writer.notas.objetivo')} valor={cena.objetivo} tipo="area" gravar={editar('objetivo')} teste="nota-objetivo" somenteLeitura={somenteLeitura} />
+      <Campo rotulo={t('writer.notas.conflito')} valor={cena.conflito} tipo="area" gravar={editar('conflito')} teste="nota-conflito" somenteLeitura={somenteLeitura} />
+      <Campo rotulo={t('writer.notas.desfecho')} valor={cena.desfecho} tipo="area" gravar={editar('desfecho')} teste="nota-desfecho" somenteLeitura={somenteLeitura} />
       <Campo
         rotulo={t('writer.cena.meta')}
         valor={cena.meta_palavras}
@@ -546,6 +683,7 @@ function NotasDaCena({ cena, fechar }: { cena: Cena; fechar: () => void }) {
         dica={t('writer.meta.zero')}
         gravar={(v) => s.escrita.editarCena(cena.id, { meta_palavras: Math.max(0, Math.floor(Number(v) || 0)) })}
         teste="nota-meta"
+        somenteLeitura={somenteLeitura}
       />
     </Camada>
   );

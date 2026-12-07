@@ -51,7 +51,7 @@ o e-mail e de trocar o e-mail, X2c-2; de todo app que não tem tema de e-mail pr
 
 | App | Entrada | Páginas públicas | Dentro do app |
 |---|---|---|---|
-| Writer | `/writer` | `/writer/computador`, `/writer/os` | `/writer/app` (a estante), `/writer/app/historia/<id>`, `/writer/app/escrever/<cena>`, `/writer/app/historico/<cena>`, `/writer/app/ideias[/<história>]`, `/writer/app/personagens/<id>`, `/writer/app/arquivos[/<id>]`, `/writer/app/abrir/<chave>` |
+| Writer | `/writer` | `/writer/computador`, `/writer/os` | `/writer/app` (a estante), `/writer/app/historia/<id>`, `/writer/app/escrever/<cena>`, `/writer/app/historico/<cena>`, `/writer/app/ideias[/<história>]`, `/writer/app/personagens/<id>`, `/writer/app/arquivos[/<id>]`, `/writer/app/notas[/<id>]`, `/writer/app/convite`, `/writer/app/abrir/<chave>` |
 | Vernákula | `/vernakula` | `/vernakula/entrar`, `/vernakula/criar`, `/vernakula/esqueci`, `/vernakula/redefinir/<código>`, `/vernakula/convite/<código>`, `/vernakula/cadastro/<código>` | `/vernakula/app` (a tela principal), `/vernakula/app/conta`, `/vernakula/app/textos`, `/vernakula/app/escolas`, `/vernakula/app/pedir`, `/vernakula/app/admin` |
 | Maker | `/maker` | (nenhuma) | `/maker/app` (o editor), `/maker/app/novo`, `/maker/app/mapa`, `/maker/app/satelite`, `/maker/app/editar`, `/maker/app/abrir/<chave>` |
 | Biblioteca | `/biblioteca` | (nenhuma) | `/biblioteca/app` (o acervo), `/biblioteca/app/livro/<id>`, `/biblioteca/app/ler/<id>[/<capítulo>]` |

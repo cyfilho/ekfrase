@@ -127,6 +127,33 @@ export interface PresencaNaHistoria {
   readonly porCena: Readonly<Record<string, readonly PessoaPresente[]>>;
 }
 
+export interface ResumoCompartilhamento {
+  readonly dono: string;
+  readonly donoNome: string;
+  readonly souDono: boolean;
+  readonly papel: Papel | null;
+  readonly compartilhada: boolean;
+  readonly membros: number;
+  readonly fora: boolean;
+}
+
+export interface CapituloComEscopo {
+  readonly id: string;
+  readonly titulo: string;
+  readonly tag: string | null;
+  readonly fechado: boolean;
+}
+
+export interface PreviaDoConvite {
+  readonly doc: string;
+  readonly espaco: string;
+  readonly dono: string;
+  readonly donoNome: string;
+  readonly papel: Papel;
+  readonly escopos: readonly string[];
+  readonly jaMembro: boolean;
+}
+
 const ENDERECO = /^[0-9a-f]{32}$/;
 const ESCOPO_LISTA = /^[a-z0-9:*_-]{1,32}$/;
 const ehObjeto = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
