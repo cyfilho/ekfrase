@@ -26,7 +26,7 @@ Este guia mostra como hospedar o servidor atual do Ekfrase (`ponte/`, em PHP, li
 
 ---
 
-## Passo 1 — Montar os arquivos do site
+## Passo 1: Montar os arquivos do site
 
 No seu computador (ou no servidor de build), clone o repositório público e gere a pasta `publicacao/`:
 
@@ -39,16 +39,16 @@ npm run publicar
 
 A pasta `publicacao/` sai pronta para ser enviada à pasta pública do seu domínio (por exemplo `public_html/`):
 
-- Raiz (`index.html`, `assets/`, `.htaccess`, `img/`, `motor/`) — a página inicial, o castelo e a caixa de plugins;
-- `maker/`, `writer/`, `notas/`, `biblioteca/` — os apps;
-- `api/index.php` e `api/.htaccess` — a entrada da API (`/api/v1/...`);
-- `api/_ponte/` — o código PHP da ponte, os arquivos SQL (`sql/`) e os modelos de e-mail (`temas-email/`, `locales/`), protegidos pelo `.htaccess` para não serem baixados diretamente pelo navegador.
+- Raiz (`index.html`, `assets/`, `.htaccess`, `img/`, `motor/`): a página inicial, o castelo e a caixa de plugins.
+- `maker/`, `writer/`, `notas/`, `biblioteca/`: os apps.
+- `api/index.php` e `api/.htaccess`: a entrada da API (`/api/v1/...`).
+- `api/_ponte/`: o código PHP da ponte, os arquivos SQL (`sql/`) e os modelos de e-mail (`temas-email/`, `locales/`), protegidos pelo `.htaccess` para não serem baixados diretamente pelo navegador.
 
 > **Só a API para o Writer no computador:** se você quiser subir apenas a ponte para usar em **"Servidor: Outro…"** no Ekfrase Writer desktop/OS, ainda precisa ao menos de `api/` completo (incluindo `api/_ponte/locales` para os e-mails) e do arquivo de segredos fora da pasta pública.
 
 ---
 
-## Passo 2 — Banco de dados e pasta de arquivos
+## Passo 2: Banco de dados e pasta de arquivos
 
 1. Crie um banco vazio no MariaDB/MySQL (ex.: `ekfrase`) com charset `utf8mb4` e collation `utf8mb4_unicode_ci`, e um usuário com permissão total apenas nesse banco.
 2. Crie uma pasta **fora da pasta pública** (`public_html`) para guardar arquivos enviados e anexos de feedback, com permissão de escrita apenas para o usuário do PHP (ex.: `/home/seu-usuario/ekfrase_arquivos/`).
@@ -63,9 +63,9 @@ EKFRASE_SEGREDOS=/caminho/para/ekfrase_segredos.php php api/_ponte/ferramentas/i
 
 ---
 
-## Passo 3 — Criar o arquivo `ekfrase_segredos.php`
+## Passo 3: Criar o arquivo `ekfrase_segredos.php`
 
-Crie o arquivo `ekfrase_segredos.php` **fora da pasta pública** (por exemplo, um nível acima de `public_html/`, no diretório da sua conta de hospedagem). A ponte (`ponte/src/Nucleo.php`) sobe até 8 pastas acima de `api/_ponte/src/` procurando `ekfrase_segredos.php` automaticamente — ou lê o caminho da variável de ambiente `EKFRASE_SEGREDOS`.
+Crie o arquivo `ekfrase_segredos.php` **fora da pasta pública** (por exemplo, um nível acima de `public_html/`, no diretório da sua conta de hospedagem). A ponte (`ponte/src/Nucleo.php`) sobe até 8 pastas acima de `api/_ponte/src/` procurando `ekfrase_segredos.php` automaticamente, ou lê o caminho da variável de ambiente `EKFRASE_SEGREDOS`.
 
 Proteja o arquivo para que outros usuários do sistema não o leiam (`chmod 640 ekfrase_segredos.php` ou `0600`, conforme o dono do processo PHP).
 
@@ -131,18 +131,18 @@ return [
 
 ---
 
-## Passo 4 — Subir os arquivos e configurar Apache ou Nginx
+## Passo 4: Subir os arquivos e configurar Apache ou Nginx
 
 Envie todo o conteúdo de `publicacao/` para a raiz web do domínio (`public_html/`).
 
 ### Apache (padrão de hospedagens compartilhadas)
 
 Os arquivos `.htaccess` gerados em `publicacao/` já cuidam de:
-- redirecionar para HTTPS;
-- entregar `/index.html` nas rotas limpas do portal (`/apps`, `/conta`, `/sobre`, `/futuro`, `/conferir`…);
-- entregar `/maker/index.html`, `/writer/index.html`, `/notas/index.html` e `/biblioteca/index.html` nas rotas internas dos apps;
-- encaminhar `/api/...` para `/api/index.php`;
-- bloquear completamente `/api/_ponte/` (`Require all denied` em `publicar/api/_ponte/.htaccess`);
+- redirecionar para HTTPS.
+- entregar `/index.html` nas rotas limpas do portal (`/apps`, `/conta`, `/sobre`, `/futuro`, `/conferir`…).
+- entregar `/maker/index.html`, `/writer/index.html`, `/notas/index.html` e `/biblioteca/index.html` nas rotas internas dos apps.
+- encaminhar `/api/...` para `/api/index.php`.
+- bloquear completamente `/api/_ponte/` (`Require all denied` em `publicar/api/_ponte/.htaccess`).
 - aplicar a **Content-Security-Policy (CSP)** do site e a CSP mais fechada da caixa de plugins em `/motor/`.
 
 ### Nginx (se não usar Apache)
@@ -188,7 +188,7 @@ Mantenha também os cabeçalhos de segurança de `publicar/.htaccess` (`X-Conten
 
 ---
 
-## Passo 5 — Conferir se tudo está funcionando
+## Passo 5: Conferir se tudo está funcionando
 
 Depois de publicar, teste estes quatro pontos:
 
@@ -200,7 +200,7 @@ Depois de publicar, teste estes quatro pontos:
    Se `"sodium": false`, habilite a extensão `sodium` do PHP antes de continuar.
 
 2. **Pasta `_ponte` trancada:** abra `https://seu-dominio.exemplo/api/_ponte/sql/esquema.sql`.
-   **Tem que devolver 403 Forbidden.** Se o navegador mostrar o conteúdo do arquivo, a proteção de diretório não está ativa no seu servidor web — corrija antes de colocar o servidor no ar.
+   **Tem que devolver 403 Forbidden.** Se o navegador mostrar o conteúdo do arquivo, a proteção de diretório não está ativa no seu servidor web, corrija antes de colocar o servidor no ar.
 
 3. **Protocolo de escrita/núcleo:** abra `https://seu-dominio.exemplo/api/v1/escrita/servidor`.
    Deve responder JSON com `"nucleo": true` e o `"nome"` que você colocou em `nome_servidor`.
@@ -230,8 +230,8 @@ No **Ekfrase Writer** no computador ou no pendrive **Writer OS**:
 
 - **Atualizar:** puxe o código novo (`git pull`), rode `npm ci && npm run publicar` e substitua os arquivos de `publicacao/` no servidor. As novas migrações SQL rodam sozinhas no primeiro pedido.
 - **Backup completo:** faça backup regular de três coisas, guardadas em lugar seguro:
-  1. Dump do banco MariaDB/MySQL (`mysqldump`);
-  2. A pasta apontada por `'arquivos'` (`ekfrase_arquivos/`);
+  1. Dump do banco MariaDB/MySQL (`mysqldump`).
+  2. A pasta apontada por `'arquivos'` (`ekfrase_arquivos/`).
   3. O arquivo `ekfrase_segredos.php`.
 
 ---

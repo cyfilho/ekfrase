@@ -6,7 +6,7 @@
   "entrada.sem-conta.texto": "Your notes stay in this browser only. If you sign in later, they come along.",
   "entrada.sem-conta.botao": "Start taking notes",
   "abrindo": "Opening your notes…",
-  "aviso.aparelho": "For now your notes stay on this device only: notes in the cloud are not open to your account yet. Export the important ones; signing out erases the notes from this browser.",
+  "aviso.aparelho": "For now your notes stay on this device only: notes in the cloud are not open to your account yet. Export the important ones, since signing out erases the notes from this browser.",
   "aviso.sem-conta": "Without an account, your notes stay in this browser only. Sign in to take them to your other devices.",
   "aviso.chaves": "Your account keys are not open on this device yet: for now, your notes stay here. When they open, the notes go to your account.",
   "aviso.levadas.one": "The note on this device went to your account.",

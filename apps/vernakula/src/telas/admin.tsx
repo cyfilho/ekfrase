@@ -180,7 +180,7 @@ function CartaoTurma({ turma, curso, painel, coordena, agir }: { turma: Turma; c
               <button
                 type="button"
                 class="botao pequeno"
-                onClick={() => confirm(t('vernakula.admin.turmas.apagar_confirma', { nome: `${curso} — ${turma.nome}` })) && void agir(api.apagarTurma(turma.id))}
+                onClick={() => confirm(t('vernakula.admin.turmas.apagar_confirma', { nome: `${curso} · ${turma.nome}` })) && void agir(api.apagarTurma(turma.id))}
               >
                 {t('vernakula.admin.apagar')}
               </button>
@@ -357,7 +357,7 @@ function NomeEditavel({ nome, aoSalvar, children }: { nome: string; aoSalvar: (n
 
 function AbaPessoas({ painel, coordena, agir }: { painel: PainelEscola; coordena: boolean; agir: Agir }) {
   const turmasDe = (id: number) =>
-    painel.cursos.flatMap((c) => c.turmas.filter((tu) => tu.pessoas.some((p) => p.id === id)).map((tu) => `${c.nome} — ${tu.nome}`));
+    painel.cursos.flatMap((c) => c.turmas.filter((tu) => tu.pessoas.some((p) => p.id === id)).map((tu) => `${c.nome} · ${tu.nome}`));
   return (
     <>
       <section class="painel">

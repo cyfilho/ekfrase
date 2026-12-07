@@ -1,8 +1,8 @@
-# O arquivo `.ekfr` — especificação 1
+# O arquivo `.ekfr`: especificação 1
 
 O `.ekfr` é o **formato de arquivo de todos os apps da família Ekfrase**. Um arquivo diz sozinho de que app é, que tipo de documento guarda e em que versão. Com isso:
 
-- todo app, ao abrir um `.ekfr`, sabe se consegue abrir, se o arquivo é de outro app (e de qual) ou se é de uma versão mais nova;
+- todo app, ao abrir um `.ekfr`, sabe se consegue abrir, se o arquivo é de outro app (e de qual) ou se é de uma versão mais nova.
 - quem roteia arquivos (como o "Abrir um arquivo .ekfr" de `ekfrase.com/#/apps`) manda cada arquivo ao app certo.
 
 Implementação de referência: [`packages/arquivo`](../packages/arquivo) (`@ekfrase/arquivo`, MPL-2.0). Testes: [`tests/arquivo.test.ts`](../tests/arquivo.test.ts).
@@ -21,7 +21,7 @@ Implementação de referência: [`packages/arquivo`](../packages/arquivo) (`@ekf
 | `mimetype` | sim, **a 1ª entrada, sem compressão** | o texto `application/vnd.ekfrase.ekfr+zip`, sem quebra de linha |
 | `ekfr.json` | sim, **a 2ª entrada, sem compressão** | o **envelope** (§2) |
 | `preview.png` | não | miniatura (até 512 px no lado maior), mostrada em listas e no gerenciador de arquivos |
-| qualquer outro nome | — | o conteúdo do app, no formato que ele quiser |
+| qualquer outro nome | (nenhum) | o conteúdo do app, no formato que ele quiser |
 
 `mimetype`, `ekfr.json` e `preview.png` são **nomes reservados**: o app não usa esses nomes para outra coisa.
 
@@ -66,9 +66,9 @@ Cada app diz que **tipos** abre e até que **versão maior** do formato. Um app 
 
 - `identificar(bytes)` → o envelope, ou um código de erro: `nao-e-ekfr`, `sem-envelope`, `envelope-invalido`, `envelope-novo`, `grande`.
 - `podeAbrir(idDoApp, envelope)` → `{ abre: true }` ou o motivo:
-  - `outro-app`: o arquivo é de outro app, e o resultado diz qual;
-  - `versao-nova`: é deste app, mas de um formato com versão maior mais nova;
-  - `tipo-desconhecido`: é deste app, mas de um tipo que ele não conhece;
+  - `outro-app`: o arquivo é de outro app, e o resultado diz qual.
+  - `versao-nova`: é deste app, mas de um formato com versão maior mais nova.
+  - `tipo-desconhecido`: é deste app, mas de um tipo que ele não conhece.
   - `app-desconhecido`: é de um app que ainda não está no registro.
 - `quemAbre(envelope)` → o app que abre, ou o motivo de nenhum abrir (usado por quem roteia arquivos).
 
@@ -78,9 +78,9 @@ Cada app diz que **tipos** abre e até que **versão maior** do formato. Um app 
 
 1. `identificar(bytes)`. Se der erro, mostrar o texto do código.
 2. `podeAbrir('<meu-id>', envelope)`:
-   - `abre` → abrir;
-   - `outro-app` → dizer **de qual app** é e oferecer abrir lá (§5);
-   - `versao-nova` → pedir para atualizar o app;
+   - `abre` → abrir.
+   - `outro-app` → dizer **de qual app** é e oferecer abrir lá (§5).
+   - `versao-nova` → pedir para atualizar o app.
    - `tipo-desconhecido` ou `app-desconhecido` → explicar e não abrir pela metade.
 3. Ao gravar: `gravarEkfr(envelope, arquivos, { preview })` e baixar com `nomeDeArquivo(titulo)`.
 

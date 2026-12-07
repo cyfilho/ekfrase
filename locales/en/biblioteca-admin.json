@@ -54,7 +54,7 @@
   "simbolo.chave": "Key",
   "simbolo.coroa": "Crown",
   "arquivos.dica": "The EPUB is the reader text (required). The others are for download. Replacing a file swaps the old one of the same format.",
-  "arquivo.falta": "— none",
+  "arquivo.falta": "none",
   "arquivo.enviar": "Upload",
   "arquivo.trocar": "Replace",
   "arquivo.pronto": "File saved.",

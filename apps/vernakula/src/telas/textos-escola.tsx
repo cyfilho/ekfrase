@@ -49,7 +49,7 @@ export function TextosDaEscola({
     if (texto === (doIdioma[chave] ?? '')) return;
     const padrao = tr.padrao(chave) ?? '';
     if (texto !== '' && marcadores(texto) !== marcadores(padrao)) {
-      return setSituacao((s) => ({ ...s, [chave]: { tipo: 'erro', chave: 'vernakula.textos.erro.marcadores', p: { marcadores: marcadores(padrao) || '—' } } }));
+      return setSituacao((s) => ({ ...s, [chave]: { tipo: 'erro', chave: 'vernakula.textos.erro.marcadores', p: { marcadores: marcadores(padrao) || '-' } } }));
     }
     setSituacao((s) => ({ ...s, [chave]: { tipo: 'salvando' } }));
     const r = await api.salvarTexto({ organizacao: escola.id, idioma, chave, texto });

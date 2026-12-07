@@ -46,7 +46,7 @@ export const dataCurta = (s: string) => new Date(s.replace(' ', 'T')).toLocaleDa
 
 /** "Inglês — Inglês 1", ou nada se o convite não tem turma. */
 export const nomeTurma = (c: { curso_nome: string | null; turma_nome: string | null }) =>
-  c.turma_nome === null ? '' : `${c.curso_nome ?? ''} — ${c.turma_nome}`;
+  c.turma_nome === null ? '' : `${c.curso_nome ?? ''} · ${c.turma_nome}`;
 
 // ---------------------------------------------------------------- minhas escolas
 

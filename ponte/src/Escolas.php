@@ -780,7 +780,7 @@ final class Escolas
         $idioma = (string) ($v['idioma'] ?? 'pt-BR');
         $tema = Mensagem::tema('vernakula');
         $quem = (string) Banco::valor('SELECT nome FROM contas WHERE id = :c', ['c' => $quemConvidou]);
-        $turma = $v['turma'] === null ? '' : ((string) $v['curso'] . ' — ' . (string) $v['turma']);
+        $turma = $v['turma'] === null ? '' : ((string) $v['curso'] . ' · ' . (string) $v['turma']);
         Mensagem::mandar(
             (string) $v['email'],
             'vernakula',
