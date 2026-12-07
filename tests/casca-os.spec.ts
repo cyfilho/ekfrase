@@ -1083,7 +1083,7 @@ async function percorrerVpnEmpresa(abrir: Abrir, base: string, comum: Record<str
       r.ok(false, `adicionar parou em "${passo}" (foco em ${await onde()})`);
       return false;
     };
-    if (!(await r.focoChega('os-vpn-empresa')) && !(await r.tabAte('os-vpn-empresa', 30))) return parou('chegar no botão Adicionar VPN de empresa');
+    if (!(await r.focoEm('os-vpn-empresa')) && !(await r.tabAte('os-vpn-empresa', 30))) return parou('chegar no botão Adicionar VPN de empresa');
     await r.tecla('Enter');
     if (!(await r.esperar('os-vpn-empresa-form', 3000))) return parou('abrir o formulário');
     if (!(await r.focoChega('os-vpn-empresa-servidor'))) return parou('foco no servidor');
@@ -1156,8 +1156,16 @@ async function percorrerVpnEmpresa(abrir: Abrir, base: string, comum: Record<str
     await r.tecla('Enter');
     r.ok(((await r.esperar('os-vpn-erro', 5000)) ? await textoDe('os-vpn-erro') : '').includes('senha'), 'o código errado é recusado');
     r.ok(!!(await p.$('[data-teste="os-vpn-codigo-form"]')) && (await r.focoEm('os-vpn-codigo')), 'o campo do código continua, com o foco');
-    await p.keyboard.press('Control+a');
+    await r.tecla('Control+a');
+    await r.tecla('Backspace');
     await p.keyboard.type('123456');
+    const cod = await p
+      .waitForFunction(() => (document.querySelector('[data-teste="os-vpn-codigo"]') as HTMLInputElement | null)?.value === '123456', null, { timeout: 2000 })
+      .then(
+        () => '123456',
+        () => p.evaluate(() => (document.querySelector('[data-teste="os-vpn-codigo"]') as HTMLInputElement | null)?.value ?? ''),
+      );
+    r.ok(cod === '123456', `o código certo está no campo (${cod})`);
     await r.tecla('Enter');
     const b = (await nomes()).find((n) => n !== a) ?? '';
     r.ok(b !== '' && (await esperarLigada(b)), `o código certo liga (${b})`);
