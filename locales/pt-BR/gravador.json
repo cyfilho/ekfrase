@@ -218,5 +218,19 @@
   "reiniciar.reiniciando": "Reiniciando no Writer OS…",
   "reiniciar.contagem": "O computador reinicia em {count} s.",
   "reiniciar.cancelado": "Reinício cancelado. Mas o próximo ligar, só ele, ainda vai para o Writer OS.",
-  "erro.pc-sem-entrada": "Não achei a entrada \"Ekfrase Writer OS\" no menu de ligar deste computador. Ligue pelo pendrive e escolha \"Instalar neste computador\" de novo, ou escolha o Writer OS no menu de boot (a tecla da marca)."
+  "erro.pc-sem-entrada": "Não achei a entrada \"Ekfrase Writer OS\" no menu de ligar deste computador. Ligue pelo pendrive e escolha \"Instalar neste computador\" de novo, ou escolha o Writer OS no menu de boot (a tecla da marca).",
+  "pc.etapa.atalho": "Lendo a entrada do Writer OS no menu de ligar…",
+  "atalho.botao": "Atalho na área de trabalho",
+  "atalho.titulo": "Atalho na área de trabalho",
+  "atalho.nome": "Reiniciar no Writer OS",
+  "atalho.descricao": "Reinicia este computador direto no Ekfrase Writer OS (uma vez).",
+  "atalho.texto": "Cria na área de trabalho do Windows o atalho \"Reiniciar no Writer OS\". Ao abrir o atalho, o Windows pede a permissão de administrador, deixa o próximo ligar para o Writer OS e reinicia em 5 segundos. Na vez seguinte, liga no Windows como sempre.",
+  "atalho.permissao": "Agora o Windows pede a permissão de administrador uma vez só para ler o identificador do Writer OS no menu de ligar (firmware). Nada é mudado no disco nem no firmware agora.",
+  "atalho.confirmar": "Criar atalho",
+  "atalho.criando": "Criando o atalho…",
+  "atalho.pronto": "Atalho criado na área de trabalho: {caminho}.",
+  "atalho.so-instalado": "O atalho \"Reiniciar no Writer OS\" na área de trabalho só funciona quando o Writer OS está instalado neste computador (com entrada própria no menu de ligar). No pendrive ele não tem entrada fixa no firmware: use a tecla de boot da marca.",
+  "atalho.sem-uefi": "Este computador não liga em UEFI: o atalho na área de trabalho precisa da entrada no firmware UEFI.",
+  "erro.pc-atalho": "Não consegui criar o atalho na área de trabalho. Tente de novo.",
+  "erro.pc-ler-entrada": "Não consegui ler o menu de ligar (firmware) deste computador. Tente de novo."
 }

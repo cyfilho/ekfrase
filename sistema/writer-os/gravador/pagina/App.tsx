@@ -23,7 +23,7 @@ declare global {
 }
 
 const ponte = window.gravador!;
-type Passo = 'disco' | 'confirmar' | 'gravando' | 'pronto' | 'erro' | 'remover' | 'removendo' | 'removido' | 'reiniciar' | 'reiniciando' | 'atualizacoes';
+type Passo = 'disco' | 'confirmar' | 'gravando' | 'pronto' | 'erro' | 'remover' | 'removendo' | 'removido' | 'reiniciar' | 'reiniciando' | 'atalho' | 'criando-atalho' | 'atualizacoes';
 type Modo = 'criar' | 'atualizar';
 const MARCAS = ['lenovo', 'dell', 'hp', 'acer', 'asus', 'msi', 'samsung', 'outra'] as const;
 
@@ -67,7 +67,7 @@ function textoConteudo(d: DiscoNaTela): string {
 
 function textoProgresso(p: Progresso | null): string {
   if (!p) return t('gravador.fase.conferir');
-  if (p.fase === 'computador') return t(`gravador.pc.etapa.${p.etapa === 'preparar' || p.etapa === 'copiar' || p.etapa === 'entrada' || p.etapa === 'remover' || p.etapa === 'devolver' || p.etapa === 'reiniciar' ? p.etapa : 'preparar'}`);
+  if (p.fase === 'computador') return t(`gravador.pc.etapa.${p.etapa === 'preparar' || p.etapa === 'copiar' || p.etapa === 'entrada' || p.etapa === 'remover' || p.etapa === 'devolver' || p.etapa === 'reiniciar' || p.etapa === 'atalho' ? p.etapa : 'preparar'}`);
   const pct = p.total ? Math.floor(((p.feito ?? 0) / p.total) * 100) : null;
   if (p.fase === 'baixar' && p.total) return t('gravador.fase.baixar-quanto', { feito: tamanho(p.feito ?? 0), total: tamanho(p.total) });
   if ((p.fase === 'gravar' || p.fase === 'verificar') && pct != null) return t(`gravador.fase.${p.fase}-quanto`, { pct });
@@ -103,11 +103,12 @@ export function App() {
   // "Reiniciar no Writer OS": a contagem (null = esperando a permissão de administrador) e o aviso de que cancelou
   const [contagem, setContagem] = useState<number | null>(null);
   const [reinicioCancelado, setReinicioCancelado] = useState(false);
+  const [atalhoCriado, setAtalhoCriado] = useState<string | null>(null);
   const titulo = useFocoNoTitulo(passo);
   // as atualizações do próprio Gravador (U2): a tela do botão ↻ e o aviso de baixo
   const at = useAtualizacoes();
   const [antesDasAtualizacoes, setAntesDasAtualizacoes] = useState<Passo>('disco');
-  const trabalhando = passo === 'gravando' || passo === 'removendo';
+  const trabalhando = passo === 'gravando' || passo === 'removendo' || passo === 'criando-atalho';
   useEffect(() => void ponte.computador().then(setPc), []);
   const recusaPc = pc ? recusaDoPreparar(pc, prepararGb) : null;
   // o tamanho escolhido não cabe mais: o maior que cabe
@@ -233,6 +234,22 @@ export function App() {
     }
   }
 
+  async function criarAtalho() {
+    setPasso('criando-atalho');
+    setProgresso({ fase: 'permissao' });
+    setErro(null);
+    setAtalhoCriado(null);
+    const r = await ponte.criarAtalho({ nome: t('gravador.atalho.nome'), descricao: t('gravador.atalho.descricao') });
+    if (r.ok) {
+      setAtalhoCriado(r.caminho);
+      setPasso('disco');
+    } else {
+      setErro(r.erro === 'permissao-recusada' || r.erro === 'sem-pkexec' ? r.erro : `pc-${r.erro}`);
+      setDetalhe(r.detalhe ?? '');
+      setPasso('erro');
+    }
+  }
+
   // a contagem do "Reiniciar no Writer OS": um segundo por vez, até zero (o Windows reinicia sozinho)
   useEffect(() => {
     if (passo !== 'reiniciando' || contagem === null || contagem <= 0) return;
@@ -298,7 +315,7 @@ export function App() {
         )}
         <TrocarTema />
       </header>
-      {passo !== 'remover' && passo !== 'removendo' && passo !== 'removido' && passo !== 'reiniciar' && passo !== 'reiniciando' && passo !== 'atualizacoes' && passos}
+      {passo !== 'remover' && passo !== 'removendo' && passo !== 'removido' && passo !== 'reiniciar' && passo !== 'reiniciando' && passo !== 'atalho' && passo !== 'criando-atalho' && passo !== 'atualizacoes' && passos}
 
       {passo === 'atualizacoes' && at && (
         <main data-teste="passo-atualizacoes">
@@ -406,7 +423,22 @@ export function App() {
                     <button type="button" class="botao" onClick={() => setPasso('reiniciar')} data-teste="ir-reiniciar">
                       {t('gravador.reiniciar.botao')}
                     </button>
+                    {pc.uefi && (
+                      <button type="button" class="botao" onClick={() => setPasso('atalho')} data-teste="ir-atalho">
+                        {t('gravador.atalho.botao')}
+                      </button>
+                    )}
                   </div>
+                  {!pc.uefi && (
+                    <p class="nota" data-teste="atalho-indisponivel">
+                      {t('gravador.atalho.sem-uefi')}
+                    </p>
+                  )}
+                  {atalhoCriado && (
+                    <p class="lacre-ok" role="status" data-teste="atalho-criado">
+                      {t('gravador.atalho.pronto', { caminho: atalhoCriado })}
+                    </p>
+                  )}
                   {reinicioCancelado && (
                     <p class="nota" data-teste="reinicio-cancelado" aria-live="polite">
                       {t('gravador.reiniciar.cancelado')}
@@ -443,6 +475,9 @@ export function App() {
                       <p class="nota">{t('gravador.pc.nada-apaga')}</p>
                     </>
                   )}
+                  <p class="nota" data-teste="atalho-so-instalado">
+                    {t('gravador.atalho.so-instalado')}
+                  </p>
                 </>
               )}
             </section>
@@ -525,6 +560,35 @@ export function App() {
               </div>
             </>
           )}
+        </main>
+      )}
+
+      {passo === 'atalho' && (
+        <main data-teste="passo-atalho">
+          <h1 ref={titulo} tabIndex={-1}>
+            {t('gravador.atalho.titulo')}
+          </h1>
+          <p>{t('gravador.atalho.texto')}</p>
+          <p class="nota">{t('gravador.atalho.permissao')}</p>
+          <div class="acoes">
+            <button type="button" class="botao" onClick={() => setPasso('disco')} data-teste="atalho-voltar">
+              {t('gravador.voltar')}
+            </button>
+            <button type="button" class="botao principal" onClick={() => void criarAtalho()} data-teste="atalho-criar">
+              {t('gravador.atalho.confirmar')}
+            </button>
+          </div>
+        </main>
+      )}
+
+      {passo === 'criando-atalho' && (
+        <main data-teste="passo-criando-atalho">
+          <h1 ref={titulo} tabIndex={-1}>
+            {t('gravador.atalho.criando')}
+          </h1>
+          <p aria-live="polite" class="fase" data-teste="fase">
+            {progresso?.fase === 'permissao' ? t('gravador.fase.permissao') : textoProgresso(progresso)}
+          </p>
         </main>
       )}
 
@@ -693,6 +757,11 @@ export function App() {
             ))}
           </ul>
           <p class="nota">{t('gravador.boot.secure')}</p>
+          {pc?.disponivel && !pc.writer && (
+            <p class="nota" data-teste="pronto-sem-atalho">
+              {t('gravador.atalho.so-instalado')}
+            </p>
+          )}
           {ejetado === 'ok' && (
             <p class="lacre-ok" role="status" data-teste="ejetado">
               {t('gravador.ejetar.ok')}

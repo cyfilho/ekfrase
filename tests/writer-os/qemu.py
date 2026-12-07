@@ -474,6 +474,11 @@ def teste_completo(imagem, pasta):
         ok(q.esperar('shell-root /usr/sbin/nologin', b, 30) is not None, '2. o root não tem shell')
         ok(q.esperar('root L', b, 30) is not None, '2. a senha do root está trancada')
         ok(q.esperar('secureboot 1', b, 30) is not None, '2. o Secure Boot está LIGADO (shim e GRUB do Debian passaram)')
+        # FB-0051 b: no reinício, o BootNext vai para a entrada de onde ligou (o Reiniciar volta ao Writer OS, não ao Windows)
+        ok(q.esperar('voltar habilitado enabled', b, 30) is not None, 'o ekfrase-voltar.service está ligado no reboot.target')
+        i = q.esperar(re.compile(r'^voltar atual '), b, 30)
+        l = q.linhas()[i] if i is not None else 'sem resposta'
+        ok(re.fullmatch(r'voltar atual ([0-9A-Fa-f]{4}) proximo \1', l) is not None, f'reiniciar: BootNext = BootCurrent ({l})')
         # o boot mais rápido (P3b): o GRUB passou o PARTUUID da partição de onde ligou e o live-boot montou essa mesma
         i = q.esperar(re.compile(r'^midia '), b, 30)
         l = q.linhas()[i] if i is not None else 'sem resposta'
@@ -681,6 +686,10 @@ def teste_instalar(imagem, pasta, srv=None):
         q.ligar()
         b = q.boot(0)
         ok(q.esperar('lugar computador', b, 120) is not None, 'pelo disco: o sistema ligou do disco do computador (lugar computador)')
+        # FB-0051 b: também ligado pelo disco do computador, o Reiniciar volta ao Writer OS
+        i = q.esperar(re.compile(r'^voltar atual '), b, 30)
+        l = q.linhas()[i] if i is not None else 'sem resposta'
+        ok(re.fullmatch(r'voltar atual ([0-9A-Fa-f]{4}) proximo \1', l) is not None, f'pelo disco, reiniciar: BootNext = BootCurrent ({l})')
         i = q.esperar(re.compile(r'^midia '), b, 30)
         print(f'   {q.linhas()[i] if i is not None else "midia: sem resposta"}', flush=True)
         if q.tela('casca-abrir', b, 240) is None:

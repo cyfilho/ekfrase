@@ -13,6 +13,8 @@ export const TAMANHO_PADRAO_GB = 16;
 export const LIVRE_MINIMO_WINDOWS = 20 * GB;
 /** O Writer OS instala a partir de 8 GB livres (o mesmo de `ekfrase-instalar.sh`). */
 export const LIVRE_PARA_INSTALAR = 8 * GB;
+/** O `shutdown /r /t` do "Reiniciar no Writer OS" (o tempo do Cancelar). */
+export const SEGUNDOS_PARA_REINICIAR = 5;
 
 export interface InfoComputador {
   /** O Windows deste computador, com o disco do sistema lido (fora do Windows, ou no simulado sem nada, `false`). */

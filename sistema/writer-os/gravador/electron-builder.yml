@@ -14,6 +14,7 @@ files:
   - dist/preload.cjs
   - dist/trabalhador.cjs
   - dist/icone.png
+  - dist/icone-192.png
   - dist/pagina/**/*
 asar: true
 # só as traduções do Chromium que a tela usa: o .exe portátil se descompacta a cada vez que abre, e menos

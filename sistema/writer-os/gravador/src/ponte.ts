@@ -2,12 +2,13 @@
 
 /** O contrato entre a página do Gravador e o processo principal (o preload põe em `window.gravador`). */
 import type { EstadoDoAtualizador, ModoAtualizacoes } from '@ekfrase/atualizacoes';
-import type { InfoComputador } from './nucleo/computador-regras.ts';
+import { SEGUNDOS_PARA_REINICIAR, type InfoComputador } from './nucleo/computador-regras.ts';
 
 export type { EstadoDoAtualizador, ModoAtualizacoes };
 import type { Recusa } from './nucleo/discos.ts';
 
 export type { InfoComputador };
+export { SEGUNDOS_PARA_REINICIAR };
 
 export interface DiscoNaTela {
   id: string;
@@ -43,8 +44,8 @@ export type ResultadoRemover = { ok: true; copiado: string | null; espaco: 'devo
 /** "Reiniciar no Writer OS": `segundos` = o tempo que a pessoa tem para cancelar. */
 export type ResultadoReiniciar = { ok: true; segundos: number } | { ok: false; erro: string; detalhe?: string };
 
-/** O `shutdown /r /t` do "Reiniciar no Writer OS" (o tempo do Cancelar). */
-export const SEGUNDOS_PARA_REINICIAR = 5;
+/** Atalho "Reiniciar no Writer OS" na área de trabalho do Windows. */
+export type ResultadoAtalho = { ok: true; caminho: string } | { ok: false; erro: string; detalhe?: string };
 
 export interface PedidoGravar {
   modo: 'criar' | 'atualizar';
@@ -72,6 +73,8 @@ export interface PonteGravador {
   reiniciar(): Promise<ResultadoReiniciar>;
   /** Cancela o reinício que `reiniciar` começou (`shutdown /a`). */
   cancelarReinicio(): Promise<{ ok: boolean }>;
+  /** Cria na área de trabalho do Windows o atalho "Reiniciar no Writer OS" (lê a entrada do firmware com UAC). */
+  criarAtalho(op: { nome: string; descricao: string }): Promise<ResultadoAtalho>;
   discos(): Promise<DiscoNaTela[]>;
   lancamento(): Promise<InfoLancamento>;
   escolherImagem(): Promise<ImagemEscolhida>;

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MPL-2.0
+# O Reiniciar volta ao Writer OS (FB-0051 b, 04/12/2026): no reinício, e só nele, o BootNext = BootCurrent
+# (raiz/usr/lib/ekfrase/ekfrase-voltar.sh). Vale para o Reiniciar do menu e para o da atualização.
+[Unit]
+Description=Ekfrase Writer OS: reiniciar volta ao Writer OS
+DefaultDependencies=no
+Before=shutdown.target reboot.target systemd-reboot.service
+ConditionPathIsDirectory=/sys/firmware/efi
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/ekfrase/ekfrase-voltar.sh
+TimeoutSec=15
+
+[Install]
+WantedBy=reboot.target

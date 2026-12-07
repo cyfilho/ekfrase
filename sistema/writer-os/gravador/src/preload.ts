@@ -9,6 +9,7 @@ const ponte: PonteGravador = {
   remover: (copiar) => ipcRenderer.invoke('gravador:remover', copiar === true),
   reiniciar: () => ipcRenderer.invoke('gravador:reiniciar'),
   cancelarReinicio: () => ipcRenderer.invoke('gravador:cancelar-reinicio'),
+  criarAtalho: (op) => ipcRenderer.invoke('gravador:criar-atalho', op),
   discos: () => ipcRenderer.invoke('gravador:discos'),
   lancamento: () => ipcRenderer.invoke('gravador:lancamento'),
   escolherImagem: () => ipcRenderer.invoke('gravador:escolher-imagem'),

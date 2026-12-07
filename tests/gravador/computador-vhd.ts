@@ -18,7 +18,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { executarComputador, GB, type Removido } from '../../sistema/writer-os/gravador/src/nucleo/computador.ts';
+import { criarAtalhoReiniciar, executarComputador, GB, type Removido } from '../../sistema/writer-os/gravador/src/nucleo/computador.ts';
 import { lerGpt, montarGpt, NOME_BOOT, NOME_DADOS, TIPO } from '../../sistema/writer-os/gravador/src/nucleo/gpt.ts';
 
 if (process.platform !== 'win32') {
@@ -123,6 +123,12 @@ try {
     await fh.close();
   }
   ps(`Update-Disk -Number ${n}`);
+
+  // ---------- 2b. atalho "Reiniciar no Writer OS" (FB-0051 c, Windows real) ----------
+  const atalhoReal = await criarAtalhoReiniciar({ guid: '{0b1c2d3e-0000-1111-2222-333344445555}', pasta: join(trab, 'Desktop'), nome: 'Reiniciar no Writer OS', descricao: 'Teste' });
+  const lnkReal = readFileSync(atalhoReal.caminho);
+  const argsReal = ps(`(New-Object -ComObject WScript.Shell).CreateShortcut('${atalhoReal.caminho.replace(/'/g, "''")}').Arguments`);
+  ok(lnkReal.readUInt32LE(0) === 0x4c && (lnkReal[0x15]! & 0x20) === 0x20 && argsReal === '/c "bcdedit /set {fwbootmgr} bootsequence {0b1c2d3e-0000-1111-2222-333344445555} && shutdown /r /t 5 || pause"', 'atalho: .lnk real criado com SLDF_RUNAS_USER e bootsequence');
 
   // ---------- 3. remover, com a cópia dos textos ----------
   const destino = join(trab, 'Documentos', 'Ekfrase Writer (Writer OS, teste)');
