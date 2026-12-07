@@ -23,8 +23,39 @@
  *   (`ligarHistoria`) também; as outras são visitadas por um passeio de fundo, uma de cada vez (ao ligar e a cada 10 min), e
  *   uma história mexida sem estar ligada é visitada logo depois (o que mudou sobe).
  */
-import { chaveiroDaPessoa, indiceDaPessoa, type Identidade } from '@ekfrase/identidade';
-import { chaveiroDoEspaco, Documento, nomeDasAbas, Y, type Armazem as ArmazemDeDocs, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro, type Versao } from '@ekfrase/sincronia';
+import { Chaveiro, chaveiroDaPessoa, conferirCertificado, epocaSeguinte, geracaoDaEpoca, indiceDaPessoa, paraBase64url, publicaDaGeracao, publicasParaJson, type ChavesPublicasJson, type Identidade } from '@ekfrase/identidade';
+import {
+  chaveiroDoEspaco,
+  codigoDoSegredo,
+  Documento,
+  entregarEscopoParaMim,
+  escoposFaltando,
+  escreverLinkV2,
+  lerEntrada,
+  lerLinkV2,
+  lerRegistro,
+  membrosSemAChave,
+  montarEntradaV2,
+  nomeDasAbas,
+  nomeDoEspacoDe,
+  novoSegredoDeConvite,
+  PAPEIS_QUE_COMENTAM,
+  papelNoEspaco,
+  podeVerDoc,
+  precisaNovaEpoca,
+  preencherChaveiro,
+  Y,
+  type AcaoDeMembros,
+  type Armazem as ArmazemDeDocs,
+  type CamposDaEntrada,
+  type CanalDeAbas,
+  type ConflitoDeAparelho,
+  type EstadoDosMembros,
+  type Lider,
+  type Papel,
+  type Porteiro,
+  type Versao,
+} from '@ekfrase/sincronia';
 import { faltaAqui, nomeDoEspaco, novoEspaco, resumoDoArmazem, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Resumo, type Transporte } from '@ekfrase/transporte';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 import type { Mudanca } from '../armazem.ts';
@@ -51,26 +82,80 @@ import { ehOrdem, porOrdem, variasEntre } from '../ordem.ts';
 import { contarPalavras } from '../palavras.ts';
 import { uuidv7 } from '../uuid.ts';
 import {
+  ancorarTrecho,
+  lerFio,
+  lerFios,
+  lerMensagens,
+  MAX_SUGESTAO,
+  MAX_TEXTO_COMENTARIO,
+  MAX_TEXTO_MENSAGEM,
+  resolverAncora,
+  type FioDeComentario,
+  type MensagemDaConversa,
+  type ResultadoAceitarSugestao,
+} from './comentarios.ts';
+import {
   camposDoItem,
+  copiarItem,
   docDaCena,
+  docDeCapitulo,
+  docDeCenaNoCapitulo,
+  docDeCenaSolta,
+  docDeComentarios,
+  docDeConversa,
+  docDePlanejamento,
+  ehDocDeCapitulo,
+  ehDocDePlanejamento,
   entidadeDoItem,
   estadoDeTexto,
   gravarNoItem,
   marcaDoTexto,
   mudarTexto,
+  novaTagDeCapitulo,
   novoItem,
   porVersoes,
   textoDe,
   textoDoEstado,
+  TIPO_CAPITULO,
   TIPO_CENA,
+  TIPO_COMENTARIOS,
+  TIPO_CONVERSA,
   TIPO_ESTANTE,
   TIPO_HISTORIA,
   TIPO_IDEIAS_SOLTAS,
+  TIPO_PLANEJAMENTO,
   versoesDoItem,
 } from './itens.ts';
 import type { LocalDoAparelho } from './local.ts';
+import {
+  agruparAlteracoes,
+  chavesParaEscopos,
+  DIAS_DO_CONVITE,
+  entregasParaCapitulo,
+  entregasParaEpocaGlobal,
+  entregasParaEscopos,
+  escoposPadrao,
+  extrairFragmentoConvite,
+  geracaoMaisNova,
+  lerListaDaPonte,
+  normalizarEscopos,
+  PorteiroDaHistoria,
+  type AlteracaoDaHistoria,
+  type ConviteDaPonte,
+  type FonteDeAlteracoesDoc,
+  type Guardado,
+  type ListaDaPonte,
+  type MembrosDaHistoria,
+  type PapelDeConvite,
+  type PessoaPresente,
+  type PonteDosMembros,
+  type PresencaNaHistoria,
+} from './membros.ts';
 
 const MINUTO = 60_000;
+const DIA = 86_400_000;
+const LISTA = 'ekfrase.writer.membros.';
+const ENDERECO = /^[0-9a-f]{32}$/;
 const DA_HISTORIA = ['capitulos', 'cenas', 'personagens'] as const;
 const MAPAS_DA_HISTORIA = ['capitulos', 'cenas', 'personagens', 'ideias'] as const;
 type MapaDaHistoria = (typeof MAPAS_DA_HISTORIA)[number];
@@ -114,9 +199,34 @@ export interface DependenciasDoWriter {
   readonly esperaDaNuvem?: number;
   /** De quanto em quanto tempo perguntar à nuvem enquanto espera (500 ms). */
   readonly perguntarACada?: number;
+  /** As públicas da pessoa (vão na entrada `dono` e no `aceita` da lista de membros). */
+  readonly publicas?: ChavesPublicasJson;
+  /** O certificado deste aparelho (vai dentro de cada entrada da lista de membros). */
+  readonly certificado?: unknown;
+  /** As rotas da lista de membros (X9); sem isto, nada de compartilhar. */
+  readonly membros?: PonteDosMembros;
+  /** Onde guardar a lista de membros para abrir sem internet. */
+  readonly guardado?: Guardado;
+  /** Intervalo mínimo entre leituras da lista por aparelho desconhecido (ms; 10 s). */
+  readonly intervaloDaLista?: number;
+  /** De quanto em quanto tempo ler a lista de uma história compartilhada ligada (ms; 60 s; 0 = nunca sozinho). */
+  readonly vigiarLista?: number;
 }
 
-export type CodigoDoNucleo = 'sem-geracao' | 'sem-migracao' | 'fechado';
+export type CodigoDoNucleo =
+  | 'sem-geracao'
+  | 'sem-migracao'
+  | 'fechado'
+  | 'sem-rede'
+  | 'so-dono'
+  | 'so-membro'
+  | 'sem-permissao'
+  | 'nao-compartilhada'
+  | 'link'
+  | 'convite'
+  | 'proprio'
+  | 'recusado'
+  | 'muitas-chaves';
 
 /** Erro do núcleo do Writer (o texto vem dos idiomas do app). Os erros de uso continuam `ErroEscrita`. */
 export class ErroDoNucleo extends Error {
@@ -151,6 +261,9 @@ interface Entrada {
   readonly m: Y.Map<unknown>;
   readonly doc: string;
   readonly espaco: Espaco;
+  readonly dono: string;
+  readonly donoNome: string | null;
+  readonly papel: Papel | null;
 }
 
 /** O que uma tentativa montou. */
@@ -161,8 +274,23 @@ interface Resto {
 
 interface HistoriaNaMemoria {
   readonly id: string;
+  readonly dono: string;
   readonly doc: Documento;
   readonly espaco: Espaco;
+  readonly chaveiros: Map<string, Chaveiro>;
+  readonly porteiro: PorteiroDaHistoria;
+  readonly capDocs: Map<string, Documento>;
+  readonly comentariosDocs: Map<string, Documento>;
+  planDoc: Documento | null;
+  conversaDoc: Documento | null;
+  anuncioDoc: Documento | null;
+  lista: ListaDaPonte | null;
+  estado: EstadoDosMembros | null;
+  fora: boolean;
+  ultimaBusca: number;
+  buscando: Promise<void> | null;
+  vigia: ReturnType<typeof setInterval> | null;
+  reconciliando: boolean;
 }
 
 interface Aberto {
@@ -264,6 +392,8 @@ export class EscritaNoNucleo {
   #comRede = false;
   readonly #ouvintes = new Set<(m: Mudanca) => void>();
   readonly #ouvintesDaRede = new Set<(e: EstadoDaRede) => void>();
+  readonly #ouvintesDosMembros = new Set<(historia: string) => void>();
+  readonly #ouvintesDaPresenca = new Set<(historia: string) => void>();
   readonly #recusados: Record<string, number>;
   #fronteira: DiagnosticoDoNucleo['fronteira'] = 'nao-consultada';
   #docsNaFronteira = 0;
@@ -526,8 +656,20 @@ export class EscritaNoNucleo {
   #lerEntrada(id: string, m: Y.Map<unknown>): Entrada | null {
     const espaco = m.get('espaco');
     const doc = m.get('doc');
-    if (!ehEspaco(espaco) || nomeDoEspaco(this.pessoa, espaco.sal) !== espaco.nome || typeof doc !== 'string' || !UUID.test(doc)) return null;
-    return { id, m, doc, espaco: { nome: espaco.nome, sal: espaco.sal } };
+    const d = m.get('dono');
+    const dono = typeof d === 'string' && ENDERECO.test(d) ? d : this.pessoa;
+    if (!ehEspaco(espaco) || nomeDoEspaco(dono, espaco.sal) !== espaco.nome || typeof doc !== 'string' || !UUID.test(doc)) return null;
+    const donoNome = m.get('donoNome');
+    const papel = m.get('papel');
+    return {
+      id,
+      m,
+      doc,
+      espaco: { nome: espaco.nome, sal: espaco.sal },
+      dono,
+      donoNome: dono !== this.pessoa && typeof donoNome === 'string' ? donoNome.slice(0, 60) : null,
+      papel: typeof papel === 'string' ? (papel as Papel) : null,
+    };
   }
 
   /** As histórias da tentativa que vale (as montadas por ela e as que nasceram depois). */
@@ -571,7 +713,7 @@ export class EscritaNoNucleo {
     return this.#historia(id);
   }
 
-  /** O resumo da história na estante acompanha a ficha e as palavras (quem escreve atualiza; `mudou` = agora). */
+  /** O resumo da história na estante acompanha a ficha e as palavras visíveis (quem escreve atualiza; `mudou` = agora). */
   #tocarResumo(id: string, mudou = true): void {
     const e = this.#entrada(id);
     const h = this.#historias.get(id);
@@ -579,8 +721,26 @@ export class EscritaNoNucleo {
     const ficha = h.doc.y.getMap<unknown>('ficha');
     if (ficha.size === 0) return;
     let palavras = 0;
-    for (const [, c] of h.doc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
-      if (c instanceof Y.Map && c.get('apagado') !== true && typeof c.get('palavras') === 'number') palavras += c.get('palavras') as number;
+    if (this.#ehV2(h)) {
+      if (h.planDoc && this.#podeVer(h, h.planDoc.id)) {
+        for (const [, c] of h.planDoc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+          if (c instanceof Y.Map && c.get('apagado') !== true && typeof c.get('palavras') === 'number') palavras += c.get('palavras') as number;
+        }
+      }
+      for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+        if (!(esq instanceof Y.Map) || esq.get('apagado') === true) continue;
+        const capDoc = h.capDocs.get(capId);
+        if (!capDoc || !this.#podeVer(h, capDoc.id)) continue;
+        const capFicha = capDoc.y.getMap<unknown>('ficha');
+        if (capFicha.get('apagado') === true) continue;
+        for (const [, c] of capDoc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+          if (c instanceof Y.Map && c.get('apagado') !== true && typeof c.get('palavras') === 'number') palavras += c.get('palavras') as number;
+        }
+      }
+    } else {
+      for (const [, c] of h.doc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+        if (c instanceof Y.Map && c.get('apagado') !== true && typeof c.get('palavras') === 'number') palavras += c.get('palavras') as number;
+      }
     }
     const v = versoesDoItem(ficha);
     const iguaisJa =
@@ -603,6 +763,185 @@ export class EscritaNoNucleo {
 
   // ---------- os documentos ----------
 
+  #ehV2(h: HistoriaNaMemoria): boolean {
+    return h.doc.y.getMap<unknown>('meta').get('formato') === 2;
+  }
+
+  #historiaCanonica(h: HistoriaNaMemoria): string {
+    const v = h.doc.y.getMap<unknown>('meta').get('historia');
+    return typeof v === 'string' && UUID.test(v) ? v : h.id;
+  }
+
+  #docDoPlanejamento(h: HistoriaNaMemoria): string | null {
+    const v = h.doc.y.getMap<unknown>('meta').get('planejamento');
+    return typeof v === 'string' && ehDocDePlanejamento(v) ? v : null;
+  }
+
+  #chaveiroDe(h: HistoriaNaMemoria, docId: string): Chaveiro {
+    const ja = h.chaveiros.get(docId);
+    if (ja) return ja;
+    const c = chaveiroDoEspaco(docId, h.estado, this.pessoa, this.#d.geracoes());
+    h.chaveiros.set(docId, c);
+    return c;
+  }
+
+  #podeVer(h: HistoriaNaMemoria, docId: string): boolean {
+    if (h.dono === this.pessoa) return true;
+    if (!h.estado) return false;
+    if (h.estado.versao === 1) return true;
+    const m = h.estado.membros.get(this.pessoa);
+    if (m) return podeVerDoc(docId, m.papel, m.escopos, h.estado.fechados);
+    if (h.fora && h.estado.saidas.has(this.pessoa)) return this.#chaveiroDe(h, docId).epocas().length > 0;
+    return false;
+  }
+
+  #papelEm(h: HistoriaNaMemoria, docId: string): Papel | null {
+    if (h.dono === this.pessoa) return 'dono';
+    if (!h.estado || h.fora) return null;
+    return h.porteiro.papel(this.pessoa, docId);
+  }
+
+  #lerGuardadoLista(espaco: string): unknown {
+    try {
+      return JSON.parse(this.#d.guardado?.ler(LISTA + espaco) ?? 'null');
+    } catch {
+      return null;
+    }
+  }
+
+  #usarLista(h: HistoriaNaMemoria, r: ListaDaPonte): boolean {
+    const lido = lerRegistro(h.espaco.nome, r.registro);
+    if (!lido.ok) return false;
+    const s = lido.estado;
+    if (s && s.dono.endereco !== h.dono) return false;
+    if (h.estado && (!s || s.ultimo.n < h.estado.ultimo.n)) return false;
+    const antes = `${h.estado?.ultimo.id ?? ''}|${h.estado?.atual ?? 0}`;
+    const pessoas = new Set(s ? [s.dono.endereco, ...s.membros.keys(), ...s.saidas.keys()] : [h.dono]);
+    for (const a of r.aparelhos) {
+      const c = conferirCertificado(a.certificado);
+      if (!c.ok || !pessoas.has(c.pessoa)) continue;
+      h.porteiro.espaco.apresentar(a.certificado);
+      if (a.revogacao) h.porteiro.espaco.revogar(a.revogacao);
+    }
+    h.lista = r;
+    h.estado = s;
+    h.porteiro.espaco.usarLista(s);
+    for (const c of h.chaveiros.values()) preencherChaveiro(c, s, this.pessoa, this.#d.geracoes());
+    if (h.dono !== this.pessoa && s && this.estante.podeEscrever) {
+      const e = this.#entrada(h.id);
+      const papelAgora = h.fora ? null : (papelNoEspaco(s, this.pessoa) ?? null);
+      const donoNome = (r.nomes[h.dono] ?? '').slice(0, 60);
+      if (e && ((papelAgora && e.m.get('papel') !== papelAgora) || (donoNome && e.m.get('donoNome') !== donoNome))) {
+        this.estante.mudar(() => {
+          if (papelAgora) e.m.set('papel', papelAgora);
+          if (donoNome) e.m.set('donoNome', donoNome);
+        });
+      }
+    }
+    const depois = `${h.estado?.ultimo.id ?? ''}|${h.estado?.atual ?? 0}`;
+    if (antes !== depois) {
+      if (this.#ehV2(h)) void this.#sincronizarSubdocs(h).catch(() => undefined);
+      this.#avisar({ origem: 'servidor', ids: [h.id] });
+    }
+    this.#avisarMembros(h.id);
+    return true;
+  }
+
+  async #carregarLista(h: HistoriaNaMemoria): Promise<void> {
+    const p = this.#d.membros;
+    if (!p) return;
+    h.ultimaBusca = this.#agoraReal();
+    const r = await p.listar(h.espaco.nome).catch(() => null);
+    if (r === null) return;
+    if (r === 'fora') {
+      if (h.dono !== this.pessoa && !h.fora) {
+        h.fora = true;
+        this.#avisarMembros(h.id);
+        this.#avisar({ origem: 'servidor', ids: [h.id] });
+      }
+      return;
+    }
+    h.fora = false;
+    if (this.#usarLista(h, r)) this.#d.guardado?.gravar(LISTA + h.espaco.nome, JSON.stringify(r));
+  }
+
+  #atualizarLista(h: HistoriaNaMemoria): Promise<void> {
+    if (h.buscando) return h.buscando;
+    const antes = `${h.estado?.ultimo.id ?? ''}|${h.chaveiros.get(h.doc.id)?.epocas().length ?? 0}`;
+    h.buscando = (async () => {
+      try {
+        await this.#carregarLista(h);
+        if (this.#ehV2(h)) await this.#sincronizarSubdocs(h).catch(() => undefined);
+        if (this.#historias.get(h.id) === h && `${h.estado?.ultimo.id ?? ''}|${h.chaveiros.get(h.doc.id)?.epocas().length ?? 0}` !== antes) {
+          const l = this.#ligacoes.get(h.espaco.nome);
+          if (l) await l.sinc.abrirEspaco(h.espaco.nome, async () => this.#docsDaHistoria(h), h.espaco.sal).catch(() => undefined);
+          if (h.dono === this.pessoa) await this.#completar(h).catch(() => undefined);
+        }
+      } finally {
+        h.buscando = null;
+      }
+    })();
+    return h.buscando;
+  }
+
+  #desconhecidoNaHistoria(h: HistoriaNaMemoria): void {
+    if (this.#historias.get(h.id) !== h || h.buscando) return;
+    if (this.#agoraReal() - h.ultimaBusca < (this.#d.intervaloDaLista ?? 10_000)) return;
+    void this.#atualizarLista(h);
+  }
+
+  async #escreverLista(h: HistoriaNaMemoria, acao: AcaoDeMembros, campos: () => Omit<CamposDaEntrada, 'v'> | null): Promise<string> {
+    const p = this.#d.membros;
+    if (!p || !this.#d.certificado) return 'rede';
+    for (let i = 0; i < 3; i++) {
+      const c = campos();
+      if (!c) return 'ok';
+      const e = montarEntradaV2({ identidade: this.#d.identidade, certificado: this.#d.certificado }, h.espaco.nome, h.estado?.ultimo ?? null, acao, c, this.#agora());
+      const r = await p.escrever(h.espaco.nome, e).catch(() => ({ ok: false as const, erro: 'rede' }));
+      if (r.ok) {
+        const base = h.lista ?? { registro: [], aparelhos: [], declaracoes: [], nomes: {} };
+        this.#usarLista(h, { ...base, registro: [...base.registro, e] });
+        await this.#carregarLista(h);
+        return 'ok';
+      }
+      if (r.erro !== 'ordem') return r.erro;
+      await this.#carregarLista(h);
+    }
+    return 'ordem';
+  }
+
+  async #completar(h: HistoriaNaMemoria): Promise<void> {
+    if (h.dono !== this.pessoa || !h.estado || !this.#d.membros) return;
+    const ger = this.#d.geracoes();
+    const g = geracaoMaisNova(ger);
+    const precisaPorSaida = precisaNovaEpoca(h.estado);
+    if (g > (geracaoDaEpoca(h.estado.atual) ?? g) || precisaPorSaida) {
+      const nova = epocaSeguinte(h.estado.atual, g);
+      if (nova !== null) {
+        const res = await this.#escreverLista(h, 'epoca', () => {
+          const s = h.estado;
+          if (!s) return null;
+          if (g <= (geracaoDaEpoca(s.atual) ?? g) && !precisaNovaEpoca(s)) return null;
+          const eNova = epocaSeguinte(s.atual, g);
+          if (eNova === null) return null;
+          return { epoca: eNova, chaves: entregasParaEpocaGlobal(s, h.lista?.declaracoes ?? [], ger, eNova) };
+        });
+        if (res === 'ok' && precisaPorSaida) await this.#fazerBasesDaHistoria(h);
+      }
+    }
+    for (const x of membrosSemAChave(h.estado)) {
+      await this.#escreverLista(h, 'papel', () => {
+        const s = h.estado;
+        const agora = s?.membros.get(x.endereco);
+        if (!s || !agora || !agora.escopos) return null;
+        const faltam = escoposFaltando(s, x.endereco);
+        if (faltam.length === 0) return null;
+        const chaves = entregasParaEscopos(s, h.lista?.declaracoes ?? [], ger, x.endereco, agora.escopos);
+        return chaves.length ? { pessoa: publicasParaJson(agora.publicas), papel: agora.papel, escopos: agora.escopos, chaves } : null;
+      });
+    }
+  }
+
   /** O documento da história (abre do armazém na primeira vez e fica na memória: é pequeno, sem os textos). */
   #historia(id: string): Promise<HistoriaNaMemoria> {
     const ja = this.#historias.get(id);
@@ -613,20 +952,48 @@ export class EscritaNoNucleo {
       this.#vivo();
       const e = this.#entrada(id);
       if (!e) throw new ErroEscrita('nao-existe');
+      let h!: HistoriaNaMemoria;
+      const porteiro = new PorteiroDaHistoria(this.#d.porteiro, this.pessoa, e.dono, () => this.#desconhecidoNaHistoria(h));
+      h = {
+        id,
+        dono: e.dono,
+        doc: null as unknown as Documento,
+        espaco: e.espaco,
+        chaveiros: new Map(),
+        porteiro,
+        capDocs: new Map(),
+        comentariosDocs: new Map(),
+        planDoc: null,
+        conversaDoc: null,
+        anuncioDoc: null,
+        lista: null,
+        estado: null,
+        fora: false,
+        ultimaBusca: 0,
+        buscando: null,
+        vigia: null,
+        reconciliando: false,
+      };
+      const guardada = lerListaDaPonte(this.#lerGuardadoLista(e.espaco.nome));
+      if (guardada) this.#usarLista(h, guardada);
+      if (this.#d.membros) await this.#carregarLista(h).catch(() => undefined);
       const doc = await Documento.abrir({
         id: e.doc,
         tipo: TIPO_HISTORIA,
         armazem: this.#d.armazem,
         identidade: this.#d.identidade,
-        chaveiro: chaveiroDoEspaco(e.doc, null, this.pessoa, this.#d.geracoes()),
-        porteiro: this.#d.porteiro,
+        chaveiro: this.#chaveiroDe(h, e.doc),
+        porteiro: h.porteiro,
         canal: this.#d.canal,
+        ...(this.#d.agora ? { agora: this.#d.agora } : {}),
       });
-      const h: HistoriaNaMemoria = { id, doc, espaco: e.espaco };
+      (h as { doc: Documento }).doc = doc;
       this.#historias.set(id, h);
       this.#abertos.set(doc.id, { doc, espaco: e.espaco.nome, cena: null, usado: Number.MAX_SAFE_INTEGER });
       this.#ligacoes.get(e.espaco.nome)?.vigiados.set(doc.id, this.#ligacoes.get(e.espaco.nome)!.sinc.vigiar(doc));
       this.#observarHistoria(h);
+      if (this.#ehV2(h)) await this.#sincronizarSubdocs(h);
+      if (h.dono === this.pessoa && h.estado) void this.#completar(h).catch(() => undefined);
       return h;
     })().finally(() => this.#abrindoHistoria.delete(id));
     this.#abrindoHistoria.set(id, p);
@@ -636,8 +1003,85 @@ export class EscritaNoNucleo {
   async #soltarHistoria(id: string): Promise<void> {
     const h = this.#historias.get(id);
     if (!h) return;
+    if (h.vigia) clearInterval(h.vigia);
+    h.vigia = null;
     this.#historias.delete(id);
+    if (h.planDoc) await this.#fecharDoc(h.planDoc.id);
+    if (h.conversaDoc) await this.#fecharDoc(h.conversaDoc.id);
+    for (const d of h.capDocs.values()) await this.#fecharDoc(d.id);
+    for (const d of h.comentariosDocs.values()) await this.#fecharDoc(d.id);
     await this.#fecharDoc(h.doc.id);
+  }
+
+  async #abrirPlanDoc(h: HistoriaNaMemoria): Promise<Documento | null> {
+    const docId = this.#docDoPlanejamento(h);
+    if (!docId || !this.#podeVer(h, docId)) return null;
+    if (h.planDoc && h.planDoc.id === docId) return h.planDoc;
+    if (h.fora && (await this.#d.armazem.pedacos(docId)).length === 0) return null;
+    const doc = await this.#abrirDoc(docId, TIPO_PLANEJAMENTO, h.espaco.nome, this.#chaveiroDe(h, docId), null, (d) => {
+      this.#observarSubdoc(h, d, ['cenas', 'personagens', 'ideias']);
+    }, h.porteiro);
+    h.planDoc = doc;
+    void this.#reconciliarFormato2(h);
+    return doc;
+  }
+
+  async #abrirCapDoc(h: HistoriaNaMemoria, capId: string, docId: string): Promise<Documento | null> {
+    if (!ehDocDeCapitulo(docId) || !this.#podeVer(h, docId)) return null;
+    const ja = h.capDocs.get(capId);
+    if (ja && ja.id === docId) return ja;
+    if (h.fora && (await this.#d.armazem.pedacos(docId)).length === 0) return null;
+    const doc = await this.#abrirDoc(docId, TIPO_CAPITULO, h.espaco.nome, this.#chaveiroDe(h, docId), null, (d) => {
+      this.#observarSubdoc(h, d, ['ficha', 'cenas']);
+    }, h.porteiro);
+    h.capDocs.set(capId, doc);
+    void this.#reconciliarFormato2(h);
+    return doc;
+  }
+
+  async #sincronizarSubdocs(h: HistoriaNaMemoria): Promise<void> {
+    if (!this.#ehV2(h) || this.#fechado) return;
+    await this.#abrirPlanDoc(h).catch(() => null);
+    for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+      if (!(esq instanceof Y.Map)) continue;
+      const docId = esq.get('doc');
+      if (typeof docId !== 'string') continue;
+      if (this.#podeVer(h, docId)) {
+        await this.#abrirCapDoc(h, capId, docId).catch(() => null);
+      } else if (h.capDocs.has(capId)) {
+        const antigo = h.capDocs.get(capId)!;
+        h.capDocs.delete(capId);
+        await this.#fecharDoc(antigo.id);
+      }
+    }
+    this.#refazerHistoria(h);
+    if (h.dono === this.pessoa) void this.#reconciliarFormato2(h);
+  }
+
+  #observarSubdoc(h: HistoriaNaMemoria, doc: Documento, mapas: readonly string[]): void {
+    const avisar = (ids: string[], tr: Y.Transaction) => {
+      if (ids.length) this.#avisar({ origem: tr.local ? 'local' : 'servidor', ids });
+    };
+    for (const nome of mapas) {
+      const mapa = doc.y.getMap<Y.Map<unknown>>(nome);
+      mapa.observeDeep((eventos, tr) => {
+        const ids = new Set<string>();
+        if (nome === 'ficha') ids.add(h.id);
+        for (const ev of eventos) {
+          if (ev.target === mapa) for (const k of ev.keys.keys()) ids.add(k);
+          else if (typeof ev.path[0] === 'string') ids.add(ev.path[0]);
+        }
+        if (nome === 'cenas' || nome === 'ficha') {
+          if (!tr.local) this.#tocarResumo(h.id, false);
+          if (nome === 'cenas') {
+            this.#refazerHistoria(h);
+            if (!tr.local && h.dono === this.pessoa) void this.#reconciliarFormato2(h);
+          }
+        }
+        avisar([...ids], tr);
+      });
+    }
+    doc.presenca.aoMudar(() => this.#avisarPresenca(h.id));
   }
 
   #observarHistoria(h: HistoriaNaMemoria): void {
@@ -645,6 +1089,12 @@ export class EscritaNoNucleo {
     const avisar = (ids: string[], tr: Y.Transaction) => {
       if (ids.length) this.#avisar({ origem: tr.local ? 'local' : 'servidor', ids });
     };
+    y.getMap('meta').observeDeep((_e, tr) => {
+      if (!tr.local && this.#ehV2(h)) {
+        void this.#sincronizarSubdocs(h).catch(() => undefined);
+        avisar([h.id], tr);
+      }
+    });
     y.getMap('ficha').observeDeep((_e, tr) => {
       if (!tr.local) this.#tocarResumo(h.id, false);
       avisar([h.id], tr);
@@ -661,9 +1111,13 @@ export class EscritaNoNucleo {
           if (!tr.local) this.#tocarResumo(h.id, false);
           this.#refazerHistoria(h);
         }
+        if (nome === 'capitulos' && !tr.local && this.#ehV2(h)) {
+          void this.#sincronizarSubdocs(h).catch(() => undefined);
+        }
         avisar([...ids], tr);
       });
     }
+    h.doc.presenca.aoMudar(() => this.#avisarPresenca(h.id));
   }
 
   /** O documento das ideias soltas da tentativa que se lê agora. */
@@ -692,7 +1146,16 @@ export class EscritaNoNucleo {
   }
 
   /** Abre (ou devolve o aberto) um documento, e o põe sob o sincronizador do espaço dele, se ligado. */
-  #abrirDoc(id: string, tipo: string, espaco: string, chaveiro: ReturnType<typeof chaveiroDaPessoa>, cena: string | null, aoAbrir?: (doc: Documento) => void): Promise<Documento> {
+  #abrirDoc(
+    id: string,
+    tipo: string,
+    espaco: string,
+    chaveiro: Chaveiro,
+    cena: string | null,
+    aoAbrir?: (doc: Documento) => void,
+    porteiro: Porteiro = this.#d.porteiro,
+    papeisQueEscrevem?: ReadonlySet<Papel>,
+  ): Promise<Documento> {
     const a = this.#abertos.get(id);
     if (a) {
       if (a.usado !== Number.MAX_SAFE_INTEGER) a.usado = this.#agora();
@@ -708,8 +1171,9 @@ export class EscritaNoNucleo {
         armazem: this.#d.armazem,
         identidade: this.#d.identidade,
         chaveiro,
-        porteiro: this.#d.porteiro,
+        porteiro,
         canal: this.#d.canal,
+        ...(papeisQueEscrevem ? { papeisQueEscrevem } : {}),
         ...(tipo === TIPO_CENA ? { versaoACada: INTERVALO_DE_VERSAO, maximoDeVersoes: MAX_VERSOES_POR_CENA } : {}),
         ...(this.#d.agora ? { agora: this.#d.agora } : {}),
       });
@@ -748,16 +1212,49 @@ export class EscritaNoNucleo {
     for (const [id] of livres.slice(0, livres.length - max)) void this.#fecharDoc(id);
   }
 
-  /** Onde mora a cena: a história e o item. */
-  async #ondeEsta(colecao: MapaDaHistoria, id: string): Promise<{ h: HistoriaNaMemoria; m: Y.Map<unknown> } | null> {
-    const procurar = (): { h: HistoriaNaMemoria; m: Y.Map<unknown> } | null => {
+  /** Onde mora o item numa história (`formato: 1` ou `formato: 2`, apenas documentos visíveis). */
+  async #ondeEsta(colecao: MapaDaHistoria, id: string): Promise<{ h: HistoriaNaMemoria; doc: Documento; m: Y.Map<unknown>; capId?: string; esq?: Y.Map<unknown> } | null> {
+    const procurar = async (): Promise<{ h: HistoriaNaMemoria; doc: Documento; m: Y.Map<unknown>; capId?: string; esq?: Y.Map<unknown> } | null> => {
       for (const h of this.#historias.values()) {
-        const m = h.doc.y.getMap<Y.Map<unknown>>(colecao).get(id);
-        if (m instanceof Y.Map) return { h, m };
+        if (!this.#ehV2(h)) {
+          const m = h.doc.y.getMap<Y.Map<unknown>>(colecao).get(id);
+          if (m instanceof Y.Map) return { h, doc: h.doc, m };
+          continue;
+        }
+        if (colecao === 'capitulos') {
+          const esq = h.doc.y.getMap<Y.Map<unknown>>('capitulos').get(id);
+          if (esq instanceof Y.Map) {
+            const docId = esq.get('doc');
+            const capDoc = typeof docId === 'string' ? await this.#abrirCapDoc(h, id, docId) : null;
+            if (capDoc) {
+              const ficha = capDoc.y.getMap<unknown>('ficha');
+              if (ficha.size > 0 || h.dono === this.pessoa) return { h, doc: capDoc, m: ficha, capId: id, esq };
+            }
+          }
+          continue;
+        }
+        if (colecao === 'personagens' || colecao === 'ideias') {
+          const plan = await this.#abrirPlanDoc(h);
+          const m = plan?.y.getMap<Y.Map<unknown>>(colecao).get(id);
+          if (plan && m instanceof Y.Map) return { h, doc: plan, m };
+          continue;
+        }
+        if (colecao === 'cenas') {
+          const plan = await this.#abrirPlanDoc(h);
+          const ms = plan?.y.getMap<Y.Map<unknown>>('cenas').get(id);
+          if (plan && ms instanceof Y.Map) return { h, doc: plan, m: ms };
+          for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+            if (!(esq instanceof Y.Map)) continue;
+            const docId = esq.get('doc');
+            const capDoc = typeof docId === 'string' ? await this.#abrirCapDoc(h, capId, docId) : null;
+            const mc = capDoc?.y.getMap<Y.Map<unknown>>('cenas').get(id);
+            if (capDoc && mc instanceof Y.Map) return { h, doc: capDoc, m: mc, capId, esq };
+          }
+        }
       }
       return null;
     };
-    const achou = procurar();
+    const achou = await procurar();
     if (achou) return achou;
     await this.#todasAsHistorias();
     return procurar();
@@ -775,7 +1272,22 @@ export class EscritaNoNucleo {
   /** O documento do texto de uma cena (abre se preciso). */
   #docDaCena(h: HistoriaNaMemoria, id: string, m: Y.Map<unknown>): Promise<Documento> {
     const doc = docDaCena(id, m);
-    return this.#abrirDoc(doc, TIPO_CENA, h.espaco.nome, chaveiroDoEspaco(doc, null, this.pessoa, this.#d.geracoes()), id);
+    return this.#abrirDoc(
+      doc,
+      TIPO_CENA,
+      h.espaco.nome,
+      this.#chaveiroDe(h, doc),
+      id,
+      (d) => {
+        if (h.dono === this.pessoa && this.#ehV2(h) && typeof m.get('docAnterior') === 'string') {
+          d.y.on('update', (_u: Uint8Array, _o: unknown, _y: Y.Doc, tr: Y.Transaction) => {
+            if (!tr.local) void this.#reconciliarFormato2(h);
+          });
+          void this.#reconciliarFormato2(h);
+        }
+      },
+      h.porteiro,
+    );
   }
 
   /** O texto da cena: do documento aberto, ou lido do armazém sem abrir (a árvore e o exportar não abrem cada cena). */
@@ -810,18 +1322,99 @@ export class EscritaNoNucleo {
     return this.#abrirDoc(id, TIPO_IDEIAS_SOLTAS, this.espacoDaEstante.nome, chaveiroDaPessoa(id, this.#d.geracoes()), null).catch(() => null);
   }
 
-  /** Os documentos do espaço de uma história: ela e o texto de cada cena. */
+  /** Os documentos do espaço de uma história visíveis a esta pessoa. */
   #docsDaHistoria(h: HistoriaNaMemoria): string[] {
-    const ids = [h.doc.id];
-    for (const [id, m] of h.doc.y.getMap<Y.Map<unknown>>('cenas').entries()) if (m instanceof Y.Map) ids.push(docDaCena(id, m));
-    return ids;
+    const ids = new Set<string>([h.doc.id]);
+    const papelCapa = this.#papelEm(h, h.doc.id);
+    const podeComentar = (docCom: string) => {
+      const p = this.#papelEm(h, docCom);
+      return p !== null && PAPEIS_QUE_COMENTAM.has(p);
+    };
+    if (!this.#ehV2(h)) {
+      for (const [id, m] of h.doc.y.getMap<Y.Map<unknown>>('cenas').entries()) if (m instanceof Y.Map) ids.add(docDaCena(id, m));
+      return [...ids];
+    }
+    if (h.estado && papelCapa !== null && PAPEIS_QUE_COMENTAM.has(papelCapa)) {
+      ids.add(docDeConversa(h.doc.id));
+    }
+    const planId = this.#docDoPlanejamento(h);
+    if (planId && this.#podeVer(h, planId)) {
+      ids.add(planId);
+      if (h.planDoc) {
+        for (const [id, m] of h.planDoc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+          if (!(m instanceof Y.Map)) continue;
+          const dc = docDaCena(id, m);
+          ids.add(dc);
+          const dcom = docDeComentarios(dc);
+          if (h.estado && podeComentar(dcom)) ids.add(dcom);
+        }
+      }
+    }
+    for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+      if (!(esq instanceof Y.Map)) continue;
+      const capDocId = esq.get('doc');
+      if (typeof capDocId !== 'string' || !this.#podeVer(h, capDocId)) continue;
+      ids.add(capDocId);
+      const capDoc = h.capDocs.get(capId);
+      if (capDoc) {
+        for (const [id, m] of capDoc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+          if (!(m instanceof Y.Map)) continue;
+          const dc = docDaCena(id, m);
+          ids.add(dc);
+          const dcom = docDeComentarios(dc);
+          if (h.estado && podeComentar(dcom)) ids.add(dcom);
+        }
+      }
+    }
+    return [...ids];
   }
 
   async #paraReceberNaHistoria(h: HistoriaNaMemoria, doc: string): Promise<Documento | null> {
     if (doc === h.doc.id) return h.doc;
     if (this.#fechado) return null;
-    for (const [id, m] of h.doc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
-      if (m instanceof Y.Map && docDaCena(id, m) === doc) return this.#docDaCena(h, id, m).catch(() => null);
+    if (!this.#ehV2(h)) {
+      for (const [id, m] of h.doc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+        if (m instanceof Y.Map && docDaCena(id, m) === doc) return this.#docDaCena(h, id, m).catch(() => null);
+      }
+      return null;
+    }
+    if (!this.#podeVer(h, doc)) return null;
+    const planId = this.#docDoPlanejamento(h);
+    if (planId && doc === planId) return this.#abrirPlanDoc(h).catch(() => null);
+    if (doc === docDeConversa(h.doc.id)) {
+      const p = this.#papelEm(h, doc);
+      if (!p || !PAPEIS_QUE_COMENTAM.has(p)) return null;
+      return this.#abrirDocConversa(h).catch(() => null);
+    }
+    if (ehDocDeCapitulo(doc)) {
+      for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+        if (esq instanceof Y.Map && esq.get('doc') === doc) return this.#abrirCapDoc(h, capId, doc).catch(() => null);
+      }
+    }
+    const buscarCena = (mapa: Y.Map<Y.Map<unknown>>): { id: string; m: Y.Map<unknown>; dc: string } | null => {
+      for (const [id, m] of mapa.entries()) {
+        if (!(m instanceof Y.Map)) continue;
+        const dc = docDaCena(id, m);
+        if (dc === doc || docDeComentarios(dc) === doc) return { id, m, dc };
+      }
+      return null;
+    };
+    const plan = h.planDoc ?? (await this.#abrirPlanDoc(h).catch(() => null));
+    const achouPlan = plan ? buscarCena(plan.y.getMap<Y.Map<unknown>>('cenas')) : null;
+    if (achouPlan) {
+      if (doc === achouPlan.dc) return this.#docDaCena(h, achouPlan.id, achouPlan.m).catch(() => null);
+      return this.#abrirDocComentarios(h, achouPlan.id, achouPlan.dc).catch(() => null);
+    }
+    for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+      if (!(esq instanceof Y.Map)) continue;
+      const docCapId = esq.get('doc');
+      if (typeof docCapId !== 'string' || !this.#podeVer(h, docCapId)) continue;
+      const capDoc = h.capDocs.get(capId) ?? (await this.#abrirCapDoc(h, capId, docCapId).catch(() => null));
+      const achou = capDoc ? buscarCena(capDoc.y.getMap<Y.Map<unknown>>('cenas')) : null;
+      if (achou) {
+        if (doc === achou.dc) return this.#docDaCena(h, achou.id, achou.m).catch(() => null);
+        return this.#abrirDocComentarios(h, achou.id, achou.dc).catch(() => null);
+      }
     }
     return null;
   }
@@ -896,10 +1489,21 @@ export class EscritaNoNucleo {
     const antes = this.#ligada;
     this.#ligada = id;
     if (antes) {
-      const h = this.#historias.get(antes);
-      if (h) await this.#desligar(this.#ligacoes.get(h.espaco.nome) ?? null);
+      const hAntes = this.#historias.get(antes);
+      if (hAntes) {
+        if (hAntes.vigia) {
+          clearInterval(hAntes.vigia);
+          hAntes.vigia = null;
+        }
+        await this.anunciarPresenca(antes, null).catch(() => undefined);
+        await this.#desligar(this.#ligacoes.get(hAntes.espaco.nome) ?? null);
+      }
     }
-    await this.#ligarDaHistoria(await this.#historia(id));
+    const h = await this.#historia(id);
+    await this.#ligarDaHistoria(h);
+    const vigiar = this.#d.vigiarLista ?? 60_000;
+    if (vigiar > 0 && this.#d.membros && !h.vigia) h.vigia = setInterval(() => void this.#atualizarLista(h), vigiar);
+    if (this.#ehV2(h) && h.dono === this.pessoa) void this.#reconciliarFormato2(h);
   }
 
   /** Nenhuma história aberta na tela. */
@@ -907,7 +1511,14 @@ export class EscritaNoNucleo {
     const antes = this.#ligada;
     this.#ligada = null;
     const h = antes ? this.#historias.get(antes) : undefined;
-    if (h) await this.#desligar(this.#ligacoes.get(h.espaco.nome) ?? null);
+    if (h) {
+      if (h.vigia) {
+        clearInterval(h.vigia);
+        h.vigia = null;
+      }
+      await this.anunciarPresenca(antes!, null).catch(() => undefined);
+      await this.#desligar(this.#ligacoes.get(h.espaco.nome) ?? null);
+    }
   }
 
   /**
@@ -1109,6 +1720,12 @@ export class EscritaNoNucleo {
     this.#fechado = true;
     if (this.#relogioDoPasseio) clearInterval(this.#relogioDoPasseio);
     if (this.#relogioDaVisita) clearTimeout(this.#relogioDaVisita);
+    for (const h of this.#historias.values()) {
+      if (h.vigia) {
+        clearInterval(h.vigia);
+        h.vigia = null;
+      }
+    }
     await Promise.all([this.#passeando, this.#visitando].map((p) => p?.catch(() => undefined)));
     await Promise.all([...this.#abrindo.values(), ...this.#abrindoHistoria.values()].map((p) => p.catch(() => undefined)));
     for (const l of [...this.#ligacoes.values()]) await this.#desligar(l);
@@ -1117,6 +1734,8 @@ export class EscritaNoNucleo {
     await this.estante.fechar().catch(() => undefined);
     this.#ouvintes.clear();
     this.#ouvintesDaRede.clear();
+    this.#ouvintesDosMembros.clear();
+    this.#ouvintesDaPresenca.clear();
   }
 
   #vivo(): void {
@@ -1140,9 +1759,16 @@ export class EscritaNoNucleo {
     return h.doc.y.getMap<unknown>('ficha');
   }
 
-  async #entidade<C extends Colecao>(colecao: C, id: string, h: HistoriaNaMemoria | null, m: Y.Map<unknown>): Promise<Entidade<C>> {
+  async #entidade<C extends Colecao>(colecao: C, id: string, h: HistoriaNaMemoria | null, m: Y.Map<unknown>, esq?: Y.Map<unknown>): Promise<Entidade<C>> {
     const texto = colecao === 'cenas' && h ? await this.#texto(h, id, m) : '';
-    return entidadeDoItem(colecao, id, m, this.dono, texto);
+    const ent = entidadeDoItem(colecao, id, m, this.dono, texto) as unknown as Record<string, unknown>;
+    if (h && colecao !== 'historias' && typeof ent['historia'] === 'string') ent['historia'] = h.id;
+    if (colecao === 'capitulos' && esq) {
+      const ordem = esq.get('ordem');
+      if (typeof ordem === 'string') ent['ordem'] = ordem;
+      if (esq.get('apagado') === true) ent['apagado'] = true;
+    }
+    return ent as unknown as Entidade<C>;
   }
 
   /** A história: da ficha, ou do resumo da estante se a ficha ainda não chegou a este aparelho. */
@@ -1157,37 +1783,98 @@ export class EscritaNoNucleo {
   }
 
   /** Um item de uma história (capítulo, cena, personagem) ou uma ideia: onde ele está. */
-  async #achar(colecao: Exclude<Colecao, 'historias'>, id: string): Promise<{ h: HistoriaNaMemoria | null; doc: Documento; m: Y.Map<unknown> } | null> {
+  async #achar(colecao: Exclude<Colecao, 'historias'>, id: string): Promise<{ h: HistoriaNaMemoria | null; doc: Documento; m: Y.Map<unknown>; capId?: string; esq?: Y.Map<unknown> } | null> {
     if (colecao === 'ideias') {
       const ideias = await this.#ideiasDoc();
       const m = ideias.y.getMap<Y.Map<unknown>>('ideias').get(id);
       if (m instanceof Y.Map) return { h: null, doc: ideias, m };
     }
     const onde = await this.#ondeEsta(colecao, id);
-    return onde ? { h: onde.h, doc: onde.h.doc, m: onde.m } : null;
+    return onde ? { h: onde.h, doc: onde.doc, m: onde.m, ...(onde.capId ? { capId: onde.capId } : {}), ...(onde.esq ? { esq: onde.esq } : {}) } : null;
   }
 
-  async #um<C extends Exclude<Colecao, 'historias'>>(colecao: C, id: string, comApagados = false): Promise<{ h: HistoriaNaMemoria | null; doc: Documento; m: Y.Map<unknown>; e: Entidade<C> }> {
+  async #um<C extends Exclude<Colecao, 'historias'>>(colecao: C, id: string, comApagados = false): Promise<{ h: HistoriaNaMemoria | null; doc: Documento; m: Y.Map<unknown>; e: Entidade<C>; capId?: string; esq?: Y.Map<unknown> }> {
     this.#pronto();
     const a = await this.#achar(colecao, id);
     if (!a) throw new ErroEscrita('nao-existe');
-    const e = await this.#entidade(colecao, id, a.h, a.m);
+    const e = await this.#entidade(colecao, id, a.h, a.m, a.esq);
     if (e.apagado && !comApagados) throw new ErroEscrita('nao-existe');
     return { ...a, e };
   }
 
-  /** Os itens de um mapa de uma história (sem os apagados, a não ser que peça). */
+  /** Os itens visíveis de um mapa de uma história (sem os apagados, a não ser que peça). */
   async #lista<C extends MapaDaHistoria>(colecao: C, h: HistoriaNaMemoria, comApagados = false, comTexto = true): Promise<Entidade<C>[]> {
     const saida: Entidade<C>[] = [];
-    for (const [id, m] of h.doc.y.getMap<Y.Map<unknown>>(colecao).entries()) {
-      if (!(m instanceof Y.Map) || (!comApagados && m.get('apagado') === true)) continue;
-      saida.push(comTexto ? await this.#entidade(colecao, id, h, m) : entidadeDoItem(colecao, id, m, this.dono));
+    if (!this.#ehV2(h)) {
+      for (const [id, m] of h.doc.y.getMap<Y.Map<unknown>>(colecao).entries()) {
+        if (!(m instanceof Y.Map) || (!comApagados && m.get('apagado') === true)) continue;
+        saida.push(comTexto ? await this.#entidade(colecao, id, h, m) : entidadeDoItem(colecao, id, m, this.dono));
+      }
+      return saida;
+    }
+    if (colecao === 'capitulos') {
+      for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+        if (!(esq instanceof Y.Map) || (!comApagados && esq.get('apagado') === true)) continue;
+        const docId = esq.get('doc');
+        const capDoc = typeof docId === 'string' ? await this.#abrirCapDoc(h, capId, docId) : null;
+        if (!capDoc) continue;
+        const ficha = capDoc.y.getMap<unknown>('ficha');
+        if (ficha.size === 0 && h.dono !== this.pessoa) continue;
+        if (!comApagados && ficha.get('apagado') === true) continue;
+        saida.push((await this.#entidade('capitulos', capId, h, ficha, esq)) as unknown as Entidade<C>);
+      }
+      return saida;
+    }
+    if (colecao === 'personagens' || colecao === 'ideias') {
+      const plan = await this.#abrirPlanDoc(h);
+      if (!plan) return saida;
+      for (const [id, m] of plan.y.getMap<Y.Map<unknown>>(colecao).entries()) {
+        if (!(m instanceof Y.Map) || (!comApagados && m.get('apagado') === true)) continue;
+        const ent = entidadeDoItem(colecao, id, m, this.dono) as unknown as Record<string, unknown>;
+        ent['historia'] = h.id;
+        saida.push(ent as unknown as Entidade<C>);
+      }
+      return saida;
+    }
+    // cenas
+    const plan = await this.#abrirPlanDoc(h);
+    if (plan) {
+      for (const [id, m] of plan.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+        if (!(m instanceof Y.Map) || (!comApagados && m.get('apagado') === true)) continue;
+        if (comTexto) {
+          saida.push((await this.#entidade('cenas', id, h, m)) as unknown as Entidade<C>);
+        } else {
+          const ent = entidadeDoItem('cenas', id, m, this.dono) as unknown as Record<string, unknown>;
+          ent['historia'] = h.id;
+          saida.push(ent as unknown as Entidade<C>);
+        }
+      }
+    }
+    for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+      if (!(esq instanceof Y.Map) || (!comApagados && esq.get('apagado') === true)) continue;
+      const docId = esq.get('doc');
+      const capDoc = typeof docId === 'string' ? await this.#abrirCapDoc(h, capId, docId) : null;
+      if (!capDoc) continue;
+      const ficha = capDoc.y.getMap<unknown>('ficha');
+      if (ficha.size === 0 && h.dono !== this.pessoa) continue;
+      if (!comApagados && ficha.get('apagado') === true) continue;
+      for (const [id, m] of capDoc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+        if (!(m instanceof Y.Map) || (!comApagados && m.get('apagado') === true)) continue;
+        if (comTexto) {
+          saida.push((await this.#entidade('cenas', id, h, m)) as unknown as Entidade<C>);
+        } else {
+          const ent = entidadeDoItem('cenas', id, m, this.dono) as unknown as Record<string, unknown>;
+          ent['historia'] = h.id;
+          saida.push(ent as unknown as Entidade<C>);
+        }
+      }
     }
     return saida;
   }
 
   /** Muda itens de um documento numa transação, e avisa a estante e a rede. */
   #mudar(doc: Documento, h: HistoriaNaMemoria | null, f: () => void, tocar = true): void {
+    if (!doc.podeEscrever) throw new ErroDoNucleo('sem-permissao');
     doc.mudar(f);
     if (h) {
       if (tocar) this.#tocarResumo(h.id);
@@ -1195,14 +1882,55 @@ export class EscritaNoNucleo {
     }
   }
 
+  #exigirEscritaFicha(h: HistoriaNaMemoria): void {
+    const papel = this.#papelEm(h, h.doc.id);
+    if (papel === 'dono') return;
+    if (papel === 'editor' && h.estado?.membros.get(this.pessoa)?.escopos?.includes('*')) return;
+    throw new ErroDoNucleo('sem-permissao');
+  }
+
   /** Traz de volta um item apagado. Uma história volta com tudo o que foi apagado junto com ela. */
   async restaurar(colecao: Colecao, id: string): Promise<void> {
     this.#pronto();
     if (colecao === 'historias') {
       const h = await this.#historia(id);
+      this.#exigirEscritaFicha(h);
       const ficha = this.#ficha(h);
       if (ficha.get('apagado') !== true) return;
       const quando = versoesDoItem(ficha)['apagado'];
+      if (this.#ehV2(h)) {
+        const v = this.#carimbo(ficha);
+        this.#mudar(h.doc, h, () => {
+          gravarNoItem(ficha, { apagado: false }, v);
+          for (const [, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+            if (esq instanceof Y.Map && esq.get('apagado') === true && versoesDoItem(esq)['apagado'] === quando) gravarNoItem(esq, { apagado: false }, v);
+          }
+        });
+        const plan = await this.#abrirPlanDoc(h);
+        if (plan && plan.podeEscrever) {
+          this.#mudar(plan, h, () => {
+            for (const c of ['cenas', 'personagens'] as const) {
+              for (const [, m] of plan.y.getMap<Y.Map<unknown>>(c).entries()) {
+                if (m instanceof Y.Map && m.get('apagado') === true && versoesDoItem(m)['apagado'] === quando) gravarNoItem(m, { apagado: false }, v);
+              }
+            }
+          });
+        }
+        for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+          if (!(esq instanceof Y.Map)) continue;
+          const docId = esq.get('doc');
+          const capDoc = typeof docId === 'string' ? await this.#abrirCapDoc(h, capId, docId) : null;
+          if (!capDoc || !capDoc.podeEscrever) continue;
+          const capFicha = capDoc.y.getMap<unknown>('ficha');
+          this.#mudar(capDoc, h, () => {
+            if (capFicha.get('apagado') === true && versoesDoItem(capFicha)['apagado'] === quando) gravarNoItem(capFicha, { apagado: false }, v);
+            for (const [, m] of capDoc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+              if (m instanceof Y.Map && m.get('apagado') === true && versoesDoItem(m)['apagado'] === quando) gravarNoItem(m, { apagado: false }, v);
+            }
+          });
+        }
+        return;
+      }
       this.#mudar(h.doc, h, () => {
         const v = this.#carimbo(ficha);
         gravarNoItem(ficha, { apagado: false }, v);
@@ -1216,6 +1944,20 @@ export class EscritaNoNucleo {
     }
     const a = await this.#achar(colecao, id);
     if (!a) throw new ErroEscrita('nao-existe');
+    if (colecao === 'capitulos' && a.h && this.#ehV2(a.h)) {
+      this.#exigirEscritaFicha(a.h);
+      if (a.m.get('apagado') !== true && a.esq?.get('apagado') !== true) return;
+      const quando = versoesDoItem(a.m)['apagado'] ?? (a.esq ? versoesDoItem(a.esq)['apagado'] : undefined);
+      const v = this.#carimbo(a.m, a.esq);
+      if (a.esq) this.#mudar(a.h.doc, a.h, () => void gravarNoItem(a.esq!, { apagado: false }, v), false);
+      this.#mudar(a.doc, a.h, () => {
+        if (a.m.get('apagado') === true) gravarNoItem(a.m, { apagado: false }, v);
+        for (const [, m] of a.doc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+          if (m instanceof Y.Map && m.get('capitulo') === id && m.get('apagado') === true && versoesDoItem(m)['apagado'] === quando) gravarNoItem(m, { apagado: false }, v);
+        }
+      });
+      return;
+    }
     if (a.m.get('apagado') !== true) return;
     const quando = versoesDoItem(a.m)['apagado'];
     this.#mudar(a.doc, a.h, () => {
@@ -1275,16 +2017,51 @@ export class EscritaNoNucleo {
   async editarHistoria(id: string, campos: Partial<Campos['historias']>): Promise<Historia> {
     await this.#lerHistoria(id);
     const h = await this.#historia(id);
+    this.#exigirEscritaFicha(h);
     const ficha = this.#ficha(h);
     this.#mudar(h.doc, h, () => void gravarNoItem(ficha, campos as Dados, this.#carimbo(ficha)));
     return this.#lerHistoria(id);
   }
 
-  /** Apaga a história e, junto, os capítulos, as cenas e os personagens dela. As ideias ficam. */
+  /** Apaga a história e, junto, os capítulos, as cenas e os personagens dela. As ideias ficam. Só o dono apaga história compartilhada. */
   async apagarHistoria(id: string): Promise<void> {
     await this.#lerHistoria(id);
     const h = await this.#historia(id);
+    if (h.dono !== this.pessoa) throw new ErroDoNucleo('so-dono');
     const ficha = this.#ficha(h);
+    if (this.#ehV2(h)) {
+      const v = this.#carimbo(ficha);
+      this.#mudar(h.doc, h, () => {
+        gravarNoItem(ficha, { apagado: true }, v);
+        for (const [, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+          if (esq instanceof Y.Map && esq.get('apagado') !== true) gravarNoItem(esq, { apagado: true }, v);
+        }
+      });
+      const plan = await this.#abrirPlanDoc(h);
+      if (plan) {
+        this.#mudar(plan, h, () => {
+          for (const c of ['cenas', 'personagens'] as const) {
+            for (const [, m] of plan.y.getMap<Y.Map<unknown>>(c).entries()) {
+              if (m instanceof Y.Map && m.get('apagado') !== true) gravarNoItem(m, { apagado: true }, v);
+            }
+          }
+        });
+      }
+      for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+        if (!(esq instanceof Y.Map)) continue;
+        const docId = esq.get('doc');
+        const capDoc = typeof docId === 'string' ? await this.#abrirCapDoc(h, capId, docId) : null;
+        if (!capDoc) continue;
+        const capFicha = capDoc.y.getMap<unknown>('ficha');
+        this.#mudar(capDoc, h, () => {
+          if (capFicha.get('apagado') !== true) gravarNoItem(capFicha, { apagado: true }, v);
+          for (const [, m] of capDoc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+            if (m instanceof Y.Map && m.get('apagado') !== true) gravarNoItem(m, { apagado: true }, v);
+          }
+        });
+      }
+      return;
+    }
     this.#mudar(h.doc, h, () => {
       const v = this.#carimbo(ficha);
       gravarNoItem(ficha, { apagado: true }, v);
@@ -1306,6 +2083,27 @@ export class EscritaNoNucleo {
     const h = await this.#historia(historia);
     const ordem = lugar(await this.capitulos(historia), onde);
     const id = uuidv7(this.#agora());
+    if (this.#ehV2(h)) {
+      this.#exigirEscritaFicha(h);
+      const tag = novaTagDeCapitulo();
+      const docCap = docDeCapitulo(tag, idDeDocumento());
+      const v = this.#carimbo();
+      const capDoc = await this.#abrirCapDoc(h, id, docCap);
+      if (!capDoc) throw new ErroDoNucleo('sem-permissao');
+      this.#mudar(capDoc, h, () => {
+        const ficha = capDoc.y.getMap<unknown>('ficha');
+        gravarNoItem(ficha, { historia: this.#historiaCanonica(h), titulo: campos.titulo ?? '', resumo: campos.resumo ?? '', apagado: false } as Dados, v);
+      }, false);
+      this.#mudar(h.doc, h, () => {
+        const esq = novoItem(h.doc.y.getMap<Y.Map<unknown>>('capitulos'), id);
+        esq.set('tag', tag);
+        esq.set('doc', docCap);
+        esq.set('fechado', false);
+        gravarNoItem(esq, { ordem, apagado: false } as Dados, v);
+      });
+      this.#refazerHistoria(h);
+      return (await this.#um('capitulos', id)).e;
+    }
     this.#mudar(h.doc, h, () => {
       const m = novoItem(h.doc.y.getMap<Y.Map<unknown>>('capitulos'), id);
       gravarNoItem(m, { ...padroes('capitulos'), ...campos, historia, ordem, apagado: false } as Dados, this.#carimbo());
@@ -1315,6 +2113,18 @@ export class EscritaNoNucleo {
 
   async editarCapitulo(id: string, campos: Omit<Partial<Campos['capitulos']>, 'historia'>): Promise<Capitulo> {
     const a = await this.#um('capitulos', id);
+    if (a.h && this.#ehV2(a.h)) {
+      const papel = this.#papelEm(a.h, a.doc.id);
+      if (papel !== 'dono' && papel !== 'editor') throw new ErroDoNucleo('sem-permissao');
+      const { ordem, ...fichaCampos } = campos as Dados;
+      const v = this.#carimbo(a.m, a.esq);
+      if (Object.keys(fichaCampos).length > 0) this.#mudar(a.doc, a.h, () => void gravarNoItem(a.m, fichaCampos, v), false);
+      if (ordem !== undefined && a.esq) {
+        this.#exigirEscritaFicha(a.h);
+        this.#mudar(a.h.doc, a.h, () => void gravarNoItem(a.esq!, { ordem }, v), false);
+      }
+      return (await this.#um('capitulos', id)).e;
+    }
     this.#mudar(a.doc, a.h, () => void gravarNoItem(a.m, campos as Dados, this.#carimbo(a.m)), false);
     return (await this.#um('capitulos', id)).e;
   }
@@ -1322,6 +2132,18 @@ export class EscritaNoNucleo {
   /** Apaga o capítulo e as cenas dele. */
   async apagarCapitulo(id: string): Promise<void> {
     const a = await this.#um('capitulos', id);
+    if (a.h && this.#ehV2(a.h)) {
+      this.#exigirEscritaFicha(a.h);
+      const v = this.#carimbo(a.m, a.esq);
+      if (a.esq) this.#mudar(a.h.doc, a.h, () => void gravarNoItem(a.esq!, { apagado: true }, v));
+      this.#mudar(a.doc, a.h, () => {
+        gravarNoItem(a.m, { apagado: true }, v);
+        for (const [, m] of a.doc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+          if (m instanceof Y.Map && m.get('apagado') !== true) gravarNoItem(m, { apagado: true }, v);
+        }
+      });
+      return;
+    }
     this.#mudar(a.doc, a.h, () => {
       const v = this.#carimbo(a.m);
       gravarNoItem(a.m, { apagado: true }, v);
@@ -1347,6 +2169,11 @@ export class EscritaNoNucleo {
     const a = await this.#um('capitulos', id);
     const irmaos = (await this.capitulos(a.e.historia)).filter((c) => c.id !== id);
     const ordem = lugar(irmaos, onde);
+    if (a.h && this.#ehV2(a.h) && a.esq) {
+      this.#exigirEscritaFicha(a.h);
+      this.#mudar(a.h.doc, a.h, () => void gravarNoItem(a.esq!, { ordem }, this.#carimbo(a.esq)), false);
+      return (await this.#um('capitulos', id)).e;
+    }
     this.#mudar(a.doc, a.h, () => void gravarNoItem(a.m, { ordem }, this.#carimbo(a.m)), false);
     return (await this.#um('capitulos', id)).e;
   }
@@ -1368,8 +2195,42 @@ export class EscritaNoNucleo {
 
   /** Grava uma cena nova (o item e o documento do texto) na história `h`. */
   async #gravarCenaNova(h: HistoriaNaMemoria, id: string, campos: Dados, texto: string, versao: string, versoes?: VersoesDeCampo): Promise<void> {
-    const doc = idDeDocumento();
     const limpo = bemFormado(texto);
+    if (this.#ehV2(h)) {
+      const capId = typeof campos['capitulo'] === 'string' ? (campos['capitulo'] as string) : null;
+      let destino: Documento | null = null;
+      let docCena = '';
+      if (capId === null) {
+        destino = await this.#abrirPlanDoc(h);
+        docCena = docDeCenaSolta(idDeDocumento());
+      } else {
+        const esq = h.doc.y.getMap<Y.Map<unknown>>('capitulos').get(capId);
+        const tag = esq instanceof Y.Map ? esq.get('tag') : null;
+        const capDocId = esq instanceof Y.Map ? esq.get('doc') : null;
+        if (typeof tag === 'string' && typeof capDocId === 'string') {
+          destino = await this.#abrirCapDoc(h, capId, capDocId);
+          docCena = docDeCenaNoCapitulo(tag, idDeDocumento());
+        }
+      }
+      if (!destino || !destino.podeEscrever) throw new ErroDoNucleo('sem-permissao');
+      const tudo: Dados = { ...campos, historia: this.#historiaCanonica(h) };
+      delete tudo['texto'];
+      this.#mudar(destino, h, () => {
+        const m = novoItem(destino.y.getMap<Y.Map<unknown>>('cenas'), id);
+        m.set('doc', docCena);
+        m.set('_t', marcaDoTexto(limpo));
+        gravarNoItem(m, tudo, versao, versoes);
+        porVersoes(m, { texto: versoes?.['texto'] ?? versao });
+      });
+      this.#refazerHistoria(h);
+      if (limpo) {
+        const cena = await this.#docDaCena(h, id, destino.y.getMap<Y.Map<unknown>>('cenas').get(id)!);
+        mudarTexto(cena, limpo);
+        cena.semVersaoDoQueMudou();
+      }
+      return;
+    }
+    const doc = idDeDocumento();
     this.#mudar(h.doc, h, () => {
       const m = novoItem(h.doc.y.getMap<Y.Map<unknown>>('cenas'), id);
       m.set('doc', doc);
@@ -1433,7 +2294,109 @@ export class EscritaNoNucleo {
   async moverCenaPara(id: string, onde: LugarDaCena): Promise<Cena> {
     const a = await this.#um('cenas', id);
     if (onde.capitulo !== null && (await this.#um('capitulos', onde.capitulo)).e.historia !== a.e.historia) throw new ErroEscrita('invalido');
-    const ordem = lugar(await this.#grupo(a.h!, onde.capitulo, id), onde);
+    const h = a.h!;
+    const ordem = lugar(await this.#grupo(h, onde.capitulo, id), onde);
+    if (this.#ehV2(h) && onde.capitulo !== a.e.capitulo) {
+      if (!a.doc.podeEscrever) throw new ErroDoNucleo('sem-permissao');
+      let destDoc: Documento | null = null;
+      let novoDocCena = '';
+      if (onde.capitulo === null) {
+        destDoc = await this.#abrirPlanDoc(h);
+        novoDocCena = docDeCenaSolta(idDeDocumento());
+      } else {
+        const esq = h.doc.y.getMap<Y.Map<unknown>>('capitulos').get(onde.capitulo);
+        const tag = esq instanceof Y.Map ? esq.get('tag') : null;
+        const capDocId = esq instanceof Y.Map ? esq.get('doc') : null;
+        if (typeof tag === 'string' && typeof capDocId === 'string') {
+          destDoc = await this.#abrirCapDoc(h, onde.capitulo, capDocId);
+          novoDocCena = docDeCenaNoCapitulo(tag, idDeDocumento());
+        }
+      }
+      if (!destDoc || !destDoc.podeEscrever) throw new ErroDoNucleo('sem-permissao');
+      const antigoDocCena = docDaCena(id, a.m);
+      const antigoDocCom = docDeComentarios(antigoDocCena);
+      const novoDocCom = docDeComentarios(novoDocCena);
+      const oldCenaDoc = await this.#docDaCena(h, id, a.m);
+      const texto = textoDe(oldCenaDoc);
+      const versoesLocais = await oldCenaDoc.versoes();
+      const novoCenaDoc = await this.#abrirDoc(novoDocCena, TIPO_CENA, h.espaco.nome, this.#chaveiroDe(h, novoDocCena), id, undefined, h.porteiro);
+      if (texto) {
+        mudarTexto(novoCenaDoc, texto);
+        novoCenaDoc.semVersaoDoQueMudou();
+      }
+      for (const vs of versoesLocais) {
+        const yv = await oldCenaDoc.abrirVersao(vs.id);
+        if (yv) {
+          await novoCenaDoc.guardarVersaoDe(Y.encodeStateAsUpdate(yv), { motivo: vs.motivo, quando: vs.quando });
+          yv.destroy();
+        }
+      }
+      if (novoCenaDoc.podeFazerBase) await novoCenaDoc.fazerBase().catch(() => undefined);
+
+      // Migra comentários re-ancorados no novo documento de cena, se houver
+      const pedCom = h.comentariosDocs.has(antigoDocCom) ? [1] : await this.#d.armazem.pedacos(antigoDocCom);
+      if (pedCom.length > 0 && this.#podeVer(h, antigoDocCom) && this.#podeVer(h, novoDocCom)) {
+        const oldCom = await this.#abrirDocComentarios(h, id, antigoDocCena);
+        const fios = lerFios(oldCom.y, id);
+        if (fios.length > 0) {
+          const newCom = await this.#abrirDocComentarios(h, id, novoDocCena);
+          newCom.mudar(() => {
+            const mapaFios = newCom.y.getMap<Y.Map<unknown>>('fios');
+            for (const f of fios) {
+              const pos = resolverAncora(oldCenaDoc.y, f);
+              const anc = pos ? ancorarTrecho(novoCenaDoc.y, pos.de, pos.ate) : { de: f.de, ate: f.ate, trecho: f.trecho };
+              const fm = new Y.Map<unknown>();
+              fm.set('tipo', f.tipo);
+              fm.set('autor', f.autor);
+              fm.set('criado_em', f.criado_em);
+              fm.set('de', anc.de);
+              fm.set('ate', anc.ate);
+              fm.set('trecho', f.trecho);
+              fm.set('texto', f.texto);
+              fm.set('sugestao', f.sugestao);
+              fm.set('estado', f.estado);
+              fm.set('resolvido_por', f.resolvido_por);
+              fm.set('resolvido_em', f.resolvido_em);
+              fm.set('apagado', false);
+              const rm = new Y.Map<unknown>();
+              for (const r of f.respostas) {
+                const ry = new Y.Map<unknown>();
+                ry.set('autor', r.autor);
+                ry.set('texto', r.texto);
+                ry.set('criado_em', r.criado_em);
+                ry.set('apagado', false);
+                rm.set(r.id, ry);
+              }
+              fm.set('respostas', rm);
+              mapaFios.set(f.id, fm);
+            }
+          });
+          if (newCom.podeFazerBase) await newCom.fazerBase().catch(() => undefined);
+        }
+      }
+
+      const v = this.#carimbo(a.m);
+      this.#mudar(destDoc, h, () => {
+        const m = novoItem(destDoc!.y.getMap<Y.Map<unknown>>('cenas'), id);
+        copiarItem(a.m, m, camposDoItem('cenas'));
+        m.set('doc', novoDocCena);
+        m.set('_t', marcaDoTexto(texto));
+        gravarNoItem(m, { historia: this.#historiaCanonica(h), capitulo: onde.capitulo, ordem }, v);
+      });
+      this.#mudar(a.doc, h, () => a.doc.y.getMap<Y.Map<unknown>>('cenas').delete(id), false);
+      this.#refazerHistoria(h);
+
+      await this.#fecharDoc(antigoDocCena);
+      await this.#d.armazem.apagarDocumento(antigoDocCena).catch(() => undefined);
+      await this.#d.apagarDoc?.(h.espaco.nome, antigoDocCena).catch(() => false);
+      if (h.comentariosDocs.has(antigoDocCom)) {
+        h.comentariosDocs.delete(antigoDocCom);
+        await this.#fecharDoc(antigoDocCom);
+      }
+      await this.#d.armazem.apagarDocumento(antigoDocCom).catch(() => undefined);
+      await this.#d.apagarDoc?.(h.espaco.nome, antigoDocCom).catch(() => false);
+      return this.cena(id);
+    }
     this.#mudar(a.doc, a.h, () => void gravarNoItem(a.m, { capitulo: onde.capitulo, ordem }, this.#carimbo(a.m)), false);
     return this.cena(id);
   }
@@ -1621,8 +2584,10 @@ export class EscritaNoNucleo {
   async ideias(filtro: { historia?: string | null } = {}): Promise<Ideia[]> {
     this.#pronto();
     const todas: Ideia[] = [];
-    const soltas = await this.#ideiasDoc();
-    for (const [id, m] of soltas.y.getMap<Y.Map<unknown>>('ideias').entries()) if (m instanceof Y.Map && m.get('apagado') !== true) todas.push(entidadeDoItem('ideias', id, m, this.dono));
+    if (filtro.historia === undefined || filtro.historia === null) {
+      const soltas = await this.#ideiasDoc();
+      for (const [id, m] of soltas.y.getMap<Y.Map<unknown>>('ideias').entries()) if (m instanceof Y.Map && m.get('apagado') !== true) todas.push(entidadeDoItem('ideias', id, m, this.dono));
+    }
     const hs = typeof filtro.historia === 'string' ? (this.#entrada(filtro.historia) ? [await this.#historia(filtro.historia)] : []) : filtro.historia === null ? [] : await this.#todasAsHistorias();
     for (const h of hs) todas.push(...(await this.#lista('ideias', h)));
     return todas
@@ -1631,21 +2596,27 @@ export class EscritaNoNucleo {
   }
 
   /** O documento e o mapa onde uma ideia com esta história mora. */
-  async #casaDaIdeia(historia: string | null): Promise<{ h: HistoriaNaMemoria | null; doc: Documento; mapa: Y.Map<Y.Map<unknown>> }> {
+  async #casaDaIdeia(historia: string | null): Promise<{ h: HistoriaNaMemoria | null; doc: Documento; mapa: Y.Map<Y.Map<unknown>>; historiaId: string | null }> {
     if (historia !== null && this.#entrada(historia)) {
       const h = await this.#historia(historia);
-      return { h, doc: h.doc, mapa: h.doc.y.getMap<Y.Map<unknown>>('ideias') };
+      if (this.#ehV2(h)) {
+        const plan = await this.#abrirPlanDoc(h);
+        if (!plan || !plan.podeEscrever) throw new ErroDoNucleo('sem-permissao');
+        return { h, doc: plan, mapa: plan.y.getMap<Y.Map<unknown>>('ideias'), historiaId: this.#historiaCanonica(h) };
+      }
+      return { h, doc: h.doc, mapa: h.doc.y.getMap<Y.Map<unknown>>('ideias'), historiaId: h.id };
     }
     const doc = await this.#ideiasDoc();
-    return { h: null, doc, mapa: doc.y.getMap<Y.Map<unknown>>('ideias') };
+    return { h: null, doc, mapa: doc.y.getMap<Y.Map<unknown>>('ideias'), historiaId: historia };
   }
 
   async #gravarIdeiaNova(id: string, campos: Dados, versao: string, versoes?: VersoesDeCampo): Promise<void> {
     const historia = typeof campos['historia'] === 'string' ? (campos['historia'] as string) : null;
     const casa = await this.#casaDaIdeia(historia);
+    const tudo = casa.historiaId !== null ? { ...campos, historia: casa.historiaId } : campos;
     this.#mudar(casa.doc, casa.h, () => {
       const m = novoItem(casa.mapa, id);
-      gravarNoItem(m, campos, versao, versoes);
+      gravarNoItem(m, tudo, versao, versoes);
     }, false);
   }
 
@@ -1665,10 +2636,11 @@ export class EscritaNoNucleo {
       const versoes = versoesDoItem(a.m);
       const tudo: Dados = {};
       for (const c of [...camposDoItem('ideias'), 'apagado']) if (a.m.get(c) !== undefined) tudo[c] = a.m.get(c);
+      const novosCampos = casaNova.historiaId !== null ? { ...(campos as Dados), historia: casaNova.historiaId } : (campos as Dados);
       this.#mudar(casaNova.doc, casaNova.h, () => {
         const m = novoItem(casaNova.mapa, id);
         gravarNoItem(m, tudo, a.e.versao, versoes);
-        gravarNoItem(m, campos as Dados, this.#carimbo(a.m));
+        gravarNoItem(m, novosCampos, this.#carimbo(a.m));
       }, false);
       this.#mudar(a.doc, a.h, () => a.doc.y.getMap<Y.Map<unknown>>('ideias').delete(id), false);
     } else {
@@ -1713,6 +2685,15 @@ export class EscritaNoNucleo {
     await this.#lerHistoria(historia);
     const h = await this.#historia(historia);
     const id = uuidv7(this.#agora());
+    if (this.#ehV2(h)) {
+      const plan = await this.#abrirPlanDoc(h);
+      if (!plan || !plan.podeEscrever) throw new ErroDoNucleo('sem-permissao');
+      this.#mudar(plan, h, () => {
+        const m = novoItem(plan.y.getMap<Y.Map<unknown>>('personagens'), id);
+        gravarNoItem(m, { ...padroes('personagens'), ...campos, historia: this.#historiaCanonica(h), apagado: false } as Dados, this.#carimbo());
+      }, false);
+      return (await this.#um('personagens', id)).e;
+    }
     this.#mudar(h.doc, h, () => {
       const m = novoItem(h.doc.y.getMap<Y.Map<unknown>>('personagens'), id);
       gravarNoItem(m, { ...padroes('personagens'), ...campos, historia, apagado: false } as Dados, this.#carimbo());
@@ -2104,7 +3085,10 @@ export class EscritaNoNucleo {
       const h = await this.#historia(e.id);
       por('historias', entidadeDoItem('historias', e.id, this.#ficha(h), this.dono), this.#ficha(h));
       for (const c of MAPAS_DA_HISTORIA) {
-        for (const [id, m] of h.doc.y.getMap<Y.Map<unknown>>(c).entries()) if (m instanceof Y.Map) por(c, await this.#entidade(c, id, h, m), m);
+        for (const ent of await this.#lista(c, h, true, true)) {
+          const onde = await this.#ondeEsta(c, ent.id);
+          if (onde) por(c, ent, onde.m);
+        }
       }
     }
     const soltas = await this.#ideiasDoc();
@@ -2131,6 +3115,1101 @@ export class EscritaNoNucleo {
   /** Este aparelho já pôs por cima? */
   get pos(): boolean {
     return typeof this.estante.y.getMap('porCima').get(this.eu) === 'number';
+  }
+
+  // ---------- colaboração X9-2: compartilhar, membros, comentários, conversa, alterações e presença ----------
+
+  #avisarMembros(historia: string): void {
+    for (const f of [...this.#ouvintesDosMembros]) {
+      try {
+        f(historia);
+      } catch {
+        // ouvinte com defeito não derruba
+      }
+    }
+  }
+
+  #avisarPresenca(historia: string): void {
+    for (const f of [...this.#ouvintesDaPresenca]) {
+      try {
+        f(historia);
+      } catch {
+        // ouvinte com defeito não derruba
+      }
+    }
+  }
+
+  aoMudarMembros(f: (historia: string) => void): () => void {
+    this.#ouvintesDosMembros.add(f);
+    return () => void this.#ouvintesDosMembros.delete(f);
+  }
+
+  aoMudarPresenca(f: (historia: string) => void): () => void {
+    this.#ouvintesDaPresenca.add(f);
+    return () => void this.#ouvintesDaPresenca.delete(f);
+  }
+
+  async atualizarMembros(historiaId: string): Promise<void> {
+    this.#pronto();
+    const h = await this.#historia(historiaId);
+    await this.#atualizarLista(h);
+  }
+
+  #doDono(h: HistoriaNaMemoria): void {
+    if (h.dono !== this.pessoa) throw new ErroDoNucleo('so-dono');
+    if (!this.#d.membros || !this.#d.publicas || !this.#d.certificado) throw new ErroDoNucleo('sem-rede');
+  }
+
+  async #fazerBasesDaHistoria(h: HistoriaNaMemoria, apenasCapitulo?: string): Promise<void> {
+    if (!apenasCapitulo) {
+      if (h.doc.podeFazerBase) await h.doc.fazerBase().catch(() => undefined);
+      if (h.planDoc) {
+        if (h.planDoc.podeFazerBase) await h.planDoc.fazerBase().catch(() => undefined);
+        for (const [id, m] of h.planDoc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+          if (!(m instanceof Y.Map)) continue;
+          const dc = await this.#docDaCena(h, id, m).catch(() => null);
+          if (dc?.podeFazerBase) await dc.fazerBase().catch(() => undefined);
+          const dcomId = docDeComentarios(docDaCena(id, m));
+          if (h.comentariosDocs.has(dcomId) || (await this.#d.armazem.pedacos(dcomId)).length > 0) {
+            const dcom = await this.#abrirDocComentarios(h, id, docDaCena(id, m)).catch(() => null);
+            if (dcom?.podeFazerBase) await dcom.fazerBase().catch(() => undefined);
+          }
+        }
+      }
+      if (h.conversaDoc?.podeFazerBase) await h.conversaDoc.fazerBase().catch(() => undefined);
+    }
+    for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+      if (!(esq instanceof Y.Map) || (apenasCapitulo && capId !== apenasCapitulo)) continue;
+      const capDocId = esq.get('doc');
+      if (typeof capDocId !== 'string') continue;
+      const capDoc = await this.#abrirCapDoc(h, capId, capDocId).catch(() => null);
+      if (!capDoc) continue;
+      if (capDoc.podeFazerBase) await capDoc.fazerBase().catch(() => undefined);
+      for (const [id, m] of capDoc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+        if (!(m instanceof Y.Map)) continue;
+        const dc = await this.#docDaCena(h, id, m).catch(() => null);
+        if (dc?.podeFazerBase) await dc.fazerBase().catch(() => undefined);
+        const dcomId = docDeComentarios(docDaCena(id, m));
+        if (h.comentariosDocs.has(dcomId) || (await this.#d.armazem.pedacos(dcomId)).length > 0) {
+          const dcom = await this.#abrirDocComentarios(h, id, docDaCena(id, m)).catch(() => null);
+          if (dcom?.podeFazerBase) await dcom.fazerBase().catch(() => undefined);
+        }
+      }
+    }
+  }
+
+  /**
+   * Prepara uma história X8 para colaboração (`formato: 2`) e assina a entrada `dono` `v: 2` na lista de membros:
+   * cria `planejamento` (`p.<uuid>`), `capitulo` (`k.<tag>.<uuid>`), `cena` (`k.<tag>.<uuid>` / `p.<uuid>`) com
+   * `docAnterior`, grava bases na época `e1` e apaga os docs antigos da época 0 após subir as bases.
+   */
+  async compartilhar(historiaId: string): Promise<void> {
+    this.#pronto();
+    await this.#lerHistoria(historiaId);
+    const h = await this.#historia(historiaId);
+    this.#doDono(h);
+    const ger = this.#d.geracoes();
+    const g = geracaoMaisNova(ger);
+    if (g < 1) throw new ErroDoNucleo('sem-geracao');
+    await this.#carregarLista(h).catch(() => undefined);
+    if (h.estado && this.#ehV2(h)) return;
+
+    if (!h.estado) {
+      const e1 = epocaSeguinte(0, g);
+      if (e1 === null) throw new ErroDoNucleo('sem-geracao');
+      const r = await this.#escreverLista(h, 'dono', () => (h.estado ? null : { pessoa: this.#d.publicas!, papel: 'dono', sal: h.espaco.sal, epoca: e1 }));
+      if (r !== 'ok') throw new ErroDoNucleo(r === 'rede' ? 'sem-rede' : 'recusado');
+    }
+
+    const docsAntigos: string[] = [];
+    const novosDocs: Documento[] = [h.doc];
+    if (!this.#ehV2(h)) {
+      const docPlan = docDePlanejamento(idDeDocumento());
+      const planDoc = await this.#abrirDoc(docPlan, TIPO_PLANEJAMENTO, h.espaco.nome, this.#chaveiroDe(h, docPlan), null, (d) => {
+        this.#observarSubdoc(h, d, ['cenas', 'personagens', 'ideias']);
+      }, h.porteiro);
+      h.planDoc = planDoc;
+      novosDocs.push(planDoc);
+
+      const capTags = new Map<string, { tag: string; doc: Documento; docId: string }>();
+      for (const [capId, m] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+        if (!(m instanceof Y.Map)) continue;
+        const tag = novaTagDeCapitulo();
+        const docCap = docDeCapitulo(tag, idDeDocumento());
+        const capDoc = await this.#abrirCapDoc(h, capId, docCap);
+        if (!capDoc) throw new ErroDoNucleo('sem-permissao');
+        capDoc.mudar(() => {
+          const ficha = capDoc.y.getMap<unknown>('ficha');
+          copiarItem(m, ficha, ['historia', 'titulo', 'resumo']);
+          if (!ficha.has('historia')) ficha.set('historia', h.id);
+        });
+        capTags.set(capId, { tag, doc: capDoc, docId: docCap });
+        novosDocs.push(capDoc);
+      }
+
+      planDoc.mudar(() => {
+        for (const col of ['personagens', 'ideias'] as const) {
+          const dest = planDoc.y.getMap<Y.Map<unknown>>(col);
+          for (const [id, m] of h.doc.y.getMap<Y.Map<unknown>>(col).entries()) {
+            if (!(m instanceof Y.Map)) continue;
+            const n = novoItem(dest, id);
+            copiarItem(m, n, camposDoItem(col));
+          }
+        }
+      });
+
+      const camposCena = camposDoItem('cenas');
+      for (const [cenaId, m] of h.doc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+        if (!(m instanceof Y.Map)) continue;
+        const oldDoc = docDaCena(cenaId, m);
+        docsAntigos.push(oldDoc);
+        const aberto = this.#abertos.get(oldDoc);
+        const texto = aberto ? textoDe(aberto.doc) : (textoDoEstado((await this.#d.armazem.pedacos(oldDoc)).map((p) => p.bytes)) ?? '');
+        const versoesLocais = await this.#d.armazem.versoes(oldDoc);
+        const capId = typeof m.get('capitulo') === 'string' ? (m.get('capitulo') as string) : null;
+        const alvoCap = capId ? capTags.get(capId) : undefined;
+        const destDoc = alvoCap ? alvoCap.doc : planDoc;
+        const newDoc = alvoCap ? docDeCenaNoCapitulo(alvoCap.tag, idDeDocumento()) : docDeCenaSolta(idDeDocumento());
+
+        destDoc.mudar(() => {
+          const n = novoItem(destDoc.y.getMap<Y.Map<unknown>>('cenas'), cenaId);
+          copiarItem(m, n, camposCena);
+          if (!alvoCap && capId !== null) n.set('capitulo', null);
+          n.set('doc', newDoc);
+          n.set('_t', marcaDoTexto(texto));
+          n.set('docAnterior', oldDoc);
+          n.set('_tAnterior', marcaDoTexto(texto));
+        });
+
+        const cenaDoc = await this.#abrirDoc(newDoc, TIPO_CENA, h.espaco.nome, this.#chaveiroDe(h, newDoc), cenaId, undefined, h.porteiro);
+        if (texto) {
+          mudarTexto(cenaDoc, texto);
+          cenaDoc.semVersaoDoQueMudou();
+        }
+        for (const vs of versoesLocais) {
+          const full = await this.#d.armazem.versao(oldDoc, vs.id);
+          if (full) await cenaDoc.guardarVersaoDe(full.estado, { motivo: full.motivo, quando: full.quando });
+        }
+        novosDocs.push(cenaDoc);
+      }
+
+      h.doc.mudar(() => {
+        const meta = h.doc.y.getMap<unknown>('meta');
+        meta.set('formato', 2);
+        meta.set('planejamento', docPlan);
+        meta.set('historia', h.id);
+        const caps = h.doc.y.getMap<Y.Map<unknown>>('capitulos');
+        for (const [capId, info] of capTags) {
+          const m = caps.get(capId);
+          if (!(m instanceof Y.Map)) continue;
+          m.set('tag', info.tag);
+          m.set('doc', info.docId);
+          m.set('fechado', false);
+          m.delete('titulo');
+          m.delete('resumo');
+          m.delete('historia');
+        }
+        h.doc.y.getMap('cenas').clear();
+        h.doc.y.getMap('personagens').clear();
+        h.doc.y.getMap('ideias').clear();
+      });
+    }
+
+    for (const d of novosDocs) {
+      await d.descarregar().catch(() => undefined);
+      if (d.podeFazerBase) await d.fazerBase().catch(() => undefined);
+    }
+    this.#refazerHistoria(h);
+    if (this.#ligada === h.id) {
+      const l = this.#ligacoes.get(h.espaco.nome);
+      if (l) await l.sinc.abrirEspaco(h.espaco.nome, async () => this.#docsDaHistoria(h), h.espaco.sal).catch(() => undefined);
+    }
+    if (this.#comRede || this.#d.nuvem) {
+      await this.#visitarHistoria(h.id, ['subir']).catch(() => false);
+    }
+    for (const oldDoc of docsAntigos) {
+      await this.#fecharDoc(oldDoc);
+      await this.#d.armazem.apagarDocumento(oldDoc).catch(() => undefined);
+      await this.#d.apagarDoc?.(h.espaco.nome, oldDoc).catch(() => false);
+    }
+    this.#tocarResumo(h.id);
+    this.#avisarMembros(h.id);
+  }
+
+  /** Reconcilia edições feitas offline pelo dono em `docAnterior` (ou em mapas X8) antes de saber que a história virou `formato: 2`. */
+  async #reconciliarFormato2(h: HistoriaNaMemoria): Promise<void> {
+    if (h.reconciliando || h.dono !== this.pessoa || !this.#ehV2(h) || this.#fechado) return;
+    h.reconciliando = true;
+    try {
+      const docs: Array<{ doc: Documento; capId: string | null }> = [];
+      if (h.planDoc) docs.push({ doc: h.planDoc, capId: null });
+      for (const [capId, capDoc] of h.capDocs) docs.push({ doc: capDoc, capId });
+
+      for (const { doc: contDoc, capId } of docs) {
+        const cenas = contDoc.y.getMap<Y.Map<unknown>>('cenas');
+        for (const [cenaId, m] of [...cenas.entries()]) {
+          if (!(m instanceof Y.Map)) continue;
+          const oldDoc = m.get('docAnterior');
+          if (typeof oldDoc !== 'string' || !UUID.test(oldDoc)) continue;
+          const pedOld = await this.#d.armazem.pedacos(oldDoc);
+          if (pedOld.length === 0) continue;
+
+          const newDocId = docDaCena(cenaId, m);
+          const baseT = typeof m.get('_tAnterior') === 'string' ? (m.get('_tAnterior') as string) : '';
+          const pedNew = await this.#d.armazem.pedacos(newDocId);
+          if (pedNew.length === 0 && baseT !== marcaDoTexto('')) continue;
+
+          const localTexto = bemFormado(textoDoEstado(pedOld.map((p) => p.bytes)) ?? '');
+          const docNew = await this.#docDaCena(h, cenaId, m);
+          const atual = textoDe(docNew);
+
+          if (marcaDoTexto(localTexto) !== baseT && localTexto !== atual) {
+            if (marcaDoTexto(atual) === baseT) {
+              mudarTexto(docNew, localTexto);
+              docNew.semVersaoDoQueMudou();
+              const palavras = contarPalavras(localTexto);
+              this.#mudar(contDoc, h, () => {
+                const v = this.#carimbo(m);
+                gravarNoItem(m, { palavras }, v);
+                m.set('_t', marcaDoTexto(localTexto));
+                porVersoes(m, { texto: v });
+              });
+            } else if (localTexto.trim() !== '') {
+              const cena = entidadeDoItem('cenas', cenaId, m, this.dono, localTexto);
+              const ts = versoesDoItem(m)['texto'] ?? this.#carimbo(m);
+              const perdedor: Registro = {
+                id: cenaId,
+                colecao: 'cenas',
+                versao: ts,
+                apagado: false,
+                dados: { ...this.#camposDaCena(cena), capitulo: capId, texto: localTexto, _v: { ...versoesDoItem(m), texto: ts } },
+              };
+              const copia = copiaDeConflito(perdedor);
+              if (!cenas.has(copia.id)) {
+                await this.#gravarCenaNova(h, copia.id, { ...padroes('cenas'), ...copia.dados, capitulo: capId, apagado: false } as Dados, localTexto, copia.versao, versoesDe(copia.dados));
+              }
+            }
+          }
+          await this.#fecharDoc(oldDoc);
+          await this.#d.armazem.apagarDocumento(oldDoc).catch(() => undefined);
+        }
+      }
+    } finally {
+      h.reconciliando = false;
+    }
+  }
+
+  /** Quem está na história e os convites abertos. */
+  async membros(historiaId: string): Promise<MembrosDaHistoria> {
+    this.#pronto();
+    const e = this.#entrada(historiaId);
+    if (!e) throw new ErroEscrita('nao-existe');
+    const h = await this.#historia(historiaId);
+    const s = h.estado;
+    const nomes = h.lista?.nomes ?? {};
+    const agora = this.#agora();
+    const membros: Array<{ endereco: string; nome: string; papel: Papel; escopos: readonly string[] | null }> = [
+      { endereco: h.dono, nome: nomes[h.dono] ?? e.donoNome ?? '', papel: 'dono', escopos: ['*'] },
+    ];
+    if (s) {
+      for (const x of [...s.membros.values()].sort((a, b) => a.n - b.n)) {
+        membros.push({ endereco: x.endereco, nome: nomes[x.endereco] ?? '', papel: x.papel, escopos: x.escopos });
+      }
+    }
+    const convites = s
+      ? [...s.convites.values()]
+          .filter((c) => !c.usado && !c.cancelado && c.ate >= agora)
+          .map((c) => ({ n: c.n, papel: c.papel, escopos: c.escopos, ate: c.ate }))
+      : [];
+    const meuMembro = s?.membros.get(this.pessoa);
+    const papel = h.dono === this.pessoa ? 'dono' : h.fora ? null : (meuMembro?.papel ?? e.papel ?? null);
+    const escopos = h.dono === this.pessoa ? (['*'] as const) : (meuMembro?.escopos ?? null);
+    const fechados = s ? [...s.fechados] : [];
+    const acessoParcial =
+      h.dono !== this.pessoa &&
+      (h.fora ||
+        !escopos ||
+        !escopos.includes('*') ||
+        fechados.some((f) => !escopos.includes(f)));
+    return {
+      id: h.id,
+      dono: h.dono,
+      donoNome: nomes[h.dono] ?? e.donoNome ?? '',
+      souDono: h.dono === this.pessoa,
+      papel,
+      escopos,
+      acessoParcial,
+      compartilhada: !!s,
+      fora: h.fora,
+      membros,
+      convites,
+      fechados,
+    };
+  }
+
+  /**
+   * Cria um convite `v: 2` para a história (na primeira vez, prepara a história em `formato: 2` e grava a entrada `dono`).
+   * Devolve o fragmento do link (`2~<espaco>~...`).
+   */
+  async convidar(
+    historiaId: string,
+    o: { readonly papel: PapelDeConvite; readonly dias: (typeof DIAS_DO_CONVITE)[number]; readonly escopos?: readonly string[] },
+  ): Promise<string> {
+    this.#pronto();
+    const h = await this.#historia(historiaId);
+    this.#doDono(h);
+    if (!h.estado || !this.#ehV2(h)) await this.compartilhar(historiaId);
+    const s = h.estado;
+    if (!s) throw new ErroDoNucleo('recusado');
+    const tagsAbertas: string[] = [];
+    for (const [, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+      if (!(esq instanceof Y.Map) || esq.get('apagado') === true) continue;
+      const tag = esq.get('tag');
+      if (typeof tag === 'string' && !s.fechados.has(`cap:${tag}`)) tagsAbertas.push(tag);
+    }
+    const escopos = o.escopos ? normalizarEscopos(o.escopos) : escoposPadrao(o.papel, tagsAbertas);
+    const chaves = chavesParaEscopos(s, this.#d.geracoes(), escopos);
+    if (chaves.length === 0 || chaves.length > 64) throw new ErroDoNucleo(chaves.length > 64 ? 'muitas-chaves' : 'sem-geracao');
+
+    const { segredo, codigo } = novoSegredoDeConvite();
+    const ate = this.#agora() + o.dias * DIA;
+    const r = await this.#escreverLista(h, 'convite', () => ({ papel: o.papel, escopos, codigo, ate }));
+    if (r !== 'ok') throw new ErroDoNucleo(r === 'rede' ? 'sem-rede' : 'recusado');
+    const c = [...(h.estado?.convites.values() ?? [])].find((x) => x.codigo === codigo);
+    if (!c) throw new ErroDoNucleo('recusado');
+    return escreverLinkV2({ espaco: h.espaco.nome, n: c.n, segredo, doc: h.doc.id, chaves });
+  }
+
+  async cancelarConvite(historiaId: string, n: number): Promise<void> {
+    this.#pronto();
+    const h = await this.#historia(historiaId);
+    this.#doDono(h);
+    const r = await this.#escreverLista(h, 'cancela', () => {
+      const c = h.estado?.convites.get(n);
+      return c && !c.usado && !c.cancelado ? { alvo: n } : null;
+    });
+    if (r !== 'ok') throw new ErroDoNucleo(r === 'rede' ? 'sem-rede' : 'recusado');
+  }
+
+  async mudarPapel(historiaId: string, pessoa: string, papel: PapelDeConvite): Promise<void> {
+    this.#pronto();
+    const h = await this.#historia(historiaId);
+    this.#doDono(h);
+    const r = await this.#escreverLista(h, 'papel', () => {
+      const m = h.estado?.membros.get(pessoa);
+      if (!m || !m.escopos || m.papel === papel) return null;
+      return { pessoa: publicasParaJson(m.publicas), papel, escopos: m.escopos, chaves: [] };
+    });
+    if (r !== 'ok') throw new ErroDoNucleo(r === 'rede' ? 'sem-rede' : 'recusado');
+  }
+
+  /** Altera os escopos (capítulos e planejamento) de um membro: entrega chaves novas ao ampliar, rotaciona ao reduzir. */
+  async mudarEscopos(historiaId: string, pessoa: string, escoposNovos: readonly string[]): Promise<void> {
+    this.#pronto();
+    const h = await this.#historia(historiaId);
+    this.#doDono(h);
+    const escopos = normalizarEscopos(escoposNovos);
+    const sAntes = h.estado;
+    const mAntes = sAntes?.membros.get(pessoa);
+    if (!sAntes || !mAntes || !mAntes.escopos) throw new ErroDoNucleo('nao-compartilhada');
+
+    const tinhaAmplo = mAntes.escopos.includes('*');
+    const temAmplo = escopos.includes('*');
+    const perdeuPlan = (tinhaAmplo || mAntes.escopos.includes('plan')) && !temAmplo && !escopos.includes('plan');
+    const perdeuAlgumAberto = (tinhaAmplo && !temAmplo) || perdeuPlan;
+    const fechadosPerdidos = [...sAntes.fechados].filter((f) => mAntes.escopos!.includes(f) && !escopos.includes(f));
+    const abertosPerdidos = mAntes.escopos.filter((x) => x.startsWith('cap:') && !sAntes.fechados.has(x) && !temAmplo && !escopos.includes(x));
+
+    const ger = this.#d.geracoes();
+    const g = geracaoMaisNova(ger);
+    if (g < 1) throw new ErroDoNucleo('sem-geracao');
+
+    const entregas = entregasParaEscopos(sAntes, h.lista?.declaracoes ?? [], ger, pessoa, escopos);
+    const r = await this.#escreverLista(h, 'papel', () => {
+      const m = h.estado?.membros.get(pessoa);
+      if (!m) return null;
+      return { pessoa: publicasParaJson(m.publicas), papel: m.papel, escopos, chaves: entregas };
+    });
+    if (r !== 'ok') throw new ErroDoNucleo(r === 'rede' ? 'sem-rede' : 'recusado');
+
+    if (perdeuAlgumAberto || abertosPerdidos.length > 0) {
+      const re = await this.#escreverLista(h, 'epoca', () => {
+        const s = h.estado;
+        if (!s) return null;
+        const nova = epocaSeguinte(s.atual, g);
+        if (nova === null) return null;
+        return { epoca: nova, chaves: entregasParaEpocaGlobal(s, h.lista?.declaracoes ?? [], ger, nova) };
+      });
+      if (re !== 'ok') throw new ErroDoNucleo(re === 'rede' ? 'sem-rede' : 'recusado');
+      await this.#fazerBasesDaHistoria(h);
+    } else if (fechadosPerdidos.length > 0) {
+      const seg = ger.get(g)!;
+      for (const tag of fechadosPerdidos) {
+        const rs = await this.#escreverLista(h, 'escopo', () => {
+          const s = h.estado;
+          if (!s) return null;
+          const nova = epocaSeguinte(s.atual, g);
+          if (nova === null) return null;
+          return { escopo: tag, fechado: true, epoca: nova, chaves: entregasParaCapitulo(s, h.lista?.declaracoes ?? [], seg, tag, true, nova) };
+        });
+        if (rs !== 'ok') throw new ErroDoNucleo(rs === 'rede' ? 'sem-rede' : 'recusado');
+        const capId = [...h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()].find(([, esq]) => esq instanceof Y.Map && `cap:${String(esq.get('tag'))}` === tag)?.[0];
+        if (capId) await this.#fazerBasesDaHistoria(h, capId);
+      }
+    }
+  }
+
+  /** Marca/desmarca um capítulo como fechado (rotação isolada da chave daquele capítulo + novas bases). */
+  async fecharCapitulo(historiaId: string, capituloId: string, fechado: boolean): Promise<void> {
+    this.#pronto();
+    const h = await this.#historia(historiaId);
+    this.#doDono(h);
+    if (!h.estado || !this.#ehV2(h)) await this.compartilhar(historiaId);
+    const esq = h.doc.y.getMap<Y.Map<unknown>>('capitulos').get(capituloId);
+    const tag = esq instanceof Y.Map ? esq.get('tag') : null;
+    if (!(esq instanceof Y.Map) || typeof tag !== 'string') throw new ErroEscrita('nao-existe');
+    const escopoCap = `cap:${tag}`;
+    const ger = this.#d.geracoes();
+    const g = geracaoMaisNova(ger);
+    const seg = ger.get(g);
+    if (!seg) throw new ErroDoNucleo('sem-geracao');
+
+    const r = await this.#escreverLista(h, 'escopo', () => {
+      const s = h.estado;
+      if (!s) return null;
+      const nova = epocaSeguinte(s.atual, g);
+      if (nova === null) throw new ErroDoNucleo('sem-geracao');
+      return {
+        escopo: escopoCap,
+        fechado,
+        epoca: nova,
+        chaves: entregasParaCapitulo(s, h.lista?.declaracoes ?? [], seg, escopoCap, fechado, nova),
+      };
+    });
+    if (r !== 'ok') throw new ErroDoNucleo(r === 'rede' ? 'sem-rede' : 'recusado');
+
+    this.#mudar(h.doc, h, () => {
+      esq.set('fechado', fechado);
+    }, false);
+    await this.#fazerBasesDaHistoria(h, capituloId);
+  }
+
+  /** Remove um membro da história (`sai` `v: 2` com nova época global entregue só a quem fica + novas bases). */
+  async tirar(historiaId: string, pessoa: string): Promise<void> {
+    this.#pronto();
+    const h = await this.#historia(historiaId);
+    this.#doDono(h);
+    const ger = this.#d.geracoes();
+    const g = geracaoMaisNova(ger);
+    if (g < 1) throw new ErroDoNucleo('sem-geracao');
+    const r = await this.#escreverLista(h, 'sai', () => {
+      const s = h.estado;
+      const alvo = s?.membros.get(pessoa);
+      if (!s || !alvo) return null;
+      const nova = epocaSeguinte(s.atual, g);
+      if (nova === null) throw new ErroDoNucleo('sem-geracao');
+      return {
+        pessoa: publicasParaJson(alvo.publicas),
+        epoca: nova,
+        chaves: entregasParaEpocaGlobal(s, h.lista?.declaracoes ?? [], ger, nova, pessoa),
+      };
+    });
+    if (r !== 'ok') throw new ErroDoNucleo(r === 'rede' ? 'sem-rede' : 'recusado');
+    await this.#fazerBasesDaHistoria(h);
+  }
+
+  /** Aceita um convite `v: 2` (link completo ou fragmento `#2~...`), grava na estante e devolve o id da história. */
+  async aceitarConvite(texto: string): Promise<string> {
+    this.#pronto();
+    const p = this.#d.membros;
+    if (!p || !this.#d.publicas || !this.#d.certificado) throw new ErroDoNucleo('sem-rede');
+    const frag = extrairFragmentoConvite(texto);
+    const l = lerLinkV2(frag);
+    if (!l) throw new ErroDoNucleo('link');
+    const segredo = paraBase64url(l.segredo);
+    let r = await p.convite(l.espaco, l.n, segredo).catch(() => null);
+    if (!r) throw new ErroDoNucleo('convite');
+    const d = lerEntrada(r.dono);
+    const c = lerEntrada(r.convite);
+    if (!d.ok || !c.ok || d.e.v !== 2 || c.e.v !== 2) throw new ErroDoNucleo('convite');
+    const de = d.e;
+    const ce = c.e;
+    const confere =
+      de.acao === 'dono' &&
+      de.espaco === l.espaco &&
+      nomeDoEspacoDe(d.autor, de.sal as string) === l.espaco &&
+      ce.acao === 'convite' &&
+      ce.espaco === l.espaco &&
+      ce.n === l.n &&
+      c.autor === d.autor &&
+      ce.codigo === codigoDoSegredo(l.segredo) &&
+      Array.isArray(ce.escopos);
+    if (!confere) throw new ErroDoNucleo('convite');
+    if (d.autor === this.pessoa) throw new ErroDoNucleo('proprio');
+
+    const ja = this.#entrada(l.doc);
+    if (ja && (ja.dono !== d.autor || ja.espaco.nome !== l.espaco)) throw new ErroDoNucleo('convite');
+
+    for (let i = 0; r.membro === null; i++) {
+      const ger = this.#d.geracoes();
+      const g = geracaoMaisNova(ger);
+      const publica = g > 0 ? publicaDaGeracao(ger.get(g) as Uint8Array) : null;
+      if (!publica) throw new ErroDoNucleo('sem-geracao');
+      const ultimo = r.ultimo;
+      if (!ultimo || !Number.isSafeInteger(ultimo.n) || typeof ultimo.id !== 'string') throw new ErroDoNucleo('convite');
+      const e = montarEntradaV2(
+        { identidade: this.#d.identidade, certificado: this.#d.certificado },
+        l.espaco,
+        ultimo,
+        'aceita',
+        {
+          pessoa: this.#d.publicas,
+          papel: ce.papel as Papel,
+          escopos: ce.escopos!,
+          alvo: l.n,
+          segredo,
+          chaves: l.chaves.map((k) => entregarEscopoParaMim(k, this.pessoa, g, publica)),
+        },
+        this.#agora(),
+      );
+      const w = await p.escrever(l.espaco, e).catch(() => ({ ok: false as const, erro: 'rede' }));
+      if (w.ok) break;
+      if (w.erro !== 'ordem' || i >= 2) throw new ErroDoNucleo(w.erro === 'rede' ? 'sem-rede' : 'recusado');
+      r = await p.convite(l.espaco, l.n, segredo).catch(() => null);
+      if (!r) throw new ErroDoNucleo('convite');
+    }
+
+    if (!ja) {
+      const agora = this.#agora();
+      this.estante.mudar(() => {
+        const m = new Y.Map<unknown>();
+        m.set('doc', l.doc);
+        m.set('espaco', { nome: l.espaco, sal: de.sal as string });
+        m.set('mudou', agora);
+        m.set('dono', d.autor);
+        m.set('donoNome', (r as ConviteDaPonte).nome.slice(0, 60));
+        m.set('papel', ce.papel);
+        m.set('_v', new Y.Map<unknown>());
+        this.#resumos.set(l.doc, m);
+      });
+      await this.estante.descarregar().catch(() => undefined);
+    }
+    return l.doc;
+  }
+
+  /** Sai de uma história compartilhada de outra pessoa (`sair` `v: 2` assinado pelo próprio membro + limpeza local). */
+  async sairDaHistoria(historiaId: string): Promise<void> {
+    this.#pronto();
+    const e = this.#entrada(historiaId);
+    if (!e) throw new ErroEscrita('nao-existe');
+    if (e.dono === this.pessoa) throw new ErroDoNucleo('so-membro');
+    const h = await this.#historia(historiaId);
+    if (h.estado && h.estado.membros.has(this.pessoa) && this.#d.membros && this.#d.publicas && this.#d.certificado) {
+      const r = await this.#escreverLista(h, 'sair', () => {
+        if (!h.estado?.membros.has(this.pessoa)) return null;
+        return { pessoa: this.#d.publicas! };
+      });
+      if (r !== 'ok' && r !== 'rede') throw new ErroDoNucleo('recusado');
+    }
+
+    const docsParaApagar = new Set<string>([h.doc.id, docDeConversa(h.doc.id)]);
+    const planId = this.#docDoPlanejamento(h);
+    if (planId) docsParaApagar.add(planId);
+    for (const d of this.#docsDaHistoria(h)) docsParaApagar.add(d);
+    for (const d of h.comentariosDocs.keys()) docsParaApagar.add(d);
+    for (const d of h.capDocs.values()) docsParaApagar.add(d.id);
+
+    if (this.#ligada === historiaId) this.#ligada = null;
+    await this.#desligar(this.#ligacoes.get(h.espaco.nome) ?? null);
+    await this.#soltarHistoria(historiaId);
+
+    this.estante.mudar(() => {
+      this.#resumos.delete(historiaId);
+      this.#migradasDe(this.#tentativa)?.delete(historiaId);
+    });
+    await this.estante.descarregar().catch(() => undefined);
+    this.#d.guardado?.gravar(LISTA + h.espaco.nome, null);
+    for (const docId of docsParaApagar) {
+      await this.#fecharDoc(docId);
+      await this.#d.armazem.apagarDocumento(docId).catch(() => undefined);
+    }
+  }
+
+  // ---------- comentários e sugestões ancorados (`Y.RelativePosition`) ----------
+
+  async #abrirDocComentarios(h: HistoriaNaMemoria, cenaId: string, docCena: string): Promise<Documento> {
+    const docCom = docDeComentarios(docCena);
+    const ja = h.comentariosDocs.get(docCom);
+    if (ja) return ja;
+    const papel = this.#papelEm(h, docCom);
+    if (papel === null || !PAPEIS_QUE_COMENTAM.has(papel)) throw new ErroDoNucleo('sem-permissao');
+    const doc = await this.#abrirDoc(
+      docCom,
+      TIPO_COMENTARIOS,
+      h.espaco.nome,
+      this.#chaveiroDe(h, docCom),
+      null,
+      (d) => {
+        d.y.getMap<Y.Map<unknown>>('fios').observeDeep((_ev, tr) => {
+          this.#avisar({ origem: tr.local ? 'local' : 'servidor', ids: [cenaId] });
+        });
+      },
+      h.porteiro,
+      PAPEIS_QUE_COMENTAM,
+    );
+    h.comentariosDocs.set(docCom, doc);
+    this.#refazerHistoria(h);
+    return doc;
+  }
+
+  async abrirComentarios(cenaId: string): Promise<Documento> {
+    const a = await this.#um('cenas', cenaId, true);
+    const h = a.h!;
+    if (!this.#ehV2(h)) throw new ErroDoNucleo('nao-compartilhada');
+    const papel = this.#papelEm(h, docDeComentarios(docDaCena(cenaId, a.m)));
+    if (papel === null || !PAPEIS_QUE_COMENTAM.has(papel)) throw new ErroDoNucleo('sem-permissao');
+    return this.#abrirDocComentarios(h, cenaId, docDaCena(cenaId, a.m));
+  }
+
+  async comentarios(cenaId: string): Promise<FioDeComentario[]> {
+    const a = await this.#um('cenas', cenaId, true);
+    const h = a.h!;
+    if (!this.#ehV2(h)) return [];
+    const docCena = docDaCena(cenaId, a.m);
+    const docCom = docDeComentarios(docCena);
+    const papel = this.#papelEm(h, docCom);
+    if (papel === null || !PAPEIS_QUE_COMENTAM.has(papel)) return [];
+    const ja = h.comentariosDocs.get(docCom);
+    if (ja) return lerFios(ja.y, cenaId);
+    const pedacos = await this.#d.armazem.pedacos(docCom);
+    if (pedacos.length === 0) return [];
+    const doc = await this.#abrirDocComentarios(h, cenaId, docCena);
+    return lerFios(doc.y, cenaId);
+  }
+
+  async comentar(
+    cenaId: string,
+    o: { readonly de: number; readonly ate: number; readonly texto: string; readonly sugestao?: string | null },
+  ): Promise<FioDeComentario> {
+    const a = await this.#um('cenas', cenaId);
+    const h = a.h!;
+    if (!this.#ehV2(h)) throw new ErroDoNucleo('nao-compartilhada');
+    const docCena = await this.#docDaCena(h, cenaId, a.m);
+    const docCom = await this.#abrirDocComentarios(h, cenaId, docCena.id);
+    if (!docCom.podeEscrever) throw new ErroDoNucleo('sem-permissao');
+    const ancora = ancorarTrecho(docCena.y, o.de, o.ate);
+    const id = uuidv7(this.#agora());
+    const tipo = o.sugestao !== undefined && o.sugestao !== null ? 'sugestao' : 'comentario';
+    const texto = bemFormado(o.texto).slice(0, MAX_TEXTO_COMENTARIO);
+    const sugestao = o.sugestao !== undefined && o.sugestao !== null ? bemFormado(o.sugestao).slice(0, MAX_SUGESTAO) : null;
+    const agora = this.#agora();
+    this.#mudar(docCom, h, () => {
+      const fios = docCom.y.getMap<Y.Map<unknown>>('fios');
+      const m = new Y.Map<unknown>();
+      m.set('tipo', tipo);
+      m.set('autor', this.pessoa);
+      m.set('criado_em', agora);
+      m.set('de', ancora.de);
+      m.set('ate', ancora.ate);
+      m.set('trecho', ancora.trecho);
+      m.set('texto', texto);
+      m.set('sugestao', sugestao);
+      m.set('estado', 'aberto');
+      m.set('resolvido_por', null);
+      m.set('resolvido_em', null);
+      m.set('apagado', false);
+      m.set('respostas', new Y.Map<unknown>());
+      fios.set(id, m);
+    }, false);
+    const criado = docCom.y.getMap<Y.Map<unknown>>('fios').get(id)!;
+    return lerFio(id, cenaId, criado);
+  }
+
+  async responder(cenaId: string, fioId: string, texto: string): Promise<FioDeComentario> {
+    const a = await this.#um('cenas', cenaId);
+    const h = a.h!;
+    const docCom = await this.abrirComentarios(cenaId);
+    if (!docCom.podeEscrever) throw new ErroDoNucleo('sem-permissao');
+    const fio = docCom.y.getMap<Y.Map<unknown>>('fios').get(fioId);
+    if (!(fio instanceof Y.Map) || fio.get('apagado') === true) throw new ErroEscrita('nao-existe');
+    const respId = uuidv7(this.#agora());
+    const limpo = bemFormado(texto).slice(0, MAX_TEXTO_COMENTARIO);
+    const agora = this.#agora();
+    this.#mudar(docCom, h, () => {
+      let resps = fio.get('respostas');
+      if (!(resps instanceof Y.Map)) {
+        resps = new Y.Map<unknown>();
+        fio.set('respostas', resps);
+      }
+      const r = new Y.Map<unknown>();
+      r.set('autor', this.pessoa);
+      r.set('texto', limpo);
+      r.set('criado_em', agora);
+      r.set('apagado', false);
+      (resps as Y.Map<unknown>).set(respId, r);
+    }, false);
+    return lerFio(fioId, cenaId, fio);
+  }
+
+  async resolverComentario(cenaId: string, fioId: string, resolvido = true): Promise<FioDeComentario> {
+    const a = await this.#um('cenas', cenaId);
+    const h = a.h!;
+    const docCena = await this.#docDaCena(h, cenaId, a.m);
+    const docCom = await this.abrirComentarios(cenaId);
+    const fio = docCom.y.getMap<Y.Map<unknown>>('fios').get(fioId);
+    if (!(fio instanceof Y.Map) || fio.get('apagado') === true) throw new ErroEscrita('nao-existe');
+    if (!docCena.podeEscrever && fio.get('autor') !== this.pessoa) throw new ErroDoNucleo('sem-permissao');
+    const agora = this.#agora();
+    this.#mudar(docCom, h, () => {
+      fio.set('estado', resolvido ? 'resolvido' : 'aberto');
+      fio.set('resolvido_por', resolvido ? this.pessoa : null);
+      fio.set('resolvido_em', resolvido ? agora : null);
+    }, false);
+    return lerFio(fioId, cenaId, fio);
+  }
+
+  async aceitarSugestao(cenaId: string, fioId: string, opcoes: { readonly forcar?: boolean } = {}): Promise<ResultadoAceitarSugestao> {
+    const a = await this.#um('cenas', cenaId);
+    const h = a.h!;
+    const docCena = await this.#docDaCena(h, cenaId, a.m);
+    if (!docCena.podeEscrever) throw new ErroDoNucleo('sem-permissao');
+    const docCom = await this.abrirComentarios(cenaId);
+    const fioMap = docCom.y.getMap<Y.Map<unknown>>('fios').get(fioId);
+    if (!(fioMap instanceof Y.Map) || fioMap.get('apagado') === true) throw new ErroEscrita('nao-existe');
+    const fio = lerFio(fioId, cenaId, fioMap);
+    if (fio.tipo !== 'sugestao' || fio.sugestao === null) throw new ErroEscrita('invalido');
+    const pos = resolverAncora(docCena.y, fio);
+    if (!pos) {
+      return { ok: false, motivo: 'apagado', original: fio.trecho, atual: '', sugerido: fio.sugestao, de: 0, ate: 0 };
+    }
+    if (!opcoes.forcar) {
+      if (pos.apagado) {
+        return { ok: false, motivo: 'apagado', original: fio.trecho, atual: pos.textoAtual, sugerido: fio.sugestao, de: pos.de, ate: pos.ate };
+      }
+      if (!pos.igual) {
+        return { ok: false, motivo: 'mudou', original: fio.trecho, atual: pos.textoAtual, sugerido: fio.sugestao, de: pos.de, ate: pos.ate };
+      }
+    }
+
+    await docCena.marcarVersao('manual');
+    const antes = textoDe(docCena);
+    docCena.mudar(() => {
+      const t = docCena.y.getText('texto');
+      if (pos.ate > pos.de) t.delete(pos.de, pos.ate - pos.de);
+      if (fio.sugestao!.length > 0) t.insert(pos.de, fio.sugestao!);
+    });
+    const depois = textoDe(docCena);
+    const palavras = contarPalavras(depois);
+    this.#mudar(a.doc, h, () => {
+      const v = this.#carimbo(a.m);
+      gravarNoItem(a.m, { palavras }, v);
+      porVersoes(a.m, { texto: v });
+    });
+    await this.#d.local.somarDia(this.#dia(this.#agora()), palavras - contarPalavras(antes));
+    const agora = this.#agora();
+    this.#mudar(docCom, h, () => {
+      fioMap.set('estado', 'aceita');
+      fioMap.set('resolvido_por', this.pessoa);
+      fioMap.set('resolvido_em', agora);
+    }, false);
+    return { ok: true, fio: lerFio(fioId, cenaId, fioMap) };
+  }
+
+  async recusarSugestao(cenaId: string, fioId: string): Promise<FioDeComentario> {
+    const a = await this.#um('cenas', cenaId);
+    const h = a.h!;
+    const docCena = await this.#docDaCena(h, cenaId, a.m);
+    const docCom = await this.abrirComentarios(cenaId);
+    const fio = docCom.y.getMap<Y.Map<unknown>>('fios').get(fioId);
+    if (!(fio instanceof Y.Map) || fio.get('apagado') === true) throw new ErroEscrita('nao-existe');
+    if (fio.get('tipo') !== 'sugestao') throw new ErroEscrita('invalido');
+    if (!docCena.podeEscrever && fio.get('autor') !== this.pessoa) throw new ErroDoNucleo('sem-permissao');
+    const agora = this.#agora();
+    this.#mudar(docCom, h, () => {
+      fio.set('estado', 'recusada');
+      fio.set('resolvido_por', this.pessoa);
+      fio.set('resolvido_em', agora);
+    }, false);
+    return lerFio(fioId, cenaId, fio);
+  }
+
+  async apagarComentario(cenaId: string, fioId: string): Promise<void> {
+    const a = await this.#um('cenas', cenaId);
+    const h = a.h!;
+    const docCom = await this.abrirComentarios(cenaId);
+    const fio = docCom.y.getMap<Y.Map<unknown>>('fios').get(fioId);
+    if (!(fio instanceof Y.Map) || fio.get('apagado') === true) throw new ErroEscrita('nao-existe');
+    const papel = this.#papelEm(h, docCom.id);
+    if (fio.get('autor') !== this.pessoa && papel !== 'dono' && papel !== 'editor') throw new ErroDoNucleo('sem-permissao');
+    this.#mudar(docCom, h, () => void fio.set('apagado', true), false);
+  }
+
+  // ---------- conversa dos autores ----------
+
+  async #abrirDocConversa(h: HistoriaNaMemoria): Promise<Documento> {
+    const docConv = docDeConversa(h.doc.id);
+    if (h.conversaDoc && h.conversaDoc.id === docConv) return h.conversaDoc;
+    const papel = this.#papelEm(h, docConv);
+    if (papel === null || !PAPEIS_QUE_COMENTAM.has(papel)) throw new ErroDoNucleo('sem-permissao');
+    const doc = await this.#abrirDoc(
+      docConv,
+      TIPO_CONVERSA,
+      h.espaco.nome,
+      this.#chaveiroDe(h, docConv),
+      null,
+      (d) => {
+        d.y.getMap<Y.Map<unknown>>('mensagens').observeDeep((_ev, tr) => {
+          this.#avisar({ origem: tr.local ? 'local' : 'servidor', ids: [h.id] });
+        });
+      },
+      h.porteiro,
+      PAPEIS_QUE_COMENTAM,
+    );
+    h.conversaDoc = doc;
+    this.#refazerHistoria(h);
+    return doc;
+  }
+
+  async abrirConversa(historiaId: string): Promise<Documento> {
+    this.#pronto();
+    const h = await this.#historia(historiaId);
+    if (!this.#ehV2(h) || !h.estado) throw new ErroDoNucleo('nao-compartilhada');
+    return this.#abrirDocConversa(h);
+  }
+
+  async mensagens(historiaId: string): Promise<MensagemDaConversa[]> {
+    this.#pronto();
+    const h = await this.#historia(historiaId);
+    if (!this.#ehV2(h) || !h.estado) return [];
+    const docConv = docDeConversa(h.doc.id);
+    const papel = this.#papelEm(h, docConv);
+    if (papel === null || !PAPEIS_QUE_COMENTAM.has(papel)) return [];
+    if (h.conversaDoc) return lerMensagens(h.conversaDoc.y);
+    const pedacos = await this.#d.armazem.pedacos(docConv);
+    if (pedacos.length === 0) return [];
+    const doc = await this.#abrirDocConversa(h);
+    return lerMensagens(doc.y);
+  }
+
+  async enviarMensagem(historiaId: string, texto: string): Promise<MensagemDaConversa> {
+    const h = await this.#historia(historiaId);
+    const doc = await this.abrirConversa(historiaId);
+    if (!doc.podeEscrever) throw new ErroDoNucleo('sem-permissao');
+    const id = uuidv7(this.#agora());
+    const limpo = bemFormado(texto).slice(0, MAX_TEXTO_MENSAGEM);
+    const agora = this.#agora();
+    this.#mudar(doc, h, () => {
+      const m = new Y.Map<unknown>();
+      m.set('autor', this.pessoa);
+      m.set('texto', limpo);
+      m.set('criado_em', agora);
+      m.set('apagado', false);
+      doc.y.getMap<Y.Map<unknown>>('mensagens').set(id, m);
+    }, false);
+    await this.marcarConversaLida(historiaId, agora);
+    return { id, autor: this.pessoa, texto: limpo, criado_em: agora };
+  }
+
+  async apagarMensagem(historiaId: string, msgId: string): Promise<void> {
+    const h = await this.#historia(historiaId);
+    const doc = await this.abrirConversa(historiaId);
+    const m = doc.y.getMap<Y.Map<unknown>>('mensagens').get(msgId);
+    if (!(m instanceof Y.Map) || m.get('apagado') === true) throw new ErroEscrita('nao-existe');
+    const papel = this.#papelEm(h, doc.id);
+    if (m.get('autor') !== this.pessoa && papel !== 'dono' && papel !== 'editor') throw new ErroDoNucleo('sem-permissao');
+    this.#mudar(doc, h, () => void m.set('apagado', true), false);
+  }
+
+  async naoLidas(historiaId: string): Promise<number> {
+    this.#pronto();
+    const h = await this.#historia(historiaId);
+    if (!this.#ehV2(h) || !h.estado) return 0;
+    const papel = this.#papelEm(h, docDeConversa(h.doc.id));
+    if (papel === null || !PAPEIS_QUE_COMENTAM.has(papel)) return 0;
+    const raw = await this.#d.local.lerConfig(`conversa-lida:${historiaId}`);
+    const lida = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
+    const lista = await this.mensagens(historiaId);
+    return lista.filter((m) => m.criado_em > lida && m.autor !== this.pessoa).length;
+  }
+
+  async marcarConversaLida(historiaId: string, ate?: number): Promise<void> {
+    const lista = await this.mensagens(historiaId).catch(() => []);
+    const ult = lista.at(-1)?.criado_em ?? 0;
+    const marca = Math.max(ate ?? this.#agora(), ult);
+    await this.#d.local.gravarConfig(`conversa-lida:${historiaId}`, marca);
+  }
+
+  // ---------- alterações (agrupadas por 30 min) ----------
+
+  async alteracoes(historiaId: string): Promise<AlteracaoDaHistoria[]> {
+    this.#pronto();
+    const h = await this.#historia(historiaId);
+    const docs: FonteDeAlteracoesDoc[] = [];
+    const fichaHist = this.#ficha(h);
+    const tituloHist = typeof fichaHist.get('titulo') === 'string' ? (fichaHist.get('titulo') as string) : '';
+    docs.push({
+      tipo: 'historia',
+      doc: h.doc.id,
+      itemId: h.id,
+      titulo: tituloHist,
+      registros: await this.#d.armazem.registros(h.doc.id),
+    });
+
+    if (this.#ehV2(h)) {
+      const plan = await this.#abrirPlanDoc(h);
+      if (plan) {
+        docs.push({
+          tipo: 'planejamento',
+          doc: plan.id,
+          itemId: null,
+          titulo: '',
+          registros: await this.#d.armazem.registros(plan.id),
+        });
+        for (const [id, m] of plan.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+          if (!(m instanceof Y.Map)) continue;
+          const dc = docDaCena(id, m);
+          const tit = typeof m.get('titulo') === 'string' ? (m.get('titulo') as string) : '';
+          docs.push({ tipo: 'cena', doc: dc, itemId: id, titulo: tit, registros: await this.#d.armazem.registros(dc) });
+          const dcom = docDeComentarios(dc);
+          const pCom = this.#papelEm(h, dcom);
+          if (pCom && PAPEIS_QUE_COMENTAM.has(pCom)) {
+            const regs = await this.#d.armazem.registros(dcom);
+            if (regs.length) docs.push({ tipo: 'comentarios', doc: dcom, itemId: id, titulo: tit, registros: regs });
+          }
+        }
+      }
+      for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+        if (!(esq instanceof Y.Map)) continue;
+        const capDocId = esq.get('doc');
+        if (typeof capDocId !== 'string') continue;
+        const capDoc = await this.#abrirCapDoc(h, capId, capDocId);
+        if (!capDoc) continue;
+        const capFicha = capDoc.y.getMap<unknown>('ficha');
+        if (capFicha.size === 0 && h.dono !== this.pessoa) continue;
+        const titCap = typeof capFicha.get('titulo') === 'string' ? (capFicha.get('titulo') as string) : '';
+        docs.push({ tipo: 'capitulo', doc: capDoc.id, itemId: capId, titulo: titCap, registros: await this.#d.armazem.registros(capDoc.id) });
+        for (const [id, m] of capDoc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+          if (!(m instanceof Y.Map)) continue;
+          const dc = docDaCena(id, m);
+          const tit = typeof m.get('titulo') === 'string' ? (m.get('titulo') as string) : '';
+          docs.push({ tipo: 'cena', doc: dc, itemId: id, titulo: tit, registros: await this.#d.armazem.registros(dc) });
+          const dcom = docDeComentarios(dc);
+          const pCom = this.#papelEm(h, dcom);
+          if (pCom && PAPEIS_QUE_COMENTAM.has(pCom)) {
+            const regs = await this.#d.armazem.registros(dcom);
+            if (regs.length) docs.push({ tipo: 'comentarios', doc: dcom, itemId: id, titulo: tit, registros: regs });
+          }
+        }
+      }
+      const dConv = docDeConversa(h.doc.id);
+      const pConv = this.#papelEm(h, dConv);
+      if (pConv && PAPEIS_QUE_COMENTAM.has(pConv)) {
+        const regs = await this.#d.armazem.registros(dConv);
+        if (regs.length) docs.push({ tipo: 'conversa', doc: dConv, itemId: h.id, titulo: tituloHist, registros: regs });
+      }
+    } else {
+      for (const [id, m] of h.doc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+        if (!(m instanceof Y.Map)) continue;
+        const dc = docDaCena(id, m);
+        const tit = typeof m.get('titulo') === 'string' ? (m.get('titulo') as string) : '';
+        docs.push({ tipo: 'cena', doc: dc, itemId: id, titulo: tit, registros: await this.#d.armazem.registros(dc) });
+      }
+    }
+
+    return agruparAlteracoes({
+      docs,
+      registro: h.lista?.registro ?? [],
+      aparelhos: h.lista?.aparelhos ?? [],
+      nomes: h.lista?.nomes ?? {},
+      dono: h.dono,
+    });
+  }
+
+  // ---------- presença na história (sem vazar capítulo fechado) ----------
+
+  #temRestricao(h: HistoriaNaMemoria): boolean {
+    const s = h.estado;
+    if (!s) return false;
+    if (s.fechados.size > 0) return true;
+    for (const m of s.membros.values()) if (m.escopos && !m.escopos.includes('*')) return true;
+    return false;
+  }
+
+  /** Anuncia onde esta pessoa está na história (`historia.presenca` + `capitulo.presenca` sem vazar capítulo restrito). */
+  async anunciarPresenca(historiaId: string, estado: { readonly onde: string; readonly cena?: string | null } | null): Promise<void> {
+    const h = this.#historias.get(historiaId);
+    if (!h || this.#fechado) return;
+    if (!estado) {
+      h.doc.presenca.definir(null);
+      if (h.anuncioDoc) {
+        h.anuncioDoc.presenca.definir(null);
+        h.anuncioDoc = null;
+      }
+      return;
+    }
+    const restrito = this.#temRestricao(h);
+    const cenaId = estado.cena ?? null;
+    if (restrito && cenaId) {
+      h.doc.presenca.definir({ onde: 'historia', cena: null });
+    } else {
+      h.doc.presenca.definir({ onde: estado.onde, cena: restrito ? null : cenaId });
+    }
+    let alvoDoc: Documento | null = null;
+    if (cenaId && this.#ehV2(h)) {
+      const onde = await this.#ondeEsta('cenas', cenaId).catch(() => null);
+      if (onde && onde.doc !== h.doc) alvoDoc = onde.doc;
+    }
+    if (h.anuncioDoc && h.anuncioDoc !== alvoDoc) {
+      h.anuncioDoc.presenca.definir(null);
+      h.anuncioDoc = null;
+    }
+    if (alvoDoc && cenaId) {
+      alvoDoc.presenca.definir({ cena: cenaId });
+      h.anuncioDoc = alvoDoc;
+    }
+  }
+
+  /** Quem está na história e em cada cena visível (agrupado por pessoa; sem vazar capítulos fechados). */
+  async presencaDaHistoria(historiaId: string): Promise<PresencaNaHistoria> {
+    this.#pronto();
+    const h = await this.#historia(historiaId);
+    const nomes = h.lista?.nomes ?? {};
+    const porPessoa = new Map<string, { pessoa: string; nome: string; onde: string; cena: string | null }>();
+
+    const registrar = (p: { aparelho: string; estado: Readonly<Record<string, unknown>>; tela: { nome: string | null } }, deCapitulo: boolean) => {
+      const ap = h.porteiro.aparelho(p.aparelho);
+      if (!ap.ok) return;
+      const pessoa = ap.pessoa;
+      const nome = nomes[pessoa] ?? p.tela.nome ?? '';
+      const cenaRaw = typeof p.estado['cena'] === 'string' ? (p.estado['cena'] as string) : null;
+      const ondeRaw = typeof p.estado['onde'] === 'string' ? (p.estado['onde'] as string) : deCapitulo ? 'cena' : 'historia';
+      const atual = porPessoa.get(pessoa);
+      if (deCapitulo) {
+        if (cenaRaw) porPessoa.set(pessoa, { pessoa, nome, onde: 'cena', cena: cenaRaw });
+      } else if (!atual) {
+        porPessoa.set(pessoa, { pessoa, nome, onde: ondeRaw, cena: cenaRaw });
+      } else if (!atual.cena && cenaRaw) {
+        porPessoa.set(pessoa, { pessoa, nome, onde: ondeRaw, cena: cenaRaw });
+      }
+    };
+
+    for (const p of h.doc.presenca.outros()) registrar(p, false);
+    if (h.planDoc && this.#podeVer(h, h.planDoc.id)) {
+      for (const p of h.planDoc.presenca.outros()) registrar(p, true);
+    }
+    for (const capDoc of h.capDocs.values()) {
+      if (this.#podeVer(h, capDoc.id)) {
+        for (const p of capDoc.presenca.outros()) registrar(p, true);
+      }
+    }
+
+    const pessoas = [...porPessoa.values()].sort((a, b) => a.nome.localeCompare(b.nome) || (a.pessoa < b.pessoa ? -1 : 1));
+    const porCena: Record<string, PessoaPresente[]> = {};
+    for (const p of pessoas) {
+      if (!p.cena) continue;
+      porCena[p.cena] = [...(porCena[p.cena] ?? []), p];
+    }
+    return { pessoas, porCena };
   }
 
   /** As ordens das cenas e capítulos novos ficam no fim (usado pelo importar e pelos testes). */
