@@ -87,13 +87,35 @@ export function ondeEstava(): Onde | null {
   }
 }
 
-export function gravarOnde(o: Onde | null): void {
+const ouvintesPref = new Set<(d: { onde?: Onde | null; zoom?: number }) => void>();
+/** Ouve mudanças nas preferências do jogo (`onde` e `zoom`) para sincronizar no documento `pessoal`. */
+export function aoMudarPreferenciaDoJogo(f: (d: { onde?: Onde | null; zoom?: number }) => void): () => void {
+  ouvintesPref.add(f);
+  return () => void ouvintesPref.delete(f);
+}
+
+/** Grava `onde` no `localStorage` sem notificar o núcleo (usado ao aplicar mudanças vindas de outro aparelho). */
+export function gravarOndeLocal(o: Onde | null): void {
   try {
     if (o) localStorage.setItem(CHAVE_ONDE, JSON.stringify(o));
     else localStorage.removeItem(CHAVE_ONDE);
   } catch {
     // sem armazenamento: vale até fechar
   }
+}
+
+export function gravarZoomLocal(z: number): void {
+  try {
+    if (z > 0) localStorage.setItem(CHAVE_ZOOM, String(z));
+    else localStorage.removeItem(CHAVE_ZOOM);
+  } catch {
+    // sem armazenamento: vale até fechar
+  }
+}
+
+export function gravarOnde(o: Onde | null): void {
+  gravarOndeLocal(o);
+  for (const f of ouvintesPref) f({ onde: o });
 }
 
 /**
@@ -487,11 +509,8 @@ export class Jogo {
     const atual = Math.min(this.afastado, max);
     const novo = Math.min(max, Math.max(0, atual - Math.sign(d)));
     this.afastado = novo;
-    try {
-      localStorage.setItem(CHAVE_ZOOM, String(novo));
-    } catch {
-      // sem armazenamento: vale até fechar
-    }
+    gravarZoomLocal(novo);
+    if (novo !== atual) for (const f of ouvintesPref) f({ zoom: novo });
     return novo !== atual;
   }
 

@@ -10,12 +10,14 @@
  *   anotações com exportação (.md e .txt) e guardar onde parou (capítulo e quanto já foi), na nuvem.
  *   Sem o livro no inventário, a seleção mostra o convite para pôr o livro lá.
  */
-import { Janela, RodapeEkfrase, acervo, irPara, noApp, ponte, useConta } from '@ekfrase/interface';
+import { Janela, RodapeEkfrase, acervo, chaves, irPara, noApp, ponte, useConta } from '@ekfrase/interface';
 import { temaEfetivo } from '@ekfrase/nucleo';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { BotaoInventario, useCatalogo } from './App.tsx';
 import { CORES, baixar, exportar, lerDados, marcar, selecaoEm, type Anotacao, type Cor, type DadosLivro } from './anotacoes.ts';
+import type { LeituraNoNucleo } from './leitura.ts';
+import { ligarLeituraNoNavegador } from './nucleo.ts';
 import { t } from './textos.ts';
 
 type Tema = 'claro' | 'sepia' | 'noturno';
@@ -24,7 +26,26 @@ interface Preferencias {
   tamanho: number;
 }
 const CHAVE_PREF = 'biblioteca.leitor';
+const CHAVE_INV = 'ekfrase.biblioteca.inv.';
 const TEMAS: readonly Tema[] = ['claro', 'sepia', 'noturno'];
+
+function lerInvLocal(contaId: number, livroId: string): boolean {
+  try {
+    return localStorage.getItem(`${CHAVE_INV}${contaId}.${livroId}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function gravarInvLocal(contaId: number, livroId: string, tem: boolean): void {
+  try {
+    const k = `${CHAVE_INV}${contaId}.${livroId}`;
+    if (tem) localStorage.setItem(k, '1');
+    else localStorage.removeItem(k);
+  } catch {
+    // sem armazenamento
+  }
+}
 
 function lerPref(): Preferencias {
   try {
@@ -69,8 +90,12 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
   const raiz = useRef<HTMLDivElement>(null);
   const restaurar = useRef<number | null>(null);
   const dadosRef = useRef<DadosLivro | null>(null);
+  const leituraRef = useRef<LeituraNoNucleo | null>(null);
   const timer = useRef(0);
+  const [chavesVer, setChavesVer] = useState(0);
   const total = sumario?.length ?? livro?.capitulos ?? 0;
+
+  useEffect(() => chaves.aoMudarChaves(() => setChavesVer((n) => n + 1)), []);
 
   useEffect(() => {
     try {
@@ -87,26 +112,96 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
       .catch(() => setErro(true));
   }, [id]);
 
-  // está no inventário? (e, se está, onde parou e as anotações)
+  // está no inventário? (e, se está, liga o documento `leitura` cifrado no núcleo com migração silenciosa)
   useEffect(() => {
     if (carregando) return;
-    const ler = () => {
+    let ativo = true;
+    let desligarMudanca: (() => void) | null = null;
+    let ligada: LeituraNoNucleo | null = null;
+
+    const fecharLigada = () => {
+      desligarMudanca?.();
+      desligarMudanca = null;
+      if (leituraRef.current === ligada) leituraRef.current = null;
+      if (ligada) {
+        const l = ligada;
+        ligada = null;
+        void l.fechar();
+      }
+    };
+
+    const ler = async () => {
       if (!conta) {
+        fecharLigada();
         dadosRef.current = null;
         setDados(null);
         setPronto(true);
         return;
       }
-      void ponte.dadosDoItem<unknown>('livros', id).then((r) => {
-        const d = r.ok ? lerDados(r.item.dados) : null;
-        dadosRef.current = d;
-        setDados(d);
+      const r = await ponte.dadosDoItem<unknown>('livros', id);
+      if (!ativo) return;
+      if (r.ok) gravarInvLocal(conta.id, id, true);
+      else if (r.erro === 'fora' || r.erro === 'login') gravarInvLocal(conta.id, id, false);
+
+      const noInventario = r.ok || (r.erro === 'rede' && lerInvLocal(conta.id, id));
+      if (!noInventario) {
+        fecharLigada();
+        dadosRef.current = null;
+        setDados(null);
         setPronto(true);
-      });
+        return;
+      }
+
+      const antigo = r.ok ? lerDados(r.item.dados) : null;
+      if (!ligada) {
+        const res = await ligarLeituraNoNavegador(id, async () => antigo);
+        if (!ativo) {
+          if (res) void res.leitura.fechar();
+          return;
+        }
+        if (res) {
+          ligada = res.leitura;
+          leituraRef.current = ligada;
+          const inicial = ligada.ler();
+          dadosRef.current = inicial;
+          setDados(inicial);
+          desligarMudanca = ligada.aoMudar((novo) => {
+            if (!ativo) return;
+            const antes = dadosRef.current;
+            dadosRef.current = novo;
+            // só refaz o DOM do capítulo quando as anotações mudam (rolar não apaga seleção)
+            if (!antes || JSON.stringify(antes.anotacoes) !== JSON.stringify(novo.anotacoes)) setDados(novo);
+          });
+          setPronto(true);
+          return;
+        }
+      } else {
+        const atual = ligada.ler();
+        dadosRef.current = atual;
+        setDados(atual);
+        setPronto(true);
+        return;
+      }
+
+      // fallback se as chaves ainda estiverem trancadas
+      dadosRef.current = antigo;
+      setDados(antigo);
+      setPronto(true);
     };
-    ler();
-    return ponte.aoMudarInventario(ler);
-  }, [conta?.id, carregando, id]);
+
+    void ler();
+    const pararInv = ponte.aoMudarInventario(() => void ler());
+    return () => {
+      ativo = false;
+      pararInv();
+      clearTimeout(timer.current);
+      if (leituraRef.current && dadosRef.current) {
+        leituraRef.current.definirPosicao(dadosRef.current.capitulo, dadosRef.current.fracao);
+        void leituraRef.current.descarregar();
+      }
+      fecharLigada();
+    };
+  }, [conta?.id, carregando, id, chavesVer]);
 
   // sem capítulo no endereço: volta de onde parou (ou o primeiro)
   useEffect(() => {
@@ -127,17 +222,20 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
       .catch(() => setErro(true));
   }, [id, capitulo]);
 
-  /** Grava na nuvem pouco depois da última mudança (rolar a página muda muito). */
-  const gravar = (d: DadosLivro, ja = false) => {
+  /** Grava a posição no núcleo (ou na ponte se o cofre ainda estiver trancado) pouco depois da última mudança. */
+  const gravarPosicao = (d: DadosLivro, ja = false) => {
     clearTimeout(timer.current);
-    const f = () => void ponte.gravarDadosDoItem('livros', id, d);
+    const f = () => {
+      const l = leituraRef.current;
+      if (l) {
+        l.definirPosicao(d.capitulo, d.fracao);
+        if (ja) void l.descarregar();
+      } else {
+        void ponte.gravarDadosDoItem('livros', id, d);
+      }
+    };
     if (ja) f();
     else timer.current = window.setTimeout(f, 1500);
-  };
-  const atualizar = (d: DadosLivro) => {
-    setDados(d);
-    dadosRef.current = d;
-    gravar(d);
   };
 
   const notasDoCap = useMemo(() => dados?.anotacoes.filter((a) => a.capitulo === capitulo) ?? [], [dados, capitulo]);
@@ -168,13 +266,13 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
         const d = dadosRef.current;
         if (d && (d.capitulo !== cap.n || Math.abs(d.fracao - f) > 0.01)) {
           dadosRef.current = { ...d, capitulo: cap.n, fracao: f };
-          gravar(dadosRef.current);
+          gravarPosicao(dadosRef.current);
         }
       });
     };
     rolou();
     addEventListener('scroll', rolou, { passive: true });
-    const sair = () => dadosRef.current && gravar(dadosRef.current, true);
+    const sair = () => dadosRef.current && gravarPosicao(dadosRef.current, true);
     addEventListener('pagehide', sair);
     return () => {
       removeEventListener('scroll', rolou);
@@ -233,7 +331,11 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
       criada: new Date().toISOString(),
     };
     const atual = dadosRef.current ?? dados;
-    atualizar({ ...atual, anotacoes: [...atual.anotacoes, a] });
+    const novo = { ...atual, anotacoes: [...atual.anotacoes, a] };
+    dadosRef.current = novo;
+    setDados(novo);
+    if (leituraRef.current) leituraRef.current.salvarAnotacao(a);
+    else gravarPosicao(novo, true);
     getSelection()?.removeAllRanges();
     setSel(null);
     return a;
@@ -411,11 +513,21 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
           a={editando}
           fechar={() => setEditando(null)}
           salvar={(novo) => {
-            atualizar({ ...(dadosRef.current ?? dados), anotacoes: (dadosRef.current ?? dados).anotacoes.map((x) => (x.id === novo.id ? novo : x)) });
+            const atual = dadosRef.current ?? dados;
+            const proximo = { ...atual, anotacoes: atual.anotacoes.map((x) => (x.id === novo.id ? novo : x)) };
+            dadosRef.current = proximo;
+            setDados(proximo);
+            if (leituraRef.current) leituraRef.current.salvarAnotacao(novo);
+            else gravarPosicao(proximo, true);
             setEditando(null);
           }}
           apagar={() => {
-            atualizar({ ...(dadosRef.current ?? dados), anotacoes: (dadosRef.current ?? dados).anotacoes.filter((x) => x.id !== editando.id) });
+            const atual = dadosRef.current ?? dados;
+            const proximo = { ...atual, anotacoes: atual.anotacoes.filter((x) => x.id !== editando.id) };
+            dadosRef.current = proximo;
+            setDados(proximo);
+            if (leituraRef.current) leituraRef.current.apagarAnotacao(editando.id);
+            else gravarPosicao(proximo, true);
             setEditando(null);
           }}
         />

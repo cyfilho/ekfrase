@@ -4,7 +4,7 @@
   "nome": "nucleo.app.biblioteca",
   "versao": "0.1.0",
   "apiVersion": 1,
-  "donoDe": [],
+  "donoDe": ["leitura"],
   "oferece": [],
   "emite": [],
   "pede": [],
