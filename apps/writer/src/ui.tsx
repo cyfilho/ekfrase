@@ -243,9 +243,10 @@ export interface CampoProps {
   dica?: string;
   teste?: string;
   focoInicial?: boolean;
+  somenteLeitura?: boolean;
 }
 
-export function Campo({ rotulo, valor, gravar, tipo = 'texto', linhas = 3, dica, teste, focoInicial }: CampoProps) {
+export function Campo({ rotulo, valor, gravar, tipo = 'texto', linhas = 3, dica, teste, focoInicial, somenteLeitura }: CampoProps) {
   const [local, setLocal] = useState(String(valor));
   const editando = useRef(false);
   const espera = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -265,6 +266,7 @@ export function Campo({ rotulo, valor, gravar, tipo = 'texto', linhas = 3, dica,
   }, [valor]);
 
   const agora = () => {
+    if (somenteLeitura) return;
     if (espera.current) clearTimeout(espera.current);
     espera.current = null;
     const v = atual.current;
@@ -289,7 +291,10 @@ export function Campo({ rotulo, valor, gravar, tipo = 'texto', linhas = 3, dica,
   const comum = {
     id: id.current,
     value: local,
-    onInput: (e: Event) => mudou((e.currentTarget as HTMLInputElement).value),
+    readOnly: somenteLeitura,
+    onInput: (e: Event) => {
+      if (!somenteLeitura) mudou((e.currentTarget as HTMLInputElement).value);
+    },
     onBlur: saiu,
     'data-teste': teste,
     ...(focoInicial ? { 'data-foco-inicial': true } : {}),

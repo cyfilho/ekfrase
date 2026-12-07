@@ -72,6 +72,7 @@ export {
   normalizarEscopos,
   PorteiroDaHistoria,
   type AlteracaoDaHistoria,
+  type CapituloComEscopo,
   type ConviteDaHistoria,
   type ConviteDaPonte,
   type FonteDeAlteracoesDoc,
@@ -83,6 +84,8 @@ export {
   type PessoaPresente,
   type PonteDosMembros,
   type PresencaNaHistoria,
+  type PreviaDoConvite,
+  type ResumoCompartilhamento,
 } from './membros.ts';
 export {
   conferir,

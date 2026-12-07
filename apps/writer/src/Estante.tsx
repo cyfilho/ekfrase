@@ -1,40 +1,53 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * A ESTANTE (PLANO §2.1 item 1): as histórias (capa por código, título, palavras, última edição) e
- * "Nova história"; as ideias soltas num painel ao lado (no celular, numa aba); e o aviso das cópias
- * de conflito (§4.3), quando a nuvem trouxe duas versões do mesmo texto.
+ * A ESTANTE (PLANO §2.1 item 1 e §15.6): as histórias (capa por código, título, selo de compartilhamento,
+ * palavras só dos capítulos visíveis, última edição), filtro (Todas / Minhas / Compartilhadas),
+ * "Nova história" e "Entrar com convite"; as ideias soltas num painel ao lado; aviso de cópias de conflito.
  */
+import { noApp } from '@ekfrase/interface';
 import { partesHlc, type Cena, type Historia, type Ideia } from '@ekfrase/writer-nucleo';
+import type { ResumoCompartilhamento } from '@ekfrase/writer-nucleo/nucleo';
 import type { TargetedKeyboardEvent } from 'preact';
 import { useState } from 'preact/hooks';
 import { Capa } from './Capa.tsx';
-import { noOS } from './computador/casca.ts';
+import { papelTexto } from './Compartilhar.tsx';
 import { useComandos } from './comandos.ts';
-import { useSessao, useVivo } from './estado.ts';
+import { noOS } from './computador/casca.ts';
+import { pulsar, useSessao, useVivo } from './estado.ts';
 import { IconeAviso, IconeLampada, IconeMais } from './icones.tsx';
 import { pedir } from './pedidos.ts';
 import { ir } from './rotas.ts';
 import { diaEHora, haQuanto, palavras, t, textoDoErro } from './textos.ts';
-import { avisar } from './ui.tsx';
-import { noApp } from '@ekfrase/interface';
+import { MenuAcoes, avisar, confirmar } from './ui.tsx';
 
 interface DadosEstante {
   historias: Historia[];
   palavras: Record<string, number>;
   /** Quando cada história (ou uma cena dela) mudou pela última vez (ms). */
   ultima: Record<string, number>;
+  compartilhamento: Record<string, ResumoCompartilhamento>;
   ideias: Ideia[];
   conflitos: Cena[];
 }
+
+type FiltroEstante = 'todas' | 'minhas' | 'compartilhadas';
 
 async function carregar(s: ReturnType<typeof useSessao>): Promise<DadosEstante> {
   const historias = await s.escrita.historias();
   const { porHistoria } = await s.escrita.palavrasPorHistoria();
   const ultima = await s.escrita.ultimasEdicoes();
+  const compartilhamento = s.nucleo ? s.nucleo.resumoCompartilhamento() : {};
   for (const h of historias) ultima[h.id] = Math.max(ultima[h.id] ?? 0, partesHlc(h.versao).tempo);
   historias.sort((a, b) => (ultima[b.id] ?? 0) - (ultima[a.id] ?? 0));
-  return { historias, palavras: porHistoria, ultima, ideias: await s.escrita.ideias({ historia: null }), conflitos: await s.escrita.copiasDeConflito() };
+  return {
+    historias,
+    palavras: porHistoria,
+    ultima,
+    compartilhamento,
+    ideias: await s.escrita.ideias({ historia: null }),
+    conflitos: await s.escrita.copiasDeConflito(),
+  };
 }
 
 export async function novaHistoria(s: ReturnType<typeof useSessao>): Promise<void> {
@@ -50,6 +63,7 @@ export function Estante() {
   const s = useSessao();
   const dados = useVivo(carregar, []);
   const [aba, setAba] = useState<'historias' | 'ideias'>('historias');
+  const [filtro, setFiltro] = useState<FiltroEstante>('todas');
 
   useComandos(() => [{ id: 'aba-ideias', rotulo: t('writer.cmd.aba-ideias'), fazer: () => setAba('ideias') }]);
 
@@ -59,6 +73,39 @@ export function Estante() {
     const nova = aba === 'historias' ? 'ideias' : 'historias';
     setAba(nova);
     (e.currentTarget.querySelector(`[data-aba="${nova}"]`) as HTMLElement | null)?.focus();
+  };
+
+  const sairDaHistoria = async (id: string) => {
+    if (!s.nucleo) return;
+    if (!(await confirmar(t('writer.historia.sair-pergunta'), t('writer.historia.sair'), true))) return;
+    try {
+      await s.nucleo.sairDaHistoria(id);
+      pulsar();
+      avisar(t('writer.historia.saiu'));
+    } catch (e) {
+      avisar(textoDoErro((e as { codigo?: string }).codigo), 'erro');
+    }
+  };
+
+  const temDeOutros = dados ? Object.values(dados.compartilhamento).some((x) => !x.souDono) : false;
+  const historiasFiltradas = (dados?.historias ?? []).filter((h) => {
+    if (!temDeOutros || filtro === 'todas') return true;
+    const info = dados?.compartilhamento[h.id];
+    if (filtro === 'minhas') return !info || info.souDono;
+    return Boolean(info && (!info.souDono || (info.compartilhada && info.membros > 1)));
+  });
+
+  const seloDe = (info: ResumoCompartilhamento | undefined): string => {
+    if (!info) return '';
+    if (!info.souDono) {
+      if (info.fora) return t('writer.estante.fora');
+      return t('writer.estante.de', { dono: info.donoNome || t('writer.compartilhar.alguem'), papel: papelTexto(info.papel) });
+    }
+    if (info.compartilhada && info.membros > 1) {
+      const outros = info.membros - 1;
+      return t('writer.estante.compartilhada', { count: outros, n: outros });
+    }
+    return '';
   };
 
   return (
@@ -75,9 +122,16 @@ export function Estante() {
       <section class="estante-historias" id="painel-historias" aria-labelledby="titulo-estante">
         <header class="cabeca-tela">
           <h1 id="titulo-estante">{t('writer.estante.titulo')}</h1>
-          <button type="button" class="botao principal" onClick={() => void novaHistoria(s)} data-teste="nova-historia">
-            <IconeMais tamanho={14} /> {t('writer.cmd.nova-historia')}
-          </button>
+          <div class="estante-acoes">
+            {s.conta && s.nucleo && (
+              <button type="button" class="botao" onClick={() => pedir('entrar-convite')} data-teste="entrar-convite-estante">
+                {t('writer.cmd.entrar-convite')}
+              </button>
+            )}
+            <button type="button" class="botao principal" onClick={() => void novaHistoria(s)} data-teste="nova-historia">
+              <IconeMais tamanho={14} /> {t('writer.cmd.nova-historia')}
+            </button>
+          </div>
         </header>
 
         {!s.conta && !s.soMemoria && (
@@ -107,6 +161,16 @@ export function Estante() {
           </div>
         )}
 
+        {temDeOutros && (
+          <div class="filtros-estante" role="group" aria-label={t('writer.estante.filtro.rotulo')} data-teste="filtro-estante">
+            {(['todas', 'minhas', 'compartilhadas'] as const).map((f) => (
+              <button key={f} type="button" class="botao pequeno" aria-pressed={filtro === f} onClick={() => setFiltro(f)} data-teste={`filtro-${f}`}>
+                {t(`writer.estante.filtro.${f}`)}
+              </button>
+            ))}
+          </div>
+        )}
+
         {dados === undefined && <p class="carregando">{t('writer.carregando')}</p>}
         {dados && dados.historias.length === 0 && (
           <div class="vazio" data-teste="estante-vazia">
@@ -115,19 +179,44 @@ export function Estante() {
         )}
         {dados && dados.historias.length > 0 && (
           <ul class="livros" data-teste="livros">
-            {dados.historias.map((h) => (
-              <li key={h.id}>
-                <a class="livro" href={noApp('writer', `historia/${h.id}`)} data-teste="livro">
-                  <Capa historia={h} largura={72} />
-                  <span class="livro-texto">
-                    <strong class="livro-titulo">{h.titulo || t('writer.historia.sem-titulo')}</strong>
-                    {h.logline && <span class="livro-logline">{h.logline}</span>}
-                    <span class="livro-numeros">{palavras(dados.palavras[h.id] ?? 0)}</span>
-                    <span class="livro-quando">{t('writer.estante.editada', { quando: haQuanto(dados.ultima[h.id] ?? 0) })}</span>
-                  </span>
-                </a>
-              </li>
-            ))}
+            {historiasFiltradas.map((h) => {
+              const info = dados.compartilhamento[h.id];
+              const selo = seloDe(info);
+              return (
+                <li key={h.id} class="livro-item">
+                  <a class="livro" href={noApp('writer', `historia/${h.id}`)} data-teste="livro">
+                    <Capa historia={h} largura={72} />
+                    <span class="livro-texto">
+                      <strong class="livro-titulo">{h.titulo || t('writer.historia.sem-titulo')}</strong>
+                      {selo && (
+                        <span class="livro-selo" data-teste="livro-selo">
+                          {selo}
+                        </span>
+                      )}
+                      {h.logline && <span class="livro-logline">{h.logline}</span>}
+                      <span class="livro-numeros">{palavras(dados.palavras[h.id] ?? 0)}</span>
+                      <span class="livro-quando">{t('writer.estante.editada', { quando: haQuanto(dados.ultima[h.id] ?? 0) })}</span>
+                    </span>
+                  </a>
+                  {info && !info.souDono && (
+                    <div class="livro-acoes">
+                      <MenuAcoes
+                        rotulo={t('writer.mais-acoes')}
+                        teste="acoes-livro"
+                        itens={[
+                          {
+                            rotulo: t('writer.historia.sair'),
+                            perigo: true,
+                            teste: 'sair-historia',
+                            fazer: () => void sairDaHistoria(h.id),
+                          },
+                        ]}
+                      />
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

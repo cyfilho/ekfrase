@@ -7,7 +7,7 @@
 import type { Personagem } from '@ekfrase/writer-nucleo';
 import { useRef } from 'preact/hooks';
 import { useComandos } from './comandos.ts';
-import { useSessao, useVivo } from './estado.ts';
+import { useMembros, useSessao, useVivo } from './estado.ts';
 import { IconeMais } from './icones.tsx';
 import { useHistoriaDeAgora } from './pedidos.ts';
 import { t, textoDoErro } from './textos.ts';
@@ -22,9 +22,12 @@ export function Personagens({ historia }: { historia: string }) {
   const s = useSessao();
   useHistoriaDeAgora(historia);
   const dados = useVivo(async (x) => ({ historia: await x.escrita.historia(historia), personagens: await x.escrita.personagens(historia) }), [historia]);
+  const membros = useMembros(historia);
   const novo = useRef<string | null>(null);
+  const podeEscrever = !membros?.fora && (!membros || membros.souDono || membros.papel === 'editor' || membros.papel === 'escritor');
 
   const criar = async () => {
+    if (!podeEscrever) return;
     try {
       const p = await s.escrita.criarPersonagem(historia, { nome: t('writer.personagem.novo') });
       novo.current = p.id;
@@ -37,7 +40,7 @@ export function Personagens({ historia }: { historia: string }) {
       falhou(e);
     }
   };
-  useComandos(() => [{ id: 'novo-personagem', rotulo: t('writer.personagem.criar'), fazer: () => void criar() }]);
+  useComandos(() => (podeEscrever ? [{ id: 'novo-personagem', rotulo: t('writer.personagem.criar'), fazer: () => void criar() }] : []));
 
   if (dados === null) return <p class="vazio">{t('writer.historia.nao-existe')}</p>;
   if (!dados) return <p class="carregando">{t('writer.carregando')}</p>;
@@ -53,9 +56,11 @@ export function Personagens({ historia }: { historia: string }) {
     <div class="tela-personagens" data-teste="tela-personagens">
       <header class="cabeca-tela">
         <h1>{t('writer.personagens.titulo')}</h1>
-        <button type="button" class="botao principal" onClick={() => void criar()} data-teste="novo-personagem">
-          <IconeMais tamanho={14} /> {t('writer.personagem.criar')}
-        </button>
+        {podeEscrever && (
+          <button type="button" class="botao principal" onClick={() => void criar()} data-teste="novo-personagem">
+            <IconeMais tamanho={14} /> {t('writer.personagem.criar')}
+          </button>
+        )}
       </header>
       <p>
         <a href={noApp('writer', `historia/${historia}`)}>{t('writer.voltar-para', { titulo: dados.historia.titulo || t('writer.historia.sem-titulo') })}</a>
@@ -74,17 +79,19 @@ export function Personagens({ historia }: { historia: string }) {
                 {p.papel && <span class="dica"> · {p.papel}</span>}
               </summary>
               <div class="personagem-campos">
-                <Campo rotulo={t('writer.personagem.nome')} valor={p.nome} gravar={editar(p, 'nome')} teste="personagem-nome" />
-                <Campo rotulo={t('writer.personagem.papel')} valor={p.papel} gravar={editar(p, 'papel')} />
-                <Campo rotulo={t('writer.personagem.desejo')} valor={p.desejo} tipo="area" linhas={2} gravar={editar(p, 'desejo')} />
-                <Campo rotulo={t('writer.personagem.necessidade')} valor={p.necessidade} tipo="area" linhas={2} gravar={editar(p, 'necessidade')} />
-                <Campo rotulo={t('writer.personagem.medo')} valor={p.medo} tipo="area" linhas={2} gravar={editar(p, 'medo')} />
-                <Campo rotulo={t('writer.personagem.notas')} valor={p.notas} tipo="area" linhas={4} gravar={editar(p, 'notas')} />
-                <div class="acoes-linha">
-                  <button type="button" class="botao perigo" onClick={() => void apagar(p)}>
-                    {t('writer.apagar')}
-                  </button>
-                </div>
+                <Campo rotulo={t('writer.personagem.nome')} valor={p.nome} gravar={editar(p, 'nome')} teste="personagem-nome" somenteLeitura={!podeEscrever} />
+                <Campo rotulo={t('writer.personagem.papel')} valor={p.papel} gravar={editar(p, 'papel')} somenteLeitura={!podeEscrever} />
+                <Campo rotulo={t('writer.personagem.desejo')} valor={p.desejo} tipo="area" linhas={2} gravar={editar(p, 'desejo')} somenteLeitura={!podeEscrever} />
+                <Campo rotulo={t('writer.personagem.necessidade')} valor={p.necessidade} tipo="area" linhas={2} gravar={editar(p, 'necessidade')} somenteLeitura={!podeEscrever} />
+                <Campo rotulo={t('writer.personagem.medo')} valor={p.medo} tipo="area" linhas={2} gravar={editar(p, 'medo')} somenteLeitura={!podeEscrever} />
+                <Campo rotulo={t('writer.personagem.notas')} valor={p.notas} tipo="area" linhas={4} gravar={editar(p, 'notas')} somenteLeitura={!podeEscrever} />
+                {podeEscrever && (
+                  <div class="acoes-linha">
+                    <button type="button" class="botao perigo" onClick={() => void apagar(p)}>
+                      {t('writer.apagar')}
+                    </button>
+                  </div>
+                )}
               </div>
             </details>
           </li>

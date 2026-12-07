@@ -7,7 +7,7 @@
  */
 import type { TargetedKeyboardEvent } from 'preact';
 import { useState } from 'preact/hooks';
-import { useSessao, useVivo } from './estado.ts';
+import { useMembros, useSessao, useVivo } from './estado.ts';
 import { useHistoriaDeAgora } from './pedidos.ts';
 import { ir } from './rotas.ts';
 import { diaEHora, haQuanto, palavras, t, textoDoErro } from './textos.ts';
@@ -17,8 +17,10 @@ import { noApp } from '@ekfrase/interface';
 export function Historico({ cena: id }: { cena: string }) {
   const s = useSessao();
   const dados = useVivo(async (x) => ({ cena: await x.escrita.cena(id), versoes: await x.escrita.historicoDaCena(id) }), [id]);
+  const membros = useMembros(dados?.cena.historia);
   useHistoriaDeAgora(dados?.cena.historia);
   const [escolhida, setEscolhida] = useState<string | null>(null);
+  const podeEscrever = !membros?.fora && (!membros || membros.souDono || membros.papel === 'editor' || membros.papel === 'escritor');
 
   if (dados === null) return <p class="vazio">{t('writer.cena.nao-existe')}</p>;
   if (!dados) return <p class="carregando">{t('writer.carregando')}</p>;
@@ -77,7 +79,7 @@ export function Historico({ cena: id }: { cena: string }) {
         </ul>
         <section class="versao-texto" aria-label={t('writer.historico.texto')}>
           <pre data-teste="texto-versao">{texto || t('writer.historico.texto-vazio')}</pre>
-          {versao && (
+          {versao && podeEscrever && (
             <button type="button" class="botao principal" onClick={() => void voltar()} data-teste="voltar-versao">
               {t('writer.historico.voltar')}
             </button>

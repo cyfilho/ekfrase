@@ -17,11 +17,13 @@ export interface Prefs {
   semMenus: boolean;
   /** A pessoa escolheu escrever sem conta (a tela inicial não aparece mais). */
   semConta: boolean;
+  /** Mostrar os cursores e seleções de outros autores na folha (X9-3). */
+  cursores: boolean;
 }
 
 export const LETRA_MIN = 15;
 export const LETRA_MAX = 28;
-const PADRAO: Prefs = { maquina: false, foco: false, letra: 19, semConta: false, semMenus: false };
+const PADRAO: Prefs = { maquina: false, foco: false, letra: 19, semConta: false, semMenus: false, cursores: true };
 const CHAVE = 'ekfrase.writer.prefs';
 
 const naFaixa = (n: number): number => Math.min(LETRA_MAX, Math.max(LETRA_MIN, Math.round(n)));
@@ -30,7 +32,14 @@ function ler(): Prefs {
   try {
     const bruto = JSON.parse(localStorage.getItem(CHAVE) ?? '{}') as Partial<Prefs>;
     const letra = typeof bruto.letra === 'number' && Number.isFinite(bruto.letra) ? naFaixa(bruto.letra) : PADRAO.letra;
-    return { maquina: bruto.maquina === true, foco: bruto.foco === true, letra, semConta: bruto.semConta === true, semMenus: bruto.semMenus === true };
+    return {
+      maquina: bruto.maquina === true,
+      foco: bruto.foco === true,
+      letra,
+      semConta: bruto.semConta === true,
+      semMenus: bruto.semMenus === true,
+      cursores: bruto.cursores !== false,
+    };
   } catch {
     return { ...PADRAO };
   }

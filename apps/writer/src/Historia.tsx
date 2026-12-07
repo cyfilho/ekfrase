@@ -1,27 +1,28 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * A HISTÓRIA (PLANO §2.1 item 2): a árvore capítulos → cenas, o status e as palavras de cada cena, a
- * meta, e a ficha numa gaveta.
+ * A HISTÓRIA (PLANO §2.1 item 2 e §15.6): a árvore capítulos → cenas, o status e as palavras de cada cena, a
+ * meta, a ficha numa gaveta, Compartilhar e quem está em cada cena (sem vazar capítulos fechados).
  *
  * Teclado (§2.4): cada linha da árvore recebe foco. ↑ ↓ andam entre as linhas; Alt+↑ ↓ movem a cena
- * ou o capítulo (é o arrastar do teclado); Alt+→ põe uma cena solta no primeiro capítulo (num
- * capítulo, vai para a primeira cena dele); Alt+← tira a cena do capítulo; Enter abre a cena;
- * Ctrl+Enter cria uma cena logo abaixo; F2 renomeia; Delete apaga. Com o mouse, arrastar pela alça.
+ * ou o capítulo (quando tem escrita); Alt+→ / Alt+← movem dentro/fora de capítulo; Enter abre a cena;
+ * Ctrl+Enter cria uma cena logo abaixo; F2 renomeia; Delete apaga. Em modo leitura/comentário, a árvore
+ * continua 100% navegável por teclado para ler cenas sem alterar a estrutura.
  */
+import { noApp } from '@ekfrase/interface';
 import { partesHlc, type Arvore, type Capitulo, type Cena, type Historia as THistoria, type Totais } from '@ekfrase/writer-nucleo';
 import type { TargetedKeyboardEvent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Capa, capaDe, proximaCapa } from './Capa.tsx';
-import { teclaDe, useComandos } from './comandos.ts';
+import { Compartilhar, corDoIndice, papelTexto } from './Compartilhar.tsx';
 import { SeletorStatus } from './SeletorStatus.tsx';
-import { useSessao, useVivo } from './estado.ts';
+import { teclaDe, useComandos } from './comandos.ts';
+import { pulsar, useMembros, usePresencaHistoria, useSessao, useVivo } from './estado.ts';
 import { IconeAlca, IconeAviso, IconeMais, IconeNotas, IconePena } from './icones.tsx';
 import { useHistoriaDeAgora } from './pedidos.ts';
 import { ir } from './rotas.ts';
-import { diaEHora, palavras, t, tr, textoDoErro } from './textos.ts';
+import { diaEHora, palavras, t, textoDoErro, tr } from './textos.ts';
 import { Camada, Campo, MenuAcoes, avisar, confirmar } from './ui.tsx';
-import { noApp } from '@ekfrase/interface';
 
 interface Dados {
   arvore: Arvore;
@@ -36,8 +37,12 @@ const falhou = (e: unknown) => avisar(textoDoErro((e as { codigo?: string }).cod
 export function Historia({ id }: { id: string }) {
   const s = useSessao();
   const dados = useVivo(async (x): Promise<Dados> => ({ arvore: await x.escrita.arvore(id), totais: await x.escrita.totais(id) }), [id]);
+  const membros = useMembros(id);
+  const presenca = usePresencaHistoria(id);
   useHistoriaDeAgora(id);
+
   const [ficha, setFicha] = useState(false);
+  const [compartilhar, setCompartilhar] = useState(false);
   const [renomear, setRenomear] = useState<Item | null>(null);
   const focarDepois = useRef<string | null>(null);
   /** Depois de apagar pelo teclado: a linha nesta posição (ou a última, ou o título) recebe o foco. */
@@ -54,6 +59,19 @@ export function Historia({ id }: { id: string }) {
   const fila = useRef<Promise<unknown>>(Promise.resolve());
   /** Um movimento de cada vez: com a tecla repetida, cada um parte da árvore que o anterior deixou. */
   const emFila = (f: () => Promise<unknown>): Promise<unknown> => (fila.current = fila.current.then(f).catch(falhou));
+
+  // anuncia presença na árvore quando a história é compartilhada (renova a cada 15 s)
+  useEffect(() => {
+    const n = s.nucleo;
+    if (!n || !membros?.compartilhada || membros.fora) return;
+    const anunciar = () => void n.anunciarPresenca(id, { onde: 'arvore', cena: null }).catch(() => undefined);
+    anunciar();
+    const timer = setInterval(anunciar, 15_000);
+    return () => {
+      clearInterval(timer);
+      void n.anunciarPresenca(id, null).catch(() => undefined);
+    };
+  }, [s.nucleo, id, membros?.compartilhada, membros?.fora]);
 
   // depois de mover ou criar, o foco fica no item (a árvore foi desenhada de novo)
   // (vale até a pessoa pôr o foco em outro lugar: com a tecla repetida, a linha é desenhada várias vezes)
@@ -84,9 +102,19 @@ export function Historia({ id }: { id: string }) {
   }, []);
 
   const h = dados?.arvore.historia;
+  const fora = Boolean(membros?.fora);
+  const souDono = membros ? membros.souDono : true;
+  const papel = membros?.papel ?? 'dono';
+  const podeCompartilhar = Boolean(s.conta && s.nucleo);
+  const podeEscreverTexto = !fora && (papel === 'dono' || papel === 'editor' || papel === 'escritor');
+  const podeEscreverFicha = !fora && (papel === 'dono' || (papel === 'editor' && (!membros?.compartilhada || Boolean(membros.escopos?.includes('*')))));
+  const podeCriarCapitulo = podeEscreverFicha;
+  const podeVerPlan = !fora && (souDono || !membros?.compartilhada || Boolean(membros.escopos?.includes('*') || membros.escopos?.includes('plan')));
+  const podeEscreverSoltas = podeEscreverTexto && podeVerPlan;
+  const acessoParcial = Boolean(membros?.acessoParcial);
 
   const novoCapitulo = async () => {
-    if (!dados) return;
+    if (!dados || !podeCriarCapitulo) return;
     try {
       const c = await s.escrita.criarCapitulo(id, { titulo: t('writer.capitulo.novo', { n: dados.arvore.capitulos.length + 1 }) });
       focarDepois.current = c.id;
@@ -97,9 +125,10 @@ export function Historia({ id }: { id: string }) {
 
   /** Cena nova: logo abaixo de `depoisDe`, no fim de um capítulo, ou no fim da história. */
   const novaCena = async (onde: { depoisDe?: string; capitulo?: string | null } = {}) => {
-    if (!dados) return;
+    if (!dados || !podeEscreverTexto) return;
     const ultimo = dados.arvore.capitulos.at(-1)?.capitulo.id ?? null;
     const capitulo = onde.capitulo !== undefined ? onde.capitulo : ultimo;
+    if (capitulo === null && !podeEscreverSoltas) return;
     try {
       const c = await s.escrita.criarCena(id, { titulo: t('writer.cena.nova'), capitulo }, onde.depoisDe ? { depoisDe: onde.depoisDe } : {});
       focarDepois.current = c.id;
@@ -113,26 +142,46 @@ export function Historia({ id }: { id: string }) {
     const todas = [...dados.arvore.soltas, ...dados.arvore.capitulos.flatMap((c) => c.cenas)];
     const maisRecente = [...todas].sort((a, b) => (a.versao < b.versao ? 1 : -1))[0];
     if (maisRecente) ir({ tela: 'escrever', id: maisRecente.id });
-    else void novaCena().then(() => focarDepois.current && ir({ tela: 'escrever', id: focarDepois.current }));
+    else if (podeEscreverTexto) void novaCena().then(() => focarDepois.current && ir({ tela: 'escrever', id: focarDepois.current }));
   };
 
   const apagarHistoria = async () => {
-    if (!h) return;
+    if (!h || !souDono) return;
     if (!(await confirmar(t('writer.historia.apagar-pergunta', { titulo: h.titulo || t('writer.historia.sem-titulo') }), t('writer.apagar'), true))) return;
     await s.escrita.apagarHistoria(id).catch(falhou);
     avisar(t('writer.historia.apagada'));
     ir({ tela: 'estante' });
   };
 
+  const sairDaHistoria = async () => {
+    if (!s.nucleo || souDono) return;
+    if (!(await confirmar(t('writer.historia.sair-pergunta'), t('writer.historia.sair'), true))) return;
+    try {
+      await s.nucleo.sairDaHistoria(id);
+      pulsar();
+      avisar(t('writer.historia.saiu'));
+      ir({ tela: 'estante' });
+    } catch (e) {
+      falhou(e);
+    }
+  };
+
   useComandos(() => [
-    { id: 'novo-capitulo', rotulo: t('writer.cmd.novo-capitulo'), fazer: () => void novoCapitulo() },
-    { id: 'nova-cena', rotulo: t('writer.cmd.nova-cena'), atalho: 'Ctrl+Enter', fazer: () => void novaCena() },
+    ...(podeCriarCapitulo ? [{ id: 'novo-capitulo', rotulo: t('writer.cmd.novo-capitulo'), fazer: () => void novoCapitulo() }] : []),
+    ...(podeEscreverTexto ? [{ id: 'nova-cena', rotulo: t('writer.cmd.nova-cena'), atalho: 'Ctrl+Enter', fazer: () => void novaCena() }] : []),
     { id: 'ficha', rotulo: t('writer.cmd.ficha'), fazer: () => setFicha(true) },
-    { id: 'escrever', rotulo: t('writer.cmd.escrever'), fazer: escreverPrimeira },
-    { id: 'personagens', rotulo: t('writer.cmd.personagens'), fazer: () => ir({ tela: 'personagens', id }) },
-    { id: 'ideias-historia', rotulo: t('writer.cmd.ideias-historia'), fazer: () => ir({ tela: 'ideias', id }) },
+    ...(podeCompartilhar ? [{ id: 'compartilhar', rotulo: t('writer.compartilhar.titulo'), fazer: () => setCompartilhar(true) }] : []),
+    { id: 'escrever', rotulo: t(podeEscreverTexto ? 'writer.cmd.escrever' : 'writer.cmd.ler'), fazer: escreverPrimeira },
+    ...(podeVerPlan
+      ? [
+          { id: 'personagens', rotulo: t('writer.cmd.personagens'), fazer: () => ir({ tela: 'personagens', id }) },
+          { id: 'ideias-historia', rotulo: t('writer.cmd.ideias-historia'), fazer: () => ir({ tela: 'ideias', id }) },
+        ]
+      : []),
     { id: 'exportar-historia', rotulo: t('writer.cmd.exportar-historia'), fazer: () => ir({ tela: 'arquivos', id }) },
-    { id: 'apagar-historia', rotulo: t('writer.cmd.apagar-historia'), fazer: () => void apagarHistoria() },
+    souDono
+      ? { id: 'apagar-historia', rotulo: t('writer.cmd.apagar-historia'), fazer: () => void apagarHistoria() }
+      : { id: 'sair-historia', rotulo: t('writer.historia.sair'), fazer: () => void sairDaHistoria() },
     { id: 'ir-arvore', rotulo: t('writer.cmd.ir-arvore'), fazer: () => arvoreRef.current?.querySelector<HTMLElement>('.linha')?.focus() },
   ]);
 
@@ -150,8 +199,11 @@ export function Historia({ id }: { id: string }) {
   const { arvore, totais } = dados;
 
   // ---------- mover ----------
-  const mover = (item: Item, direcao: 'cima' | 'baixo' | 'dentro' | 'fora') =>
-    emFila(async () => {
+  const mover = (item: Item, direcao: 'cima' | 'baixo' | 'dentro' | 'fora') => {
+    if (!podeEscreverTexto) return Promise.resolve();
+    if (item.tipo === 'capitulo' && !podeCriarCapitulo) return Promise.resolve();
+    if (item.tipo === 'cena' && direcao === 'fora' && !podeEscreverSoltas) return Promise.resolve();
+    return emFila(async () => {
       if (item.tipo === 'cena') {
         focarDepois.current = item.cena.id;
         await s.escrita.moverCena(item.cena.id, direcao);
@@ -160,8 +212,11 @@ export function Historia({ id }: { id: string }) {
         await s.escrita.moverCapitulo(item.capitulo.id, direcao);
       }
     });
+  };
 
   const apagar = async (item: Item) => {
+    if (!podeEscreverTexto) return;
+    if (item.tipo === 'capitulo' && !podeCriarCapitulo) return;
     const titulo = item.tipo === 'cena' ? item.cena.titulo || t('writer.cena.sem-titulo') : item.capitulo.titulo;
     const pergunta = item.tipo === 'cena' ? t('writer.cena.apagar-pergunta', { titulo }) : t('writer.capitulo.apagar-pergunta', { titulo });
     const linha = arvoreRef.current?.querySelector<HTMLElement>(`[data-item="${item.tipo === 'cena' ? item.cena.id : item.capitulo.id}"]`) ?? null;
@@ -209,94 +264,118 @@ export function Historia({ id }: { id: string }) {
     } else if (k === 'Enter') {
       parar();
       if (item.tipo === 'cena') ir({ tela: 'escrever', id: item.cena.id });
-      else setRenomear(item);
+      else if (podeCriarCapitulo) setRenomear(item);
     } else if (k === 'Ctrl+Enter') {
+      if (!podeEscreverTexto) return;
       parar();
       void (item.tipo === 'cena' ? novaCena({ depoisDe: item.cena.id }) : novaCena({ capitulo: item.capitulo.id }));
     } else if (k === 'F2') {
+      if (!podeEscreverTexto || (item.tipo === 'capitulo' && !podeCriarCapitulo)) return;
       parar();
       setRenomear(item);
     } else if (k === 'Delete') {
+      if (!podeEscreverTexto || (item.tipo === 'capitulo' && !podeCriarCapitulo)) return;
       parar();
       void apagar(item);
     }
   };
 
   // ---------- arrastar (mouse) ----------
-  const arrastar = (tipo: 'cena' | 'capitulo', idItem: string) => ({
-    draggable: true,
-    onDragStart: (e: DragEvent) => {
-      e.dataTransfer?.setData('text/plain', idItem);
-      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
-      setArrastando({ tipo, id: idItem });
-    },
-    onDragEnd: () => {
-      setArrastando(null);
-      setAlvo(null);
-    },
-  });
+  const arrastar = (tipo: 'cena' | 'capitulo', idItem: string) =>
+    !podeEscreverTexto || (tipo === 'capitulo' && !podeCriarCapitulo)
+      ? {}
+      : {
+          draggable: true,
+          onDragStart: (e: DragEvent) => {
+            e.dataTransfer?.setData('text/plain', idItem);
+            if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+            setArrastando({ tipo, id: idItem });
+          },
+          onDragEnd: () => {
+            setArrastando(null);
+            setAlvo(null);
+          },
+        };
   /** Soltar em cima de uma cena: a cena arrastada fica antes dela. Em cima de um capítulo: vai para o fim dele. */
-  const soltarEm = (destino: { cena?: Cena; capitulo?: string | null }) => ({
-    onDragOver: (e: DragEvent) => {
-      const a = arrastandoRef.current;
-      if (!a) return;
-      if (a.tipo === 'capitulo' && destino.cena) return;
-      e.preventDefault();
-      e.stopPropagation();
-      setAlvo(destino.cena?.id ?? destino.capitulo ?? 'soltas');
-    },
-    onDragLeave: () => setAlvo(null),
-    onDrop: (e: DragEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const a = arrastandoRef.current;
-      setArrastando(null);
-      setAlvo(null);
-      if (!a) return;
-      const pronto = (p: () => Promise<unknown>) => void emFila(p);
-      if (a.tipo === 'cena') {
-        if (destino.cena) {
-          if (destino.cena.id !== a.id) pronto(() => s.escrita.moverCenaPara(a.id, { capitulo: destino.cena!.capitulo, antesDe: destino.cena!.id }));
-        } else pronto(() => s.escrita.moverCenaPara(a.id, { capitulo: destino.capitulo ?? null }));
-      } else if (destino.capitulo && destino.capitulo !== a.id) {
-        pronto(() => s.escrita.moverCapituloPara(a.id, { antesDe: destino.capitulo! }));
-      }
-    },
-  });
+  const soltarEm = (destino: { cena?: Cena; capitulo?: string | null }) =>
+    !podeEscreverTexto
+      ? {}
+      : {
+          onDragOver: (e: DragEvent) => {
+            const a = arrastandoRef.current;
+            if (!a) return;
+            if (a.tipo === 'capitulo' && destino.cena) return;
+            if (a.tipo === 'cena' && destino.capitulo === null && !podeEscreverSoltas) return;
+            e.preventDefault();
+            e.stopPropagation();
+            setAlvo(destino.cena?.id ?? destino.capitulo ?? 'soltas');
+          },
+          onDragLeave: () => setAlvo(null),
+          onDrop: (e: DragEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const a = arrastandoRef.current;
+            setArrastando(null);
+            setAlvo(null);
+            if (!a) return;
+            const pronto = (p: () => Promise<unknown>) => void emFila(p);
+            if (a.tipo === 'cena') {
+              if (destino.cena) {
+                if (destino.cena.id !== a.id) pronto(() => s.escrita.moverCenaPara(a.id, { capitulo: destino.cena!.capitulo, antesDe: destino.cena!.id }));
+              } else if (destino.capitulo !== null || podeEscreverSoltas) {
+                pronto(() => s.escrita.moverCenaPara(a.id, { capitulo: destino.capitulo ?? null }));
+              }
+            } else if (destino.capitulo && destino.capitulo !== a.id && podeCriarCapitulo) {
+              pronto(() => s.escrita.moverCapituloPara(a.id, { antesDe: destino.capitulo! }));
+            }
+          },
+        };
 
   const linhaCena = (c: Cena) => {
     const item: Item = { tipo: 'cena', cena: c };
     const meta = c.meta_palavras;
+    const presentesNaCena = presenca?.porCena[c.id] ?? [];
     return (
       <li key={c.id} class={`no-cena${alvo === c.id ? ' alvo' : ''}`} {...soltarEm({ cena: c })}>
         <div class="linha" tabIndex={0} data-item={c.id} data-tipo="cena" data-teste="linha-cena" onKeyDown={teclaNaLinha(item)} aria-label={t('writer.arvore.cena', { titulo: c.titulo || t('writer.cena.sem-titulo') })}>
-          <span class="alca" title={t('writer.arvore.arrastar')} {...arrastar('cena', c.id)}>
-            <IconeAlca tamanho={14} />
-          </span>
+          {podeEscreverTexto && (
+            <span class="alca" title={t('writer.arvore.arrastar')} {...arrastar('cena', c.id)}>
+              <IconeAlca tamanho={14} />
+            </span>
+          )}
           <a class="linha-titulo" href={noApp('writer', `escrever/${c.id}`)} tabIndex={-1}>
             {c.titulo || t('writer.cena.sem-titulo')}
           </a>
+          {presentesNaCena.length > 0 && (
+            <span class="presenca-cena" data-teste="presenca-cena">
+              {presentesNaCena.map((p) => (
+                <span key={p.pessoa} class={`cracha cracha-${corDoIndice(p.pessoa)}`}>
+                  {p.nome || t('writer.compartilhar.alguem')}
+                </span>
+              ))}
+            </span>
+          )}
           {c.conflito_de && (
             <span class="selo-conflito" title={t('writer.conflito.dica', { aparelho: c.conflito_aparelho ?? '', quando: c.conflito_em ? diaEHora(c.conflito_em) : '' })}>
               <IconeAviso tamanho={12} /> {t('writer.conflito.selo')}
             </span>
           )}
-          <SeletorStatus cena={c} teste="status-cena" />
+          <SeletorStatus cena={c} teste="status-cena" desabilitado={!podeEscreverTexto} />
           <span class="linha-palavras">{meta > 0 ? `${tr.numero(c.palavras)} / ${tr.numero(meta)}` : tr.numero(c.palavras)}</span>
           <MenuAcoes
             rotulo={t('writer.mais-acoes')}
             teste="acoes-cena"
             itens={[
-              { rotulo: t('writer.cmd.escrever'), fazer: () => ir({ tela: 'escrever', id: c.id }) },
-              { rotulo: t('writer.renomear'), fazer: () => setRenomear(item) },
-              { rotulo: t('writer.mover.cima'), fazer: () => void mover(item, 'cima') },
-              { rotulo: t('writer.mover.baixo'), fazer: () => void mover(item, 'baixo') },
-              c.capitulo === null && arvore.capitulos.length > 0 && { rotulo: t('writer.mover.dentro'), fazer: () => void mover(item, 'dentro') },
-              c.capitulo !== null && { rotulo: t('writer.mover.fora'), fazer: () => void mover(item, 'fora') },
-              { rotulo: t('writer.cmd.nova-cena-abaixo'), fazer: () => void novaCena({ depoisDe: c.id }) },
+              { rotulo: t(podeEscreverTexto ? 'writer.cmd.escrever' : 'writer.cmd.ler'), fazer: () => ir({ tela: 'escrever', id: c.id }) },
+              podeEscreverTexto && { rotulo: t('writer.renomear'), fazer: () => setRenomear(item) },
+              podeEscreverTexto && { rotulo: t('writer.mover.cima'), fazer: () => void mover(item, 'cima') },
+              podeEscreverTexto && { rotulo: t('writer.mover.baixo'), fazer: () => void mover(item, 'baixo') },
+              podeEscreverTexto && c.capitulo === null && arvore.capitulos.length > 0 && { rotulo: t('writer.mover.dentro'), fazer: () => void mover(item, 'dentro') },
+              podeEscreverSoltas && c.capitulo !== null && { rotulo: t('writer.mover.fora'), fazer: () => void mover(item, 'fora') },
+              podeEscreverTexto && { rotulo: t('writer.cmd.nova-cena-abaixo'), fazer: () => void novaCena({ depoisDe: c.id }) },
               { rotulo: t('writer.cmd.historico'), fazer: () => ir({ tela: 'historico', id: c.id }) },
-              c.conflito_de !== null && { rotulo: t('writer.conflito.manter'), fazer: () => void s.escrita.dispensarConflito(c.id).catch(falhou) },
-              { rotulo: t('writer.apagar'), perigo: true, fazer: () => void apagar(item) },
+              podeEscreverTexto && c.conflito_de !== null && { rotulo: t('writer.conflito.manter'), fazer: () => void s.escrita.dispensarConflito(c.id).catch(falhou) },
+              podeEscreverTexto && { rotulo: t('writer.apagar'), perigo: true, fazer: () => void apagar(item) },
             ]}
           />
         </div>
@@ -305,6 +384,8 @@ export function Historia({ id }: { id: string }) {
   };
 
   const pct = totais.meta > 0 ? Math.min(100, Math.round((totais.palavras / totais.meta) * 100)) : 0;
+  const temCenas = arvore.soltas.length > 0 || arvore.capitulos.some((c) => c.cenas.length > 0);
+  const podeNovaCena = podeEscreverTexto && (arvore.capitulos.length > 0 || podeEscreverSoltas);
 
   return (
     <div class="tela-historia" data-teste="tela-historia">
@@ -313,54 +394,85 @@ export function Historia({ id }: { id: string }) {
         <div class="historia-nome">
           <h1 data-teste="titulo-historia">{h.titulo || t('writer.historia.sem-titulo')}</h1>
           {h.subtitulo && <p class="lema">{h.subtitulo}</p>}
+          {membros && !membros.souDono && (
+            <p class="historia-papel" data-teste="historia-papel">
+              {membros.fora
+                ? t('writer.estante.fora')
+                : t('writer.estante.de', { dono: membros.donoNome || t('writer.compartilhar.alguem'), papel: papelTexto(membros.papel) })}
+            </p>
+          )}
           <p class="historia-numeros">
             {palavras(totais.palavras)}
-            {totais.meta > 0 && ` · ${t('writer.meta.de', { meta: tr.numero(totais.meta), pct })}`}
+            {totais.meta > 0 && !acessoParcial && ` · ${t('writer.meta.de', { meta: tr.numero(totais.meta), pct })}`}
             {` · ${t('writer.historia.n-cenas', { count: totais.cenas, n: totais.cenas })} · ${t('writer.historia.n-capitulos', { count: totais.capitulos, n: totais.capitulos })}`}
           </p>
-          {totais.meta > 0 && (
+          {totais.meta > 0 && !acessoParcial && (
             <div class="barra-meta" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={t('writer.meta.rotulo')}>
               <span style={{ width: `${pct}%` }} />
             </div>
           )}
         </div>
         <div class="historia-acoes">
-          <button type="button" class="botao principal" onClick={escreverPrimeira} data-teste="escrever">
-            <IconePena tamanho={16} /> {t('writer.cmd.escrever')}
+          <button type="button" class="botao principal" disabled={!podeEscreverTexto && !temCenas} onClick={escreverPrimeira} data-teste="escrever">
+            <IconePena tamanho={16} /> {t(podeEscreverTexto ? 'writer.cmd.escrever' : 'writer.cmd.ler')}
           </button>
           <button type="button" class="botao" onClick={() => setFicha(true)} data-teste="abrir-ficha">
             <IconeNotas tamanho={16} /> {t('writer.ficha.rotulo')}
           </button>
+          {podeCompartilhar && (
+            <button type="button" class="botao" onClick={() => setCompartilhar(true)} data-teste="abrir-compartilhar">
+              {t('writer.compartilhar.titulo')}
+            </button>
+          )}
           <MenuAcoes
             rotulo={t('writer.mais-acoes')}
             teste="acoes-historia"
             itens={[
-              { rotulo: t('writer.cmd.personagens'), fazer: () => ir({ tela: 'personagens', id }) },
-              { rotulo: t('writer.cmd.ideias-historia'), fazer: () => ir({ tela: 'ideias', id }) },
+              podeVerPlan && { rotulo: t('writer.cmd.personagens'), fazer: () => ir({ tela: 'personagens', id }) },
+              podeVerPlan && { rotulo: t('writer.cmd.ideias-historia'), fazer: () => ir({ tela: 'ideias', id }) },
               { rotulo: t('writer.cmd.exportar-historia'), fazer: () => ir({ tela: 'arquivos', id }) },
-              { rotulo: t('writer.cmd.apagar-historia'), perigo: true, fazer: () => void apagarHistoria() },
+              souDono
+                ? { rotulo: t('writer.cmd.apagar-historia'), perigo: true, fazer: () => void apagarHistoria() }
+                : { rotulo: t('writer.historia.sair'), perigo: true, fazer: () => void sairDaHistoria() },
             ]}
           />
         </div>
       </header>
 
+      {membros?.compartilhada && presenca && presenca.pessoas.length > 0 && (
+        <div class="presenca-faixa" data-teste="presenca-historia">
+          <span class="dica">{t('writer.presenca.online')}</span>
+          {presenca.pessoas.map((p) => (
+            <span key={p.pessoa} class={`cracha cracha-${corDoIndice(p.pessoa)}`}>
+              {p.nome || t('writer.compartilhar.alguem')}
+            </span>
+          ))}
+        </div>
+      )}
+
       <nav class="historia-links" aria-label={t('writer.historia.partes')}>
-        <a href={noApp('writer', `personagens/${id}`)}>{t('writer.cmd.personagens')}</a>
-        <a href={noApp('writer', `ideias/${id}`)}>{t('writer.cmd.ideias-historia')}</a>
+        {podeVerPlan && <a href={noApp('writer', `personagens/${id}`)}>{t('writer.cmd.personagens')}</a>}
+        {podeVerPlan && <a href={noApp('writer', `ideias/${id}`)}>{t('writer.cmd.ideias-historia')}</a>}
         <a href={noApp('writer', `arquivos/${id}`)}>{t('writer.cmd.exportar-historia')}</a>
       </nav>
 
-      <div class="arvore-acoes">
-        <button type="button" class="botao" onClick={() => void novoCapitulo()} data-teste="novo-capitulo">
-          <IconeMais tamanho={14} /> {t('writer.cmd.novo-capitulo')}
-        </button>
-        <button type="button" class="botao" onClick={() => void novaCena()} data-teste="nova-cena">
-          <IconeMais tamanho={14} /> {t('writer.cmd.nova-cena')}
-        </button>
-      </div>
+      {podeEscreverTexto && (
+        <div class="arvore-acoes">
+          {podeCriarCapitulo && (
+            <button type="button" class="botao" onClick={() => void novoCapitulo()} data-teste="novo-capitulo">
+              <IconeMais tamanho={14} /> {t('writer.cmd.novo-capitulo')}
+            </button>
+          )}
+          {podeNovaCena && (
+            <button type="button" class="botao" onClick={() => void novaCena()} data-teste="nova-cena">
+              <IconeMais tamanho={14} /> {t('writer.cmd.nova-cena')}
+            </button>
+          )}
+        </div>
+      )}
 
       <div class="arvore" ref={arvoreRef} data-teste="arvore" role="group" aria-label={t('writer.arvore.rotulo')}>
-        <p class="dica arvore-dica">{t('writer.arvore.dica')}</p>
+        <p class="dica arvore-dica">{t(podeEscreverTexto ? 'writer.arvore.dica' : 'writer.arvore.dica-leitura')}</p>
         {/* (a zona das soltas não aparece no meio do arrastar: a árvore não pode pular debaixo do mouse) */}
         {arvore.soltas.length > 0 && (
           <section class={`grupo soltas${alvo === 'soltas' ? ' alvo' : ''}`} {...soltarEm({ capitulo: null })}>
@@ -382,31 +494,37 @@ export function Historia({ id }: { id: string }) {
                 onKeyDown={teclaNaLinha(item)}
                 aria-label={t('writer.arvore.capitulo', { titulo: capitulo.titulo, n: cenas.length })}
               >
-                <span class="alca" title={t('writer.arvore.arrastar')} {...arrastar('capitulo', capitulo.id)}>
-                  <IconeAlca tamanho={14} />
-                </span>
+                {podeCriarCapitulo && (
+                  <span class="alca" title={t('writer.arvore.arrastar')} {...arrastar('capitulo', capitulo.id)}>
+                    <IconeAlca tamanho={14} />
+                  </span>
+                )}
                 <h2 class="linha-titulo">{capitulo.titulo || t('writer.capitulo.sem-titulo')}</h2>
                 <span class="linha-palavras">{tr.numero(soma)}</span>
-                <MenuAcoes
-                  rotulo={t('writer.mais-acoes')}
-                  teste="acoes-capitulo"
-                  itens={[
-                    { rotulo: t('writer.cmd.nova-cena-capitulo'), fazer: () => void novaCena({ capitulo: capitulo.id }) },
-                    { rotulo: t('writer.renomear'), fazer: () => setRenomear(item) },
-                    { rotulo: t('writer.mover.cima'), fazer: () => void mover(item, 'cima') },
-                    { rotulo: t('writer.mover.baixo'), fazer: () => void mover(item, 'baixo') },
-                    { rotulo: t('writer.apagar'), perigo: true, fazer: () => void apagar(item) },
-                  ]}
-                />
+                {podeEscreverTexto && (
+                  <MenuAcoes
+                    rotulo={t('writer.mais-acoes')}
+                    teste="acoes-capitulo"
+                    itens={[
+                      { rotulo: t('writer.cmd.nova-cena-capitulo'), fazer: () => void novaCena({ capitulo: capitulo.id }) },
+                      podeCriarCapitulo && { rotulo: t('writer.renomear'), fazer: () => setRenomear(item) },
+                      podeCriarCapitulo && { rotulo: t('writer.mover.cima'), fazer: () => void mover(item, 'cima') },
+                      podeCriarCapitulo && { rotulo: t('writer.mover.baixo'), fazer: () => void mover(item, 'baixo') },
+                      podeCriarCapitulo && { rotulo: t('writer.apagar'), perigo: true, fazer: () => void apagar(item) },
+                    ]}
+                  />
+                )}
               </div>
               {cenas.length > 0 ? (
                 <ul>{cenas.map(linhaCena)}</ul>
               ) : (
-                <p class="dica grupo-vazio">
-                  <button type="button" class="link" onClick={() => void novaCena({ capitulo: capitulo.id })}>
-                    {t('writer.cmd.nova-cena-capitulo')}
-                  </button>
-                </p>
+                podeEscreverTexto && (
+                  <p class="dica grupo-vazio">
+                    <button type="button" class="link" onClick={() => void novaCena({ capitulo: capitulo.id })}>
+                      {t('writer.cmd.nova-cena-capitulo')}
+                    </button>
+                  </p>
+                )
               )}
             </section>
           );
@@ -418,28 +536,31 @@ export function Historia({ id }: { id: string }) {
         )}
       </div>
 
-      {ficha && <Ficha historia={h} fechar={() => setFicha(false)} />}
+      {ficha && <Ficha historia={h} somenteLeitura={!podeEscreverFicha} fechar={() => setFicha(false)} />}
+      {compartilhar && <Compartilhar historiaId={id} fechar={() => setCompartilhar(false)} />}
       {renomear && <Renomear item={renomear} fechar={() => setRenomear(null)} />}
     </div>
   );
 }
 
 /** A ficha da história (logline, sinopse, gênero, formato, ponto de vista, tempo verbal…), numa gaveta. */
-function Ficha({ historia: h, fechar }: { historia: THistoria; fechar: () => void }) {
+function Ficha({ historia: h, somenteLeitura, fechar }: { historia: THistoria; somenteLeitura: boolean; fechar: () => void }) {
   const s = useSessao();
   type CampoTexto = 'titulo' | 'subtitulo' | 'logline' | 'sinopse' | 'genero' | 'formato' | 'ponto_vista' | 'tempo_verbal' | 'tema' | 'publico';
   const editar = (campo: CampoTexto) => (v: string) => s.escrita.editarHistoria(h.id, { [campo]: campo === 'titulo' ? v.trim() : v });
   const campo = (c: CampoTexto, area = false, foco = false) => (
-    <Campo rotulo={t(`writer.ficha.${c}`)} valor={h[c]} tipo={area ? 'area' : 'texto'} gravar={editar(c)} teste={`ficha-${c}`} focoInicial={foco} />
+    <Campo rotulo={t(`writer.ficha.${c}`)} valor={h[c]} tipo={area ? 'area' : 'texto'} gravar={editar(c)} teste={`ficha-${c}`} focoInicial={foco} somenteLeitura={somenteLeitura} />
   );
   const desde = partesHlc(h.versao).tempo;
   return (
     <Camada tipo="gaveta" titulo={t('writer.ficha.rotulo')} fechar={fechar} teste="gaveta-ficha">
       <div class="ficha-capa">
         <Capa historia={h} largura={56} />
-        <button type="button" class="botao pequeno" onClick={() => void s.escrita.editarHistoria(h.id, { capa: { ...proximaCapa(capaDe(h)) } })} data-teste="trocar-capa">
-          {t('writer.ficha.trocar-capa')}
-        </button>
+        {!somenteLeitura && (
+          <button type="button" class="botao pequeno" onClick={() => void s.escrita.editarHistoria(h.id, { capa: { ...proximaCapa(capaDe(h)) } })} data-teste="trocar-capa">
+            {t('writer.ficha.trocar-capa')}
+          </button>
+        )}
       </div>
       {campo('titulo', false, true)}
       {campo('subtitulo')}
@@ -458,6 +579,7 @@ function Ficha({ historia: h, fechar }: { historia: THistoria; fechar: () => voi
         dica={t('writer.meta.zero')}
         gravar={(v) => s.escrita.editarHistoria(h.id, { meta_palavras: Math.max(0, Math.floor(Number(v) || 0)) })}
         teste="ficha-meta"
+        somenteLeitura={somenteLeitura}
       />
       <p class="dica">{t('writer.ficha.editada', { quando: diaEHora(desde) })}</p>
     </Camada>

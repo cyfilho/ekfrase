@@ -443,6 +443,26 @@ export async function percorrer(nav: Browser, base: string, falar: (linha: strin
       await r.passo('estante no fim');
     }
 
+    // ---- rota /writer/app/convite#... limpa o # da URL e guarda só na sessionStorage, acessível por teclado
+    const urlConvite = new URL('app/convite#2~espaco~1~segredo', base).toString();
+    await p.goto(urlConvite, { waitUntil: 'networkidle' });
+    r.ok(await r.esperar('tela-convite', 5000), 'rota /writer/app/convite abre a tela de convite');
+    const conviteHashESessao = await p.evaluate(() => ({
+      hash: location.hash,
+      sessao: sessionStorage.getItem('ekfrase.writer.convite'),
+    }));
+    r.ok(
+      conviteHashESessao.hash === '' && conviteHashESessao.sessao === '2~espaco~1~segredo',
+      'rota /writer/app/convite limpa # da URL e guarda só na sessionStorage',
+    );
+    if (await r.tabAte('convite-entrar')) {
+      await r.passo('tela-convite: botão Entrar focado');
+      await r.tecla('Tab');
+      await r.passo('tela-convite: botão Cancelar focado');
+      await r.tecla('Enter');
+      r.ok(await r.esperar('tela-estante', 5000), 'Cancelar na tela-convite volta para a estante');
+    }
+
     r.ok((await r.mouse()) === 0, `nenhum evento de mouse (${await r.mouse()})`);
     r.ok(errosDaPagina.length === 0, `nenhum erro na página (${errosDaPagina.join(' | ')})`);
   } catch (e) {

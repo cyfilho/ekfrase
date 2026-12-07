@@ -2227,3 +2227,295 @@ kbd {
   display: inline-flex;
   align-items: center;
 }
+
+/* ---------- X9-3: compartilhar, convite, estante/história colaborativa e cursores seguros ---------- */
+.estante-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.filtros-estante {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.9rem;
+}
+
+.filtros-estante button[aria-pressed='true'] {
+  background: var(--destaque);
+  color: var(--destaque-texto);
+  border-color: var(--destaque);
+}
+
+.livro-item {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.livro-item > .livro {
+  flex: 1;
+  min-width: 0;
+}
+
+.livro-acoes {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+}
+
+.livro-item:has(.livro-acoes) .livro-titulo {
+  padding-right: 2.2rem;
+}
+
+.livro-selo,
+.historia-papel {
+  display: inline-block;
+  width: fit-content;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--destaque);
+}
+
+.historia-papel {
+  margin: 0.2rem 0 0;
+}
+
+.cracha {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--cursor-ink);
+  border: 1px solid var(--borda);
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cracha-0 { background: var(--cursor-0); }
+.cracha-1 { background: var(--cursor-1); }
+.cracha-2 { background: var(--cursor-2); }
+.cracha-3 { background: var(--cursor-3); }
+.cracha-4 { background: var(--cursor-4); }
+.cracha-5 { background: var(--cursor-5); }
+
+.presenca-faixa {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  margin: 0.4rem 0;
+}
+
+.presenca-cena,
+.folha-presentes {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.compartilhar {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.compartilhar h3 {
+  margin: 0.4rem 0 0.2rem;
+}
+
+.compartilhar-secao {
+  display: grid;
+  gap: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: var(--px) solid var(--papel-forte);
+}
+
+.lista-compartilhar {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.membro-item {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.55rem 0.65rem;
+  background: var(--papel-forte);
+  border: var(--px) solid var(--borda);
+}
+
+.membro-linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.membro-info {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.membro-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.membro-acoes select {
+  width: auto;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.5rem;
+}
+
+.editor-escopos,
+.grupo-escopo {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.6rem;
+  background: var(--papel);
+  border: var(--px) solid var(--borda);
+}
+
+.grupo-escopo legend {
+  font-weight: 700;
+  padding: 0 0.3rem;
+}
+
+.caps-escolha {
+  display: grid;
+  gap: 0.35rem;
+  padding-left: 1rem;
+  margin-top: 0.25rem;
+}
+
+.opcao-linha {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.opcao-linha input {
+  width: auto;
+  margin: 0;
+}
+
+.convite-gerado {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.link-convite {
+  width: 100%;
+  min-width: 0;
+  font-family: monospace;
+  font-size: 0.85rem;
+}
+
+.tela-convite,
+.convite-confirmacao {
+  display: grid;
+  gap: 0.9rem;
+  max-width: 34rem;
+}
+
+.convite-cartao {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1rem;
+  background: var(--papel);
+  border: var(--px) solid var(--borda);
+  box-shadow: 3px 3px 0 0 var(--sombra);
+}
+
+.faixa-leitura {
+  margin-top: var(--altura-topo, 56px);
+  padding: 0.35rem 1rem;
+  text-align: center;
+  font-size: 0.9rem;
+  font-weight: 700;
+  background: var(--aviso-fundo);
+  color: var(--tinta);
+  border-bottom: var(--px) solid var(--aviso);
+  transition: margin-top 0.18s ease-out;
+}
+
+.folha-topo.escondido + .faixa-leitura {
+  margin-top: 0;
+}
+
+.folha-fundo.somente-leitura .folha .cm-content {
+  padding-top: 1.5rem;
+}
+
+/* Cursores e seleções remotos (R2e B4: só classes, sem cor em style) */
+.cm-selecao-remota { border-radius: 1px; }
+.cm-selecao-0 { background: var(--cursor-0-bg); }
+.cm-selecao-1 { background: var(--cursor-1-bg); }
+.cm-selecao-2 { background: var(--cursor-2-bg); }
+.cm-selecao-3 { background: var(--cursor-3-bg); }
+.cm-selecao-4 { background: var(--cursor-4-bg); }
+.cm-selecao-5 { background: var(--cursor-5-bg); }
+
+.cm-cursor-remoto {
+  position: relative;
+  display: inline-block;
+  width: 2px;
+  margin-inline: -1px;
+  height: 1.2em;
+  vertical-align: text-bottom;
+  pointer-events: auto;
+}
+
+.cm-cursor-barra {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+}
+
+.cm-cursor-etiqueta {
+  position: absolute;
+  left: -1px;
+  bottom: 100%;
+  z-index: 12;
+  padding: 0.08rem 0.4rem;
+  font-family: var(--fonte-texto);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--cursor-ink);
+  max-width: min(14rem, 55vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.cm-cursor-etiqueta.visivel,
+.cm-cursor-remoto:focus .cm-cursor-etiqueta,
+.cm-cursor-remoto:hover .cm-cursor-etiqueta {
+  opacity: 1;
+}
+
+.cm-cursor-0 .cm-cursor-barra, .cm-cursor-0 .cm-cursor-etiqueta { background: var(--cursor-0); }
+.cm-cursor-1 .cm-cursor-barra, .cm-cursor-1 .cm-cursor-etiqueta { background: var(--cursor-1); }
+.cm-cursor-2 .cm-cursor-barra, .cm-cursor-2 .cm-cursor-etiqueta { background: var(--cursor-2); }
+.cm-cursor-3 .cm-cursor-barra, .cm-cursor-3 .cm-cursor-etiqueta { background: var(--cursor-3); }
+.cm-cursor-4 .cm-cursor-barra, .cm-cursor-4 .cm-cursor-etiqueta { background: var(--cursor-4); }
+.cm-cursor-5 .cm-cursor-barra, .cm-cursor-5 .cm-cursor-etiqueta { background: var(--cursor-5); }

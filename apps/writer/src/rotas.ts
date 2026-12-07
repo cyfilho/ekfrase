@@ -17,6 +17,7 @@ import { useEffect, useState } from 'preact/hooks';
  *   /writer/app/personagens/<id>   os personagens de uma história
  *   /writer/app/arquivos[/<id>]    exportar e importar
  *   /writer/app/notas[/<id>]       as notas do Notas (X7-3): a lista, uma nota, ou `lixeira`
+ *   /writer/app/convite            aceitar um convite de história compartilhada (o fragmento # fica só na sessionStorage)
  *   /writer/app/abrir/<chave>      um arquivo entregue por outro app ou pelo site (packages/arquivo)
  * Os endereços antigos (`/writer/#/ideias`) viram estes no `main.tsx` (`migrarHashAntigo`).
  */
@@ -31,6 +32,8 @@ export type Rota =
   | { tela: 'abrir'; id: string }
   /** As notas (X7-3): `id` = uma nota (UUID) ou `lixeira`; sem `id`, a lista. */
   | { tela: 'notas'; id?: string }
+  /** Aceitar um convite de história compartilhada (X9-3). */
+  | { tela: 'convite' }
   /** O hall do app (`/writer/`): os caminhos para escrever (web, computador, pendrive). Abre também sem conta. */
   | { tela: 'inicio' }
   /** A página de download do app do computador (abre também sem conta). */
@@ -52,6 +55,7 @@ export function lerRota(caminho: string = location.pathname): Rota {
   if (primeira !== 'app') return { tela: 'inicio' };
   if ((COM_ID as readonly string[]).includes(tela) && ID.test(id)) return { tela, id } as Rota;
   if (tela === 'notas') return id === 'lixeira' || ID_NOTA.test(id) ? { tela, id } : { tela };
+  if (tela === 'convite') return { tela: 'convite' };
   if ((ID_OPCIONAL as readonly string[]).includes(tela)) return (ID.test(id) ? { tela, id } : { tela }) as Rota;
   return { tela: 'estante' };
 }
