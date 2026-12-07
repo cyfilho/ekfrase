@@ -1,25 +1,89 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * O Writer no núcleo (X8; `docs/writer/PLANO.md` §14): `@ekfrase/writer-nucleo/nucleo`. Fica numa entrada à parte para o
- * processo principal da casca (que importa `@ekfrase/writer-nucleo`) não levar o Yjs junto.
+ * O Writer no núcleo (X8/X9; `docs/writer/PLANO.md` §14 e §15): `@ekfrase/writer-nucleo/nucleo`. Fica numa entrada à
+ * parte para o processo principal da casca (que importa `@ekfrase/writer-nucleo`) não levar o Yjs junto.
  */
+export {
+  ancorarTrecho,
+  lerFio,
+  lerFios,
+  lerMensagens,
+  MAX_SUGESTAO,
+  MAX_TEXTO_COMENTARIO,
+  MAX_TEXTO_MENSAGEM,
+  MAX_TRECHO,
+  resolverAncora,
+  type EstadoComentario,
+  type FioDeComentario,
+  type MensagemDaConversa,
+  type PosicaoAncorada,
+  type RespostaComentario,
+  type ResultadoAceitarSugestao,
+  type TipoComentario,
+} from './comentarios.ts';
 export { EscritaNoNucleo, ErroDoNucleo, idDeDocumento, type CodigoDoNucleo, type DependenciasDoWriter, type DiagnosticoDoNucleo, type Lido, type ResultadoDeAplicar } from './escrita-nucleo.ts';
 export {
   camposDoItem,
+  copiarItem,
+  docDaCena,
+  docDeCapitulo,
+  docDeCenaNoCapitulo,
+  docDeCenaSolta,
+  docDeComentarios,
+  docDeConversa,
+  docDePlanejamento,
+  ehDocDeCapitulo,
+  ehDocDeCena,
+  ehDocDeComentarios,
+  ehDocDePlanejamento,
   entidadeDoItem,
   HLC_ZERO,
   marcaDoTexto,
   mudarTexto,
+  novaTagDeCapitulo,
+  TAG_CAPITULO,
   textoDe,
+  TIPO_CAPITULO,
   TIPO_CENA,
+  TIPO_COMENTARIOS,
+  TIPO_CONVERSA,
   TIPO_ESTANTE,
   TIPO_HISTORIA,
   TIPO_IDEIAS_SOLTAS,
+  TIPO_PLANEJAMENTO,
+  UUID_REGEX,
   versoesDoItem,
 } from './itens.ts';
 export { lerNucleo, type FonteDoLeitor, type LeituraDaEscrita } from './leitor.ts';
 export { levarMetaEDias, LocalNaMemoria, type LocalDoAparelho } from './local.ts';
+export {
+  agruparAlteracoes,
+  chavesParaEscopos,
+  DIAS_DO_CONVITE,
+  entregasParaCapitulo,
+  entregasParaEpocaGlobal,
+  entregasParaEscopos,
+  escoposPadrao,
+  extrairFragmentoConvite,
+  geracaoMaisNova,
+  JANELA_ALTERACOES_MS,
+  lerListaDaPonte,
+  normalizarEscopos,
+  PorteiroDaHistoria,
+  type AlteracaoDaHistoria,
+  type ConviteDaHistoria,
+  type ConviteDaPonte,
+  type FonteDeAlteracoesDoc,
+  type Guardado,
+  type ListaDaPonte,
+  type MembroDaHistoria,
+  type MembrosDaHistoria,
+  type PapelDeConvite,
+  type PessoaPresente,
+  type PonteDosMembros,
+  type PresencaNaHistoria,
+} from './membros.ts';
 export {
   conferir,
   conferirParaLimpar,

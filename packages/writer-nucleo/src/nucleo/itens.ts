@@ -9,6 +9,7 @@
  * do texto que a migração ou o "por cima" deixaram: se o texto ainda tem essa marca, ninguém o mexeu no núcleo).
  */
 import { Y, type Documento } from '@ekfrase/sincronia';
+import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 import { maiorHlc, montarHlc } from '../hlc.ts';
 import { bemFormado, iguais, padroes, type Colecao, type Dados, type Entidade, type VersoesDeCampo } from '../modelo.ts';
 import { sha256 } from '../uuid.ts';
@@ -17,6 +18,66 @@ export const TIPO_ESTANTE = 'writer-estante';
 export const TIPO_IDEIAS_SOLTAS = 'writer-ideias';
 export const TIPO_HISTORIA = 'historia';
 export const TIPO_CENA = 'cena';
+export const TIPO_PLANEJAMENTO = 'planejamento';
+export const TIPO_CAPITULO = 'capitulo';
+export const TIPO_COMENTARIOS = 'comentarios';
+export const TIPO_CONVERSA = 'conversa';
+
+export const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const TAG_CAPITULO = /^[a-z0-9_-]{1,28}$/;
+
+const DOC_CAP_OU_CENA = /^k\.([a-z0-9_-]{1,28})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const DOC_PLAN_OU_SOLTA = /^p\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const DOC_COMENTARIO_CAP = /^c\.([a-z0-9_-]{1,28})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const DOC_COMENTARIO_SOLTA = /^c\.p\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+/** Gera uma tag opaca de capítulo (8 bytes em hex = 16 caracteres). */
+export function novaTagDeCapitulo(): string {
+  return bytesToHex(randomBytes(8));
+}
+
+export function docDePlanejamento(uuid: string): string {
+  return `p.${uuid}`;
+}
+
+export function docDeCapitulo(tag: string, uuid: string): string {
+  return `k.${tag}.${uuid}`;
+}
+
+export function docDeCenaNoCapitulo(tag: string, uuid: string): string {
+  return `k.${tag}.${uuid}`;
+}
+
+export function docDeCenaSolta(uuid: string): string {
+  return `p.${uuid}`;
+}
+
+/** Id determinístico do documento de comentários de uma cena (`k.<tag>.<uuid>` → `c.<tag>.<uuid>`; `p.<uuid>` → `c.p.<uuid>`). */
+export function docDeComentarios(docCena: string): string {
+  if (docCena.startsWith('k.')) return `c.${docCena.slice(2)}`;
+  return `c.${docCena}`;
+}
+
+/** Id determinístico da conversa dos autores (`c.<docHistoria>`). */
+export function docDeConversa(docHistoria: string): string {
+  return `c.${docHistoria}`;
+}
+
+export function ehDocDeCena(doc: string): boolean {
+  return UUID_REGEX.test(doc) || DOC_CAP_OU_CENA.test(doc) || DOC_PLAN_OU_SOLTA.test(doc);
+}
+
+export function ehDocDeCapitulo(doc: string): boolean {
+  return DOC_CAP_OU_CENA.test(doc);
+}
+
+export function ehDocDePlanejamento(doc: string): boolean {
+  return DOC_PLAN_OU_SOLTA.test(doc);
+}
+
+export function ehDocDeComentarios(doc: string): boolean {
+  return DOC_COMENTARIO_CAP.test(doc) || DOC_COMENTARIO_SOLTA.test(doc);
+}
 
 /** A versão de um item que nunca teve campo carimbado (a menor que existe). */
 export const HLC_ZERO = montarHlc(0, 0, '00000000');
@@ -103,10 +164,20 @@ export function novoItem(mapa: Y.Map<Y.Map<unknown>>, id: string): Y.Map<unknown
   return m;
 }
 
-/** O id do documento do texto de uma cena (o próprio id da cena, a não ser que o item diga outro). */
+/** Copia valores e `_v` de um `Y.Map` para outro dentro de uma transação Yjs. */
+export function copiarItem(origem: Y.Map<unknown>, destino: Y.Map<unknown>, campos: readonly string[]): void {
+  for (const c of campos) {
+    const val = origem.get(c);
+    if (val !== undefined) destino.set(c, paraFora(val));
+  }
+  destino.set('apagado', origem.get('apagado') === true);
+  porVersoes(destino, versoesDoItem(origem));
+}
+
+/** O id do documento do texto de uma cena (X8: UUID; X9: `k.<tag>.<uuid>` ou `p.<uuid>`). */
 export function docDaCena(id: string, m: Y.Map<unknown>): string {
   const d = m.get('doc');
-  return typeof d === 'string' && /^[0-9a-f-]{36}$/.test(d) ? d : id;
+  return typeof d === 'string' && ehDocDeCena(d) ? d : id;
 }
 
 // ---------- o texto ----------

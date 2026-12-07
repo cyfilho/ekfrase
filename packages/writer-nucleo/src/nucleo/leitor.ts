@@ -17,7 +17,7 @@ import { nomeDoEspaco } from '@ekfrase/transporte';
 import type { Arvore, HistoriaCompleta } from '../dominio.ts';
 import type { Capitulo, Cena, Colecao, Entidade, Historia, Ideia, Personagem } from '../modelo.ts';
 import { porOrdem } from '../ordem.ts';
-import { docDaCena, entidadeDoItem, textoDoEstado } from './itens.ts';
+import { docDaCena, ehDocDeCapitulo, ehDocDePlanejamento, entidadeDoItem, textoDoEstado } from './itens.ts';
 
 /** De onde vêm os pedaços de cada documento (o `Armazem` da sincronia tem `pedacos`). */
 export interface FonteDoLeitor {
@@ -69,8 +69,10 @@ export async function lerNucleo(o: { readonly fonte: FonteDoLeitor; readonly est
   const lerEntrada = (id: string, m: Y.Map<unknown>): Entrada | null => {
     const espaco = m.get('espaco') as { nome?: unknown; sal?: unknown } | undefined;
     const doc = m.get('doc');
+    const d = m.get('dono');
+    const dono = typeof d === 'string' && /^[0-9a-f]{32}$/.test(d) ? d : o.pessoa;
     if (!espaco || typeof espaco !== 'object' || typeof espaco.nome !== 'string' || typeof espaco.sal !== 'string') return null;
-    if (nomeDoEspaco(o.pessoa, espaco.sal) !== espaco.nome || typeof doc !== 'string' || !UUID.test(doc)) return null;
+    if (nomeDoEspaco(dono, espaco.sal) !== espaco.nome || typeof doc !== 'string' || !UUID.test(doc)) return null;
     return { id, m, doc };
   };
   const fontes = [migradas instanceof Y.Map ? migradas : null, estante.getMap<Y.Map<unknown>>('historias')];
@@ -94,14 +96,84 @@ export async function lerNucleo(o: { readonly fonte: FonteDoLeitor; readonly est
     if (h.apagado && !comApagadas) throw new Error('nao-existe');
     return h;
   };
+  const abrirSeExiste = async (id: string): Promise<Y.Doc | null> => {
+    const ja = docs.get(id);
+    if (ja) return ja;
+    const peds = await o.fonte.pedacos(id);
+    if (peds.length === 0) return null;
+    const y = new Y.Doc();
+    for (const p of peds) Y.applyUpdate(y, p.bytes);
+    docs.set(id, y);
+    return y;
+  };
   const textoDaCena = async (id: string, m: Y.Map<unknown>): Promise<string> => textoDoEstado((await o.fonte.pedacos(docDaCena(id, m))).map((p) => p.bytes)) ?? '';
   const lista = async <C extends 'capitulos' | 'cenas' | 'personagens' | 'ideias'>(colecao: C, idDaHistoria: string): Promise<Entidade<C>[]> => {
     const e = entradas.get(idDaHistoria);
     if (!e) return [];
+    const yHist = await abrir(e.doc);
+    const v2 = yHist.getMap<unknown>('meta').get('formato') === 2;
     const saida: Entidade<C>[] = [];
-    for (const [id, m] of (await abrir(e.doc)).getMap<Y.Map<unknown>>(colecao).entries()) {
-      if (!(m instanceof Y.Map) || m.get('apagado') === true) continue;
-      saida.push(entidadeDoItem(colecao as Colecao, id, m, o.dono, colecao === 'cenas' ? await textoDaCena(id, m) : '') as unknown as Entidade<C>);
+    if (!v2) {
+      for (const [id, m] of yHist.getMap<Y.Map<unknown>>(colecao).entries()) {
+        if (!(m instanceof Y.Map) || m.get('apagado') === true) continue;
+        saida.push(entidadeDoItem(colecao as Colecao, id, m, o.dono, colecao === 'cenas' ? await textoDaCena(id, m) : '') as unknown as Entidade<C>);
+      }
+      return saida;
+    }
+
+    const normalizar = <T>(ent: T): T => {
+      const r = ent as Record<string, unknown>;
+      if (typeof r['historia'] === 'string') r['historia'] = idDaHistoria;
+      return ent;
+    };
+
+    const planId = yHist.getMap<unknown>('meta').get('planejamento');
+    const yPlan = typeof planId === 'string' && ehDocDePlanejamento(planId) ? await abrirSeExiste(planId) : null;
+
+    if (colecao === 'personagens' || colecao === 'ideias') {
+      if (!yPlan) return saida;
+      for (const [id, m] of yPlan.getMap<Y.Map<unknown>>(colecao).entries()) {
+        if (!(m instanceof Y.Map) || m.get('apagado') === true) continue;
+        saida.push(normalizar(entidadeDoItem(colecao as Colecao, id, m, o.dono)) as unknown as Entidade<C>);
+      }
+      return saida;
+    }
+
+    if (colecao === 'capitulos') {
+      for (const [capId, esq] of yHist.getMap<Y.Map<unknown>>('capitulos').entries()) {
+        if (!(esq instanceof Y.Map) || esq.get('apagado') === true) continue;
+        const capDocId = esq.get('doc');
+        if (typeof capDocId !== 'string' || !ehDocDeCapitulo(capDocId)) continue;
+        const yCap = await abrirSeExiste(capDocId);
+        if (!yCap) continue;
+        const ficha = yCap.getMap<unknown>('ficha');
+        if (ficha.size === 0 || ficha.get('apagado') === true) continue;
+        const cap = normalizar(entidadeDoItem('capitulos', capId, ficha, o.dono)) as unknown as Record<string, unknown>;
+        if (typeof esq.get('ordem') === 'string') cap['ordem'] = esq.get('ordem');
+        saida.push(cap as unknown as Entidade<C>);
+      }
+      return saida;
+    }
+
+    // cenas
+    if (yPlan) {
+      for (const [id, m] of yPlan.getMap<Y.Map<unknown>>('cenas').entries()) {
+        if (!(m instanceof Y.Map) || m.get('apagado') === true) continue;
+        saida.push(normalizar(entidadeDoItem('cenas', id, m, o.dono, await textoDaCena(id, m))) as unknown as Entidade<C>);
+      }
+    }
+    for (const [, esq] of yHist.getMap<Y.Map<unknown>>('capitulos').entries()) {
+      if (!(esq instanceof Y.Map) || esq.get('apagado') === true) continue;
+      const capDocId = esq.get('doc');
+      if (typeof capDocId !== 'string' || !ehDocDeCapitulo(capDocId)) continue;
+      const yCap = await abrirSeExiste(capDocId);
+      if (!yCap) continue;
+      const ficha = yCap.getMap<unknown>('ficha');
+      if (ficha.size === 0 || ficha.get('apagado') === true) continue;
+      for (const [id, m] of yCap.getMap<Y.Map<unknown>>('cenas').entries()) {
+        if (!(m instanceof Y.Map) || m.get('apagado') === true) continue;
+        saida.push(normalizar(entidadeDoItem('cenas', id, m, o.dono, await textoDaCena(id, m))) as unknown as Entidade<C>);
+      }
     }
     return saida;
   };
