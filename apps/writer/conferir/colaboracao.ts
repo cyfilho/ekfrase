@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: MPL-2.0
 /**
- * ROTEIRO DE 2 NAVEGADORES REAIS (X9-3, parte 1; `docs/writer/PLANO.md` §15.9 #4):
+ * ROTEIRO COMPLETO DE 2 NAVEGADORES REAIS (X9-3 + X9-4; `docs/writer/PLANO.md` §15.9 #4):
  * Confere colaboração ponta-a-ponta contra a ponte local (`ekfrase_dev`):
  * 1. Zera duas contas (`perfil@exemplo.local` = Dono A e `outra@exemplo.local` = Colaborador B).
- * 2. A cria história com 2 capítulos ("Capítulo 1" com Cena 1 e texto, "Capítulo 2" com Cena 2 e texto),
- *    abre Compartilhar, fecha "Capítulo 2", cria convite `editor` restrito ao "Capítulo 1" e copia o link.
- * 3. B abre `/writer/app/convite#...`: verifica que `#` foi limpo da URL e salvo só na `sessionStorage`,
- *    vê a tela de confirmação, aceita e entra na história.
- * 4. Confere que Capítulo 1 aparece, Capítulo 2 está totalmente oculto (0 ocorrências no DOM), e
- *    contagem de palavras na Estante e na História conta só o Capítulo 1; prints da Estante e da História.
- * 5. A e B abrem Cena 1 ao mesmo tempo: A digita e o texto chega em B; B seleciona texto e A vê
- *    `.cm-cursor-remoto` + `.cm-cursor-etiqueta` (nome da lista assinada) + `.cm-selecao-remota` com classes
- *    `cm-cursor-0..5` e ZERO atributo `style` (R2e B4); confere presença na árvore; prints da folha.
- * 6. A muda o papel de B para `leitor`: confere em B que `.cm-content` tem `aria-readonly="true"`, recebe
- *    foco, permite seleção por teclado (`Shift+ArrowRight`), e digitar não altera o texto; prints da folha.
- * 7. A cria segundo convite e B testa "Entrar com convite"; A tira B (`Tirar`) -> B vê acesso encerrado;
- *    B usa "Sair da história" na Estante.
+ * 2. A cria história com 2 capítulos ("Capítulo Aberto" com Cena 1, "Capítulo Fechado Secreto" com Cena 2),
+ *    abre Compartilhar, fecha Cap 2, cria convite `editor` restrito a Cap 1 e copia o link.
+ * 3. B abre `/writer/app/convite#...`: verifica `#` limpo da URL e salvo só na `sessionStorage`, aceita.
+ * 4. Confere ocultação total de Cap 2 e contagem de palavras só dos capítulos visíveis na História e Estante.
+ * 5. A e B na Cena 1: texto ao vivo, presença na árvore e cursores remotos R2e B4 (zero atributo `style`).
+ * 6. A rebaixa B para `comentador`: B usa seleção por teclado (`Shift+ArrowRight`), confere `.menu-selecao`
+ *    só com Comentar/Sugerir, cria comentário (`Alt+C`) e sugestão (`Alt+S`); A insere parágrafo no topo e
+ *    confere que as âncoras `Y.RelativePosition` acompanharam; A responde e resolve o comentário, aceita a
+ *    sugestão (conferindo versão no Histórico), confirma sugestão com trecho alterado e vê aviso quando o
+ *    trecho original foi apagado.
+ * 7. B envia mensagem na Conversa; A vê contador de não lidas, lê, responde e zera no aparelho; B abre
+ *    Alterações (30 min, sem vazar Cap 2).
+ * 8. A rebaixa B para `leitor`: B vê apenas texto limpo (zero destaques, zero botões/gavetas de comentários
+ *    e conversa, zero contadores na árvore, `aria-readonly="true"` navegável por teclado).
+ * 9. A cria 2ª história, B usa "Entrar com convite", A tira B (`Tirar`) e B usa "Sair da história".
  *
  *   node scripts/abrir.ts writer --sem-abrir
  *   node apps/writer/conferir/colaboracao.ts <pasta-dos-prints>
@@ -25,7 +27,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 
 const BASE = 'http://127.0.0.1:5350/writer/';
-const saida = process.argv[2] ?? 'prints-x9-3';
+const saida = process.argv[2] ?? 'prints-x9-4';
 const contaA = process.argv.find((a) => a.startsWith('--a='))?.slice(4) ?? 'perfil@exemplo.local';
 const contaB = process.argv.find((a) => a.startsWith('--b='))?.slice(4) ?? 'outra@exemplo.local';
 mkdirSync(saida, { recursive: true });
@@ -128,6 +130,40 @@ async function esperarNaFolha(p: Page, trecho: string, ms = 60_000): Promise<boo
   }
 }
 
+async function mostrarTopo(p: Page): Promise<void> {
+  const escondido = await p.$('[data-teste="folha-topo"].escondido');
+  if (escondido) {
+    await p.keyboard.press('Escape');
+    await p.waitForSelector('[data-teste="folha-topo"]:not(.escondido)', { timeout: 5000 });
+  }
+}
+
+async function selecionarNoEditor(p: Page, alvo: string): Promise<void> {
+  const okSel = await p.evaluate((t) => {
+    const el = document.querySelector('[data-teste="tela-escrever"] .cm-content') as (HTMLElement & { cmTile?: { root?: { view?: { state: { doc: { toString(): string } }; dispatch(tr: unknown): void; focus(): void } } } }) | null;
+    const view = el?.cmTile?.root?.view;
+    if (!view) return false;
+    const txt = view.state.doc.toString();
+    const i = txt.indexOf(t);
+    if (i < 0) return false;
+    view.focus();
+    view.dispatch({ selection: { anchor: i, head: i + t.length } });
+    return true;
+  }, alvo);
+  if (!okSel) throw new Error(`Trecho "${alvo}" não encontrado no editor`);
+}
+
+async function selecionarPorTeclado(p: Page, alvo: string): Promise<void> {
+  const txt = await textoDaFolha(p);
+  const idx = txt.indexOf(alvo);
+  if (idx < 0) throw new Error(`Trecho "${alvo}" não encontrado para seleção por teclado`);
+  await p.click('[data-teste="editor"]');
+  // posiciona no começo do documento
+  await p.keyboard.press('Control+Home');
+  for (let i = 0; i < idx; i++) await p.keyboard.press('ArrowRight');
+  for (let i = 0; i < alvo.length; i++) await p.keyboard.press('Shift+ArrowRight');
+}
+
 const ctxA = await novoAparelho('A');
 const ctxB = await novoAparelho('B');
 let a!: Page;
@@ -137,249 +173,444 @@ try {
   a = await entrar(ctxA, contaA);
   b = await entrar(ctxB, contaB);
 
-await a.click('[data-teste="nova-historia"]');
-await a.waitForSelector('[data-teste="tela-historia"]', { timeout: 30_000 });
-const urlHistoriaA = a.url();
+  await a.click('[data-teste="nova-historia"]');
+  await a.waitForSelector('[data-teste="tela-historia"]', { timeout: 30_000 });
+  const urlHistoriaA = a.url();
 
-// Renomear história para facilitar conferência
-await a.click('[data-teste="abrir-ficha"]');
-await a.waitForSelector('[data-teste="ficha-titulo"]', { timeout: 10_000 });
-await a.fill('[data-teste="ficha-titulo"]', 'Crônicas da Ponte');
-await a.keyboard.press('Escape');
-await a.waitForTimeout(500);
+  // Renomear história
+  await a.click('[data-teste="abrir-ficha"]');
+  await a.waitForSelector('[data-teste="ficha-titulo"]', { timeout: 10_000 });
+  await a.fill('[data-teste="ficha-titulo"]', 'Crônicas da Ponte');
+  await a.keyboard.press('Escape');
+  await a.waitForTimeout(500);
 
-// Criar Cap 1 e Cena 1
-await a.click('[data-teste="novo-capitulo"]');
-await a.waitForSelector('[data-teste="linha-capitulo"]', { timeout: 10_000 });
-await a.click('[data-teste="linha-capitulo"] [data-teste="acoes-capitulo"]');
-await a.getByRole('menuitem', { name: 'Renomear' }).click();
-await a.fill('[data-teste="renomear-nome"]', 'Capítulo Aberto');
-await a.click('[data-teste="renomear-gravar"]');
-await a.waitForTimeout(300);
+  // Criar Cap 1 e Cena 1
+  await a.click('[data-teste="novo-capitulo"]');
+  await a.waitForSelector('[data-teste="linha-capitulo"]', { timeout: 10_000 });
+  await a.click('[data-teste="linha-capitulo"] [data-teste="acoes-capitulo"]');
+  await a.getByRole('menuitem', { name: 'Renomear' }).click();
+  await a.fill('[data-teste="renomear-nome"]', 'Capítulo Aberto');
+  await a.click('[data-teste="renomear-gravar"]');
+  await a.waitForTimeout(300);
 
-await a.click('[data-teste="linha-capitulo"] [data-teste="acoes-capitulo"]');
-await a.getByRole('menuitem', { name: 'Nova cena neste capítulo' }).click();
-await a.waitForSelector('[data-teste="linha-cena"]', { timeout: 10_000 });
+  await a.click('[data-teste="linha-capitulo"] [data-teste="acoes-capitulo"]');
+  await a.getByRole('menuitem', { name: 'Nova cena neste capítulo' }).click();
+  await a.waitForSelector('[data-teste="linha-cena"]', { timeout: 10_000 });
 
-// Criar Cap 2 e Cena 2
-await a.click('[data-teste="novo-capitulo"]');
-await a.waitForFunction(() => document.querySelectorAll('[data-teste="linha-capitulo"]').length === 2);
-await a.locator('[data-teste="linha-capitulo"]').nth(1).locator('[data-teste="acoes-capitulo"]').click();
-await a.getByRole('menuitem', { name: 'Renomear' }).click();
-await a.fill('[data-teste="renomear-nome"]', 'Capítulo Fechado Secreto');
-await a.click('[data-teste="renomear-gravar"]');
-await a.waitForTimeout(300);
+  // Criar Cap 2 e Cena 2
+  await a.click('[data-teste="novo-capitulo"]');
+  await a.waitForFunction(() => document.querySelectorAll('[data-teste="linha-capitulo"]').length === 2);
+  await a.locator('[data-teste="linha-capitulo"]').nth(1).locator('[data-teste="acoes-capitulo"]').click();
+  await a.getByRole('menuitem', { name: 'Renomear' }).click();
+  await a.fill('[data-teste="renomear-nome"]', 'Capítulo Fechado Secreto');
+  await a.click('[data-teste="renomear-gravar"]');
+  await a.waitForTimeout(300);
 
-await a.locator('[data-teste="linha-capitulo"]').nth(1).locator('[data-teste="acoes-capitulo"]').click();
-await a.getByRole('menuitem', { name: 'Nova cena neste capítulo' }).click();
-await a.waitForFunction(() => document.querySelectorAll('[data-teste="linha-cena"]').length === 2);
+  await a.locator('[data-teste="linha-capitulo"]').nth(1).locator('[data-teste="acoes-capitulo"]').click();
+  await a.getByRole('menuitem', { name: 'Nova cena neste capítulo' }).click();
+  await a.waitForFunction(() => document.querySelectorAll('[data-teste="linha-cena"]').length === 2);
 
-// Escrever texto na Cena 2 (fechada) e na Cena 1 (aberta)
-const cenasIds = await a.$$eval('[data-teste="linha-cena"]', (els) => els.map((e) => e.getAttribute('data-item') ?? ''));
-const cena1Id = cenasIds[0]!;
-const cena2Id = cenasIds[1]!;
-await a.waitForTimeout(600);
+  // Escrever texto na Cena 2 (fechada) e na Cena 1 (aberta)
+  const cenasIds = await a.$$eval('[data-teste="linha-cena"]', (els) => els.map((e) => e.getAttribute('data-item') ?? ''));
+  const cena1Id = cenasIds[0]!;
+  const cena2Id = cenasIds[1]!;
+  await a.waitForTimeout(600);
 
-await a.goto(`${BASE}app/escrever/${cena2Id}`, { waitUntil: 'load' });
-await a.waitForSelector('[data-teste="tela-escrever"] .cm-content', { timeout: 30_000 });
-await a.click('[data-teste="tela-escrever"] .cm-content');
-await a.keyboard.type('Segredo absoluto do capitulo dois.', { delay: 10 });
-await a.waitForTimeout(700);
+  await a.goto(`${BASE}app/escrever/${cena2Id}`, { waitUntil: 'load' });
+  await a.waitForSelector('[data-teste="tela-escrever"] .cm-content', { timeout: 30_000 });
+  await a.click('[data-teste="tela-escrever"] .cm-content');
+  await a.keyboard.type('Segredo absoluto do capitulo dois.', { delay: 10 });
+  await a.waitForTimeout(700);
 
-await a.goto(`${BASE}app/escrever/${cena1Id}`, { waitUntil: 'load' });
-await a.waitForSelector('[data-teste="tela-escrever"] .cm-content', { timeout: 30_000 });
-await a.click('[data-teste="tela-escrever"] .cm-content');
-await a.keyboard.type('Texto inicial aberto.', { delay: 10 });
-await a.waitForTimeout(700);
+  await a.goto(`${BASE}app/escrever/${cena1Id}`, { waitUntil: 'load' });
+  await a.waitForSelector('[data-teste="tela-escrever"] .cm-content', { timeout: 30_000 });
+  await a.click('[data-teste="tela-escrever"] .cm-content');
+  await a.keyboard.type('Texto inicial aberto.', { delay: 10 });
+  await a.waitForTimeout(700);
 
-// Voltar à história, abrir Compartilhar, fechar Cap 2 e convidar B (editor) só para Cap 1
-await a.goto(urlHistoriaA, { waitUntil: 'load' });
-await a.waitForSelector('[data-teste="abrir-compartilhar"]', { timeout: 30_000 });
-await a.click('[data-teste="abrir-compartilhar"]');
-await a.waitForSelector('[data-teste="compartilhar"]', { timeout: 15_000 });
+  // Voltar à história, abrir Compartilhar, fechar Cap 2 e convidar B (editor) só para Cap 1
+  await a.goto(urlHistoriaA, { waitUntil: 'load' });
+  await a.waitForSelector('[data-teste="abrir-compartilhar"]', { timeout: 30_000 });
+  await a.click('[data-teste="abrir-compartilhar"]');
+  await a.waitForSelector('[data-teste="compartilhar"]', { timeout: 15_000 });
 
-// Fechar Cap 2
-await a.locator('[data-teste="compartilhar-capitulos"] li').nth(1).locator('[data-teste="capitulo-fechar"]').click();
-await a.waitForSelector('[data-teste="compartilhar-capitulos"] li:nth-child(2):has-text("fechado")', { timeout: 30_000 });
+  await a.locator('[data-teste="compartilhar-capitulos"] li').nth(1).locator('[data-teste="capitulo-fechar"]').click();
+  await a.waitForSelector('[data-teste="compartilhar-capitulos"] li:nth-child(2):has-text("fechado")', { timeout: 30_000 });
 
-// Criar convite editor restrito ao Capítulo 1 (sem Cap 2)
-await a.selectOption('[data-teste="convite-papel"]', 'editor');
-await a.click('[data-teste="convite-escopo-escolhidos"]');
-await a.locator('[data-teste="convite-cap"]').first().check();
-await a.click('[data-teste="convite-criar"]');
-await a.waitForSelector('[data-teste="convite-link"]', { timeout: 30_000 });
-const linkConvite1 = await a.inputValue('[data-teste="convite-link"]');
-conferir(linkConvite1.includes('/writer/app/convite#2~'), 'A gerou o link de convite v2 com #');
-await prints(a, 'compartilhar');
-await a.click('[data-teste="compartilhar"] [data-teste="fechar"]');
+  await a.selectOption('[data-teste="convite-papel"]', 'editor');
+  await a.click('[data-teste="convite-escopo-escolhidos"]');
+  await a.locator('[data-teste="convite-cap"]').first().check();
+  await a.click('[data-teste="convite-criar"]');
+  await a.waitForSelector('[data-teste="convite-link"]', { timeout: 30_000 });
+  const linkConvite1 = await a.inputValue('[data-teste="convite-link"]');
+  conferir(linkConvite1.includes('/writer/app/convite#2~'), 'A gerou o link de convite v2 com #');
+  await prints(a, 'compartilhar');
+  await a.click('[data-teste="compartilhar"] [data-teste="fechar"]');
 
-// ---------- 2. B abre /writer/app/convite#... e aceita ----------
+  // ---------- 2. B abre /writer/app/convite#... e aceita ----------
 
-await b.goto(linkConvite1, { waitUntil: 'load', timeout: 60_000 });
-await b.waitForSelector('[data-teste="convite-resumo"]', { timeout: 30_000 });
-const estadoUrlConvite = await b.evaluate(() => ({
-  hash: location.hash,
-  sessao: sessionStorage.getItem('ekfrase.writer.convite'),
-}));
-conferir(estadoUrlConvite.hash === '' && (estadoUrlConvite.sessao ?? '').startsWith('2~'), 'Rota /convite limpou # da URL e guardou só na sessionStorage');
-await prints(b, 'convite');
+  await b.goto(linkConvite1, { waitUntil: 'load', timeout: 60_000 });
+  await b.waitForSelector('[data-teste="convite-resumo"]', { timeout: 30_000 });
+  const estadoUrlConvite = await b.evaluate(() => ({
+    hash: location.hash,
+    sessao: sessionStorage.getItem('ekfrase.writer.convite'),
+  }));
+  conferir(estadoUrlConvite.hash === '' && (estadoUrlConvite.sessao ?? '').startsWith('2~'), 'Rota /convite limpou # da URL e guardou só na sessionStorage');
+  await prints(b, 'convite');
 
-await b.click('[data-teste="convite-aceitar"]');
-await b.waitForSelector('[data-teste="tela-historia"]', { timeout: 60_000 });
-const urlHistoriaB = b.url();
-await b.waitForFunction(() => document.querySelectorAll('[data-teste="linha-capitulo"]').length === 1, undefined, { timeout: 60_000 });
-await b.waitForFunction(() => document.querySelectorAll('[data-teste="linha-cena"]').length === 1, undefined, { timeout: 60_000 });
+  await b.click('[data-teste="convite-aceitar"]');
+  await b.waitForSelector('[data-teste="tela-historia"]', { timeout: 60_000 });
+  const urlHistoriaB = b.url();
+  await b.waitForFunction(() => document.querySelectorAll('[data-teste="linha-capitulo"]').length === 1, undefined, { timeout: 60_000 });
+  await b.waitForFunction(() => document.querySelectorAll('[data-teste="linha-cena"]').length === 1, undefined, { timeout: 60_000 });
 
-const htmlHistB = await b.textContent('[data-teste="tela-historia"]');
-conferir((htmlHistB ?? '').includes('Capítulo Aberto') && !(htmlHistB ?? '').includes('Capítulo Fechado Secreto'), 'B vê Capítulo Aberto e não vê o Capítulo Fechado Secreto');
-conferir((htmlHistB ?? '').includes('3 palavras'), `B vê apenas 3 palavras na História (não vaza Cap 2): ${htmlHistB?.match(/\d+\s+palavras?/)?.[0]}`);
-await prints(b, 'historia-compartilhada');
+  const htmlHistB = await b.textContent('[data-teste="tela-historia"]');
+  conferir((htmlHistB ?? '').includes('Capítulo Aberto') && !(htmlHistB ?? '').includes('Capítulo Fechado Secreto'), 'B vê Capítulo Aberto e não vê o Capítulo Fechado Secreto');
+  conferir((htmlHistB ?? '').includes('3 palavras'), `B vê apenas 3 palavras na História (não vaza Cap 2): ${htmlHistB?.match(/\d+\s+palavras?/)?.[0]}`);
+  await prints(b, 'historia-compartilhada');
 
-// Confere Estante de B: selo, filtro e contagem visível
-await b.goto(`${BASE}app`, { waitUntil: 'load' });
-await b.waitForSelector('[data-teste="filtro-estante"]', { timeout: 30_000 });
-const seloB = await b.textContent('[data-teste="livro-selo"]');
-const textoEstanteB = await b.textContent('[data-teste="tela-estante"]');
-conferir(Boolean(seloB && seloB.includes('Editor')), `Estante de B mostra selo "${seloB}"`);
-conferir((textoEstanteB ?? '').includes('3 palavras'), 'Estante de B conta apenas palavras dos capítulos visíveis');
-await prints(b, 'estante-compartilhada');
+  // Confere Estante de B: selo, filtro e contagem visível
+  await b.goto(`${BASE}app`, { waitUntil: 'load' });
+  await b.waitForSelector('[data-teste="filtro-estante"]', { timeout: 30_000 });
+  const seloB = await b.textContent('[data-teste="livro-selo"]');
+  const textoEstanteB = await b.textContent('[data-teste="tela-estante"]');
+  conferir(Boolean(seloB && seloB.includes('Editor')), `Estante de B mostra selo "${seloB}"`);
+  conferir((textoEstanteB ?? '').includes('3 palavras'), 'Estante de B conta apenas palavras dos capítulos visíveis');
+  await prints(b, 'estante-compartilhada');
 
-// ---------- 3. A e B na mesma cena: cursores remotos seguros (R2e B4) + presença na árvore ----------
+  // ---------- 3. A e B na mesma cena: cursores remotos seguros (R2e B4) + presença na árvore ----------
 
-await b.goto(`${BASE}app/escrever/${cena1Id}`, { waitUntil: 'load' });
-await b.waitForSelector('[data-teste="tela-escrever"] .cm-content', { timeout: 30_000 });
-await b.waitForFunction((t) => (document.querySelector('[data-teste="tela-escrever"] .cm-content')?.textContent ?? '').includes(t), 'Texto inicial aberto.', { timeout: 45_000 });
+  await b.goto(`${BASE}app/escrever/${cena1Id}`, { waitUntil: 'load' });
+  await b.waitForSelector('[data-teste="tela-escrever"] .cm-content', { timeout: 30_000 });
+  await b.waitForFunction((t) => (document.querySelector('[data-teste="tela-escrever"] .cm-content')?.textContent ?? '').includes(t), 'Texto inicial aberto.', { timeout: 45_000 });
 
-// A fica na árvore primeiro para conferir crachá de presença na Cena 1!
-await a.goto(urlHistoriaA, { waitUntil: 'load' });
-await a.waitForSelector('[data-teste="presenca-cena"]', { timeout: 30_000 });
-const presencaArvoreA = await a.textContent('[data-teste="presenca-cena"]');
-conferir(Boolean(presencaArvoreA?.trim()), `Árvore de A mostra quem está na Cena 1 ("${presencaArvoreA?.trim()}")`);
+  await a.goto(urlHistoriaA, { waitUntil: 'load' });
+  await a.waitForSelector('[data-teste="presenca-cena"]', { timeout: 30_000 });
+  const presencaArvoreA = await a.textContent('[data-teste="presenca-cena"]');
+  conferir(Boolean(presencaArvoreA?.trim()), `Árvore de A mostra quem está na Cena 1 ("${presencaArvoreA?.trim()}")`);
 
-// Agora A abre Cena 1 junto com B
-await a.goto(`${BASE}app/escrever/${cena1Id}`, { waitUntil: 'load' });
-await a.waitForSelector('[data-teste="tela-escrever"] .cm-content', { timeout: 30_000 });
+  await a.goto(`${BASE}app/escrever/${cena1Id}`, { waitUntil: 'load' });
+  await a.waitForSelector('[data-teste="tela-escrever"] .cm-content', { timeout: 30_000 });
 
-// A digita e B recebe ao vivo
-await a.click('[data-teste="tela-escrever"] .cm-content');
-await a.keyboard.press('End');
-await a.keyboard.type(' Nova frase de A.', { delay: 10 });
-conferir(await esperarNaFolha(b, 'Nova frase de A.', 45_000), 'Texto digitado por A chegou ao vivo na folha de B');
+  await a.click('[data-teste="tela-escrever"] .cm-content');
+  await a.keyboard.press('End');
+  await a.keyboard.type(' Nova frase de A.', { delay: 10 });
+  conferir(await esperarNaFolha(b, 'Nova frase de A.', 45_000), 'Texto digitado por A chegou ao vivo na folha de B');
 
-// B seleciona texto e A vê cursor + seleção + etiqueta segura (sem style)
-await b.click('[data-teste="tela-escrever"] .cm-content');
-await b.keyboard.press('Home');
-await b.keyboard.press('Shift+ArrowRight');
-await b.keyboard.press('Shift+ArrowRight');
-await b.keyboard.press('Shift+ArrowRight');
-await b.keyboard.press('Shift+ArrowRight');
-await b.keyboard.press('Shift+ArrowRight');
+  await b.click('[data-teste="tela-escrever"] .cm-content');
+  await b.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await b.keyboard.press('Shift+ArrowRight');
 
-await a.waitForSelector('[data-teste="cursor-remoto"]', { timeout: 30_000 });
-await a.waitForSelector('[data-teste="selecao-remota"]', { timeout: 30_000 });
-const cursorInfo = await a.evaluate(() => {
-  const cur = document.querySelector('[data-teste="cursor-remoto"]');
-  const etq = document.querySelector('[data-teste="cursor-etiqueta"]');
-  const sel = document.querySelector('[data-teste="selecao-remota"]');
-  return {
-    temCursor: Boolean(cur),
-    classeCursor: cur?.className ?? '',
-    styleCursor: cur?.getAttribute('style') ?? null,
-    styleEtiqueta: etq?.getAttribute('style') ?? null,
-    styleSelecao: sel?.getAttribute('style') ?? null,
-    etiqueta: etq?.textContent ?? '',
-    temSelecao: Boolean(sel),
-  };
-});
-conferir(
-  cursorInfo.temCursor &&
-    cursorInfo.temSelecao &&
-    /cm-cursor-[0-5]/.test(cursorInfo.classeCursor) &&
-    cursorInfo.styleCursor === null &&
-    cursorInfo.styleEtiqueta === null &&
-    cursorInfo.styleSelecao === null &&
-    cursorInfo.etiqueta.length > 0,
-  `Cursores remotos seguros (R2e B4): classe "${cursorInfo.classeCursor}", etiqueta "${cursorInfo.etiqueta}", zero atributo style`,
-);
-await prints(a, 'folha-cursores');
+  await a.waitForSelector('[data-teste="cursor-remoto"]', { timeout: 30_000 });
+  await a.waitForSelector('[data-teste="selecao-remota"]', { timeout: 30_000 });
+  const cursorInfo = await a.evaluate(() => {
+    const cur = document.querySelector('[data-teste="cursor-remoto"]');
+    const etq = document.querySelector('[data-teste="cursor-etiqueta"]');
+    const sel = document.querySelector('[data-teste="selecao-remota"]');
+    return {
+      temCursor: Boolean(cur),
+      classeCursor: cur?.className ?? '',
+      styleCursor: cur?.getAttribute('style') ?? null,
+      styleEtiqueta: etq?.getAttribute('style') ?? null,
+      styleSelecao: sel?.getAttribute('style') ?? null,
+      etiqueta: etq?.textContent ?? '',
+      temSelecao: Boolean(sel),
+    };
+  });
+  conferir(
+    cursorInfo.temCursor &&
+      cursorInfo.temSelecao &&
+      /cm-cursor-[0-5]/.test(cursorInfo.classeCursor) &&
+      cursorInfo.styleCursor === null &&
+      cursorInfo.styleEtiqueta === null &&
+      cursorInfo.styleSelecao === null &&
+      cursorInfo.etiqueta.length > 0,
+    `Cursores remotos seguros (R2e B4): classe "${cursorInfo.classeCursor}", etiqueta "${cursorInfo.etiqueta}", zero atributo style`,
+  );
+  await prints(a, 'folha-cursores');
 
-// ---------- 4. A rebaixa B para Leitor -> B entra em só leitura acessível por teclado ----------
+  // ---------- 4. X9-4: Comentador + .menu-selecao + Alt+C / Alt+S + Y.RelativePosition + aceitar/confirmar/apagado ----------
 
-await a.goto(urlHistoriaA, { waitUntil: 'load' });
-await a.waitForSelector('[data-teste="abrir-compartilhar"]', { timeout: 30_000 });
-await a.click('[data-teste="abrir-compartilhar"]');
-await a.waitForSelector('[data-teste="membro-papel"]', { timeout: 15_000 });
-await a.selectOption('[data-teste="membro-papel"]', 'leitor');
-await a.waitForTimeout(1000);
-await a.click('[data-teste="compartilhar"] [data-teste="fechar"]');
+  await a.goto(urlHistoriaA, { waitUntil: 'load' });
+  await a.waitForSelector('[data-teste="abrir-compartilhar"]', { timeout: 30_000 });
+  await a.click('[data-teste="abrir-compartilhar"]');
+  await a.waitForSelector('[data-teste="membro-papel"]', { timeout: 15_000 });
+  await a.selectOption('[data-teste="membro-papel"]', 'comentador');
+  await a.waitForTimeout(1000);
+  await a.click('[data-teste="compartilhar"] [data-teste="fechar"]');
 
-await b.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-await b.waitForSelector('[data-teste="faixa-leitura"]', { timeout: 30_000 });
-const readonlyOk = await b.getAttribute('[data-teste="editor"]', 'aria-readonly');
-conferir(readonlyOk === 'true', 'Folha de B entrou em modo somente leitura acessível (aria-readonly="true")');
-await b.click('[data-teste="editor"]');
-const antesLeitor = await textoDaFolha(b);
-await b.keyboard.type('TENTATIVA_BLOQUEADA', { delay: 10 });
-await b.keyboard.press('Shift+ArrowRight');
-const depoisLeitor = await textoDaFolha(b);
-const selecaoLeitor = await b.evaluate(() => {
-  const el = document.querySelector('[data-teste="tela-escrever"] .cm-content') as (HTMLElement & { cmTile?: { root?: { view?: { state: { selection: { main: { from: number; to: number } } } } } } }) | null;
-  const r = el?.cmTile?.root?.view?.state.selection.main;
-  return r ? r.to - r.from : -1;
-});
-conferir(antesLeitor === depoisLeitor && selecaoLeitor >= 0, 'Leitor navega e seleciona no editor por teclado, mas digitar não altera o texto');
-await prints(b, 'folha-leitura');
+  await b.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await b.waitForSelector('[data-teste="faixa-leitura"]', { timeout: 30_000 });
+  const faixaComentador = (await b.textContent('[data-teste="faixa-leitura"]')) ?? '';
+  conferir(faixaComentador.includes('comentário') && (await b.getAttribute('[data-teste="editor"]', 'aria-readonly')) === 'true', 'Comentador entra em só leitura com seleção por teclado liberada');
 
-// ---------- 5. A cria nova história e convida via "Entrar com convite" + Tirar + Sair da história ----------
+  // B seleciona "inicial" pelo teclado (Shift+Setas) e confere .menu-selecao só com Comentar/Sugerir
+  await selecionarPorTeclado(b, 'inicial');
+  await b.waitForSelector('[data-teste="menu-selecao"]', { timeout: 10_000 });
+  const botoesMenuComentador = await b.$$eval('[data-teste="menu-selecao"] button', (els) => els.map((e) => e.getAttribute('data-teste') ?? e.textContent?.trim()));
+  conferir(
+    botoesMenuComentador.length === 2 && botoesMenuComentador.includes('selecao-comentar') && botoesMenuComentador.includes('selecao-sugerir'),
+    `.menu-selecao do comentador exibe apenas Comentar e Sugerir (${botoesMenuComentador.join(', ')})`,
+  );
 
-await a.goto(`${BASE}app`, { waitUntil: 'load' });
-await a.waitForSelector('[data-teste="nova-historia"]', { timeout: 30_000 });
-await a.click('[data-teste="nova-historia"]');
-await a.waitForSelector('[data-teste="abrir-compartilhar"]', { timeout: 30_000 });
-await a.click('[data-teste="abrir-compartilhar"]');
-await a.waitForSelector('[data-teste="convite-criar"]', { timeout: 15_000 });
-await a.click('[data-teste="convite-criar"]');
-await a.waitForSelector('[data-teste="convite-link"]', { timeout: 30_000 });
-const linkConvite2 = await a.inputValue('[data-teste="convite-link"]');
-await a.click('[data-teste="compartilhar"] [data-teste="fechar"]');
+  // Alt+C abre GavetaComentarios para comentar "inicial"
+  await b.keyboard.press('Alt+c');
+  await b.waitForSelector('[data-teste="gaveta-comentarios"]', { timeout: 10_000 });
+  await b.fill('[data-teste="comentario-texto"]', 'Conferir adjetivo');
+  await b.click('[data-teste="comentario-enviar"]');
+  await b.waitForSelector('[data-teste="destaque-comentario"]', { timeout: 20_000 });
+  await b.keyboard.press('Escape');
+  await b.waitForSelector('[data-teste="gaveta-comentarios"]', { state: 'detached', timeout: 10_000 });
 
-await b.goto(`${BASE}app`, { waitUntil: 'load' });
-await b.waitForSelector('[data-teste="entrar-convite-estante"]', { timeout: 30_000 });
-await b.click('[data-teste="entrar-convite-estante"]');
-await b.waitForSelector('[data-teste="convite-campo"]', { timeout: 10_000 });
-await b.fill('[data-teste="convite-campo"]', linkConvite2);
-await b.click('[data-teste="convite-continuar"]');
-await b.waitForSelector('[data-teste="convite-aceitar"]', { timeout: 30_000 });
-await b.click('[data-teste="convite-aceitar"]');
-await b.waitForSelector('[data-teste="tela-historia"]', { timeout: 60_000 });
-conferir(true, '"Entrar com convite" na Estante colou o link, confirmou e abriu a 2ª história');
+  // B seleciona "aberto" pelo teclado e aperta Alt+S para sugerir "luminoso"
+  await selecionarPorTeclado(b, 'aberto');
+  await b.keyboard.press('Alt+s');
+  await b.waitForSelector('[data-teste="comentario-sugestao"]', { timeout: 10_000 });
+  await b.fill('[data-teste="comentario-sugestao"]', 'luminoso');
+  await b.fill('[data-teste="comentario-texto"]', 'Mais poético');
+  await b.click('[data-teste="comentario-enviar"]');
+  await b.waitForSelector('[data-teste="destaque-sugestao"]', { timeout: 20_000 });
+  await b.keyboard.press('Escape');
+  await b.waitForSelector('[data-teste="gaveta-comentarios"]', { state: 'detached', timeout: 10_000 });
 
-// A tira B da 1ª história -> B vê "Acesso encerrado" e usa "Sair da história"
-await a.goto(urlHistoriaA, { waitUntil: 'load' });
-await a.waitForSelector('[data-teste="abrir-compartilhar"]', { timeout: 30_000 });
-await a.click('[data-teste="abrir-compartilhar"]');
-await a.waitForSelector('[data-teste="membro-tirar"]', { timeout: 15_000 });
-await a.click('[data-teste="membro-tirar"]');
-await a.waitForSelector('[data-teste="confirmar-sim"]', { timeout: 10_000 });
-await a.click('[data-teste="confirmar-sim"]');
-await a.waitForTimeout(1000);
+  // A abre Cena 1, recebe os dois destaques e insere parágrafo no topo: âncoras acompanham!
+  await a.goto(`${BASE}app/escrever/${cena1Id}`, { waitUntil: 'load' });
+  await a.waitForSelector('[data-teste="destaque-comentario"]', { timeout: 30_000 });
+  await a.waitForSelector('[data-teste="destaque-sugestao"]', { timeout: 30_000 });
 
-await b.goto(urlHistoriaB, { waitUntil: 'load' });
-await b.waitForSelector('[data-teste="historia-papel"]', { timeout: 30_000 });
-await b.waitForFunction(() => (document.querySelector('[data-teste="historia-papel"]')?.textContent ?? '').includes('Acesso encerrado'), undefined, { timeout: 30_000 });
-const papelFora = await b.textContent('[data-teste="historia-papel"]');
-conferir((papelFora ?? '').includes('Acesso encerrado'), `Após Tirar, B vê "${papelFora?.trim()}"`);
+  await a.click('[data-teste="editor"]');
+  await a.keyboard.press('Control+Home');
+  await a.keyboard.type('Parágrafo inicial.\n\n', { delay: 10 });
+  await a.waitForTimeout(500);
 
-await b.goto(`${BASE}app`, { waitUntil: 'load' });
-await b.waitForSelector('[data-teste="tela-estante"]', { timeout: 30_000 });
-const livrosBAntes = await b.$$eval('[data-teste="livro"]', (els) => els.length);
-conferir(livrosBAntes === 2, `Estante de B tem 2 histórias compartilhadas antes de sair (${livrosBAntes})`);
-await b.locator('[data-teste="acoes-livro"]').first().click();
-await b.click('[data-teste="sair-historia"]');
-await b.waitForSelector('[data-teste="confirmar-sim"]', { timeout: 10_000 });
-await b.click('[data-teste="confirmar-sim"]');
-await b.waitForFunction(() => document.querySelectorAll('[data-teste="livro"]').length === 1, undefined, { timeout: 30_000 });
-conferir(true, '"Sair da história" removeu a história da estante de B');
+  const destaquesA = await a.evaluate(() => ({
+    com: [...document.querySelectorAll('[data-teste="destaque-comentario"]')].map((e) => e.textContent).join(''),
+    sug: [...document.querySelectorAll('[data-teste="destaque-sugestao"]')].map((e) => e.textContent).join(''),
+  }));
+  conferir(destaquesA.com === 'inicial' && destaquesA.sug === 'aberto', `Âncoras Y.RelativePosition acompanharam edição acima (${destaquesA.com} / ${destaquesA.sug})`);
+
+  // A abre GavetaComentarios, tira prints, responde, resolve comentário e aceita sugestão
+  await mostrarTopo(a);
+  await a.click('[data-teste="folha-comentarios"]');
+  await a.waitForSelector('[data-teste="gaveta-comentarios"]', { timeout: 10_000 });
+  await prints(a, 'folha-comentarios');
+
+  await a.locator('[data-teste="fio-comentario"]').first().locator('[data-teste="fio-responder-texto"]').fill('Boa observação!');
+  await a.locator('[data-teste="fio-comentario"]').first().locator('[data-teste="fio-responder-enviar"]').click();
+  await a.waitForSelector('[data-teste="fio-resposta"]', { timeout: 10_000 });
+  await a.locator('[data-teste="fio-comentario"]').first().locator('[data-teste="fio-resolver"]').click();
+  await a.waitForFunction(() => document.querySelectorAll('[data-teste="fio-comentario"]').length === 1, undefined, { timeout: 10_000 });
+
+  // Aceita a sugestão "aberto" -> "luminoso"
+  await a.locator('[data-teste="fio-comentario"]').first().locator('[data-teste="fio-aceitar"]').click();
+  await a.waitForFunction(() => document.querySelectorAll('[data-teste="fio-comentario"]').length === 0, undefined, { timeout: 10_000 });
+  await a.keyboard.press('Escape');
+  await a.waitForSelector('[data-teste="gaveta-comentarios"]', { state: 'detached', timeout: 10_000 });
+  conferir(await esperarNaFolha(b, 'Texto inicial luminoso.', 45_000), 'Sugestão aceita por A chegou ao vivo na folha de B');
+
+  // Confere que a resposta de A chegou em B (na aba Resolvidos)
+  await mostrarTopo(b);
+  await b.click('[data-teste="folha-comentarios"]');
+  await b.waitForSelector('[data-teste="comentarios-filtro-resolvidos"]', { timeout: 10_000 });
+  await b.click('[data-teste="comentarios-filtro-resolvidos"]');
+  await b.waitForSelector('[data-teste="fio-resposta"]', { timeout: 20_000 });
+  const respB = await b.textContent('[data-teste="fio-resposta"]');
+  conferir(Boolean(respB?.includes('Boa observação!')), 'Resposta de A ao comentário chegou ao vivo em B');
+  await b.keyboard.press('Escape');
+
+  // Confere histórico salvo antes de aceitar a sugestão
+  await a.goto(`${BASE}app/historico/${cena1Id}`, { waitUntil: 'load' });
+  await a.waitForSelector('[data-teste="versao"]', { timeout: 20_000 });
+  const qtdVersoes = await a.$$eval('[data-teste="versao"]', (els) => els.length);
+  conferir(qtdVersoes >= 1, `Histórico da cena salvou versão antes de aceitar sugestão (${qtdVersoes})`);
+
+  // Confirmação quando o trecho mudou + aviso quando trecho foi apagado
+  await a.goto(`${BASE}app/escrever/${cena1Id}`, { waitUntil: 'load' });
+  await a.waitForSelector('[data-teste="editor"]', { timeout: 30_000 });
+
+  await selecionarNoEditor(b, 'frase');
+  await b.keyboard.press('Alt+s');
+  await b.waitForSelector('[data-teste="comentario-sugestao"]', { timeout: 10_000 });
+  await b.fill('[data-teste="comentario-sugestao"]', 'sentença');
+  await b.click('[data-teste="comentario-enviar"]');
+  await b.waitForSelector('[data-teste="comentario-novo-form"]', { state: 'detached', timeout: 10_000 });
+  await b.keyboard.press('Escape');
+  await b.waitForSelector('[data-teste="gaveta-comentarios"]', { state: 'detached', timeout: 10_000 });
+
+  await a.waitForSelector('[data-teste="destaque-sugestao"]', { timeout: 30_000 });
+  await selecionarNoEditor(a, 'frase');
+  await a.keyboard.type('linha', { delay: 10 });
+  await a.waitForTimeout(500);
+
+  await mostrarTopo(a);
+  await a.click('[data-teste="folha-comentarios"]');
+  await a.waitForSelector('[data-teste="fio-aceitar"]', { timeout: 10_000 });
+  await a.click('[data-teste="fio-aceitar"]');
+  await a.waitForSelector('[data-teste="confirmar-sugestao-mudou"]', { timeout: 10_000 });
+  const confMudouTxt = (await a.textContent('[data-teste="confirmar-sugestao-mudou"]')) ?? '';
+  conferir(confMudouTxt.includes('frase') && confMudouTxt.includes('linha') && confMudouTxt.includes('sentença'), 'Confirmação de sugestão alterada mostra Original / Atual / Sugerido');
+  await a.click('[data-teste="sugestao-forcar"]');
+  conferir(await esperarNaFolha(a, 'Nova sentença de A.', 15_000), 'Aplicar mesmo assim aplicou a sugestão sobre o trecho alterado');
+  await a.keyboard.press('Escape');
+  await a.waitForSelector('[data-teste="gaveta-comentarios"]', { state: 'detached', timeout: 10_000 });
+
+  // Trecho apagado: B comenta "luminoso", A apaga "luminoso" -> gaveta mostra aviso
+  await selecionarNoEditor(b, 'luminoso');
+  await b.keyboard.press('Alt+c');
+  await b.waitForSelector('[data-teste="comentario-texto"]', { timeout: 10_000 });
+  await b.fill('[data-teste="comentario-texto"]', 'Vai ser apagado');
+  await b.click('[data-teste="comentario-enviar"]');
+  await b.waitForSelector('[data-teste="comentario-novo-form"]', { state: 'detached', timeout: 10_000 });
+  await b.keyboard.press('Escape');
+  await b.waitForSelector('[data-teste="gaveta-comentarios"]', { state: 'detached', timeout: 10_000 });
+
+  await a.waitForSelector('[data-teste="destaque-comentario"]', { timeout: 30_000 });
+  await selecionarNoEditor(a, 'luminoso');
+  await a.keyboard.press('Backspace');
+  await a.waitForTimeout(500);
+
+  await mostrarTopo(a);
+  await a.click('[data-teste="folha-comentarios"]');
+  await a.waitForSelector('[data-teste="fio-aviso-apagado"]', { timeout: 15_000 });
+  conferir(true, 'GavetaComentarios exibe aviso quando o trecho comentado foi apagado');
+  await a.keyboard.press('Escape');
+  await a.waitForSelector('[data-teste="gaveta-comentarios"]', { state: 'detached', timeout: 10_000 });
+
+  // ---------- 5. Conversa dos autores (ao vivo + não lidas no aparelho) + Alterações ----------
+
+  await mostrarTopo(b);
+  await b.click('[data-teste="folha-conversa"]');
+  await b.waitForSelector('[data-teste="conversa-texto"]', { timeout: 10_000 });
+  await b.fill('[data-teste="conversa-texto"]', 'Revisão do capítulo 1 concluída!');
+  await b.click('[data-teste="conversa-enviar"]');
+  await b.waitForSelector('[data-teste="conversa-msg"]', { timeout: 15_000 });
+  await b.keyboard.press('Escape');
+  await b.waitForSelector('[data-teste="gaveta-conversa"]', { state: 'detached', timeout: 10_000 });
+
+  await mostrarTopo(a);
+  await a.waitForSelector('[data-teste="conversa-nao-lidas"]', { timeout: 30_000 });
+  const naoLidasA = (await a.textContent('[data-teste="conversa-nao-lidas"]'))?.trim();
+  conferir(naoLidasA === '1', `A vê contador de não lidas na Conversa (${naoLidasA})`);
+
+  await mostrarTopo(a);
+  await a.click('[data-teste="folha-conversa"]');
+  await a.waitForFunction(() => (document.querySelector('[data-teste="conversa-lista"]')?.textContent ?? '').includes('Revisão do capítulo 1 concluída!'), undefined, { timeout: 15_000 });
+  await prints(a, 'conversa');
+  await a.fill('[data-teste="conversa-texto"]', 'Obrigado pela revisão!');
+  await a.click('[data-teste="conversa-enviar"]');
+  await a.waitForFunction(() => document.querySelectorAll('[data-teste="conversa-msg"]').length === 2, undefined, { timeout: 15_000 });
+  await a.keyboard.press('Escape');
+  await a.waitForFunction(() => !document.querySelector('[data-teste="conversa-nao-lidas"]'), undefined, { timeout: 10_000 });
+  conferir(true, 'Abrir GavetaConversa zerou o contador de não lidas no aparelho de A');
+
+  // Alterações em B (agrupamento por 30 min, sem vazar Capítulo Fechado Secreto)
+  await b.goto(urlHistoriaB, { waitUntil: 'load' });
+  await b.waitForSelector('[data-teste="abrir-alteracoes"]', { timeout: 30_000 });
+  await b.click('[data-teste="abrir-alteracoes"]');
+  await b.waitForSelector('[data-teste="alteracao-item"]', { timeout: 15_000 });
+  const txtAlteracoes = (await b.textContent('[data-teste="gaveta-alteracoes"]')) ?? '';
+  conferir(
+    (await b.$$eval('[data-teste="alteracao-item"]', (els) => els.length)) >= 1 && !txtAlteracoes.includes('Capítulo Fechado Secreto'),
+    'Alterações lista eventos assinados agrupados por 30 min sem vazar capítulos fechados',
+  );
+  await prints(b, 'alteracoes');
+  await b.keyboard.press('Escape');
+
+  // ---------- 6. A rebaixa B para Leitor -> texto limpo (DEC-P089 #2) ----------
+
+  await a.goto(urlHistoriaA, { waitUntil: 'load' });
+  await a.waitForSelector('[data-teste="abrir-compartilhar"]', { timeout: 30_000 });
+  await a.click('[data-teste="abrir-compartilhar"]');
+  await a.waitForSelector('[data-teste="membro-papel"]', { timeout: 15_000 });
+  await a.selectOption('[data-teste="membro-papel"]', 'leitor');
+  await a.waitForTimeout(1000);
+  await a.click('[data-teste="compartilhar"] [data-teste="fechar"]');
+
+  await b.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await b.waitForFunction(() => !document.querySelector('[data-teste="abrir-conversa"]'), undefined, { timeout: 30_000 });
+  const arvoreLeitorLimpa = await b.evaluate(() => ({
+    conversa: document.querySelectorAll('[data-teste="abrir-conversa"]').length,
+    selosCom: document.querySelectorAll('[data-teste="comentarios-cena"]').length,
+  }));
+  conferir(arvoreLeitorLimpa.conversa === 0 && arvoreLeitorLimpa.selosCom === 0, 'Leitor não vê Conversa nem contadores de comentários na árvore da História');
+
+  await b.goto(`${BASE}app/escrever/${cena1Id}`, { waitUntil: 'load' });
+  await b.waitForSelector('[data-teste="faixa-leitura"]', { timeout: 30_000 });
+  const readonlyOk = await b.getAttribute('[data-teste="editor"]', 'aria-readonly');
+  conferir(readonlyOk === 'true', 'Folha de B entrou em modo somente leitura acessível (aria-readonly="true")');
+  await b.click('[data-teste="editor"]');
+  const antesLeitor = await textoDaFolha(b);
+  await b.keyboard.type('TENTATIVA_BLOQUEADA', { delay: 10 });
+  await b.keyboard.press('Shift+ArrowRight');
+  const depoisLeitor = await textoDaFolha(b);
+  const folhaLeitorLimpa = await b.evaluate(() => ({
+    destCom: document.querySelectorAll('[data-teste="destaque-comentario"], .cm-comentario').length,
+    destSug: document.querySelectorAll('[data-teste="destaque-sugestao"], .cm-sugestao').length,
+    btnCom: document.querySelectorAll('[data-teste="folha-comentarios"]').length,
+    btnConv: document.querySelectorAll('[data-teste="folha-conversa"]').length,
+    selCom: document.querySelectorAll('[data-teste="selecao-comentar"], [data-teste="selecao-sugerir"]').length,
+  }));
+  conferir(
+    antesLeitor === depoisLeitor &&
+      folhaLeitorLimpa.destCom === 0 &&
+      folhaLeitorLimpa.destSug === 0 &&
+      folhaLeitorLimpa.btnCom === 0 &&
+      folhaLeitorLimpa.btnConv === 0 &&
+      folhaLeitorLimpa.selCom === 0,
+    'Leitor vê apenas texto limpo (zero destaques, zero botões de comentário/conversa, digitação bloqueada)',
+  );
+  await prints(b, 'folha-leitura');
+
+  // ---------- 7. A cria nova história e convida via "Entrar com convite" + Tirar + Sair da história ----------
+
+  await a.goto(`${BASE}app`, { waitUntil: 'load' });
+  await a.waitForSelector('[data-teste="nova-historia"]', { timeout: 30_000 });
+  await a.click('[data-teste="nova-historia"]');
+  await a.waitForSelector('[data-teste="abrir-compartilhar"]', { timeout: 30_000 });
+  await a.click('[data-teste="abrir-compartilhar"]');
+  await a.waitForSelector('[data-teste="convite-criar"]', { timeout: 15_000 });
+  await a.click('[data-teste="convite-criar"]');
+  await a.waitForSelector('[data-teste="convite-link"]', { timeout: 30_000 });
+  const linkConvite2 = await a.inputValue('[data-teste="convite-link"]');
+  await a.click('[data-teste="compartilhar"] [data-teste="fechar"]');
+
+  await b.goto(`${BASE}app`, { waitUntil: 'load' });
+  await b.waitForSelector('[data-teste="entrar-convite-estante"]', { timeout: 30_000 });
+  await b.click('[data-teste="entrar-convite-estante"]');
+  await b.waitForSelector('[data-teste="convite-campo"]', { timeout: 10_000 });
+  await b.fill('[data-teste="convite-campo"]', linkConvite2);
+  await b.click('[data-teste="convite-continuar"]');
+  await b.waitForSelector('[data-teste="convite-aceitar"]', { timeout: 30_000 });
+  await b.click('[data-teste="convite-aceitar"]');
+  await b.waitForSelector('[data-teste="tela-historia"]', { timeout: 60_000 });
+  conferir(true, '"Entrar com convite" na Estante colou o link, confirmou e abriu a 2ª história');
+
+  // A tira B da 1ª história -> B vê "Acesso encerrado" e usa "Sair da história"
+  await a.goto(urlHistoriaA, { waitUntil: 'load' });
+  await a.waitForSelector('[data-teste="abrir-compartilhar"]', { timeout: 30_000 });
+  await a.click('[data-teste="abrir-compartilhar"]');
+  await a.waitForSelector('[data-teste="membro-tirar"]', { timeout: 15_000 });
+  await a.click('[data-teste="membro-tirar"]');
+  await a.waitForSelector('[data-teste="confirmar-sim"]', { timeout: 10_000 });
+  await a.click('[data-teste="confirmar-sim"]');
+  await a.waitForTimeout(1000);
+
+  await b.goto(urlHistoriaB, { waitUntil: 'load' });
+  await b.waitForSelector('[data-teste="historia-papel"]', { timeout: 30_000 });
+  await b.waitForFunction(() => (document.querySelector('[data-teste="historia-papel"]')?.textContent ?? '').includes('Acesso encerrado'), undefined, { timeout: 30_000 });
+  const papelFora = await b.textContent('[data-teste="historia-papel"]');
+  conferir((papelFora ?? '').includes('Acesso encerrado'), `Após Tirar, B vê "${papelFora?.trim()}"`);
+
+  await b.goto(`${BASE}app`, { waitUntil: 'load' });
+  await b.waitForSelector('[data-teste="tela-estante"]', { timeout: 30_000 });
+  const livrosBAntes = await b.$$eval('[data-teste="livro"]', (els) => els.length);
+  conferir(livrosBAntes === 2, `Estante de B tem 2 histórias compartilhadas antes de sair (${livrosBAntes})`);
+  await b.locator('[data-teste="acoes-livro"]').first().click();
+  await b.click('[data-teste="sair-historia"]');
+  await b.waitForSelector('[data-teste="confirmar-sim"]', { timeout: 10_000 });
+  await b.click('[data-teste="confirmar-sim"]');
+  await b.waitForFunction(() => document.querySelectorAll('[data-teste="livro"]').length === 1, undefined, { timeout: 30_000 });
+  conferir(true, '"Sair da história" removeu a história da estante de B');
 } catch (err) {
   console.error('FALHA NO ROTEIRO:', err);
   console.error('URL A:', a?.url?.(), 'TESTES A:', await a?.evaluate(() => [...document.querySelectorAll('[data-teste]')].map((e) => e.getAttribute('data-teste'))).catch(() => []));
@@ -390,5 +621,5 @@ conferir(true, '"Sair da história" removeu a história da estante de B');
 await nav.close();
 for (const e of erros) console.log(`  erro: ${e}`);
 conferir(erros.length === 0, 'nenhum erro no console nem rolagem lateral');
-console.log(ok ? 'Colaboração X9-3 (parte 1): tudo certo.' : 'Colaboração X9-3 (parte 1): algo falhou.');
+console.log(ok ? 'Colaboração X9-3 + X9-4: tudo certo.' : 'Colaboração X9-3 + X9-4: algo falhou.');
 process.exit(ok ? 0 : 1);

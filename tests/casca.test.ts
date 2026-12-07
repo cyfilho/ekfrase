@@ -23,7 +23,7 @@ import { arquivoDoDono } from '../sistema/writer-os/casca/src/writer/armazem-sql
 import { arquivosDoEspelho } from '../sistema/writer-os/casca/src/writer/espelho-md.ts';
 import { ArmazemPonte } from '@ekfrase/writer-nucleo';
 import { EscritaNoNucleo, lerNucleo, LocalNaMemoria, migrar } from '@ekfrase/writer-nucleo/nucleo';
-import { apresentarAparelho, chaveDeCaixa, identidadeDaSemente, novoAparelho } from '@ekfrase/identidade';
+import { apresentarAparelho, chaveDeCaixa, identidadeDaSemente, novoAparelho, publicasParaJson } from '@ekfrase/identidade';
 import { NotasNoNucleo } from '@ekfrase/notas';
 import { ArmazemPelaPonte, PorteiroSimples, type MetodoDocs } from '@ekfrase/sincronia';
 import { ARQUIVO_DO_SELO, dadosSimulados, passoDaTecla, WriterOS } from '../sistema/writer-os/casca/src/writer/os.ts';
@@ -319,6 +319,8 @@ describe('teclas que nunca chegam ao Chromium', () => {
     expect(tecla('F1')).toBe(false);
     expect(tecla('F2')).toBe(false);
     expect(tecla('ArrowUp', { alt: true })).toBe(false);
+    expect(tecla('c', { alt: true })).toBe(false);
+    expect(tecla('s', { alt: true })).toBe(false);
   });
 });
 
@@ -1223,5 +1225,102 @@ describe('X8-3: o Writer no núcleo, no SQLite cifrado da pasta', { timeout: 120
     await d2.espelharDoNucleo('../fora', DONO_LOCAL, w.estante.id);
     await d2.espelharDoNucleo(pessoa.endereco, DONO_LOCAL, 'não é id');
     await d2.trancar();
+  });
+
+  it('X9-4: espelho .md em história compartilhada omite comentários/conversa e capítulos fechados ausentes', async () => {
+    const base = temp();
+    const d = novo(base);
+    await d.usarPasta(d.estado().sugerida);
+    await d.criarSenha('senha dos testes');
+    await d.responderEspelho('sim');
+
+    let w2: EscritaNoNucleo | null = null;
+    try {
+      const v1 = await v1De(d);
+      const mem: { lista: unknown[] } = { lista: [] };
+      const cert = apresentarAparelho(pessoa, aparelho, 'dono');
+      const porteiro = new PorteiroSimples();
+      porteiro.apresentar(cert);
+      porteiro.definirPapel(pessoa.endereco, 'dono');
+      const ponteMembros = {
+        listar: async () => ({ registro: mem.lista, aparelhos: [{ certificado: cert, revogacao: null }], declaracoes: [], nomes: { [pessoa.endereco]: 'Dono' } }),
+        escrever: async (_esp: string, entrada: unknown) => {
+          mem.lista.push(entrada);
+          return { ok: true as const };
+        },
+        convite: async () => null,
+      };
+      w2 = await EscritaNoNucleo.ligar({
+        pessoa: pessoa.endereco,
+        identidade: aparelho,
+        geracoes: () => geracoes,
+        publicas: publicasParaJson(pessoa.publicas),
+        certificado: cert,
+        armazem: await docsDe(d),
+        porteiro,
+        membros: ponteMembros,
+        canal: null,
+        caminhos: () => [],
+        lider: () => null,
+        local: new LocalNaMemoria(),
+        dono: DONO_LOCAL,
+        passeioACada: 0,
+      });
+      expect(await migrar({ escrita: w2, v1: { armazem: v1, sincronizar: async () => true, puxar: async () => true }, arbitro: null, local: new LocalNaMemoria() })).toMatchObject({ resultado: 'migrou' });
+      const h = await w2.criarHistoria({ titulo: 'Crônicas Compartilhadas' });
+      const cap1 = await w2.criarCapitulo(h.id, { titulo: 'Capítulo Visível' });
+      const cap2 = await w2.criarCapitulo(h.id, { titulo: 'Capítulo Fechado' });
+      const c1 = await w2.criarCena(h.id, { titulo: 'Cena Um', capitulo: cap1.id });
+      const c2 = await w2.criarCena(h.id, { titulo: 'Cena Dois', capitulo: cap2.id });
+      await w2.gravarTexto(c1.id, 'Texto aberto da cena um.');
+      await w2.gravarTexto(c2.id, 'Segredo absoluto do capítulo dois.');
+
+      await w2.compartilhar(h.id);
+      await w2.fecharCapitulo(h.id, cap2.id, true);
+      await w2.comentar(c1.id, { de: 0, ate: 5, texto: 'Comentário privado da revisão', sugestao: 'Trecho' });
+      await w2.enviarMensagem(h.id, 'Mensagem secreta da conversa dos autores');
+      await w2.descarregar();
+
+      await d.espelharDoNucleo(pessoa.endereco, DONO_LOCAL, w2.estante.id);
+      await d.descarregar();
+      const espelho = join(d.pastaDoApp!, 'espelho');
+      const arquivos = Object.fromEntries(
+        todos(espelho)
+          .filter((f) => f.endsWith('.md'))
+          .map((f) => [f.slice(espelho.length + 1).replace(/\\/g, '/'), readFileSync(f, 'utf8')]),
+      );
+      const tudo = Object.values(arquivos).join('\n');
+      expect(tudo).toContain('Texto aberto da cena um.');
+      expect(tudo).toContain('Segredo absoluto do capítulo dois.');
+      expect(tudo).not.toContain('Comentário privado da revisão');
+      expect(tudo).not.toContain('Mensagem secreta da conversa dos autores');
+
+      // Agora simula o banco local de um colaborador sem as chaves/documentos de Cap 2 (capítulo fechado ausente)
+      const armColab = await docsDe(d);
+      const tagFechada = (await w2.capitulosComEscopo(h.id)).find((c) => c.id === cap2.id)?.tag;
+      expect(tagFechada).toBeTruthy();
+      const estanteLeitor = await lerNucleo({
+        fonte: {
+          pedacos: async (doc) => {
+            if (tagFechada && doc.startsWith(`k.${tagFechada}.`)) return [];
+            return armColab.pedacos(doc);
+          },
+        },
+        estante: w2.estante.id,
+        pessoa: pessoa.endereco,
+        dono: DONO_LOCAL,
+      });
+      expect(estanteLeitor).not.toBeNull();
+      const arqsColab = await arquivosDoEspelho(estanteLeitor!);
+      const tudoColab = Object.values(arqsColab).join('\n');
+      expect(tudoColab).toContain('Texto aberto da cena um.');
+      expect(tudoColab).not.toContain('Capítulo Fechado');
+      expect(tudoColab).not.toContain('Segredo absoluto do capítulo dois.');
+      expect(tudoColab).not.toContain('Comentário privado da revisão');
+      expect(tudoColab).not.toContain('Mensagem secreta da conversa dos autores');
+    } finally {
+      await w2?.fechar().catch(() => undefined);
+      await d.trancar();
+    }
   });
 });

@@ -38,8 +38,14 @@ export function erroDeCompartilhar(e: unknown): string {
   return textoDoErro((e as { codigo?: string } | null | undefined)?.codigo);
 }
 
-function origemDoConvite(servidorCasca?: string | null): string {
-  if (naCasca) return (servidorCasca ?? 'https://ekfrase.com').replace(/\/+$/, '');
+export function origemDoConvite(servidorCasca?: string | null): string {
+  if (naCasca) {
+    try {
+      return new URL(servidorCasca ?? 'https://ekfrase.com').origin;
+    } catch {
+      return 'https://ekfrase.com';
+    }
+  }
   return location.origin;
 }
 

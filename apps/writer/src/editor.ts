@@ -19,6 +19,7 @@ import { syntaxTree } from '@codemirror/language';
 import { Annotation, Compartment, EditorSelection, EditorState, Prec, StateEffect, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, placeholder, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { Y } from '@ekfrase/sincronia';
+import { resolverAncora } from '@ekfrase/writer-nucleo/nucleo';
 import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from 'y-codemirror.next';
 
 /** Marca as trocas que vêm de fora (a nuvem): essas não voltam como "a pessoa digitou". */
@@ -377,6 +378,103 @@ function cursoresRemotos(ytexto: Y.Text, presenca: PresencaDaFolha) {
   );
 }
 
+// ---------- destaques de comentários e sugestões ancorados (X9-4) ----------
+
+export interface DestaqueDeComentario {
+  readonly id: string;
+  readonly tipo: 'comentario' | 'sugestao';
+  readonly de: string;
+  readonly ate: string;
+  readonly trecho: string;
+}
+
+const atualizarDestaques = StateEffect.define<{
+  readonly lista: readonly DestaqueDeComentario[];
+  readonly ativo: string | null;
+}>();
+
+function destaquesDeComentarios(ytexto: Y.Text, aoAbrir?: (id: string) => void) {
+  let lista: readonly DestaqueDeComentario[] = [];
+  let ativo: string | null = null;
+
+  const montar = (view: EditorView): DecorationSet => {
+    const docY = ytexto.doc;
+    if (!docY || lista.length === 0) return Decoration.none;
+    const limite = view.state.doc.length;
+    const decos: Range<Decoration>[] = [];
+    for (const d of lista) {
+      const pos = resolverAncora(docY, d);
+      if (!pos || pos.apagado) continue;
+      const from = Math.max(0, Math.min(limite, pos.de));
+      const to = Math.max(0, Math.min(limite, pos.ate));
+      if (from >= to) continue;
+      const base = d.tipo === 'sugestao' ? 'cm-sugestao' : 'cm-comentario';
+      const classe = d.id === ativo ? `${base} cm-comentario-ativo` : base;
+      decos.push(
+        Decoration.mark({
+          class: classe,
+          attributes: {
+            'data-fio': d.id,
+            'data-teste': d.tipo === 'sugestao' ? 'destaque-sugestao' : 'destaque-comentario',
+          },
+        }).range(from, to),
+      );
+    }
+    return Decoration.set(decos, true);
+  };
+
+  return [
+    ViewPlugin.fromClass(
+      class {
+        decorations: DecorationSet;
+        #vivo = true;
+        #desligarY: () => void;
+
+        constructor(readonly view: EditorView) {
+          this.decorations = montar(view);
+          const aoMudarY = () => {
+            if (!this.#vivo || lista.length === 0) return;
+            queueMicrotask(() => {
+              if (this.#vivo) this.view.dispatch({ effects: atualizarDestaques.of({ lista, ativo }) });
+            });
+          };
+          ytexto.observe(aoMudarY);
+          this.#desligarY = () => ytexto.unobserve(aoMudarY);
+        }
+
+        update(u: ViewUpdate) {
+          let mudou = u.docChanged;
+          for (const tr of u.transactions) {
+            for (const e of tr.effects) {
+              if (e.is(atualizarDestaques)) {
+                lista = e.value.lista;
+                ativo = e.value.ativo;
+                mudou = true;
+              }
+            }
+          }
+          if (mudou) this.decorations = montar(u.view);
+        }
+
+        destroy() {
+          this.#vivo = false;
+          this.#desligarY();
+        }
+      },
+      { decorations: (v) => v.decorations },
+    ),
+    EditorView.domEventHandlers({
+      click: (event, view) => {
+        if (!aoAbrir || !view.state.selection.main.empty) return false;
+        const alvo = (event.target as HTMLElement | null)?.closest?.('[data-fio]');
+        const id = alvo?.getAttribute('data-fio');
+        if (id) aoAbrir(id);
+        return false;
+      },
+    }),
+  ];
+}
+
 // ---------- o tema (as cores vêm dos tokens) ----------
 
 const tema = EditorView.theme({
@@ -413,6 +511,8 @@ export interface OpcoesEditor {
   yjs?: { texto: Y.Text; desfazer: Y.UndoManager };
   /** X9-3: cursores e seleções remotos sobre `doc.presenca`. */
   presenca?: PresencaDaFolha;
+  /** X9-4: abrir o fio ao clicar num trecho destacado. */
+  aoAbrirComentario?: (id: string) => void;
   /** O texto mudou por fora (a nuvem, outra aba; no núcleo): só as palavras na tela. */
   aoChegar?: (texto: string) => void;
 }
@@ -420,6 +520,10 @@ export interface OpcoesEditor {
 export interface Editor {
   view: EditorView;
   modos(m: { maquina: boolean; foco: boolean; somenteLeitura?: boolean; cursores?: boolean }): void;
+  /** Atualiza os destaques de comentários e sugestões abertos (vazio para leitor). */
+  destaques(lista: readonly DestaqueDeComentario[], ativo: string | null): void;
+  /** Seleciona um trecho e centraliza na tela. */
+  irPara(de: number, ate: number): void;
   /** Troca o texto inteiro (veio da nuvem, ou voltou uma versão): não conta como digitação. */
   trocarTexto(texto: string): void;
   destruir(): void;
@@ -456,6 +560,7 @@ export function criarEditor(o: OpcoesEditor): Editor {
         compFoco.of(o.foco ? modoFoco : []),
         compLeitura.of(o.somenteLeitura ? modoSomenteLeitura : []),
         compCursores.of(extensaoCursores(o.cursores !== false)),
+        ...(o.yjs ? [destaquesDeComentarios(o.yjs.texto, o.aoAbrirComentario)] : []),
         EditorView.contentAttributes.of({ 'aria-label': o.rotulo, 'aria-multiline': 'true', 'data-teste': 'editor', spellcheck: 'true', autocapitalize: 'sentences' }),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) {
@@ -481,6 +586,19 @@ export function criarEditor(o: OpcoesEditor): Editor {
       if (m.somenteLeitura !== undefined) effects.push(compLeitura.reconfigure(m.somenteLeitura ? modoSomenteLeitura : []));
       if (m.cursores !== undefined) effects.push(compCursores.reconfigure(extensaoCursores(m.cursores)));
       view.dispatch({ effects });
+    },
+    destaques(lista, ativo) {
+      view.dispatch({ effects: atualizarDestaques.of({ lista, ativo }) });
+    },
+    irPara(de, ate) {
+      const limite = view.state.doc.length;
+      const a = Math.max(0, Math.min(limite, de));
+      const b = Math.max(a, Math.min(limite, ate));
+      view.dispatch({
+        selection: EditorSelection.range(a, b),
+        effects: EditorView.scrollIntoView(a, { y: 'center' }),
+      });
+      view.focus();
     },
     trocarTexto(texto) {
       if (texto === view.state.doc.toString()) return;
