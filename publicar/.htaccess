@@ -16,7 +16,7 @@ RewriteRule ^ https://%1%{REQUEST_URI} [L,R=301]
 # packages/interface/src/enderecos.ts (o teste cobra que as duas fiquem iguais).
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
-RewriteRule ^(apps|conta|equipe|feedback|sobre|contato|privacidade|termos|redefinir|cadastro|conferir)(/.*)?$ /index.html [L]
+RewriteRule ^(apps|conta|equipe|feedback|sobre|contato|privacidade|termos|redefinir|cadastro|conferir|futuro)(/.*)?$ /index.html [L]
 
 # Cada app mora na sua subpasta (ekfrase.com/vernakula). Endereço interno do app
 # que não é arquivo cai no index.html dele.

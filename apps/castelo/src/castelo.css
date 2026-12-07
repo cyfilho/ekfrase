@@ -1348,6 +1348,59 @@ ul.livros-conversa {
   border: var(--px) solid var(--borda);
 }
 
+/* Para onde vamos (`/futuro`, `futuro.tsx`): pilares, fases e nota do que corre em paralelo. */
+.futuro-pilares,
+.futuro-fases {
+  list-style: none;
+  margin: 0.9rem 0;
+  padding: 0;
+  display: grid;
+  gap: 0.8rem;
+}
+
+.futuro-pilares {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+
+.futuro-pilares li,
+.futuro-fases li {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0.9rem 1rem;
+  background: var(--papel);
+  border: var(--px) solid var(--borda);
+  box-shadow: var(--px) var(--px) 0 0 var(--sombra);
+}
+
+.futuro-pilares span {
+  color: var(--tinta-suave);
+}
+
+.futuro-fases li {
+  border-left: calc(var(--px) * 2) solid var(--destaque);
+}
+
+.futuro-fases p {
+  margin: 0.2rem 0 0;
+  color: var(--tinta-suave);
+}
+
+.futuro-etiqueta {
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--destaque);
+}
+
+.futuro-paralelo {
+  margin: 1rem 0 0;
+  padding: 0.9rem 1rem;
+  background: var(--papel-forte);
+  border: var(--px) dashed var(--borda);
+}
+
 /* O mapa do castelo (DEC-P073): o pergaminho com o desenho e a lista (`mapa.tsx`). */
 .mapa-pergaminho {
   position: fixed;

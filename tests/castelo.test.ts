@@ -15,6 +15,7 @@ import { portaDoApp } from '../apps/castelo/src/central';
 import { CENAS, CLASSES_DO_ACERVO, TORRES, altura, caminho, formasDe, hallDe, ladrilho, largura, montarBiblioteca } from '../apps/castelo/src/mundo';
 import { pastasDeLivros } from '../scripts/biblioteca';
 import { PAGINAS_LEGAIS, SECOES } from '../apps/castelo/src/legal';
+import { FASES, FUNDACAO, LIMITES, PILARES } from '../apps/castelo/src/futuro';
 import { ENTRADA_A, escalaDaEntrada } from '../apps/castelo/src/entrada';
 import { LINKS } from '../packages/interface/src/config';
 
@@ -42,6 +43,34 @@ describe('páginas do rodapé (FB-0025)', () => {
     expect(m['legal.privacidade.1.p']).toContain('Alcy Pereira Dutra Filho');
     expect(m['legal.sobre.3.p']).toContain(LINKS.codigo);
   });
+});
+
+describe('página Para onde vamos (/futuro)', () => {
+  for (const idioma of ['pt-BR', 'en']) {
+    it(`${idioma}: todos os blocos, pilares, fases e limites têm textos e não há sobras`, () => {
+      const m = JSON.parse(readFileSync(join(raiz, 'locales', idioma, 'castelo.json'), 'utf8')) as Record<string, string>;
+      const n = JSON.parse(readFileSync(join(raiz, 'locales', idioma, 'nucleo.json'), 'utf8')) as Record<string, string>;
+      expect(n['rodape.futuro']).toBeTruthy();
+      for (const k of ['titulo', 'intro', 'atualizado', 'hoje.t', 'hoje.p', 'pilares.t', 'pilares.p', 'fases.t', 'fases.p', 'paralelo.t', 'paralelo.p', 'limites.t', 'limites.p', 'links.t', 'links.arquitetura', 'links.servidor', 'links.conferir', 'links.forum']) {
+        expect(m[`futuro.${k}`], `futuro.${k}`).toBeTruthy();
+      }
+      for (let i = 1; i <= FUNDACAO; i++) expect(m[`futuro.hoje.${i}`], `hoje.${i}`).toBeTruthy();
+      expect(m[`futuro.hoje.${FUNDACAO + 1}`]).toBeUndefined();
+      for (let i = 1; i <= PILARES; i++) {
+        expect(m[`futuro.pilar.${i}.t`], `pilar.${i}.t`).toBeTruthy();
+        expect(m[`futuro.pilar.${i}.p`], `pilar.${i}.p`).toBeTruthy();
+      }
+      expect(m[`futuro.pilar.${PILARES + 1}.t`]).toBeUndefined();
+      for (let i = 1; i <= FASES; i++) {
+        expect(m[`futuro.fase.${i}.etiqueta`], `fase.${i}.etiqueta`).toBeTruthy();
+        expect(m[`futuro.fase.${i}.t`], `fase.${i}.t`).toBeTruthy();
+        expect(m[`futuro.fase.${i}.p`], `fase.${i}.p`).toBeTruthy();
+      }
+      expect(m[`futuro.fase.${FASES + 1}.t`]).toBeUndefined();
+      for (let i = 1; i <= LIMITES; i++) expect(m[`futuro.limite.${i}`], `limite.${i}`).toBeTruthy();
+      expect(m[`futuro.limite.${LIMITES + 1}`]).toBeUndefined();
+    });
+  }
 });
 
 describe('castelo', () => {

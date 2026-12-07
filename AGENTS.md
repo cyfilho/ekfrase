@@ -16,7 +16,8 @@ O servidor precisa de um banco MariaDB e de segredos que **nunca** entram no Git
 | `apps/biblioteca/` | a Biblioteca: `src/App.tsx` (acervo, ficha), `src/Leitor.tsx` (leitor), `src/anotacoes.ts` |
 | `apps/vernakula/` | o Vernákula: `src/App.tsx`, `src/telas/` |
 | `apps/writer/`, `packages/writer-nucleo/` | o Writer (web); no computador, `sistema/writer-os/casca` (Electron), o pendrive em `sistema/writer-os/imagem` e o Gravador em `sistema/writer-os/gravador` |
-| `apps/castelo/` | a raiz de ekfrase.com: a página inicial, o castelo em pixel art (modo jogo), Minha conta, as páginas do rodapé e `/conferir` |
+| `apps/notas/`, `packages/notas/` | o Ekfrase Notas (web, no Writer e no castelo) |
+| `apps/castelo/` | a raiz de ekfrase.com: a página inicial, o castelo em pixel art (modo jogo), Minha conta, as páginas do rodapé, `/conferir` e `/futuro` |
 | `ponte/` | o servidor (PHP, AGPL): `ekfrase.com/api/v1/…`; o esquema do banco em `ponte/sql/` |
 | `publicar/`, `scripts/montar-publicacao.ts` | a raiz do site (o `.htaccess` com a CSP) e a montagem (`npm run publicar` → `publicacao/`) |
 | `scripts/manifesto-site.ts`, `scripts/conferir-site.ts` | o manifesto do site e a conferência do ekfrase.com no ar (`npm run conferir-site`) |
@@ -32,6 +33,7 @@ O servidor precisa de um banco MariaDB e de segredos que **nunca** entram no Git
 | `scripts/arte/gerar.mjs` | desenha as logos em pixel art (por código) |
 | `tests/`, `packages/*/test/`, `apps/*/test/` | testes (Vitest) |
 | `docs/DESENVOLVER.md` | o guia completo: regras, criar um app, contribuir |
+| `docs/SERVIDOR.md` | como montar um servidor próprio (a ponte PHP) |
 | `docs/formato-ekfr.md` | a especificação do `.ekfr` |
 
 ## Comandos

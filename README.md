@@ -10,8 +10,10 @@
 |---|---|---|
 | **Maker** (`apps/maker`) | mapas e worldbuilding: um planeta inteiro numa grade hexagonal, do continente à rua; arquivo `.ekfr` | [ekfrase.com/maker](https://ekfrase.com/maker/) |
 | **Biblioteca** (`apps/biblioteca`) | obras em domínio público traduzidas (CC BY-SA 4.0), com leitor de EPUB próprio: modo foco, tema noturno, destaques, notas e download em EPUB, PDF, DOCX e TXT | [ekfrase.com/biblioteca](https://ekfrase.com/biblioteca/) |
-| **Vernákula** (`apps/vernakula`) | a sala de aula de escolas de idiomas | [ekfrase.com/vernakula](https://ekfrase.com/vernakula/) |
 | **Writer** (`apps/writer` + `packages/writer-nucleo`) | escrita focada: histórias, capítulos e cenas, banco de ideias, folha em tela cheia; funciona sem internet e todo pelo teclado; arquivo `.ekfr`, `.md` e `.docx` | [ekfrase.com/writer](https://ekfrase.com/writer/) |
+| **Notas** (`apps/notas` + `packages/notas`) | notas rápidas com listas de tarefas, tabelas, pastas, lixeira e notas trancadas por senha; funciona no navegador, no Writer e dentro do castelo | [ekfrase.com/notas](https://ekfrase.com/notas/) |
+
+*(O **Vernákula**, `apps/vernakula`, está temporariamente pausado no site enquanto a base local-first da Rede Ékfrase avança; veja [ekfrase.com/futuro](https://ekfrase.com/futuro).)*
 
 Todos os apps têm:
 - interface em português e inglês;
@@ -33,11 +35,11 @@ npm run writer       # http://127.0.0.1:5350/writer/
 npm run conferir     # tipos, testes e build
 ```
 
-O servidor (`ponte/`, em PHP) também está aqui, mas não roda sozinho: precisa de um banco MariaDB e dos segredos (as senhas do banco e do e-mail), que nunca entram no Git. Sem ele, no seu computador os apps rodam em **modo local**, sem conta:
+O servidor (`ponte/`, em PHP) também está aqui, mas não roda sozinho: precisa de um banco MariaDB e dos segredos (as senhas do banco e do e-mail), que nunca entram no Git. Para montar o seu próprio servidor, veja **[`docs/SERVIDOR.md`](docs/SERVIDOR.md)**. Sem ele, no seu computador os apps rodam em **modo local**, sem conta:
 - **Maker:** o editor abre direto; Exportar e Importar `.ekfr` funcionam.
 - **Biblioteca:** dá para ler e baixar os livros.
-- **Vernákula:** depende do servidor, então mostra só a tela de entrar.
 - **Writer:** escolha "Escrever sem conta": os textos ficam no navegador. O protocolo de sincronização está em `docs/writer/protocolo/`.
+- **Notas:** funciona direto no navegador sem conta, e sincroniza ao entrar em uma conta.
 
 ## Conferir o ekfrase.com
 
@@ -55,6 +57,7 @@ O que o servidor guarda dos seus documentos está cifrado no seu aparelho; o que
 
 - **[`AGENTS.md`](AGENTS.md)**: o mapa, os comandos e as regras em uma página. É por ele que uma IA (ou você) deve começar.
 - **[`docs/DESENVOLVER.md`](docs/DESENVOLVER.md)**: o guia completo, com as regras, como criar um app e como contribuir.
+- **[`docs/SERVIDOR.md`](docs/SERVIDOR.md)**: como montar o seu próprio servidor com a ponte PHP (hospedagem comum, VPS ou computador local).
 - **[`docs/formato-ekfr.md`](docs/formato-ekfr.md)**: o arquivo `.ekfr`, que diz de qual app ele é.
 - Perguntas e ideias: **[Discussions](https://github.com/cyfilho/ekfrase/discussions)**. Erros: [Issues](https://github.com/cyfilho/ekfrase/issues).
 
@@ -74,8 +77,9 @@ Ekfrase is a family of free/libre web apps (MPL-2.0):
 
 - **Maker:** maps and worldbuilding on a hierarchical hex grid, from continents down to city streets.
 - **Biblioteca:** public-domain books translated into Portuguese, with its own EPUB reader, highlights, notes and downloads.
-- **Vernákula:** a language-school classroom.
 - **Writer:** focused writing (stories, chapters, scenes, an idea bank), offline and keyboard-only friendly.
+- **Notas:** quick notes with checklists, tables, folders, trash and password-locked notes.
+*(Vernákula is currently paused on the live site as the decentralized Ekfrase Network foundation advances; see [ekfrase.com/futuro](https://ekfrase.com/futuro).)*
 
 They share:
 - a common shell;
@@ -85,7 +89,7 @@ They share:
 - art drawn entirely in code;
 - a file format, **`.ekfr`**, whose envelope says which app a file belongs to.
 
-Stack: TypeScript, Preact, Vite and Vitest. The ekfrase.com server (`ponte/`, PHP, AGPL) is here too, but it needs a database and secrets that never enter Git, so locally the apps run without an account.
+Stack: TypeScript, Preact, Vite and Vitest. The ekfrase.com server (`ponte/`, PHP, AGPL) is here too, with a self-hosting guide in [`docs/SERVIDOR.md`](docs/SERVIDOR.md); locally without a server, the apps run without an account.
 
 **Verifying ekfrase.com:** every publication of the site ships a `manifesto.json` (the SHA-256 of every file) signed with the Ekfrase minisign key, and a copy of each one is kept in the [`publicacoes`](https://github.com/cyfilho/ekfrase/tree/publicacoes/publicacoes) branch. `npm run conferir-site` checks the live site against it; the "Site" workflow rebuilds the site from this code and compares it byte by byte; [ekfrase.com/conferir](https://ekfrase.com/conferir) does the same check in the browser. The code is MPL-2.0; the Ekfrase name, logo and castle look are trademarks ([`TRADEMARK.md`](TRADEMARK.md)).
 
