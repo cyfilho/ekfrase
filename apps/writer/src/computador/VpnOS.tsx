@@ -38,9 +38,17 @@ const RELER_MS = 20_000;
 let atual: VpnOS[] | null = null;
 const ouvintes = new Set<() => void>();
 let parar: (() => void) | null = null;
+let versaoLeitura = 0;
+let versaoAplicada = 0;
 
-/** A casca respondeu com a lista nova (só avisa quem olha se algo mudou). */
-export function mudarVpns(lista: VpnOS[]): void {
+/** A casca respondeu com a lista nova (só avisa quem olha se algo mudou e descarta respostas atrasadas). */
+export function mudarVpns(lista: VpnOS[], versao?: number): void {
+  if (versao !== undefined) {
+    if (versao < versaoAplicada) return;
+    versaoAplicada = versao;
+  } else {
+    versaoAplicada = ++versaoLeitura;
+  }
   if (atual && JSON.stringify(atual) === JSON.stringify(lista)) return;
   atual = lista;
   for (const f of [...ouvintes]) f();
@@ -49,10 +57,11 @@ export function mudarVpns(lista: VpnOS[]): void {
 /** Pergunta à casca agora. */
 export function lerVpns(): Promise<VpnOS[]> {
   if (!sistemaOS) return Promise.resolve([]);
+  const v = ++versaoLeitura;
   return os.vpns().then(
     (l) => {
-      mudarVpns(l);
-      return l;
+      mudarVpns(l, v);
+      return atual ?? l;
     },
     () => atual ?? [],
   );
@@ -104,6 +113,21 @@ export function textoDoErroVpn(r: Extract<RespostaVpn, { ok: false }>): string {
   return r.erro === 'proibida' ? t('writer.os.vpn.erro.proibida', { diretiva: r.diretiva ?? '?' }) : t(`writer.os.vpn.erro.${r.erro}`);
 }
 
+type AlvoFoco =
+  | { tipo: 'vpn'; nome: string | null; soSePerdido?: boolean }
+  | { tipo: 'selecionar-senha' }
+  | { tipo: 'selecionar-codigo' }
+  | { tipo: 'empresa-erro'; campo: 'senha' | 'servidor' }
+  | { tipo: 'empresa-botao' };
+
+function outraCamadaAtiva(raiz: HTMLElement | null): boolean {
+  if (!raiz) return false;
+  const ativo = document.activeElement as HTMLElement | null;
+  const camadaAtiva = ativo?.closest('.camada');
+  const minhaCamada = raiz.closest('.camada');
+  return !!camadaAtiva && !!minhaCamada && camadaAtiva !== minhaCamada;
+}
+
 // ---------- a parte "VPN" do menu do sistema ----------
 
 export function ParteVpn() {
@@ -111,7 +135,15 @@ export function ParteVpn() {
   // ao abrir, a lista de agora (a de todos pode ter sido lida antes de as do cofre voltarem); antes disso, nada aparece
   // e o menu espera pelo primeiro botão: o foco cai no Ligar da primeira VPN, ou no Importar
   const [lida, setLida] = useState(false);
-  useEffect(() => void lerVpns().finally(() => setLida(true)), []);
+  useEffect(() => {
+    let vivo = true;
+    void lerVpns().finally(() => {
+      if (vivo) setLida(true);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, []);
   const vpns = lida ? lista : null;
   const [pedindo, setPedindo] = useState<VpnOS | null>(null);
   const [usuario, setUsuario] = useState('');
@@ -135,11 +167,14 @@ export function ParteVpn() {
   const botaoImportar = useRef<HTMLButtonElement>(null);
   const campoUsuario = useRef<HTMLInputElement>(null);
   const campoSenha = useRef<HTMLInputElement>(null);
+  const [focoPendente, setFocoPendente] = useState<{ alvo: AlvoFoco; seq: number } | null>(null);
+  const focoSeq = useRef(0);
+  const pedirFoco = (alvo: AlvoFoco) => setFocoPendente({ alvo, seq: ++focoSeq.current });
 
   // a lista demorou mais do que o menu espera pelo primeiro botão: o foco, que ficou fora, vem para a parte
   useLayoutEffect(() => {
     const r = raiz.current;
-    if (!lida || !r || r.contains(document.activeElement)) return;
+    if (!lida || !r || outraCamadaAtiva(r) || r.contains(document.activeElement)) return;
     (r.querySelector<HTMLElement>('.vpn-alternar') ?? botaoImportar.current)?.focus();
   }, [lida]);
 
@@ -154,8 +189,9 @@ export function ParteVpn() {
     campoServidor.current?.focus();
     // o botão que abriu o formulário fica desabilitado e leva o foco junto: de novo, já com a tela assentada
     const i = setTimeout(() => {
+      if (outraCamadaAtiva(raiz.current)) return;
       const em = document.activeElement;
-      if (!em || em === document.body || em.tagName === 'SELECT') campoServidor.current?.focus();
+      if (!em || em === document.body || !em.isConnected) campoServidor.current?.focus();
     }, 50);
     return () => clearTimeout(i);
   }, [nova]);
@@ -166,17 +202,38 @@ export function ParteVpn() {
     if (certificado) botaoConfiar.current?.focus();
   }, [certificado]);
 
-  /**
-   * O foco vai ao botão Ligar/Desligar de uma VPN (ou ao Importar, se ela sumiu). Com `respeitar`, quem já está com o
-   * foco dentro da linha dessa VPN fica onde está: a pessoa pode ter apertado Tab logo depois de Ligar (no CI lento, o
-   * Enter seguinte caía no Desligar, puxado de volta pelo foco que chegava atrasado).
-   */
-  const focarNa = (nome: string | null, respeitar = false) =>
-    setTimeout(() => {
-      const linha = [...(raiz.current?.querySelectorAll<HTMLElement>('[data-teste="os-vpn"]') ?? [])].find((l) => l.dataset['nome'] === nome);
-      if (respeitar && linha && linha.contains(document.activeElement)) return;
-      (linha?.querySelector<HTMLElement>('.vpn-alternar') ?? botaoImportar.current)?.focus();
-    }, 0);
+  // foco e seleção declarativos, sempre síncronos no commit da tela (sem setTimeout(0) que chegue depois da próxima tecla)
+  useLayoutEffect(() => {
+    const r = raiz.current;
+    if (!focoPendente || !r || outraCamadaAtiva(r)) return;
+    const { alvo } = focoPendente;
+    if (alvo.tipo === 'selecionar-senha') {
+      campoSenha.current?.focus();
+      campoSenha.current?.select();
+      return;
+    }
+    if (alvo.tipo === 'selecionar-codigo') {
+      campoCodigo.current?.focus();
+      campoCodigo.current?.select();
+      return;
+    }
+    if (alvo.tipo === 'empresa-erro') {
+      (alvo.campo === 'senha' ? campoSenha : campoServidor).current?.focus();
+      return;
+    }
+    if (alvo.tipo === 'empresa-botao') {
+      botaoEmpresa.current?.focus();
+      return;
+    }
+    if (alvo.soSePerdido) {
+      const ativo = document.activeElement as HTMLElement | null;
+      const minhaCamada = r.closest('.camada');
+      const perdido = !ativo || ativo === document.body || !ativo.isConnected || ativo === minhaCamada;
+      if (!perdido) return;
+    }
+    const linha = [...r.querySelectorAll<HTMLElement>('[data-teste="os-vpn"]')].find((l) => l.dataset['nome'] === alvo.nome);
+    (linha?.querySelector<HTMLElement>('.vpn-alternar') ?? botaoImportar.current)?.focus();
+  }, [focoPendente]);
 
   const importar = async () => {
     setAviso(null);
@@ -188,18 +245,19 @@ export function ParteVpn() {
       erro: false,
     });
     const r = await os.importarVpn(a.nome, a.bytes).catch((): RespostaVpn => ({ ok: false, erro: 'falhou' }));
-    setOcupado(false);
     if (!r.ok) {
+      setOcupado(false);
       setAviso({ texto: `${a.nome}: ${textoDoErroVpn(r)}`, erro: true });
-      focarNa(null);
+      pedirFoco({ tipo: 'vpn', nome: null });
       return;
     }
     await lerVpns();
+    setOcupado(false);
     setAviso({
       texto: t('writer.os.vpn.importou', { nome: r.nome }),
       erro: false,
     });
-    focarNa(r.nome);
+    pedirFoco({ tipo: 'vpn', nome: r.nome });
   };
 
   const ligar = async (v: VpnOS, u: string | null, s: string | null, extra?: ExtraVpn) => {
@@ -209,8 +267,8 @@ export function ParteVpn() {
       erro: false,
     });
     const r = await os.ligarVpn(v.nome, u, s, extra).catch((): RespostaVpn => ({ ok: false, erro: 'falhou' }));
-    setOcupado(false);
     await lerVpns();
+    setOcupado(false);
     if (r.ok) {
       setPedindo(null);
       setSenha('');
@@ -222,7 +280,7 @@ export function ParteVpn() {
         texto: t('writer.os.vpn.ligou', { nome: v.nome }),
         erro: false,
       });
-      focarNa(v.nome, true);
+      pedirFoco({ tipo: 'vpn', nome: v.nome, soSePerdido: true });
       return;
     }
     // a VPN de empresa pede o código do segundo fator, ou a confiança num certificado novo
@@ -242,31 +300,31 @@ export function ParteVpn() {
     }
     setAviso({ texto: textoDoErroVpn(r), erro: true });
     if (r.erro === 'sso' || r.erro === 'servidor') {
-      focarNa(v.nome, true);
+      pedirFoco({ tipo: 'vpn', nome: v.nome, soSePerdido: true });
       return;
     }
     // o código não serviu: o campo, de novo
     if (r.erro === 'senha' && pedindoCodigo) {
-      setTimeout(() => campoCodigo.current?.select(), 0);
+      pedirFoco({ tipo: 'selecionar-codigo' });
       return;
     }
     // o usuário ou a senha não serviram (os digitados agora ou os guardados): os campos, de novo
     if (r.erro === 'senha' && v.pedeSenha) {
-      if (pedindo) setTimeout(() => campoSenha.current?.select(), 0);
+      if (pedindo) pedirFoco({ tipo: 'selecionar-senha' });
       else {
         setUsuario(v.usuario ?? '');
         setSenha('');
         setPedindo(v);
       }
-    } else focarNa(v.nome, true);
+    } else pedirFoco({ tipo: 'vpn', nome: v.nome, soSePerdido: true });
   };
 
   const alternar = async (v: VpnOS) => {
     if (v.ligada) {
       setOcupado(true);
       const r = await os.desligarVpn(v.nome).catch((): RespostaVpn => ({ ok: false, erro: 'falhou' }));
-      setOcupado(false);
       await lerVpns();
+      setOcupado(false);
       setAviso(
         r.ok
           ? {
@@ -275,7 +333,7 @@ export function ParteVpn() {
             }
           : { texto: textoDoErroVpn(r), erro: true },
       );
-      focarNa(v.nome, true);
+      pedirFoco({ tipo: 'vpn', nome: v.nome, soSePerdido: true });
       return;
     }
     if (v.pedeCodigo) {
@@ -297,39 +355,42 @@ export function ParteVpn() {
 
   const esquecer = async (v: VpnOS) => {
     if (!(await confirmar(t('writer.os.vpn.esquecer.confirmar', { nome: v.nome }), t('writer.os.vpn.esquecer'), true))) {
-      focarNa(v.nome);
+      pedirFoco({ tipo: 'vpn', nome: v.nome });
       return;
     }
     setOcupado(true);
     await os.esquecerVpn(v.nome).catch(() => undefined);
+    const lista = await lerVpns();
     setOcupado(false);
     if (pedindo?.nome === v.nome) setPedindo(null);
-    const lista = await lerVpns();
     setAviso({
       texto: t('writer.os.vpn.esqueceu', { nome: v.nome }),
       erro: false,
     });
-    focarNa(lista[0]?.nome ?? null);
+    pedirFoco({ tipo: 'vpn', nome: lista[0]?.nome ?? null });
   };
 
   const adicionar = async () => {
     setOcupado(true);
     setAviso(null);
     const r = await os.adicionarVpnEmpresa({ protocolo, servidor: servidor.trim(), usuario, senha }).catch((): RespostaVpn => ({ ok: false, erro: 'falhou' }));
-    setOcupado(false);
     if (!r.ok) {
+      setOcupado(false);
       setAviso({ texto: textoDoErroVpn(r), erro: true });
-      setTimeout(() => (r.erro === 'senha' ? campoSenha : campoServidor).current?.focus(), 0);
+      pedirFoco({ tipo: 'empresa-erro', campo: r.erro === 'senha' ? 'senha' : 'servidor' });
       return;
     }
+    const v = (await lerVpns()).find((x) => x.nome === r.nome);
     setNova(false);
     setServidor('');
     setUsuario('');
     setSenha('');
-    const v = (await lerVpns()).find((x) => x.nome === r.nome);
     setAviso({ texto: t('writer.os.vpn.empresa.adicionou', { nome: r.nome }), erro: false });
     if (v) await ligar(v, null, null);
-    else focarNa(r.nome);
+    else {
+      setOcupado(false);
+      pedirFoco({ tipo: 'vpn', nome: r.nome });
+    }
   };
 
   const sozinha = async (v: VpnOS, sim: boolean) => {
@@ -347,7 +408,7 @@ export function ParteVpn() {
           class="form-casca"
           onSubmit={(e) => {
             e.preventDefault();
-            if (servidor.trim() && usuario && senha) void adicionar();
+            if (!ocupado && servidor.trim() && usuario && senha) void adicionar();
           }}
           noValidate
           data-teste="os-vpn-empresa-form"
@@ -385,7 +446,7 @@ export function ParteVpn() {
               onClick={() => {
                 setNova(false);
                 setSenha('');
-                setTimeout(() => botaoEmpresa.current?.focus(), 0);
+                pedirFoco({ tipo: 'empresa-botao' });
               }}
               data-teste="os-vpn-empresa-cancelar"
             >
@@ -399,7 +460,7 @@ export function ParteVpn() {
           class="form-casca"
           onSubmit={(e) => {
             e.preventDefault();
-            if (codigo) void ligar(pedindoCodigo, null, null, { codigo, ...(confiou.current ? { confiar: confiou.current } : {}) });
+            if (!ocupado && codigo) void ligar(pedindoCodigo, null, null, { codigo, ...(confiou.current ? { confiar: confiou.current } : {}) });
           }}
           noValidate
           data-teste="os-vpn-codigo-form"
@@ -421,7 +482,7 @@ export function ParteVpn() {
                 setPedindoCodigo(null);
                 setCodigo('');
                 confiou.current = null;
-                focarNa(nome);
+                pedirFoco({ tipo: 'vpn', nome });
               }}
               data-teste="os-vpn-codigo-cancelar"
             >
@@ -458,7 +519,7 @@ export function ParteVpn() {
               onClick={() => {
                 const nome = certificado.v.nome;
                 setCertificado(null);
-                focarNa(nome);
+                pedirFoco({ tipo: 'vpn', nome });
               }}
               data-teste="os-vpn-certificado-cancelar"
             >
@@ -472,7 +533,7 @@ export function ParteVpn() {
           class="form-casca"
           onSubmit={(e) => {
             e.preventDefault();
-            if (usuario && senha) void ligar(pedindo, usuario, senha);
+            if (!ocupado && usuario && senha) void ligar(pedindo, usuario, senha);
           }}
           noValidate
           data-teste="os-vpn-senha-form"
@@ -497,7 +558,7 @@ export function ParteVpn() {
                 const nome = pedindo.nome;
                 setPedindo(null);
                 setSenha('');
-                focarNa(nome);
+                pedirFoco({ tipo: 'vpn', nome });
               }}
               data-teste="os-vpn-senha-cancelar"
             >

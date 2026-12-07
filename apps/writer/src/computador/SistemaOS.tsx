@@ -1063,18 +1063,30 @@ export function MenuSistema({ fechar, semAjustes = false, secaoInicial = null }:
       primeira.current = false;
       return;
     }
-    // o que a parte mostra chega aos poucos (a bateria, as redes): espera um pouco pelo primeiro campo dela
+    // o que a parte mostra chega aos poucos (a bateria, as redes, as VPNs): espera um pouco pelo primeiro campo dela,
+    // mas nunca rouba o foco se a parte, o usuário ou uma camada por cima já o moveram
+    let vivo = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     let vezes = 0;
     const tentar = () => {
       const m = miolo.current;
-      if (!m) return;
+      if (!vivo || !m) return;
+      const ativo = document.activeElement as HTMLElement | null;
+      const minhaCamada = m.closest('.camada');
+      const camadaAtiva = ativo?.closest('.camada');
+      if (camadaAtiva && minhaCamada && camadaAtiva !== minhaCamada) return;
       const parte = m.querySelector<HTMLElement>('.secao-os');
+      if (parte && ativo && parte.contains(ativo)) return;
       const alvo = m.querySelector<HTMLElement>('[data-foco-inicial]') ?? (parte ? focaveis(parte)[0] : undefined);
       if (alvo) alvo.focus();
-      else if (++vezes < 10) setTimeout(tentar, 50);
-      else focaveis(m)[0]?.focus();
+      else if (++vezes < 10) timer = setTimeout(tentar, 50);
+      else if (!ativo || !m.contains(ativo)) focaveis(m)[0]?.focus();
     };
     tentar();
+    return () => {
+      vivo = false;
+      if (timer !== null) clearTimeout(timer);
+    };
   }, [secao]);
 
   const abrir = (s: SecaoOS) => {
