@@ -97,7 +97,7 @@ if (in_array('--exemplo', $args, true)) {
     if (Banco::valor('SELECT 1 FROM cursos WHERE organizacao_id = :o', ['o' => $orgs['exemplo']]) === null) {
         Banco::executar("INSERT INTO cursos (organizacao_id, nome) VALUES (:o, 'Inglês')", ['o' => $orgs['exemplo']]);
         $curso = (int) Banco::pdo()->lastInsertId();
-        Banco::executar("INSERT INTO turmas (curso_id, nome) VALUES (:c, 'Inglês 1 — 2026/2')", ['c' => $curso]);
+        Banco::executar("INSERT INTO turmas (curso_id, nome) VALUES (:c, 'Inglês 1 (2026/2)')", ['c' => $curso]);
         $turma = (int) Banco::pdo()->lastInsertId();
         foreach (['professora@exemplo.local' => 'docente', 'aluno@exemplo.local' => 'discente'] as $email => $papel) {
             Banco::executar(

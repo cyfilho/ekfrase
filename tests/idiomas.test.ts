@@ -71,6 +71,17 @@ describe('idiomas', () => {
     expect(errados).toEqual([]);
   });
 
+  it('os textos de interface não usam travessão (—)', () => {
+    const errados: string[] = [];
+    for (const idioma of idiomas) {
+      const msgs = ler(idioma);
+      for (const [arq, m] of Object.entries(msgs)) {
+        for (const [k, v] of Object.entries(m)) if (v.includes('\u2014')) errados.push(`${idioma}/${arq}.json → ${k}`);
+      }
+    }
+    expect(errados).toEqual([]);
+  });
+
   it('toda chave escrita no código existe no português', () => {
     const faltando: string[] = [];
     for (const f of [...codigo(join(raiz, 'apps')), ...codigo(join(raiz, 'packages'))]) {
