@@ -43,6 +43,7 @@ export function RodapeEkfrase({ t, familia = true, completo = false }: { t: T; f
       {completo && !fechado && (
         <nav class="ekf-rodape-links" aria-label={t('nucleo.rodape.nav')}>
           <a href={site.pagina('sobre')}>{t('nucleo.rodape.sobre')}</a>
+          <a href={site.pagina('futuro')}>{t('nucleo.rodape.futuro')}</a>
           <a href={site.pagina('contato')}>{t('nucleo.rodape.contato')}</a>
           <a href={site.pagina('privacidade')}>{t('nucleo.rodape.privacidade')}</a>
           <a href={site.pagina('termos')}>{t('nucleo.rodape.termos')}</a>

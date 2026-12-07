@@ -298,5 +298,6 @@
   "rede.aviso.tirar": "Remove this device",
   "rede.aviso.dica_certificado": "Someone sent a certificate saying this device belongs to someone else. Nothing changed: it still belongs to whoever it did. If it happens again, check your devices and change your password.",
   "app.notas": "Notes",
-  "cadastro.abrir.notas": "Open Notes"
+  "cadastro.abrir.notas": "Open Notes",
+  "rodape.futuro": "Where we're headed"
 }

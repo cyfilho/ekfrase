@@ -101,6 +101,9 @@ export function SecoesDoInicio({ t, escuro, nome, escolhas }: { t: T; escuro: bo
       <Secao id="missao" titulo={t('castelo.inicio.missao.t')}>
         <p class="inicio-intro revelar">{t('castelo.inicio.missao.p')}</p>
         <Pontos t={t} base="castelo.inicio.missao" n={3} />
+        <p class="inicio-links revelar">
+          <a href={site.pagina('futuro')}>{t('castelo.inicio.missao.futuro')}</a>
+        </p>
       </Secao>
 
       <Secao id="apps" titulo={t('castelo.inicio.apps.t')}>
