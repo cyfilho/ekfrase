@@ -67,6 +67,7 @@ export async function montar(): Promise<void> {
     build: { outDir: join(DIST, 'pagina'), emptyOutDir: true, target: 'es2022', sourcemap: false, assetsInlineLimit: 0 },
   });
   cpSync(join(RAIZ, 'apps', 'writer', 'public', 'icones', 'icone-512.png'), join(DIST, 'icone.png'));
+  cpSync(join(RAIZ, 'apps', 'writer', 'public', 'icones', 'icone-192.png'), join(DIST, 'icone-192.png'));
   console.log('Processo principal, preload e o trabalhador…');
   await empacotar('src/main.ts', 'main');
   await empacotar('src/preload.ts', 'preload');

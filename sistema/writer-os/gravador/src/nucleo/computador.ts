@@ -16,10 +16,11 @@
  * este número de série, e a letra é dele".
  */
 import { execFile } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { GB, LIVRE_MINIMO_WINDOWS, LIVRE_PARA_INSTALAR, type InfoComputador } from './computador-regras.ts';
+import { GB, LIVRE_MINIMO_WINDOWS, LIVRE_PARA_INSTALAR, SEGUNDOS_PARA_REINICIAR, type InfoComputador } from './computador-regras.ts';
 import { lerGpt, NOME_BOOT, NOME_DADOS, TIPO } from './gpt.ts';
 
 export * from './computador-regras.ts';
@@ -33,9 +34,11 @@ export type TarefaComputador =
   | { tipo: 'preparar'; disco: number; serial: string; letra: string; bytes: number }
   | { tipo: 'remover'; disco: number; serial: string; letra: string; copiarPara: string | null }
   /** Só deixa o próximo ligar para o Writer OS (`bootsequence`, uma vez); quem reinicia é a janela (`shutdown /r`). */
-  | { tipo: 'reiniciar' };
+  | { tipo: 'reiniciar' }
+  /** Só lê o `{guid}` da entrada "Ekfrase Writer OS" no firmware (para criar o atalho na área de trabalho). */
+  | { tipo: 'entrada' };
 
-export type CodigoComputador = 'disco-mudou' | 'nao-gpt' | 'nao-encolhe' | 'pouco-livre' | 'sem-writer' | 'copia' | 'entrada' | 'sem-entrada' | 'remover' | 'falhou';
+export type CodigoComputador = 'disco-mudou' | 'nao-gpt' | 'nao-encolhe' | 'pouco-livre' | 'sem-writer' | 'copia' | 'entrada' | 'sem-entrada' | 'remover' | 'atalho' | 'ler-entrada' | 'falhou';
 
 export class ErroComputador extends Error {
   readonly codigo: CodigoComputador;
@@ -198,7 +201,7 @@ export interface OpcoesComputador {
   exigirSistema?: boolean;
   /** Só no simulado: nada roda, a resposta é a de sempre. */
   simulado?: boolean;
-  avisar?: (fase: 'preparar' | 'copiar' | 'entrada' | 'remover' | 'devolver' | 'reiniciar') => void;
+  avisar?: (fase: 'preparar' | 'copiar' | 'entrada' | 'remover' | 'devolver' | 'reiniciar' | 'atalho') => void;
 }
 
 /** O que o processo elevado faz com a tarefa do computador. `preparar` devolve o espaço livre que ficou. */
@@ -211,7 +214,25 @@ export async function executarComputador(t: TarefaComputador, o: OpcoesComputado
     return { livre };
   }
   if (t.tipo === 'reiniciar') return reiniciar(o);
+  if (t.tipo === 'entrada') {
+    o.avisar?.('atalho');
+    if (o.simulado) return { guid: '{0b1c2d3e-0000-1111-2222-333344445555}' };
+    return { guid: await lerEntradaWriter('ler-entrada') };
+  }
   return remover(t, o, exigir);
+}
+
+/** Lê `bcdedit /enum firmware` e devolve o primeiro `{guid}` da entrada "Ekfrase Writer OS". */
+async function lerEntradaWriter(codigoErro: CodigoComputador = 'ler-entrada'): Promise<string> {
+  let firmware: string;
+  try {
+    firmware = (await rodar('bcdedit.exe', ['/enum', 'firmware'], { windowsHide: true, timeout: 60_000 })).stdout;
+  } catch (e) {
+    throw new ErroComputador(codigoErro, String((e as Error)?.message ?? e).slice(0, 300));
+  }
+  const guid = entradasDoWriter(firmware)[0];
+  if (!guid) throw new ErroComputador('sem-entrada');
+  return guid;
 }
 
 /**
@@ -222,20 +243,100 @@ export async function executarComputador(t: TarefaComputador, o: OpcoesComputado
 async function reiniciar(o: OpcoesComputador): Promise<{ guid: string }> {
   o.avisar?.('reiniciar');
   if (o.simulado) return { guid: '{simulado}' };
-  let firmware: string;
-  try {
-    firmware = (await rodar('bcdedit.exe', ['/enum', 'firmware'], { windowsHide: true, timeout: 60_000 })).stdout;
-  } catch (e) {
-    throw new ErroComputador('entrada', String((e as Error)?.message ?? e).slice(0, 300));
-  }
-  const guid = entradasDoWriter(firmware)[0];
-  if (!guid) throw new ErroComputador('sem-entrada');
+  const guid = await lerEntradaWriter('entrada');
   try {
     await rodar('bcdedit.exe', ['/set', '{fwbootmgr}', 'bootsequence', guid], { windowsHide: true, timeout: 60_000 });
   } catch (e) {
     throw new ErroComputador('entrada', String((e as Error)?.message ?? e).slice(0, 300));
   }
   return { guid };
+}
+
+export const GUID_FIRMWARE = /^\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}$/i;
+
+/** Argumentos do `cmd.exe` para o atalho "Reiniciar no Writer OS" (exige GUID de firmware válido). */
+export function argumentosAtalhoReiniciar(guid: string): string {
+  if (!GUID_FIRMWARE.test(guid)) throw new ErroComputador('sem-entrada');
+  const g = guid.toLowerCase();
+  return `/c "bcdedit /set {fwbootmgr} bootsequence ${g} && shutdown /r /t ${SEGUNDOS_PARA_REINICIAR} || pause"`;
+}
+
+/** Marca a flag `SLDF_RUNAS_USER` (bit 13 de LinkFlags em 0x14 → bit 5 do byte 0x15) num `.lnk` do Windows. */
+export function marcarLnkComoAdministrador(lnk: Buffer): Buffer {
+  if (lnk.length < 0x4c || lnk.readUInt32LE(0) !== 0x4c) throw new ErroComputador('atalho', 'lnk-invalido');
+  const out = Buffer.from(lnk);
+  out[0x15] = out[0x15]! | 0x20;
+  return out;
+}
+
+/** Empacota um PNG num `.ico` de 1 imagem (Windows Vista+ aceita PNG direto no corpo do ICO). */
+export function pngParaIco(png: Buffer, lado = 192): Buffer {
+  const cabeca = Buffer.alloc(22);
+  cabeca.writeUInt16LE(0, 0);
+  cabeca.writeUInt16LE(1, 2);
+  cabeca.writeUInt16LE(1, 4);
+  cabeca.writeUInt8(lado >= 256 ? 0 : lado & 0xff, 6);
+  cabeca.writeUInt8(lado >= 256 ? 0 : lado & 0xff, 7);
+  cabeca.writeUInt8(0, 8);
+  cabeca.writeUInt8(0, 9);
+  cabeca.writeUInt16LE(1, 10);
+  cabeca.writeUInt16LE(32, 12);
+  cabeca.writeUInt32LE(png.length, 14);
+  cabeca.writeUInt32LE(22, 18);
+  return Buffer.concat([cabeca, png]);
+}
+
+/** Script PowerShell (`WScript.Shell`) para criar o `.lnk` na área de trabalho do usuário atual. */
+export function scriptCriarAtalho(op: { caminho: string; alvo: string; argumentos: string; diretorio: string; descricao: string; icone?: string }): string {
+  return [
+    `$ErrorActionPreference = 'Stop'`,
+    `$ws = New-Object -ComObject WScript.Shell`,
+    `$s = $ws.CreateShortcut(${aspas(op.caminho)})`,
+    `$s.TargetPath = ${aspas(op.alvo)}`,
+    `$s.Arguments = ${aspas(op.argumentos)}`,
+    `$s.WorkingDirectory = ${aspas(op.diretorio)}`,
+    `$s.Description = ${aspas(op.descricao)}`,
+    ...(op.icone ? [`$s.IconLocation = ${aspas(op.icone)}`] : []),
+    `$s.Save()`,
+  ].join('\n');
+}
+
+/**
+ * Cria o atalho `.lnk` "Reiniciar no Writer OS" na área de trabalho do usuário (não-elevado) com a flag
+ * "Executar como administrador" (`SLDF_RUNAS_USER`).
+ */
+export async function criarAtalhoReiniciar(op: { guid: string; pasta: string; nome: string; descricao: string; icone?: string; simulado?: boolean }): Promise<{ caminho: string }> {
+  const argumentos = argumentosAtalhoReiniciar(op.guid);
+  const limpo = op.nome.replace(/[/\\:*?"<>|]/g, '').trim() || 'Reiniciar no Writer OS';
+  const nomeArquivo = limpo.toLowerCase().endsWith('.lnk') ? limpo : `${limpo}.lnk`;
+  const caminho = join(op.pasta, nomeArquivo);
+  if (op.simulado) {
+    mkdirSync(op.pasta, { recursive: true });
+    const cabeca = Buffer.alloc(0x4c);
+    cabeca.writeUInt32LE(0x4c, 0);
+    const marcada = marcarLnkComoAdministrador(cabeca);
+    writeFileSync(caminho, Buffer.concat([marcada, Buffer.from(argumentos, 'utf8')]));
+    return { caminho };
+  }
+  try {
+    mkdirSync(op.pasta, { recursive: true });
+    const sysRoot = process.env['SystemRoot'] || 'C:\\Windows';
+    await ps(
+      scriptCriarAtalho({
+        caminho,
+        alvo: `${sysRoot}\\System32\\cmd.exe`,
+        argumentos,
+        diretorio: `${sysRoot}\\System32`,
+        descricao: op.descricao,
+        ...(op.icone ? { icone: op.icone } : {}),
+      }),
+    );
+    writeFileSync(caminho, marcarLnkComoAdministrador(readFileSync(caminho)));
+    return { caminho };
+  } catch (e) {
+    if (e instanceof ErroComputador) throw e;
+    throw new ErroComputador('atalho', String((e as Error)?.message ?? e).slice(0, 300));
+  }
 }
 
 async function remover(t: Extract<TarefaComputador, { tipo: 'remover' }>, o: OpcoesComputador, exigir: boolean): Promise<Removido> {

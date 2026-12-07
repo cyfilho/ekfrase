@@ -7,6 +7,7 @@
  * O mesmo contra discos virtuais de verdade (loop no Linux, VHD no Windows) e a imagem de verdade:
  * tests/gravador/disco-virtual.ts, no CI do Writer OS.
  */
+import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, utimesSync, openSync, readFileSync, readSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -15,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ambienteSimulado, MARCA_SIMULADA, particaoLinux } from '../sistema/writer-os/gravador/src/nucleo/ambientes.ts';
 import { CHAVE_EKFRASE, ID_CHAVE_EKFRASE } from '@ekfrase/atualizacoes';
-import { computadorSimulado, entradasDoWriter, executarComputador, GB, guardaDoSistema, lerInfo, recusaDoPreparar, scriptPreparar, SEM_COMPUTADOR, TAMANHOS_GB, tamanhosQueCabem } from '../sistema/writer-os/gravador/src/nucleo/computador.ts';
+import { argumentosAtalhoReiniciar, computadorSimulado, criarAtalhoReiniciar, entradasDoWriter, executarComputador, GB, guardaDoSistema, lerInfo, marcarLnkComoAdministrador, pngParaIco, recusaDoPreparar, scriptCriarAtalho, scriptPreparar, SEM_COMPUTADOR, TAMANHOS_GB, tamanhosQueCabem } from '../sistema/writer-os/gravador/src/nucleo/computador.ts';
 import { discosDoLinux, discosDoWindows, MINIMO_DISCO, type Disco } from '../sistema/writer-os/gravador/src/nucleo/discos.ts';
 import { lerBpb, traduzir4k } from '../sistema/writer-os/gravador/src/nucleo/fat4k.ts';
 import { bytesParaGuid, crc32, guidParaBytes, lerGpt, montarGpt, NOME_BOOT, NOME_DADOS, TIPO } from '../sistema/writer-os/gravador/src/nucleo/gpt.ts';
@@ -481,6 +482,52 @@ describe('este computador: preparar e remover o Writer OS (computador.ts, PLANO 
     expect(fase).toEqual(['reiniciar']);
     expect(computadorSimulado('writer').writer).toBe(true);
     expect(computadorSimulado(undefined).disponivel).toBe(false);
+    const fasesEntrada: string[] = [];
+    expect(await executarComputador({ tipo: 'entrada' }, { simulado: true, avisar: (e) => fasesEntrada.push(e) })).toEqual({ guid: '{0b1c2d3e-0000-1111-2222-333344445555}' });
+    expect(fasesEntrada).toEqual(['atalho']);
+  });
+
+  it('atalho "Reiniciar no Writer OS" (FB-0051 c): argumentos, flag de administrador, .ico e criação do .lnk', async () => {
+    expect(argumentosAtalhoReiniciar('{ABCDEF01-0000-1111-2222-333344445555}')).toBe('/c "bcdedit /set {fwbootmgr} bootsequence {abcdef01-0000-1111-2222-333344445555} && shutdown /r /t 5 || pause"');
+    expect(() => argumentosAtalhoReiniciar('nao-guid')).toThrow('sem-entrada');
+    expect(() => argumentosAtalhoReiniciar('{0b1c2d3e-0000-1111-2222-333344445555}; calc')).toThrow('sem-entrada');
+
+    const vazio = Buffer.alloc(0x4c);
+    expect(() => marcarLnkComoAdministrador(vazio)).toThrow('atalho');
+    vazio.writeUInt32LE(0x4c, 0);
+    const marcado = marcarLnkComoAdministrador(vazio);
+    expect(marcado[0x15]! & 0x20).toBe(0x20);
+    expect(vazio[0x15]).toBe(0);
+
+    const png = readFileSync(join(RAIZ, 'apps/writer/public/icones/icone-192.png'));
+    const ico = pngParaIco(png, 192);
+    expect([ico.readUInt16LE(0), ico.readUInt16LE(2), ico.readUInt16LE(4), ico[6], ico[7], ico.readUInt16LE(12)]).toEqual([0, 1, 1, 192, 192, 32]);
+    expect(ico.readUInt32LE(14)).toBe(png.length);
+    expect(ico.subarray(22).equals(png)).toBe(true);
+
+    const psAtalho = scriptCriarAtalho({ caminho: "C:\\Users\\a'b\\Desktop\\Reiniciar.lnk", alvo: 'C:\\Windows\\System32\\cmd.exe', argumentos: '/c echo ok', diretorio: 'C:\\Windows\\System32', descricao: "Writer's OS", icone: 'C:\\a.ico' });
+    expect(psAtalho).toContain('WScript.Shell');
+    expect(psAtalho).toContain("'C:\\Users\\a''b\\Desktop\\Reiniciar.lnk'");
+    expect(psAtalho).toContain("$s.IconLocation = 'C:\\a.ico'");
+
+    const dir = mkdtempSync(join(pasta, 'atalho-'));
+    const sim = await criarAtalhoReiniciar({ guid: '{0b1c2d3e-0000-1111-2222-333344445555}', pasta: dir, nome: 'Reiniciar no Writer OS', descricao: 'Teste', simulado: true });
+    expect(sim.caminho.endsWith('Reiniciar no Writer OS.lnk')).toBe(true);
+    const bufSim = readFileSync(sim.caminho);
+    expect(bufSim.readUInt32LE(0)).toBe(0x4c);
+    expect(bufSim[0x15]! & 0x20).toBe(0x20);
+    expect(bufSim.toString('utf8')).toContain('{0b1c2d3e-0000-1111-2222-333344445555}');
+
+    if (process.platform === 'win32') {
+      const icoArq = join(dir, 'writer.ico');
+      writeFileSync(icoArq, ico);
+      const real = await criarAtalhoReiniciar({ guid: '{0b1c2d3e-0000-1111-2222-333344445555}', pasta: dir, nome: 'Reiniciar Real', descricao: 'Desc', icone: icoArq });
+      const bufReal = readFileSync(real.caminho);
+      expect(bufReal.readUInt32LE(0)).toBe(0x4c);
+      expect(bufReal[0x15]! & 0x20).toBe(0x20);
+      const argsLidos = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(New-Object -ComObject WScript.Shell).CreateShortcut('${real.caminho.replace(/'/g, "''")}').Arguments`], { encoding: 'utf8' }).trim();
+      expect(argsLidos).toBe('/c "bcdedit /set {fwbootmgr} bootsequence {0b1c2d3e-0000-1111-2222-333344445555} && shutdown /r /t 5 || pause"');
+    }
   });
 });
 

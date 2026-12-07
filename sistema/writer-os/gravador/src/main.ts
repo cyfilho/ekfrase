@@ -17,7 +17,7 @@
  */
 import { app, dialog, ipcMain, net, session, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { execFile } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -25,12 +25,12 @@ import { criarJanela, registrarEsquema, servirApp, travarApp, travarPermissoes }
 import { gravarElevado } from './elevar.ts';
 import { ambienteSimulado } from './nucleo/ambientes.ts';
 import { Atualizador, CHAVE_EKFRASE, ehVersao, lerModo, limparVelho, trocarNoLugar, type ModoAtualizacoes } from '@ekfrase/atualizacoes';
-import { computadorSimulado, GB, infoDoComputador, recusaDoPreparar, TAMANHOS_GB, type InfoComputador, type Removido, type TarefaComputador } from './nucleo/computador.ts';
+import { computadorSimulado, criarAtalhoReiniciar, ErroComputador, GB, infoDoComputador, pngParaIco, recusaDoPreparar, TAMANHOS_GB, type InfoComputador, type Removido, type TarefaComputador } from './nucleo/computador.ts';
 import { listarDiscos, resumoDoConteudo, type Disco } from './nucleo/discos.ts';
 declare const __EKFRASE_CANAL__: string;
 import { API_GITHUB, apagarDownload, type Canal, ErroOrigem, imagemDoArquivo, imagemDoLancamento, pastaCache, ultimoLancamento, type Buscar, type Etapa, type ImagemPronta, type Lancamento } from './nucleo/origem.ts';
 import { rodarTrabalhador } from './nucleo/trabalhador.ts';
-import { nomeNormalizado, SEGUNDOS_PARA_REINICIAR, type DiscoNaTela, type FaseTela, type InfoLancamento, type PedidoGravar, type Progresso, type ResultadoGravar, type ResultadoPreparar, type ResultadoReiniciar, type ResultadoRemover } from './ponte.ts';
+import { nomeNormalizado, SEGUNDOS_PARA_REINICIAR, type DiscoNaTela, type FaseTela, type InfoLancamento, type PedidoGravar, type Progresso, type ResultadoAtalho, type ResultadoGravar, type ResultadoPreparar, type ResultadoReiniciar, type ResultadoRemover } from './ponte.ts';
 
 const rodar = promisify(execFile);
 const iTrabalhador = process.argv.indexOf('--ekfrase-trabalhador');
@@ -52,6 +52,7 @@ function iniciar(): void {
   const SIMULADO = amb('EKFRASE_GRAVADOR_DISCOS');
   /** O computador simulado (`livre`, `writer`, `pouco`, `legado`): só junto com os discos simulados. */
   const PC_SIMULADO = SIMULADO ? amb('EKFRASE_GRAVADOR_COMPUTADOR') : undefined;
+  const DESKTOP_SIMULADO = SIMULADO ? amb('EKFRASE_GRAVADOR_DESKTOP') : undefined;
   const API = amb('EKFRASE_GRAVADOR_API') ?? API_GITHUB;
   /** O canal vem da montagem (scripts/montar.ts: EKFRASE_GRAVADOR_CANAL=teste só no Gravador da pré-release de teste). */
   const CANAL: Canal = (amb('EKFRASE_GRAVADOR_CANAL') ?? __EKFRASE_CANAL__) === 'teste' ? 'teste' : 'estavel';
@@ -233,6 +234,62 @@ function iniciar(): void {
         return { ok: true };
       } catch {
         return { ok: false };
+      }
+    }),
+  );
+
+  // ---- Atalho "Reiniciar no Writer OS" na área de trabalho do Windows (FB-0051 c)
+  ipcMain.handle(
+    'gravador:criar-atalho',
+    tratar(async (op: { nome: string; descricao: string }): Promise<ResultadoAtalho> => {
+      if (ocupado) return { ok: false, erro: 'ocupado' };
+      ocupado = true;
+      try {
+        const info = await lerComputador();
+        if (!info.disponivel || !info.windows) return { ok: false, erro: 'nao-windows' };
+        if (!info.uefi) return { ok: false, erro: 'nao-uefi' };
+        if (!info.writer) return { ok: false, erro: 'sem-writer' };
+        enviar({ fase: 'permissao' });
+        const r = await gravarElevado({
+          pedido: { computador: { tipo: 'entrada' }, protegidos: protegidos(), ...(SIMULADO ? { simulado: SIMULADO } : {}) },
+          executavel: process.execPath,
+          trabalhador: join(DIST, 'trabalhador.cjs'),
+          aviso: avisoDoTrabalhador,
+          semElevar: !!SIMULADO,
+        });
+        registro('criar-atalho', JSON.stringify(r));
+        if (!r.ok) return { ok: false, erro: r.erro, detalhe: r.detalhe ?? '' };
+        if (!r.computador) return { ok: false, erro: 'falhou' };
+        if (!r.computador.ok) return { ok: false, erro: r.computador.erro, detalhe: r.computador.detalhe };
+        const { guid } = JSON.parse(r.computador.resultado) as { guid?: string };
+        if (!guid) return { ok: false, erro: 'sem-entrada' };
+        let icone: string | undefined;
+        try {
+          const pngPath = join(DIST, 'icone-192.png');
+          if (existsSync(pngPath)) {
+            mkdirSync(CACHE, { recursive: true });
+            const icoPath = join(CACHE, 'writer-os.ico');
+            writeFileSync(icoPath, pngParaIco(readFileSync(pngPath), 192));
+            icone = icoPath;
+          }
+        } catch {
+          // atalho funciona sem o ícone próprio
+        }
+        const pasta = DESKTOP_SIMULADO ?? (SIMULADO ? join(tmpdir(), 'ekfrase-desktop-sim') : app.getPath('desktop'));
+        const criado = await criarAtalhoReiniciar({
+          guid,
+          pasta,
+          nome: String(op?.nome ?? 'Reiniciar no Writer OS'),
+          descricao: String(op?.descricao ?? ''),
+          ...(icone ? { icone } : {}),
+          simulado: !!SIMULADO,
+        });
+        return { ok: true, caminho: criado.caminho };
+      } catch (e) {
+        if (e instanceof ErroComputador) return { ok: false, erro: e.codigo, detalhe: e.detalhe };
+        return { ok: false, erro: 'atalho', detalhe: String((e as Error)?.message ?? e).slice(0, 300) };
+      } finally {
+        ocupado = false;
       }
     }),
   );

@@ -32,6 +32,13 @@ dizer "shell-root $(getent passwd root | cut -d: -f7)"
 dizer "root $(passwd -S root 2>/dev/null | awk '{print $2}')"
 SB=$(od -An -t u1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | tr -d ' ')
 dizer "secureboot ${SB:-?}"
+# o Reiniciar volta ao Writer OS (FB-0051 b): o serviço do reinício, à mão; conta o BootNext e o apaga logo depois (os
+# outros testes reiniciam pelo system_reset e esperam o BootOrder de sempre)
+dizer "voltar habilitado $(systemctl is-enabled ekfrase-voltar.service 2>/dev/null)"
+systemctl start ekfrase-voltar.service 2>/dev/null
+EB=$(efibootmgr 2>/dev/null)
+dizer "voltar atual $(printf '%s\n' "$EB" | sed -n 's/^BootCurrent: *//p') proximo $(printf '%s\n' "$EB" | sed -n 's/^BootNext: *//p')"
+efibootmgr -q -N >/dev/null 2>&1 || true
 # o limite do que espera na memória para ir ao disco (raiz/etc/sysctl.d/90-ekfrase.conf): escrita <dirty_bytes> <dirty_background_bytes>
 dizer "escrita $(cat /proc/sys/vm/dirty_bytes) $(cat /proc/sys/vm/dirty_background_bytes)"
 

@@ -15,7 +15,7 @@
  * Opções: `--sem-montar` (usa o dist/ que existe), `--prints <pasta>`.
  */
 import { spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -177,6 +177,8 @@ try {
   ok(await p.isChecked('[data-teste="disco-sim:pen"] input'), 'Espaço escolhe o pendrive');
   // "Também preparar este computador" (PLANO §8c): o padrão é 16 GB, e a tela diz com quanto o Windows fica
   await p.waitForSelector('[data-teste="computador"]');
+  ok(await p.isVisible('[data-teste="atalho-so-instalado"]'), 'sem Writer OS instalado, explica por que não há atalho na área de trabalho');
+  ok(!(await p.$('[data-teste="ir-atalho"]')), 'sem Writer OS instalado, não oferece criar o atalho');
   ok(await ate('preparar'), 'Tab chega em "Também preparar este computador"');
   await p.keyboard.press('Space');
   await p.waitForSelector('[data-teste="preparar-fica"]');
@@ -212,6 +214,7 @@ try {
   ok(sha256(lerDe(arquivoPen, MIB, p1.length)) === sha256(p1), 'a partição 1 é idêntica à da imagem');
   ok((await p.textContent('[data-teste="marcas"]'))?.includes('Lenovo'), 'mostra como bootar por marca');
   ok(await p.isVisible('[data-teste="preparado"]'), 'o computador também foi preparado (no mesmo pedido de permissão)');
+  ok(await p.isVisible('[data-teste="pronto-sem-atalho"]'), 'no passo Pronto (pendrive), explica por que o atalho na área de trabalho não se aplica');
   ok(await ate('ejetar'), 'Tab chega em Ejetar');
   await p.keyboard.press('Enter');
   await p.waitForSelector('[data-teste="ejetado"]');
@@ -258,8 +261,13 @@ try {
 
   // ④ remover o Writer OS deste computador (outro Gravador: um computador com o Writer OS instalado)
   await app.close();
-  app = await abrir('writer');
+  const desktopSim = join(trab, 'desktop');
+  app = await abrir('writer', { EKFRASE_GRAVADOR_DESKTOP: desktopSim });
   p = await app.firstWindow();
+  await p.evaluate(() => {
+    (window as unknown as { cliques: number }).cliques = 0;
+    for (const ev of ['mousedown', 'pointerdown', 'mouseup']) document.addEventListener(ev, () => ((window as unknown as { cliques: number }).cliques += 1), true);
+  });
   await p.waitForSelector('[data-teste="ir-remover"]', { timeout: 20_000 });
   ok(true, 'com o Writer OS instalado, aparece "Remover o Writer OS deste computador"');
   ok(!(await p.$('[data-teste="preparar"]')), 'e não aparece o "preparar"');
@@ -277,6 +285,19 @@ try {
   await p.keyboard.press('Enter');
   await p.waitForSelector('[data-teste="reinicio-cancelado"]', { timeout: 10_000 });
   ok(true, 'cancelou: volta ao começo e diz que só o próximo ligar vai ao Writer OS');
+  // Atalho "Reiniciar no Writer OS" na área de trabalho (FB-0051 c)
+  ok(await ate('ir-atalho'), 'Tab chega em "Atalho na área de trabalho"');
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('[data-teste="passo-atalho"]');
+  await foto('5c-atalho');
+  ok(await ate('atalho-criar'), 'Tab chega em "Criar atalho"');
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('[data-teste="atalho-criado"], [data-teste="passo-erro"]', { timeout: 30_000 });
+  ok(await p.isVisible('[data-teste="atalho-criado"]'), `atalho criado (${(await p.textContent('[data-teste="erro"]').catch(() => '')) ?? ''})`);
+  const lnkNome = existsSync(desktopSim) ? readdirSync(desktopSim).find((f) => f.endsWith('.lnk')) : undefined;
+  const lnkBytes = lnkNome ? readFileSync(join(desktopSim, lnkNome)) : Buffer.alloc(0);
+  ok(lnkBytes.length >= 0x4c && lnkBytes.readUInt32LE(0) === 0x4c && (lnkBytes[0x15]! & 0x20) === 0x20 && lnkBytes.toString('utf8').includes('bcdedit /set {fwbootmgr} bootsequence {0b1c2d3e-0000-1111-2222-333344445555} && shutdown /r /t 5'), 'o .lnk criado tem a flag de administrador e o bootsequence certo');
+  ok((await p.evaluate(() => (window as unknown as { cliques: number }).cliques)) === 0, 'nenhum evento de mouse (computador/atalho)');
   ok(await ate('ir-remover'), 'Tab chega em "Remover o Writer OS deste computador"');
   await p.keyboard.press('Enter');
   await p.waitForSelector('[data-teste="passo-remover"]');
