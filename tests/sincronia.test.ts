@@ -35,6 +35,7 @@ import {
   montarEnvelope,
   nomeDasAbas,
   paraATela,
+  PAPEIS_QUE_COMENTAM,
   PorteiroSimples,
   Y,
   type Armazem,
@@ -624,5 +625,47 @@ describe('os consertos da R2e (X4c-3)', () => {
     expect(paraATela({ nome: 'x'.repeat(61), cor: 'red; background:url(x)' })).toEqual({ nome: null, cor: null });
     expect(paraATela({ nome: 'linha\nquebrada', cor: '#12345' })).toEqual({ nome: null, cor: null });
     expect(paraATela(null)).toEqual({ nome: null, cor: null });
+  });
+
+  it('X9: PAPEIS_QUE_COMENTAM e OpcoesDoDocumento.papeisQueEscrevem (comentador só em comentários/conversa)', async () => {
+    const com = novaPessoa().identidade;
+    const apCom = novoAparelho().identidade;
+    const p = porteiro();
+    expect(p.apresentar(apresentarAparelho(com, apCom, 'Tablet do Comentador'))).toBe(true);
+    p.definirPapel(com.endereco, 'comentador');
+
+    // documento padrão (cena): comentador e leitor não escrevem; atualizações do comentador são recusadas
+    const docCena = novoDoc();
+    const cenaAna = await abrir(docCena, AP.anaPC, { porteiro: p });
+    const cenaCom = await abrir(docCena, apCom, { porteiro: p });
+    expect(cenaCom.podeEscrever).toBe(false);
+    expect(() => cenaCom.mudar((y) => y.getMap('m').set('x', '1'))).toThrow();
+
+    // documento com PAPEIS_QUE_COMENTAM (comentarios / conversa): comentador escreve e converge, leitor não; base continua só dono/editor
+    const docCom = novoDoc();
+    const fiosAna = await abrir(docCom, AP.anaPC, { porteiro: p, papeisQueEscrevem: PAPEIS_QUE_COMENTAM });
+    const fiosCom = await abrir(docCom, apCom, { porteiro: p, papeisQueEscrevem: PAPEIS_QUE_COMENTAM });
+    const fiosLeitor = await abrir(docCom, AP.caio, { porteiro: p, papeisQueEscrevem: PAPEIS_QUE_COMENTAM });
+    expect(fiosCom.podeEscrever).toBe(true);
+    expect(fiosCom.podeFazerBase).toBe(false);
+    expect(fiosLeitor.podeEscrever).toBe(false);
+    await expect(fiosCom.fazerBase()).rejects.toMatchObject({ codigo: 'sem-permissao' });
+    await escrever(fiosCom, 0, 'Sugiro trocar este trecho.');
+    const envsCom = await fiosCom.envelopes();
+    expect((await fiosAna.receber(envsCom)).map((r) => r.r)).toEqual(['aceito']);
+    expect(texto(fiosAna)).toBe('Sugiro trocar este trecho.');
+    // o mesmo envelope (se forjado/enviado a um doc sem PAPEIS_QUE_COMENTAM, ou outro comentador forçando cena) é recusado
+    const cenaForjada = montarEnvelope({
+      tipo: 'atualizacao',
+      doc: docCena.id,
+      epoca: 0,
+      aparelho: apCom.endereco,
+      seq: 1,
+      anterior: '',
+      chave: docCena.chaveiro().atual()!,
+      identidade: apCom,
+      conteudo: montarConteudoDeMudanca([], new Uint8Array([0, 0])),
+    });
+    expect(motivos(await cenaAna.receber([cenaForjada.bytes]))).toEqual(['sem-permissao']);
   });
 });

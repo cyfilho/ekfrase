@@ -22,21 +22,43 @@ import {
 import {
   ArmazemMemoria,
   cabeNoRegistro,
+  chaveAbertos,
+  chaveDeCapituloFechado,
+  chaveDeEscopoDoDono,
+  chaveDoDocNoEscopo,
   chaveiroDoEspaco,
+  derivarDoEscopoAberto,
   Documento,
   entregarEpoca,
+  entregarEscopo,
+  entregarEscopoParaMim,
   entregarParaMim,
+  epocaAtualDoEscopo,
+  escopoDoDoc,
+  escoposFaltando,
   escreverLink,
+  escreverLinkV2,
+  lerEntrada,
   lerLink,
+  lerLinkV2,
   lerRegistro,
   membrosSemAChave,
   montarEntrada,
+  montarEntradaV2,
   nomeDoEspacoDe,
   novoSegredoDeConvite,
+  PAPEIS_QUE_COMENTAM,
   PorteiroDoEspaco,
   idDaEntrada,
+  podeEscreverDoc,
+  podeVerDoc,
+  precisaNovaEpoca,
+  preencherChaveiro,
+  type ChaveDeEscopo,
   type EntradaDeMembros,
+  type EntradaDeMembrosV2,
   type EstadoDosMembros,
+  type Papel,
   type Porteiro,
 } from '../packages/sincronia/src/index.ts';
 import { paraBase64url, publicasParaJson } from '../packages/identidade/src/index.ts';
@@ -315,5 +337,259 @@ describe('o PorteiroDoEspaco com documentos', () => {
     const biaDepois = await abrir(bia, bia.ap, porteiroCom(depois), depois);
     expect((await biaDepois.receber(novo)).map((r) => (r.r === 'recusado' ? r.motivo : r.r))).toEqual(['sem-chave']);
     for (const d of [daBia, daAna, biaDepois]) await d.fechar();
+  });
+});
+
+describe('X9: a lista de membros v2, escopos por capítulo e árvore HKDF', () => {
+  const HIST = '019d0000-0000-4000-8000-000000000001';
+  const PLAN = `p.${HIST}`;
+  const CONVERSA = `c.${HIST}`;
+  const TAG1 = '0011223344556677';
+  const TAG2 = '8899aabbccddeeff';
+  const CAP1 = `k.${TAG1}.019d0000-0000-4000-8000-000000000010`;
+  const CENA1 = `k.${TAG1}.019d0000-0000-4000-8000-000000000011`;
+  const COM1 = `c.${TAG1}.019d0000-0000-4000-8000-000000000011`;
+  const CENA2 = `k.${TAG2}.019d0000-0000-4000-8000-000000000021`;
+  const COM2 = `c.${TAG2}.019d0000-0000-4000-8000-000000000021`;
+
+  class ListaV2 {
+    readonly entradas: EntradaDeMembrosV2[] = [];
+    get ultimo() {
+      const e = this.entradas[this.entradas.length - 1];
+      return e ? { n: e.n, id: idDaEntrada(e) } : null;
+    }
+    por(quem: { identidade: typeof ana.ap; certificado: unknown }, acao: Parameters<typeof montarEntradaV2>[3], campos: Parameters<typeof montarEntradaV2>[4] = {}, quando = 1_000): EntradaDeMembrosV2 {
+      const e = montarEntradaV2(quem, ESPACO, this.ultimo, acao, campos, quando);
+      this.entradas.push(e);
+      return e;
+    }
+    estado(): EstadoDosMembros {
+      const r = lerRegistro(ESPACO, this.entradas);
+      if (!r.ok) throw new Error(`lista v2 recusada: ${r.erro} na ${r.n}`);
+      return r.estado as EstadoDosMembros;
+    }
+  }
+
+  function compartilhadoV2() {
+    const l = new ListaV2();
+    const e1 = epocaSeguinte(0, 1) as number;
+    l.por(anaAssina, 'dono', { pessoa: ana.publicas, papel: 'dono', sal: SAL, epoca: e1 });
+    return { l, e1 };
+  }
+
+  function convidarV2(l: ListaV2, quem: typeof bia, papel: Papel, escopos: readonly string[], chavesDoLink: readonly ChaveDeEscopo[], ate = 5_000) {
+    const { segredo, codigo } = novoSegredoDeConvite();
+    const convite = l.por(anaAssina, 'convite', { papel, escopos, codigo, ate });
+    const link = escreverLinkV2({ espaco: ESPACO, n: convite.n, segredo, doc: HIST, chaves: chavesDoLink });
+    const lido = lerLinkV2(`#${link}`);
+    expect(lido).not.toBeNull();
+    l.por({ identidade: quem.ap, certificado: quem.cert }, 'aceita', {
+      pessoa: quem.publicas,
+      papel,
+      escopos,
+      alvo: convite.n,
+      segredo: paraBase64url(segredo),
+      chaves: lido!.chaves.map((k) => entregarEscopoParaMim(k, quem.endereco, 1, quem.g1.publica)),
+    });
+    return { convite, segredo, link };
+  }
+
+  it('mapeia documentos para escopos e valida permissões de leitura e escrita', () => {
+    expect(escopoDoDoc(HIST)).toBe('capa');
+    expect(escopoDoDoc(CONVERSA)).toBe('capa');
+    expect(escopoDoDoc(PLAN)).toBe('plan');
+    expect(escopoDoDoc(`c.p.${HIST}`)).toBe('plan');
+    expect(escopoDoDoc(CAP1)).toBe(`cap:${TAG1}`);
+    expect(escopoDoDoc(COM1)).toBe(`cap:${TAG1}`);
+    expect(escopoDoDoc('k.')).toBeNull();
+    expect(escopoDoDoc('p.')).toBeNull();
+    expect(escopoDoDoc('c.')).toBeNull();
+
+    const fechados = new Set([`cap:${TAG2}`]);
+    // leitora beta só nos Capítulos 1: vê capa e cap:1, nunca escreve
+    expect(podeVerDoc(HIST, 'leitor', ['capa', `cap:${TAG1}`], fechados)).toBe(true);
+    expect(podeVerDoc(CENA1, 'leitor', ['capa', `cap:${TAG1}`], fechados)).toBe(true);
+    expect(podeVerDoc(PLAN, 'leitor', ['capa', `cap:${TAG1}`], fechados)).toBe(false);
+    expect(podeVerDoc(CENA2, 'leitor', ['capa', `cap:${TAG1}`], fechados)).toBe(false);
+    expect(podeEscreverDoc(CENA1, 'leitor', ['capa', `cap:${TAG1}`], fechados)).toBe(false);
+    // comentador: escreve só em c.* nos seus escopos
+    expect(podeEscreverDoc(COM1, 'comentador', ['capa', `cap:${TAG1}`], fechados)).toBe(true);
+    expect(podeEscreverDoc(CONVERSA, 'comentador', ['capa', `cap:${TAG1}`], fechados)).toBe(true);
+    expect(podeEscreverDoc(CENA1, 'comentador', ['capa', `cap:${TAG1}`], fechados)).toBe(false);
+    expect(podeEscreverDoc(COM2, 'comentador', ['*'], fechados)).toBe(false);
+    // escritor restrito: não escreve na capa da história, mas escreve nas cenas e comentários dos seus capítulos
+    expect(podeEscreverDoc(HIST, 'escritor', ['capa', `cap:${TAG1}`], fechados)).toBe(false);
+    expect(podeEscreverDoc(CONVERSA, 'escritor', ['capa', `cap:${TAG1}`], fechados)).toBe(true);
+    expect(podeEscreverDoc(CENA1, 'escritor', ['capa', `cap:${TAG1}`], fechados)).toBe(true);
+    expect(podeEscreverDoc(CENA1, 'escritor', ['*'], fechados)).toBe(true);
+    expect(podeEscreverDoc(HIST, 'escritor', ['*'], fechados)).toBe(true);
+  });
+
+  it('árvore HKDF: K_abertos deriva abertos sem vazar capítulo fechado; K_cap_fechado é isolado', () => {
+    const e1 = EPOCAS_POR_GERACAO;
+    const kAb = chaveAbertos(ana.g1.segredo, ESPACO, e1);
+    const kCapa = derivarDoEscopoAberto(kAb, 'capa');
+    const kPlan = derivarDoEscopoAberto(kAb, 'plan');
+    const kCap1 = derivarDoEscopoAberto(kAb, `cap:${TAG1}`);
+    const kCap2Fechado = chaveDeCapituloFechado(ana.g1.segredo, ESPACO, TAG2, e1);
+    const kCap2Aberto = derivarDoEscopoAberto(kAb, `cap:${TAG2}`);
+    expect(paraBase64url(kCap2Fechado)).not.toBe(paraBase64url(kCap2Aberto));
+    expect(paraBase64url(chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, 'capa', e1).chave)).toBe(paraBase64url(kCapa));
+    expect(paraBase64url(chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, 'plan', e1).chave)).toBe(paraBase64url(kPlan));
+    expect(paraBase64url(chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, `cap:${TAG1}`, e1).chave)).toBe(paraBase64url(kCap1));
+    expect(paraBase64url(chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, `cap:${TAG2}`, e1, true).chave)).toBe(paraBase64url(kCap2Fechado));
+    // chave do documento no escopo é determinística e muda por doc e época
+    const kd1 = chaveDoDocNoEscopo(kCap1, CENA1, e1);
+    const kd2 = chaveDoDocNoEscopo(kCap1, COM1, e1);
+    expect(paraBase64url(kd1.chave)).not.toBe(paraBase64url(kd2.chave));
+  });
+
+  it('lista v2: 4 papéis, escopos, ação escopo (fechar/abrir sem quebrar abertos), ação sair e validações', () => {
+    const { l, e1 } = compartilhadoV2();
+    const kAb1 = chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, 'abertos', e1);
+    const kCapa1 = chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, 'capa', e1);
+    const kCap1_1 = chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, `cap:${TAG1}`, e1);
+
+    // Bia entra como escritora ampla ['*'] (recebe só K_abertos), Caio como comentador restrito ['capa', 'cap:TAG1']
+    convidarV2(l, bia, 'escritor', ['*'], [kAb1]);
+    convidarV2(l, caio, 'comentador', ['capa', `cap:${TAG1}`], [kCapa1, kCap1_1]);
+
+    let s = l.estado();
+    expect(s.versao).toBe(2);
+    expect(s.membros.get(bia.endereco)?.papel).toBe('escritor');
+    expect(s.membros.get(caio.endereco)?.papel).toBe('comentador');
+    expect(membrosSemAChave(s)).toEqual([]);
+
+    // Dono fecha cap:TAG2 (só Bia recebe? Não! Bia tem ['*'] sem 'cap:TAG2' explícito, então não recebe!)
+    const e2 = epocaSeguinte(s.atual, 1) as number;
+    l.por(anaAssina, 'escopo', { escopo: `cap:${TAG2}`, fechado: true, epoca: e2, chaves: [] });
+    s = l.estado();
+    expect(s.fechados.has(`cap:${TAG2}`)).toBe(true);
+    expect(epocaAtualDoEscopo(s, 'capa')).toBe(e1); // capa continua em e1!
+    expect(epocaAtualDoEscopo(s, `cap:${TAG2}`)).toBe(e2);
+    // Bia ainda tem chaves completas porque ela não está no cap:TAG2 fechado
+    expect(membrosSemAChave(s)).toEqual([]);
+    // Chaveiro da Ana e da Bia para CENA2 (cap:TAG2): Ana tem 0 (pessoal), e1 (aberta antes) e e2 (fechada); Bia só tem e1!
+    expect(chaveiroDoEspaco(CENA2, s, ana.endereco, ana.geracoes).epocas()).toEqual([0, e1, e2]);
+    expect(chaveiroDoEspaco(CENA2, s, bia.endereco, bia.geracoes).epocas()).toEqual([e1]);
+    expect(chaveiroDoEspaco(HIST, s, caio.endereco, caio.geracoes).epocas()).toEqual([e1]);
+    expect(chaveiroDoEspaco(PLAN, s, caio.endereco, caio.geracoes).epocas()).toEqual([]);
+    expect(escoposFaltando(s, bia.endereco)).toEqual([]);
+
+    // Tentativa de entregar cap:TAG2 fechado para quem só tem ['*'] dá 'regra'
+    const e2Ruim = epocaSeguinte(s.atual, 1) as number;
+    const kCap2F = chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, `cap:${TAG2}`, e2Ruim, true);
+    expect(
+      cabeNoRegistro(s, ESPACO, montarEntradaV2(anaAssina, ESPACO, l.ultimo, 'escopo', { escopo: `cap:${TAG2}`, fechado: true, epoca: e2Ruim, chaves: [entregarEscopo(kCap2F, bia.declaracao)!] })),
+    ).toMatchObject({ ok: false, erro: 'regra' });
+
+    // Reabrir cap:TAG2: Bia recebe a chave de cap:TAG2 em e3 (mesmo tendo ['*']), e preencherChaveiro atualiza o chaveiro já aberto
+    const chBiaCena2 = chaveiroDoEspaco(CENA2, s, bia.endereco, bia.geracoes);
+    expect(chBiaCena2.atual()?.epoca).toBe(e1);
+    const e3 = epocaSeguinte(s.atual, 1) as number;
+    const kCap2A = chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, `cap:${TAG2}`, e3, false);
+    l.por(anaAssina, 'escopo', { escopo: `cap:${TAG2}`, fechado: false, epoca: e3, chaves: [entregarEscopo(kCap2A, bia.declaracao)!] });
+    s = l.estado();
+    expect(s.fechados.has(`cap:${TAG2}`)).toBe(false);
+    preencherChaveiro(chBiaCena2, s, bia.endereco, bia.geracoes);
+    expect(chBiaCena2.atual()?.epoca).toBe(e3);
+
+    // Caio sai por conta própria (sair): não precisa de entrada do dono; precisaNovaEpoca vira true
+    const sairOutro = montarEntradaV2(anaAssina, ESPACO, l.ultimo, 'sair', { pessoa: caio.publicas });
+    expect(cabeNoRegistro(s, ESPACO, sairOutro)).toMatchObject({ ok: false, erro: 'quem' });
+    l.por({ identidade: caio.ap, certificado: caio.cert }, 'sair', { pessoa: caio.publicas });
+    s = l.estado();
+    expect(s.membros.has(caio.endereco)).toBe(false);
+    expect(precisaNovaEpoca(s)).toBe(true);
+    // O que Caio escreveu antes (época e1) continua válido no porteiro; na nova época e4, não vale mais
+    const pAntes = new PorteiroDoEspaco(ana.endereco);
+    for (const c of [ana.cert, bia.cert, caio.cert]) pAntes.apresentar(c);
+    pAntes.usarLista(s);
+    expect(pAntes.papel(caio.endereco, COM1)).toBeNull();
+    expect(pAntes.papel(caio.endereco, COM1, e1)).toBe('comentador');
+
+    const e4 = epocaSeguinte(s.atual, 1) as number;
+    const kAb4 = chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, 'abertos', e4);
+    l.por(anaAssina, 'epoca', { epoca: e4, chaves: [entregarEscopo(kAb4, bia.declaracao)!] });
+    s = l.estado();
+    expect(precisaNovaEpoca(s)).toBe(false);
+    pAntes.usarLista(s);
+    expect(pAntes.papel(caio.endereco, COM1, e4)).toBeNull();
+    expect(pAntes.papel(caio.endereco, COM1, e1)).toBe('comentador');
+
+    // Misturar entrada v1 em lista v2 dá 'regra'; lerEntrada em v1 e v2 continua válido
+    const v1Misturada = montarEntrada(anaAssina, ESPACO, l.ultimo, 'epoca', { epoca: epocaSeguinte(s.atual, 1) as number });
+    expect(lerEntrada(v1Misturada).ok).toBe(true);
+    expect(cabeNoRegistro(s, ESPACO, v1Misturada)).toMatchObject({ ok: false, erro: 'regra' });
+  });
+
+  it('PorteiroDoEspaco com Documento: comentador só comenta, escritor restrito não edita capa, leitor lê só o que pode', async () => {
+    const { l, e1 } = compartilhadoV2();
+    const kCapa1 = chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, 'capa', e1);
+    const kCap1_1 = chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, `cap:${TAG1}`, e1);
+
+    // Bia: escritora restrita (capa + cap:1); Caio: comentador restrito (capa + cap:1)
+    convidarV2(l, bia, 'escritor', ['capa', `cap:${TAG1}`], [kCapa1, kCap1_1]);
+    convidarV2(l, caio, 'comentador', ['capa', `cap:${TAG1}`], [kCapa1, kCap1_1]);
+    const s = l.estado();
+
+    const porteiro = new PorteiroDoEspaco(ana.endereco);
+    for (const c of [ana.cert, bia.cert, caio.cert]) porteiro.apresentar(c);
+    porteiro.usarLista(s);
+
+    const abrirDoc = (docId: string, quem: typeof ana, extra: { papeisQueEscrevem?: ReadonlySet<Papel> } = {}) =>
+      Documento.abrir({
+        id: docId,
+        tipo: 'teste',
+        armazem: new ArmazemMemoria(),
+        identidade: quem.ap,
+        chaveiro: chaveiroDoEspaco(docId, s, quem.endereco, quem.geracoes),
+        porteiro,
+        canal: null,
+        ...extra,
+      });
+
+    // Capa (`historia`): Bia (escritor restrito) lê, mas não escreve nem faz base
+    const histAna = await abrirDoc(HIST, ana);
+    const histBia = await abrirDoc(HIST, bia);
+    expect(histBia.podeEscrever).toBe(false);
+    expect(histBia.podeFazerBase).toBe(false);
+    expect(() => histBia.mudar((y) => y.getMap('m').set('titulo', 'Outro'))).toThrow();
+
+    // Capítulo 1: Bia escreve (mas não faz base); Caio (comentador) NÃO escreve em CENA1, só em COM1
+    const cenaBia = await abrirDoc(CENA1, bia);
+    const cenaCaio = await abrirDoc(CENA1, caio);
+    const comAna = await abrirDoc(COM1, ana, { papeisQueEscrevem: PAPEIS_QUE_COMENTAM });
+    const comCaio = await abrirDoc(COM1, caio, { papeisQueEscrevem: PAPEIS_QUE_COMENTAM });
+    expect(cenaBia.podeEscrever).toBe(true);
+    expect(cenaBia.podeFazerBase).toBe(false);
+    expect(cenaCaio.podeEscrever).toBe(false);
+    expect(comCaio.podeEscrever).toBe(true);
+    expect(comCaio.podeFazerBase).toBe(false);
+
+    const saiuCom: Uint8Array[] = [];
+    comCaio.aoSair((e) => saiuCom.push(e.bytes));
+    comCaio.mudar((y) => y.getMap('fios').set('f1', 'Bom trecho'));
+    await comCaio.descarregar();
+    expect((await comAna.receber(saiuCom)).map((r) => r.r)).toEqual(['aceito']);
+    expect(comAna.y.getMap('fios').get('f1')).toBe('Bom trecho');
+
+    for (const d of [histAna, histBia, cenaBia, cenaCaio, comAna, comCaio]) await d.fechar();
+  });
+
+  it('link v2: escreve, lê e recusa os formatos inválidos', () => {
+    const e1 = EPOCAS_POR_GERACAO;
+    const kAb = chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, 'abertos', e1);
+    const { segredo } = novoSegredoDeConvite();
+    const txt = escreverLinkV2({ espaco: ESPACO, n: 4, segredo, doc: HIST, chaves: [kAb] });
+    const lido = lerLinkV2(`#${txt}`);
+    expect(lido?.n).toBe(4);
+    expect(lido?.chaves).toHaveLength(1);
+    expect(lido?.chaves[0]?.escopo).toBe('abertos');
+    expect(lido?.chaves[0]?.epoca).toBe(e1);
+    expect(paraBase64url(lido!.chaves[0]!.chave)).toBe(paraBase64url(kAb.chave));
+    for (const ruim of ['', '#', txt.replace(/^2~/, '3~'), txt.replace(`.${e1}.`, '.0.'), `${txt}~x`, txt.slice(0, -3)]) {
+      expect(lerLinkV2(ruim)).toBeNull();
+    }
   });
 });

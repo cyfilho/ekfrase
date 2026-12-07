@@ -114,8 +114,12 @@ final class Docs
     public const PRESENCA_SEGUNDOS = 30;
     public const PRESENCA_BYTES = 16 * 1024;
     public const COTA_MB = 200;
-    /** Os papéis que escrevem (os `PAPEIS_QUE_ESCREVEM` do packages/sincronia). */
+    /** Os papéis que escrevem por padrão (os `PAPEIS_QUE_ESCREVEM` do packages/sincronia). */
     public const ESCREVEM = ['dono', 'escritor', 'editor'];
+    /** Os papéis que comentam (`c.*`, X9: `PAPEIS_QUE_COMENTAM` do packages/sincronia). */
+    public const COMENTAM = ['dono', 'editor', 'escritor', 'comentador'];
+    /** Os papéis que fazem base (R2e A4: `PAPEIS_QUE_FAZEM_BASE` do packages/sincronia). */
+    public const FAZEM_BASE = ['dono', 'editor'];
     /** Acima de tantos envelopes fora de ordem, a fronteira não lista os números (o aparelho manda tudo de novo). */
     public const SEQS_LISTADAS = 2000;
     /** A `docs/fronteira` em páginas (R2e M6): até tantos documentos e tantos números listados por página. */
@@ -322,6 +326,94 @@ final class Docs
         return is_string($d) && preg_match('/^[A-Za-z0-9._-]{1,128}$/D', $d) === 1;
     }
 
+    /** @return list<string>|null */
+    public static function lerListaJson(mixed $json): ?array
+    {
+        if (!is_string($json) || $json === '') {
+            return null;
+        }
+        $d = json_decode($json, true);
+        if (!is_array($d)) {
+            return null;
+        }
+        return array_values(array_filter($d, 'is_string'));
+    }
+
+    /** O escopo do documento (X9, idêntico ao `escopoDoDoc` do packages/sincronia). */
+    public static function escopoDoDoc(string $doc): ?string
+    {
+        if (!self::docValido($doc)) {
+            return null;
+        }
+        if (str_starts_with($doc, 'p.')) {
+            return strlen($doc) > 2 ? 'plan' : null;
+        }
+        if (str_starts_with($doc, 'c.p.')) {
+            return strlen($doc) > 4 ? 'plan' : null;
+        }
+        if (str_starts_with($doc, 'k.')) {
+            return preg_match('/^k\.([a-z0-9_-]{1,28})\.[A-Za-z0-9._-]+$/D', $doc, $m) === 1 ? 'cap:' . $m[1] : null;
+        }
+        if (str_starts_with($doc, 'c.')) {
+            if (preg_match('/^c\.([a-z0-9_-]{1,28})\.[A-Za-z0-9._-]+$/D', $doc, $m) === 1) {
+                return 'cap:' . $m[1];
+            }
+            return preg_match('/^c\.[A-Za-z0-9_-]+$/D', $doc) === 1 ? 'capa' : null;
+        }
+        return 'capa';
+    }
+
+    public static function ehDocDeComentario(string $doc): bool
+    {
+        return str_starts_with($doc, 'c.');
+    }
+
+    public static function temAcessoAoEscopo(string $escopo, array $escopos, array $fechados): bool
+    {
+        if (in_array($escopo, $escopos, true)) {
+            return true;
+        }
+        if (!in_array('*', $escopos, true)) {
+            return false;
+        }
+        if ($escopo === 'capa' || $escopo === 'plan') {
+            return true;
+        }
+        return str_starts_with($escopo, 'cap:') && !in_array($escopo, $fechados, true);
+    }
+
+    public static function podeVerDoc(string $doc, ?string $papel, ?array $escopos, array $fechados): bool
+    {
+        if ($papel === null) {
+            return false;
+        }
+        if ($papel === 'dono' || $escopos === null) {
+            return true;
+        }
+        $escopo = self::escopoDoDoc($doc);
+        return $escopo !== null && self::temAcessoAoEscopo($escopo, $escopos, $fechados);
+    }
+
+    public static function podeEscreverDoc(string $doc, ?string $papel, ?array $escopos, array $fechados): bool
+    {
+        if (!self::podeVerDoc($doc, $papel, $escopos, $fechados)) {
+            return false;
+        }
+        if ($papel === 'dono') {
+            return true;
+        }
+        if ($papel === 'leitor') {
+            return false;
+        }
+        if ($papel === 'comentador') {
+            return self::ehDocDeComentario($doc);
+        }
+        if ($escopos !== null && !in_array('*', $escopos, true) && self::escopoDoDoc($doc) === 'capa' && !self::ehDocDeComentario($doc)) {
+            return false;
+        }
+        return $papel === 'editor' || $papel === 'escritor';
+    }
+
     /**
      * O nome do espaço da pessoa (R2e M1; especificação §5.1): b64u(SHA-256("ekfrase-espaco" ‖ os 16 bytes do
      * endereço ‖ os 16 bytes do sal)). O sal errado ou que falta: `null`.
@@ -346,7 +438,7 @@ final class Docs
         if (!self::nomeValido($nome)) {
             Resposta::erro('dados');
         }
-        $sql = 'SELECT e.id, e.dono_conta, m.papel FROM doc_espacos e JOIN doc_membros m ON m.espaco_id = e.id AND m.conta_id = :c WHERE e.nome = :n';
+        $sql = 'SELECT e.id, e.dono_conta, e.escopos_fechados, m.papel, m.escopos FROM doc_espacos e JOIN doc_membros m ON m.espaco_id = e.id AND m.conta_id = :c WHERE e.nome = :n';
         $l = Banco::linha($sql, ['c' => $conta, 'n' => $nome]);
         if ($l === null && $criar) {
             $pessoa = Banco::valor('SELECT endereco FROM id_pessoas WHERE conta_id = :c', ['c' => $conta]);
@@ -372,7 +464,13 @@ final class Docs
         if ($l === null) {
             Resposta::erro('espaco', 404);
         }
-        return ['id' => (int) $l['id'], 'papel' => (string) $l['papel'], 'dono' => (int) $l['dono_conta']];
+        return [
+            'id' => (int) $l['id'],
+            'papel' => (string) $l['papel'],
+            'dono' => (int) $l['dono_conta'],
+            'escopos' => self::lerListaJson($l['escopos']),
+            'fechados' => self::lerListaJson($l['escopos_fechados']) ?? [],
+        ];
     }
 
     /** @var array<string, array> */
@@ -389,7 +487,7 @@ final class Docs
             return self::$aparelhos[$chave];
         }
         $linhas = Banco::linhas(
-            'SELECT a.certificado, a.revogado_em, a.tirado_em, m.papel, p.endereco AS pessoa
+            'SELECT a.certificado, a.revogado_em, a.tirado_em, m.papel, m.escopos, p.endereco AS pessoa
                FROM id_aparelhos a
                JOIN doc_membros m ON m.conta_id = a.conta_id AND m.espaco_id = :e
                JOIN id_pessoas p ON p.conta_id = a.conta_id
@@ -408,14 +506,14 @@ final class Docs
                 $r = ['erro' => 'revogado'];
                 continue;
             }
-            $r = ['publica' => $pub, 'papel' => (string) $l['papel']];
+            $r = ['publica' => $pub, 'papel' => (string) $l['papel'], 'escopos' => self::lerListaJson($l['escopos'])];
             break;
         }
         return self::$aparelhos[$chave] = $r;
     }
 
     /** As conferências de um envelope que não dependem do banco travado; `null` = passou. */
-    private static function recusa(int $espaco, ?array $e, array $tipos): ?string
+    private static function recusa(array $esp, ?array $e, array $tipos): ?string
     {
         if ($e === null) {
             return 'formato';
@@ -423,18 +521,28 @@ final class Docs
         if (!in_array($e['tipo'], $tipos, true)) {
             return 'tipo';
         }
-        if (self::apagado($espaco, $e['doc'])) {
+        if (self::apagado($esp['id'], $e['doc'])) {
             return 'apagado';
         }
-        $a = self::aparelhoNoEspaco($espaco, $e['aparelho']);
+        $a = self::aparelhoNoEspaco($esp['id'], $e['aparelho']);
         if (isset($a['erro'])) {
             return $a['erro'];
         }
         if (!EnvelopeDoc::conferir($e, $a['publica'])) {
             return 'assinatura';
         }
-        if ($e['tipo'] !== 'presenca' && !in_array($a['papel'], self::ESCREVEM, true)) {
-            return 'sem-permissao';
+        if ($e['tipo'] === 'presenca') {
+            if (!self::podeVerDoc($e['doc'], $a['papel'], $a['escopos'], $esp['fechados'])) {
+                return 'sem-permissao';
+            }
+        } elseif ($e['tipo'] === 'base') {
+            if (!in_array($a['papel'], self::FAZEM_BASE, true) || !self::podeEscreverDoc($e['doc'], $a['papel'], $a['escopos'], $esp['fechados'])) {
+                return 'sem-permissao';
+            }
+        } else {
+            if (!self::podeEscreverDoc($e['doc'], $a['papel'], $a['escopos'], $esp['fechados'])) {
+                return 'sem-permissao';
+            }
         }
         return null;
     }
@@ -629,7 +737,7 @@ final class Docs
                 continue;
             }
             $e = EnvelopeDoc::ler($i['bytes']);
-            $recusa = self::recusa($esp['id'], $e, ['atualizacao']);
+            $recusa = self::recusa($esp, $e, ['atualizacao']);
             if ($recusa !== null) {
                 $resultados[] = ['r' => 'recusado', 'motivo' => $recusa];
                 continue;
@@ -681,28 +789,36 @@ final class Docs
         // o retrato do contador primeiro: tudo até ele já está gravado (o contador e a linha entram juntos)
         $agora = (int) Banco::valor('SELECT seq FROM doc_espacos WHERE id = :e', ['e' => $esp['id']]);
         $st = Banco::executar(
-            'SELECT seq, tamanho, bytes FROM doc_envelopes WHERE espaco_id = :e AND seq > :d AND seq <= :a ORDER BY seq LIMIT ' . ($limite + 1),
+            'SELECT seq, doc, tamanho, bytes FROM doc_envelopes WHERE espaco_id = :e AND seq > :d AND seq <= :a ORDER BY seq LIMIT ' . ($limite + 1),
             ['e' => $esp['id'], 'd' => $desde, 'a' => $agora]
         );
         $saida = [];
         $soma = 0;
+        $lidos = 0;
         $cursor = $desde;
         $mais = false;
         while (($l = $st->fetch()) !== false) {
-            if (count($saida) === $limite || ($saida !== [] && $soma + (int) $l['tamanho'] > self::PAGINA_BYTES)) {
+            $lidos++;
+            if ($lidos > $limite || ($saida !== [] && $soma + (int) $l['tamanho'] > self::PAGINA_BYTES)) {
                 $mais = true;
                 break;
             }
-            $saida[] = ['seq' => (int) $l['seq'], 'b' => Cripto::paraB64u((string) $l['bytes'])];
-            $soma += (int) $l['tamanho'];
             $cursor = (int) $l['seq'];
+            if (!self::podeVerDoc((string) $l['doc'], $esp['papel'], $esp['escopos'], $esp['fechados'])) {
+                continue;
+            }
+            $saida[] = ['seq' => $cursor, 'b' => Cripto::paraB64u((string) $l['bytes'])];
+            $soma += (int) $l['tamanho'];
         }
         $st->closeCursor();
         if (!$mais) {
             $cursor = max($cursor, $agora);
         }
         // as bases novas nesse trecho (a base anda o contador, mas os bytes dela vêm por docs/base)
-        $bases = self::basesVivas($esp['id'], ' AND b.seq > :d AND b.seq <= :c', ['d' => $desde, 'c' => $cursor]);
+        $bases = array_values(array_filter(
+            self::basesVivas($esp['id'], ' AND b.seq > :d AND b.seq <= :c', ['d' => $desde, 'c' => $cursor]),
+            static fn (array $b): bool => self::podeVerDoc($b['doc'], $esp['papel'], $esp['escopos'], $esp['fechados'])
+        ));
         Resposta::ok(['envelopes' => $saida, 'cursor' => $cursor, 'mais' => $mais, 'bases' => $bases]);
     }
 
@@ -725,13 +841,26 @@ final class Docs
         }
         self::faxina();
         $e = $esp['id'];
-        // a página: até FRONTEIRA_DOCS documentos depois de `depois` (um a mais diz se há outra)
+        // a página: até FRONTEIRA_DOCS documentos visíveis depois de `depois` (um a mais diz se há outra)
         [$sql, $p] = self::cadeias($e, $depois, null, 'n');
-        $nomes = array_map('strval', array_column(Banco::linhas('SELECT DISTINCT doc FROM (' . $sql . ') t ORDER BY doc LIMIT ' . (self::FRONTEIRA_DOCS + 1), $p), 'doc'));
-        $mais = count($nomes) > self::FRONTEIRA_DOCS;
-        $nomes = array_slice($nomes, 0, self::FRONTEIRA_DOCS);
+        $stNomes = Banco::executar('SELECT DISTINCT doc FROM (' . $sql . ') t ORDER BY doc', $p);
+        $nomes = [];
+        $mais = false;
+        while (($row = $stNomes->fetch()) !== false) {
+            $doc = (string) $row['doc'];
+            if (!self::podeVerDoc($doc, $esp['papel'], $esp['escopos'], $esp['fechados'])) {
+                continue;
+            }
+            if (count($nomes) >= self::FRONTEIRA_DOCS) {
+                $mais = true;
+                break;
+            }
+            $nomes[] = $doc;
+        }
+        $stNomes->closeCursor();
         $docs = [];
         if ($nomes !== []) {
+            $visiveis = array_flip($nomes);
             $ultimo = (string) end($nomes);
             [$sql, $p] = self::cadeias($e, $depois, $ultimo, 'g');
             $grupos = Banco::linhas('SELECT doc, aparelho, MAX(aseq) AS ate, COUNT(*) AS n FROM (' . $sql . ') t GROUP BY doc, aparelho ORDER BY doc, aparelho', $p);
@@ -740,6 +869,9 @@ final class Docs
             $corte = null;
             foreach ($grupos as $g) {
                 $doc = (string) $g['doc'];
+                if (!isset($visiveis[$doc])) {
+                    continue;
+                }
                 if ($corte !== null && $doc !== $corte) {
                     $mais = true;
                     $ultimo = $corte;
@@ -827,7 +959,7 @@ final class Docs
         self::faxina();
         $j = Entrada::json();
         $esp = self::espaco($j['espaco'] ?? null, $conta, true, $j['sal'] ?? null);
-        if (!in_array($esp['papel'], self::ESCREVEM, true)) {
+        if (!in_array($esp['papel'], self::FAZEM_BASE, true)) {
             Resposta::erro('sem-permissao', 403);
         }
         $id = $j['id'] ?? null;
@@ -891,7 +1023,7 @@ final class Docs
             Resposta::ok(['completa' => true, 'r' => 'recusado', 'motivo' => 'formato']);
         }
         $e = EnvelopeDoc::ler($inteiro);
-        $recusa = self::recusa($esp['id'], $e, ['base']);
+        $recusa = self::recusa($esp, $e, ['base']);
         if ($recusa !== null) {
             $limpar();
             Resposta::ok(['completa' => true, 'r' => 'recusado', 'motivo' => $recusa]);
@@ -945,6 +1077,12 @@ final class Docs
         if (!self::docValido($doc)) {
             Resposta::erro('dados');
         }
+        if (!self::podeVerDoc($doc, $esp['papel'], $esp['escopos'], $esp['fechados'])) {
+            if (isset($_GET['parte'])) {
+                Resposta::erro('parte', 404);
+            }
+            Resposta::ok(['bases' => []]);
+        }
         $bases = self::basesVivas($esp['id'], ' AND b.doc = :d', ['d' => $doc]);
         if (!isset($_GET['parte'])) {
             Resposta::ok(['bases' => array_map(static fn ($b) => array_diff_key($b, ['doc' => 1]), $bases)]);
@@ -973,7 +1111,7 @@ final class Docs
         $esp = self::espaco($j['espaco'] ?? null, $conta);
         $bytes = EnvelopeDoc::deB64u($j['envelope'] ?? null, self::PRESENCA_BYTES) ?? Resposta::erro('formato');
         $e = EnvelopeDoc::ler($bytes);
-        $recusa = self::recusa($esp['id'], $e, ['presenca']);
+        $recusa = self::recusa($esp, $e, ['presenca']);
         if ($recusa !== null) {
             Resposta::erro($recusa, match ($recusa) {
                 'formato', 'tipo' => 400,
@@ -1000,8 +1138,14 @@ final class Docs
         $conta = self::conta();
         $esp = self::espaco($_GET['espaco'] ?? null, $conta);
         $lista = [];
-        foreach (Banco::linhas('SELECT doc, aparelho, bytes FROM doc_presenca WHERE espaco_id = :e AND expira_em >= NOW() ORDER BY doc, aparelho LIMIT ' . self::PRESENCA_LISTA, ['e' => $esp['id']]) as $l) {
+        foreach (Banco::linhas('SELECT doc, aparelho, bytes FROM doc_presenca WHERE espaco_id = :e AND expira_em >= NOW() ORDER BY doc, aparelho', ['e' => $esp['id']]) as $l) {
+            if (!self::podeVerDoc((string) $l['doc'], $esp['papel'], $esp['escopos'], $esp['fechados'])) {
+                continue;
+            }
             $lista[] = ['doc' => (string) $l['doc'], 'aparelho' => (string) $l['aparelho'], 'b' => Cripto::paraB64u((string) $l['bytes'])];
+            if (count($lista) >= self::PRESENCA_LISTA) {
+                break;
+            }
         }
         Resposta::ok(['presenca' => $lista]);
     }
