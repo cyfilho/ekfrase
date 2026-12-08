@@ -16,7 +16,7 @@ import { useComandos } from './comandos.ts';
 import { noOS } from './computador/casca.ts';
 import { pulsar, useSessao, useVivo } from './estado.ts';
 import { IconeAviso, IconeLampada, IconeMais } from './icones.tsx';
-import { pedir } from './pedidos.ts';
+import { pedir, recuperarNuvemAgora } from './pedidos.ts';
 import { ir } from './rotas.ts';
 import { diaEHora, haQuanto, palavras, t, textoDoErro } from './textos.ts';
 import { MenuAcoes, avisar, confirmar } from './ui.tsx';
@@ -64,6 +64,8 @@ export function Estante() {
   const dados = useVivo(carregar, []);
   const [aba, setAba] = useState<'historias' | 'ideias'>('historias');
   const [filtro, setFiltro] = useState<FiltroEstante>('todas');
+  const [confirmandoRecuperar, setConfirmandoRecuperar] = useState(false);
+  const [recuperandoNuvem, setRecuperandoNuvem] = useState(false);
 
   useComandos(() => [{ id: 'aba-ideias', rotulo: t('writer.cmd.aba-ideias'), fazer: () => setAba('ideias') }]);
 
@@ -138,6 +140,41 @@ export function Estante() {
           <p class="aviso-caixa suave" data-teste="aviso-sem-conta">
             {t(noOS ? 'writer.estante.sem-conta.os' : 'writer.estante.sem-conta')}
           </p>
+        )}
+        {s.conta && s.motivoEspera === 'aparelho-revogado' && (
+          <div class="aviso-caixa" role="alert" data-teste="aviso-recuperar-nuvem">
+            <p>{confirmandoRecuperar ? t('writer.nuvem.recuperar.confirmar') : t('writer.nuvem.esperando.revogado')}</p>
+            <div class="aviso-recuperar-acoes">
+              {confirmandoRecuperar ? (
+                <>
+                  <button
+                    type="button"
+                    class="botao principal"
+                    disabled={recuperandoNuvem}
+                    data-teste="estante-recuperar-confirmar"
+                    onClick={() => {
+                      setRecuperandoNuvem(true);
+                      void recuperarNuvemAgora()
+                        .then((ok) => {
+                          avisar(t(ok ? 'writer.nuvem.recuperar.ok' : 'writer.nuvem.recuperar.erro'), ok ? 'ok' : 'erro');
+                          if (ok) setConfirmandoRecuperar(false);
+                        })
+                        .finally(() => setRecuperandoNuvem(false));
+                    }}
+                  >
+                    {t(recuperandoNuvem ? 'writer.nuvem.recuperando' : 'writer.nuvem.recuperar')}
+                  </button>
+                  <button type="button" class="botao" disabled={recuperandoNuvem} onClick={() => setConfirmandoRecuperar(false)}>
+                    {t('writer.computador.servidor.cancelar')}
+                  </button>
+                </>
+              ) : (
+                <button type="button" class="botao principal" disabled={recuperandoNuvem} data-teste="estante-recuperar" onClick={() => setConfirmandoRecuperar(true)}>
+                  {t('writer.nuvem.recuperar')}
+                </button>
+              )}
+            </div>
+          </div>
         )}
         {s.soMemoria && (
           <p class="aviso-caixa memoria" role="alert" data-teste="aviso-memoria">

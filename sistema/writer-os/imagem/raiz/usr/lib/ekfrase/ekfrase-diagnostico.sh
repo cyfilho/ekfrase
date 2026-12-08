@@ -89,13 +89,13 @@ id_maquina() {
 }
 
 # FB-0055: quando o NTP sincroniza (e o fuso não é UTC), descobre se o relógio da placa está em UTC ou LOCAL e grava
-# só em "/dados/Ekfrase Writer/.rtc-modo" (sem tocar no relógio da placa nem no Windows)
+# só em "/dados/Ekfrase Writer/.rtc-modo" (sem tocar no relógio da placa nem no Windows). Devolve 0 ao gravar.
 detectar_rtc() {
-  findmnt -n /dados >/dev/null 2>&1 || return 0
+  findmnt -n /dados >/dev/null 2>&1 || return 1
   local PASTA_APP="/dados/Ekfrase Writer"
   local RTC_ARQ="$PASTA_APP/.rtc-modo"
-  [ -d "$PASTA_APP" ] && [ ! -L "$PASTA_APP" ] || return 0
-  [ -L "$RTC_ARQ" ] && return 0
+  [ -d "$PASTA_APP" ] && [ ! -L "$PASTA_APP" ] || return 1
+  [ -L "$RTC_ARQ" ] && return 1
 
   local NTP=0
   if [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = "yes" ]; then
@@ -103,17 +103,17 @@ detectar_rtc() {
   elif command -v chronyc >/dev/null 2>&1 && chronyc tracking 2>/dev/null | grep -qE '^Stratum[[:space:]]*:[[:space:]]*([1-9]|1[0-4])([[:space:]]|$)'; then
     NTP=1
   fi
-  [ "$NTP" = 1 ] || return 0
+  [ "$NTP" = 1 ] || return 1
 
   local RTC SYS TZ_S ABS_TZ DIFF_UTC DIFF_LOCAL MODO ID_M TMP RESTANTES
   RTC=$(cat /sys/class/rtc/rtc0/since_epoch 2>/dev/null || true)
   case "$RTC" in
-    '' | *[!0-9]*) return 0 ;;
+    '' | *[!0-9]*) return 1 ;;
   esac
   SYS=$(date +%s)
   TZ_S=$(segundos "$(date +%z)")
   ABS_TZ=${TZ_S#-}
-  [ "$ABS_TZ" -ge 1800 ] || return 0
+  [ "$ABS_TZ" -ge 1800 ] || return 1
 
   DIFF_UTC=$((RTC - SYS)); DIFF_UTC=${DIFF_UTC#-}
   DIFF_LOCAL=$((RTC - (SYS + TZ_S))); DIFF_LOCAL=${DIFF_LOCAL#-}
@@ -122,20 +122,21 @@ detectar_rtc() {
   elif [ "$DIFF_LOCAL" -lt 300 ] && [ "$DIFF_UTC" -gt 900 ]; then
     MODO=LOCAL
   else
-    return 0
+    return 1
   fi
 
   ID_M=$(id_maquina)
-  [ -n "$ID_M" ] || return 0
+  [ -n "$ID_M" ] || return 1
   RESTANTES=""
   if [ -f "$RTC_ARQ" ] && [ ! -L "$RTC_ARQ" ]; then
     RESTANTES=$(grep -v "^$ID_M " "$RTC_ARQ" 2>/dev/null | head -n 19 || true)
   fi
-  TMP=$(mktemp -p "$PASTA_APP" .rtc-modo.tmp.XXXXXX 2>/dev/null) || return 0
+  TMP=$(mktemp -p "$PASTA_APP" .rtc-modo.tmp.XXXXXX 2>/dev/null) || return 1
   {
     printf '%s %s\n' "$ID_M" "$MODO"
     [ -n "$RESTANTES" ] && printf '%s\n' "$RESTANTES"
-  } > "$TMP" && mv -f "$TMP" "$RTC_ARQ" || rm -f "$TMP"
+  } > "$TMP" && mv -f "$TMP" "$RTC_ARQ" || { rm -f "$TMP"; return 1; }
+  return 0
 }
 
 fotografar() {
@@ -183,9 +184,11 @@ fotografar() {
 
 PROXIMOS=(20 60 180)
 quedas_vistas=0
+rtc_salvo=0
 proximo=${PROXIMOS[0]}
 i=0
 while true; do
+  if [ "$rtc_salvo" = 0 ] && detectar_rtc; then rtc_salvo=1; fi
   agora=$(cut -d. -f1 /proc/uptime)
   n=$(da_sessao quedas | wc -l)
   if [ "$n" -gt "$quedas_vistas" ]; then

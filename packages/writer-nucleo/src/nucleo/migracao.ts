@@ -283,7 +283,7 @@ async function jaMigrou(w: EscritaNoNucleo, t: number, aoBaixar?: () => void, si
       return { resultado: 'ja-migrou', tentativa: t };
     }
     const diag = typeof (w as { diagnostico?: () => { fronteira?: string; recusados?: Record<string, number>; tentativas?: readonly number[] } }).diagnostico === 'function' ? w.diagnostico() : null;
-    if (diag?.fronteira === 'ok' && (diag.recusados?.['revogado'] ?? 0) > 0 && (diag.tentativas?.length ?? 0) === 0) {
+    if (diag?.fronteira === 'ok' && ((diag.recusados?.['revogado'] ?? 0) > 0 || (diag.recusados?.['desconhecido'] ?? 0) > 0) && (diag.tentativas?.length ?? 0) === 0) {
       progredir(1);
       return { resultado: 'sem-rede', motivo: 'aparelho-revogado' };
     }
@@ -398,6 +398,31 @@ export async function levarParaAConta(
   }
   await para.descarregar();
   return { feito: true, aplicado };
+}
+
+/**
+ * Copia os textos vivos do núcleo (`de`) para um armazém v1 (`destino`), preservando os mesmos ids e o histórico.
+ * Usado na casca / Writer OS ao sair da conta (FB-0062) para manter uma cópia local no computador/pendrive.
+ */
+export async function copiarNucleoParaV1(
+  de: EscritaNoNucleo,
+  destino: Armazem,
+  local?: LocalDoAparelho,
+): Promise<number> {
+  const registros: Registro[] = [];
+  const versoes: VersaoCena[] = [];
+  for (const [id, l] of await de.lerTudo()) {
+    if (l.entidade.apagado) continue;
+    registros.push(registroDoLido(id, l.colecao, l.entidade as unknown as Record<string, unknown>, l.versoes));
+    if (l.colecao === 'cenas') {
+      for (const h of await de.historicoDaCena(id)) versoes.push({ ...h, id: `${id}:${h.criado_em}` });
+    }
+  }
+  const dias = local ? await local.dias() : [];
+  const meta = local ? await local.lerConfig('meta_dia') : undefined;
+  const config: Record<string, unknown> = typeof meta === 'number' && meta > 0 ? { meta_dia: meta } : {};
+  await destino.receber({ registros, versoes, dias, config });
+  return registros.length;
 }
 
 /** Uma entidade lida do núcleo como registro do formato de antes (os campos, `apagado` e as versões de campo). */

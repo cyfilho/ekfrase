@@ -305,6 +305,13 @@ textarea {
   color: var(--tinta);
 }
 
+.aviso-recuperar-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+
 /* ---------- janelas e gavetas ---------- */
 .camada-fundo {
   position: fixed;

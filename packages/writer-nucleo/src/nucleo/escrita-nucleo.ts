@@ -1646,14 +1646,14 @@ export class EscritaNoNucleo {
         const falta = intervalosDe(rNuvem, ap).some(([a, b]) => !tem.some(([ea, eb]) => ea <= a && eb >= b));
         if (!falta) continue;
         const est = this.#d.porteiro.aparelho(ap);
-        if (!est.ok && est.erro === 'revogado') docFaltaRevogado = true;
+        if (!est.ok) docFaltaRevogado = true;
         else docFaltaAtivo = true;
       }
       if (docFaltaAtivo) faltaAtivo = true;
       else if (docFaltaRevogado && !rMeu) faltaRevogadoSemLocal = true;
     }
     const ok = !faltaAtivo && !faltaRevogadoSemLocal;
-    const soRevogados = !ok && !faltaAtivo && faltaRevogadoSemLocal && (this.#recusados['revogado'] ?? 0) > 0;
+    const soRevogados = !ok && !faltaAtivo && faltaRevogadoSemLocal && ((this.#recusados['revogado'] ?? 0) > 0 || (this.#recusados['desconhecido'] ?? 0) > 0);
     return { ok, soRevogados };
   }
 

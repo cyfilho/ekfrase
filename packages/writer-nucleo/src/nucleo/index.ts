@@ -90,6 +90,7 @@ export {
 export {
   conferir,
   conferirParaLimpar,
+  copiarNucleoParaV1,
   ESPERAS_POR_TRAS,
   levarParaAConta,
   migrar,

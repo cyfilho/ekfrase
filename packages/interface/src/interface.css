@@ -747,7 +747,20 @@
   margin: 0.3rem 0;
 }
 
-.ekf-familia {
+.ekf-rodape-links a,
+.ekf-rodape-links a:visited {
+  color: var(--tinta-suave);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.ekf-rodape-links a:hover {
+  color: var(--tinta);
+}
+
+.ekf-familia,
+.ekf-familia:visited {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -915,6 +928,11 @@
   margin: 0.4rem 0;
   font-size: 0.85rem;
   color: var(--tinta-suave);
+}
+
+.ekf-aceite a,
+.ekf-aceite a:visited {
+  color: var(--tinta);
 }
 
 /* os avisos da "Rede e aparelhos" (X4c-3): o aparelho em que não dá para confiar, com a borda do erro */

@@ -289,6 +289,9 @@ class Qemu:
                 bruto = f.read().decode('utf-8', 'replace')
         except FileNotFoundError:
             return []
+        if '\n' not in bruto:
+            return []
+        bruto = bruto.rsplit('\n', 1)[0]
         return [l[len('EKFRASE '):].strip() for l in bruto.splitlines() if l.startswith('EKFRASE ')]
 
     def esperar(self, alvo, desde=0, tempo=180):
