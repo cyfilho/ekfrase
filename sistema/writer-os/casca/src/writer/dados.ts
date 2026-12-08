@@ -46,6 +46,10 @@ export interface OpcoesDados {
   atrasoDoEspelho?: number;
   /** No Writer OS: o modo e onde os textos estão (no computador, nada). */
   os?: () => { destino: DestinoOS | null };
+  /** Ciclo de vida do cofre (FB-0056/0059: restaurar, salvar e limpar os cookies persistentes da sessão de rede). */
+  aoAbrirCofre?: (cofre: Cofre) => Promise<void> | void;
+  antesDeTrancarCofre?: (cofre: Cofre) => Promise<void> | void;
+  depoisDeTrancarCofre?: () => Promise<void> | void;
 }
 
 interface Aberto {
@@ -177,6 +181,11 @@ export class DadosDoWriter {
     }
     this.cofre = cofre;
     this.depoisDeAbrir();
+    try {
+      await this.o.aoAbrirCofre?.(cofre);
+    } catch {
+      // falha ao restaurar segredos opcionais não bloqueia o cofre
+    }
     return { ok: true, estado: this.estado() };
   }
 
@@ -192,12 +201,24 @@ export class DadosDoWriter {
     }
     this.cofre = cofre;
     this.depoisDeAbrir();
+    try {
+      await this.o.aoAbrirCofre?.(cofre);
+    } catch {
+      // falha ao restaurar segredos opcionais não bloqueia o cofre
+    }
     return { ok: true, estado: this.estado() };
   }
 
   /** Fecha os textos: o espelho termina, os bancos fecham, a senha sai da memória. */
   async trancar(): Promise<EstadoCasca> {
     await this.descarregar();
+    if (this.cofre?.aberto) {
+      try {
+        await this.o.antesDeTrancarCofre?.(this.cofre);
+      } catch {
+        // segue fechando o cofre
+      }
+    }
     for (const [dono, a] of this.abertos) {
       a.parar();
       a.armazem.fechar();
@@ -209,6 +230,11 @@ export class DadosDoWriter {
     this.fecharDocs();
     this.cofre?.fechar();
     this.cofre = null;
+    try {
+      await this.o.depoisDeTrancarCofre?.();
+    } catch {
+      // segue trancado
+    }
     this.espelho = 'perguntar';
     return this.estado();
   }

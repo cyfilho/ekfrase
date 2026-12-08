@@ -76,7 +76,7 @@ export function passosDoV1(armazem: Armazem, sinc: Sincronizador): PassosV1 {
   };
 }
 
-export type MotivoSemRede = 'nuvem-sem-resposta' | 'estante-nao-chegou' | 'sem-tentativa' | 'cancelado';
+export type MotivoSemRede = 'nuvem-sem-resposta' | 'estante-nao-chegou' | 'aparelho-revogado' | 'sem-tentativa' | 'cancelado';
 
 export type ResultadoDaMigracao =
   /** Este aparelho migrou com a tentativa `tentativa`. */
@@ -282,7 +282,11 @@ async function jaMigrou(w: EscritaNoNucleo, t: number, aoBaixar?: () => void, si
       progredir(1);
       return { resultado: 'ja-migrou', tentativa: t };
     }
-    const diag = typeof (w as { diagnostico?: () => { fronteira?: string } }).diagnostico === 'function' ? w.diagnostico() : null;
+    const diag = typeof (w as { diagnostico?: () => { fronteira?: string; recusados?: Record<string, number>; tentativas?: readonly number[] } }).diagnostico === 'function' ? w.diagnostico() : null;
+    if (diag?.fronteira === 'ok' && (diag.recusados?.['revogado'] ?? 0) > 0 && (diag.tentativas?.length ?? 0) === 0) {
+      progredir(1);
+      return { resultado: 'sem-rede', motivo: 'aparelho-revogado' };
+    }
     if (res === null || diag?.fronteira === 'sem-resposta') motivo = 'nuvem-sem-resposta';
     else if (!res.estante) motivo = 'estante-nao-chegou';
     else motivo = 'sem-tentativa';

@@ -34,8 +34,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { anotar, criarJanela, ehDoApp, registrarEsquema, servirApp, travarApp, travarPermissoes, travas } from '../motor/janela.ts';
 import { lerLembrado } from '../motor/pastas.ts';
+import { mesclarCookiesDoCofre } from '../motor/cookies.ts';
+import type { Cofre } from '../motor/cofre.ts';
 import { abrirPortal } from '../motor/portal.ts';
-import { Rede } from '../motor/rede.ts';
+import { origemDe, Rede } from '../motor/rede.ts';
 import { SistemaLinux, SistemaSimulado, type Sistema } from '../motor/sistema.ts';
 import { ligarAgente } from './agente-teste.ts';
 import { AtualizacoesOS } from './atualizacoes-os.ts';
@@ -164,11 +166,43 @@ void app.whenReady().then(async () => {
   const sessaoPagina = session.fromPartition('persist:writer');
   const sessaoRede = session.fromPartition('ekfrase-rede');
   const lembrado = lerLembrado(arquivoLembrado());
+  let salvarCookiesTimer: ReturnType<typeof setTimeout> | null = null;
+  let dadosRef: DadosDoWriter | null = null;
+  const cancelarSalvarCookies = () => {
+    if (salvarCookiesTimer !== null) {
+      clearTimeout(salvarCookiesTimer);
+      salvarCookiesTimer = null;
+    }
+  };
   const rede = new Rede({
     sessao: sessaoRede,
     base: lembrado.servidor ?? padrao,
     aoBloquear: (url, onde) => anotar({ tipo: onde === 'pagina' ? 'rede-pagina' : 'rede', alvo: url }),
+    aoMudarCookie: () => {
+      cancelarSalvarCookies();
+      salvarCookiesTimer = setTimeout(() => {
+        salvarCookiesTimer = null;
+        void salvarCookiesNoCofre(dadosRef?.cofreAberto ?? null);
+      }, 300);
+    },
   });
+  const salvarCookiesNoCofre = async (cofre: Cofre | null) => {
+    cancelarSalvarCookies();
+    if (!cofre?.aberto) return;
+    const origem = origemDe(rede.servidor);
+    if (!origem) return;
+    const lista = await rede.exportarCookies().catch(() => null);
+    if (!lista) return;
+    try {
+      cofre.porSegredo('cookies', mesclarCookiesDoCofre(cofre.segredo('cookies'), origem, lista));
+    } catch {
+      // cofre fechando no meio
+    }
+  };
+  const restaurarCookiesDoCofre = async (cofre: Cofre | null) => {
+    if (!cofre?.aberto) return;
+    await rede.restaurarCookies(cofre.segredo('cookies')).catch(() => 0);
+  };
   rede.travarPagina(sessaoPagina);
   travarPermissoes(sessaoPagina);
   // no Writer OS nenhum download abre o "salvar" do sistema (PLANO §6.5, §7): salvar é a tela do app, num pendrive
@@ -182,7 +216,18 @@ void app.whenReady().then(async () => {
     aoMudar: (alca: string, m: Mudanca) => pagina.enviar('armazem:mudou', alca, m),
     atrasoDoEspelho: Number(env('EKFRASE_CASCA_ESPELHO_MS') ?? 5000),
     ...(writerOS ? { os: () => ({ destino: writerOS.destino }) } : {}),
+    aoAbrirCofre: async (cofre) => {
+      await rede.limparCookies().catch(() => undefined);
+      await restaurarCookiesDoCofre(cofre);
+    },
+    antesDeTrancarCofre: async (cofre) => {
+      await salvarCookiesNoCofre(cofre);
+    },
+    depoisDeTrancarCofre: async () => {
+      await rede.limparCookies().catch(() => undefined);
+    },
   });
+  dadosRef = dados;
   (globalThis as { ekfraseCasca?: unknown }).ekfraseCasca = { travas, dados, rede, os: writerOS };
   if (writerOS) {
     await writerOS.ligar({
@@ -238,7 +283,8 @@ void app.whenReady().then(async () => {
       return r.canceled ? null : (r.filePaths[0] ?? null);
     },
     depoisDeTrocarServidor: async () => {
-      await sessaoRede.clearStorageData({ storages: ['cookies'] });
+      await rede.limparCookies();
+      await restaurarCookiesDoCofre(dados.cofreAberto);
       setTimeout(() => janela?.webContents.reload(), 50);
     },
     podeFechar: () => void fecharDeVez(),

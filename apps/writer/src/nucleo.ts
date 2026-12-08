@@ -21,10 +21,10 @@
  * o cantinho, os cursores) vai ao cofre da pasta (`usarNaCasca`): tudo é da PASTA, cifrado com a senha dela, e não do
  * computador (duas pastas no mesmo computador, ou a mesma pasta num pendrive levado a outro, não se misturam).
  */
-import { apresentarAparelho, chaveDeCaixa, conferirCertificado, identidadeDaSemente, novaSementeDeAparelho } from '@ekfrase/identidade';
+import { apresentarAparelho, chaveDeCaixa, conferirCertificado, conferirRevogacao, identidadeDaSemente, novaSementeDeAparelho } from '@ekfrase/identidade';
 import { chaves, noApp, ponte, telaNoApp } from '@ekfrase/interface';
 import { ArmazemIndexedDB, canalDoNavegador, Lider, nomeDasAbas, PorteiroSimples, type Armazem as ArmazemDeDocs, type Porteiro } from '@ekfrase/sincronia';
-import { RESUMO_VAZIO, resumoDoServidor, TransportePonte, type Espaco, type Lembranca, type PedirAPonte, type Resumo } from '@ekfrase/transporte';
+import { lembrancaNaMemoria, RESUMO_VAZIO, resumoDoServidor, TransportePonte, type Espaco, type Lembranca, type PedirAPonte, type Resumo } from '@ekfrase/transporte';
 import type { EscritaDia } from '@ekfrase/writer-nucleo';
 import {
   EscritaNoNucleo,
@@ -443,13 +443,19 @@ export async function ligarDaConta(dono: string, local: LocalDoAparelho): Promis
     ultimaVez = Date.now();
     const novo = await chaves.aparelhosDaConta(ap.pessoa);
     let aprendeu = false;
+    let revogou = false;
     for (const c of novo.certificados) {
       const antes = simples.aparelho(enderecoDoCertificado(c)).ok;
       if (simples.apresentar(c) && !antes) aprendeu = true;
     }
-    for (const r of novo.revogacoes) simples.revogar(r);
-    if (aprendeu) {
+    for (const r of novo.revogacoes) {
+      const rv = conferirRevogacao(r);
+      const antes = rv ? simples.aparelho(rv.aparelho).ok : false;
+      if (simples.revogar(r) && antes) revogou = true;
+    }
+    if (aprendeu || revogou) {
       w?.olharAvisos();
+      if (revogou) void w?.conferirRevogacoes();
       void w?.passear();
     }
   };
@@ -483,6 +489,7 @@ export async function ligarDaConta(dono: string, local: LocalDoAparelho): Promis
         online: () => navigator.onLine !== false,
         lembranca,
         daPessoa,
+        aoProgredir: (p) => w?.registrarProgressoTransporte(p),
       }),
     ],
     lider: (nome) => new Lider(nome),
@@ -498,6 +505,77 @@ export async function ligarDaConta(dono: string, local: LocalDoAparelho): Promis
     guardado: guardadoDeMembros,
   });
   return w;
+}
+
+/**
+ * Recuperação explícita pelo dono (FB-0058): quando toda a estante na nuvem veio só de aparelhos já revogados,
+ * baixa os envelopes históricos ainda assinados e cifrados pela própria pessoa (sem relaxar assinatura nem chave),
+ * marca os aparelhos revogados como sem cobertura e grava bases novas assinadas por este aparelho ativo.
+ */
+export async function recuperarContaDeRevogado(dono: string, local: LocalDoAparelho): Promise<boolean> {
+  const ap = chaves.aparelhoParaDocumentos();
+  if (!ap) return false;
+  const estado = await arbitroDaPonte().ver().catch(() => null);
+  if (estado?.estado !== 'nucleo') return false;
+  const publicas = chaves.estadoDasChaves()?.pessoa;
+  const conta = await chaves.aparelhosDaConta(ap.pessoa);
+  const armazem: ArmazemDeDocs = await armazens.abrir(ap.pessoa);
+  const simplesRec = new PorteiroSimples();
+  simplesRec.apresentar(ap.certificado);
+  for (const c of conta.certificados) {
+    const conf = conferirCertificado(c);
+    if (conf.ok && conf.pessoa === ap.pessoa) simplesRec.apresentar(c);
+  }
+  simplesRec.definirPapel(ap.pessoa, 'dono');
+  const daPessoa = (a: string) => {
+    const x = simplesRec.aparelho(a);
+    return x.ok && x.pessoa === ap.pessoa;
+  };
+  const mem = lembrancaNaMemoria();
+  const w = await EscritaNoNucleo.ligar({
+    pessoa: ap.pessoa,
+    identidade: ap.identidade,
+    geracoes: () => chaves.geracoesDesteAparelho(),
+    armazem,
+    porteiro: simplesRec,
+    canal: null,
+    caminhos: () => [
+      new TransportePonte({
+        pedir,
+        eu: ap.identidade.endereco,
+        temConta: () => {
+          const c = ponte.contaAtual();
+          return !c.carregando && c.conta !== null;
+        },
+        online: () => navigator.onLine !== false,
+        lembranca: mem,
+        daPessoa,
+      }),
+    ],
+    lider: () => null,
+    nuvem: (e) => nuvemDaPonte(e),
+    apagarEspaco: ponte.apagarEspacoDoNucleo,
+    apagarDoc: ponte.apagarDocDoNucleo,
+    local,
+    dono,
+    ...(publicas ? { publicas: { assinar: publicas.assinar, cifrar: publicas.cifrar } } : {}),
+    certificado: ap.certificado,
+    membros: membrosDaPonte,
+    guardado: guardadoDeMembros,
+  });
+  try {
+    await w.sincronizarTudo({ sentidos: ['baixar'], espera: 20_000, soEstante: true });
+    if (!(await w.definirTentativa(estado.tentativa))) return false;
+    for (const r of conta.revogacoes) {
+      const rv = conferirRevogacao(r);
+      if (rv && rv.pessoa === ap.pessoa) await armazem.tirarCobertura(rv.aparelho, 'revogado');
+    }
+    await w.reassinarTudoParaAparelhoAtual();
+    marcarQuePassou(ap.pessoa);
+    return true;
+  } finally {
+    await w.fechar().catch(() => undefined);
+  }
 }
 
 // ---------- sem conta: uma identidade só deste aparelho ----------

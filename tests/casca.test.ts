@@ -15,6 +15,7 @@ import { Cofre } from '../sistema/writer-os/casca/src/motor/cofre.ts';
 import { caminhoSeguro, EspelhoDePasta, LISTA } from '../sistema/writer-os/casca/src/motor/espelho.ts';
 import { lerMarcador, pastaDoApp } from '../sistema/writer-os/casca/src/motor/pastas.ts';
 import { destinoDaApi } from '../sistema/writer-os/casca/src/motor/destino.ts';
+import { cookiesParaOrigem, filtrarCookiesPersistentes, mesclarCookiesDoCofre } from '../sistema/writer-os/casca/src/motor/cookies.ts';
 import { escolherLuz, estadoDoCabo, lerConsulta, lerLinhaInstalar, SistemaSimulado } from '../sistema/writer-os/casca/src/motor/sistema.ts';
 import { teclaProibida } from '../sistema/writer-os/casca/src/motor/teclas.ts';
 import { lerEfi } from '../sistema/writer-os/casca/src/writer/agente-teste.ts';
@@ -1322,5 +1323,101 @@ describe('X8-3: o Writer no núcleo, no SQLite cifrado da pasta', { timeout: 120
       await w2?.fechar().catch(() => undefined);
       await d.trancar();
     }
+  });
+});
+
+describe('cookies persistentes e ciclo de vida do cofre (FB-0056, FB-0059)', { timeout: 60_000 }, () => {
+  it('filtrarCookiesPersistentes, mesclarCookiesDoCofre e cookiesParaOrigem filtram cookies de sessão/vencidos e separam origens', () => {
+    const agora = 1_800_000_000;
+    const filtrados = filtrarCookiesPersistentes(
+      [
+        { name: 'ekfrase', value: 'sessao-sem-exp', path: '/', secure: true, httpOnly: true },
+        { name: 'ekfrase_lembrar', value: 'sel:val', path: '/api', secure: true, httpOnly: true, sameSite: 'lax', expirationDate: agora + 3600 },
+        { name: 'vencido', value: 'velho', path: '/', secure: true, httpOnly: true, expirationDate: agora - 10 },
+      ],
+      agora,
+    );
+    expect(filtrados).toEqual([
+      { name: 'ekfrase_lembrar', value: 'sel:val', path: '/api', secure: true, httpOnly: true, sameSite: 'lax', expirationDate: agora + 3600 },
+    ]);
+
+    const json1 = mesclarCookiesDoCofre('{invalido', 'https://ekfrase.com', filtrados, agora);
+    const json2 = mesclarCookiesDoCofre(
+      json1,
+      'https://outro.exemplo',
+      [{ name: 'ekfrase_lembrar', value: 'outro:1', path: '/', secure: false, httpOnly: true, expirationDate: agora + 7200 }],
+      agora,
+    );
+    expect(cookiesParaOrigem(json2, 'https://ekfrase.com', agora)).toHaveLength(1);
+    expect(cookiesParaOrigem(json2, 'https://outro.exemplo', agora)[0]?.value).toBe('outro:1');
+
+    // ao sair (lista vazia para ekfrase.com), remove apenas a origem e mantém a outra
+    const json3 = mesclarCookiesDoCofre(json2, 'https://ekfrase.com', [], agora);
+    expect(cookiesParaOrigem(json3, 'https://ekfrase.com', agora)).toEqual([]);
+    expect(cookiesParaOrigem(json3, 'https://outro.exemplo', agora)).toHaveLength(1);
+  });
+
+  it('DadosDoWriter chama aoAbrirCofre, antesDeTrancarCofre e depoisDeTrancarCofre na ordem exata', async () => {
+    const raiz = temp();
+    const eventos: string[] = [];
+    const dados = new DadosDoWriter({
+      lembrado: join(raiz, 'casca.json'),
+      sugerida: join(raiz, 'docs'),
+      servidor: () => ({ base: 'https://ekfrase.com/api/v1/', padrao: true }),
+      aoAbrirCofre: async (c) => {
+        eventos.push(`abrir:${c.aberto}:${c.segredo('cookies') ?? 'vazio'}`);
+      },
+      antesDeTrancarCofre: async (c) => {
+        eventos.push(`antes:${c.aberto}`);
+        c.porSegredo('cookies', 'salvo-cifrado');
+      },
+      depoisDeTrancarCofre: async () => {
+        eventos.push('depois');
+      },
+    });
+    expect((await dados.usarPasta(join(raiz, 'minha'))).ok).toBe(true);
+    expect((await dados.criarSenha('senha forte')).ok).toBe(true);
+    await dados.trancar();
+    expect((await dados.abrir('senha forte')).ok).toBe(true);
+    await dados.trancar();
+    expect(eventos).toEqual(['depois', 'abrir:true:vazio', 'antes:true', 'depois', 'abrir:true:salvo-cifrado', 'antes:true', 'depois']);
+  });
+
+  it('WriterOS.salvarPagina() não sobrescreve segredo antes de depoisDeAbrir() e depois passa a atualizar', async () => {
+    const raiz = temp();
+    const sistema = new SistemaSimulado(raiz, false);
+    mkdirSync(sistema.caminhos.dados, { recursive: true });
+    writeFileSync(join(sistema.caminhos.run, 'dados.json'), dadosSimulados(true, 'usb'));
+    let guardado = '{"ekfrase.writer.conta":"nova-vazia"}';
+    let restaurado = '';
+    const paginaMock = {
+      aberta: () => true,
+      copiarGuardado: async () => guardado,
+      porGuardado: async (v: string) => {
+        restaurado = v;
+        return false;
+      },
+      recarregar: () => undefined,
+      enviar: () => undefined,
+    } as unknown as Pagina;
+
+    const dados = new DadosDoWriter({ lembrado: join(raiz, 'casca.json'), sugerida: join(raiz, 'docs'), servidor: () => ({ base: 'https://ekfrase.com/api/v1/', padrao: true }), atrasoDoEspelho: 0 });
+    const os = new WriterOS(sistema);
+    await os.ligar({ dados, pagina: paginaMock, sair: async () => undefined, versaoApp: '0' });
+    expect((await dados.criarSenha('senha forte')).ok).toBe(true);
+    dados.cofreAberto!.porSegredo('pagina', '{"ekfrase.writer.conta":"conta-salva"}');
+
+    // Antes de depoisDeAbrir(), salvarPagina() não deve apagar a página salva do boot anterior
+    await os.salvarPagina();
+    expect(dados.cofreAberto!.segredo('pagina')).toBe('{"ekfrase.writer.conta":"conta-salva"}');
+
+    await os.depoisDeAbrir();
+    expect(restaurado).toBe('{"ekfrase.writer.conta":"conta-salva"}');
+
+    // Depois de depoisDeAbrir(), salvarPagina() atualiza normalmente
+    guardado = '{"ekfrase.writer.conta":"atualizada"}';
+    await os.salvarPagina();
+    expect(dados.cofreAberto!.segredo('pagina')).toBe('{"ekfrase.writer.conta":"atualizada"}');
+    await dados.trancar();
   });
 });

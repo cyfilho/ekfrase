@@ -126,6 +126,7 @@ mkdir -p -- "$PASTA_APP"
 [ "$TIPO_FS" = exfat ] || chown -h "$WRITER:$WRITER" -- "$PASTA_APP"
 
 # o fuso do primeiro uso (o /etc está na memória: volta ao padrão a cada boot)
+segundos() { local z=$1 s=1; [ "${z:0:1}" = - ] && s=-1; echo $((s * (10#${z:1:2} * 3600 + 10#${z:3:2} * 60))); }
 SJ="$PASTA_APP/sistema.json"
 if [ -f "$SJ" ] && [ ! -L "$SJ" ]; then
   FUSO=$(grep -o '"fuso"[[:space:]]*:[[:space:]]*"[A-Za-z0-9_+/-]*"' "$SJ" | head -1 | sed 's/.*"\([^"]*\)"$/\1/')
@@ -136,7 +137,6 @@ if [ -f "$SJ" ] && [ ! -L "$SJ" ]; then
         # o relógio da placa guarda a hora LOCAL (/etc/adjtime = LOCAL, como o Windows; 18/11), e o systemd a leu no
         # fuso padrão da imagem. No fuso escolhido, a mesma hora da placa é outro instante: anda a diferença.
         # (A hora da rede, se houver, chega depois: o chrony começa depois deste serviço.)
-        segundos() { local z=$1 s=1; [ "${z:0:1}" = - ] && s=-1; echo $((s * (10#${z:1:2} * 3600 + 10#${z:3:2} * 60))); }
         ANTES=$(segundos "$(date +%z)")
         ln -sf "/usr/share/zoneinfo/$FUSO" /etc/localtime
         DEPOIS=$(segundos "$(date +%z)")
@@ -146,6 +146,23 @@ if [ -f "$SJ" ] && [ ! -L "$SJ" ]; then
       fi
       ;;
   esac
+fi
+
+# FB-0055: se em algum boot anterior com rede foi detectado que o RTC desta máquina está em UTC (padrão Linux/macOS),
+# corrige o deslocamento do fuso no relógio do sistema e ajusta /etc/adjtime na RAM sem gravar no hardware
+RTC_ARQ="$PASTA_APP/.rtc-modo"
+if [ -f "$RTC_ARQ" ] && [ ! -L "$RTC_ARQ" ]; then
+  ID_M=$(cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name /sys/class/dmi/id/board_name /sys/class/dmi/id/bios_version /sys/class/dmi/id/product_uuid 2>/dev/null | sha256sum | cut -c1-16)
+  if [ -n "$ID_M" ]; then
+    MODO_RTC=$(awk -v id="$ID_M" '$1==id {print $2; exit}' "$RTC_ARQ" 2>/dev/null)
+    if [ "$MODO_RTC" = "UTC" ]; then
+      FUSO_S=$(segundos "$(date +%z)")
+      if [ "$FUSO_S" != "0" ]; then
+        date -s "@$(($(date +%s) + FUSO_S))" >/dev/null || true
+      fi
+      sed -i '3s/^LOCAL$/UTC/' /etc/adjtime 2>/dev/null || true
+    fi
+  fi
 fi
 
 relatar pendrive ""

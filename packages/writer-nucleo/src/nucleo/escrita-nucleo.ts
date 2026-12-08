@@ -56,7 +56,7 @@ import {
   type Porteiro,
   type Versao,
 } from '@ekfrase/sincronia';
-import { faltaAqui, nomeDoEspaco, novoEspaco, resumoDoArmazem, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Resumo, type Transporte } from '@ekfrase/transporte';
+import { faltaAqui, intervalosDe, nomeDoEspaco, novoEspaco, resumoDoArmazem, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Resumo, type Transporte } from '@ekfrase/transporte';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 import type { Mudanca } from '../armazem.ts';
 import { copiaDeConflito, mesclar } from '../conflito.ts';
@@ -344,6 +344,17 @@ export interface DiagnosticoDoNucleo {
   readonly rede: EstadoDaRede | null;
 }
 
+/** Progresso de envio e recebimento na nuvem (FB-0054). */
+export interface ProgressoDaNuvem {
+  readonly enviando: number;
+  readonly pendentes: number;
+  readonly recebendo: number;
+  readonly historiasConcluidas: number;
+  readonly historiasTotal: number;
+  readonly passeando: boolean;
+  readonly ultimaVez: number | null;
+}
+
 /** Um UUID v4 (o id de um documento novo). */
 export function idDeDocumento(): string {
   const b = randomBytes(16);
@@ -395,11 +406,17 @@ export class EscritaNoNucleo {
   #comRede = false;
   readonly #ouvintes = new Set<(m: Mudanca) => void>();
   readonly #ouvintesDaRede = new Set<(e: EstadoDaRede) => void>();
+  readonly #ouvintesDoProgresso = new Set<(p: ProgressoDaNuvem) => void>();
   readonly #ouvintesDosMembros = new Set<(historia: string) => void>();
   readonly #ouvintesDaPresenca = new Set<(historia: string) => void>();
   readonly #recusados: Record<string, number>;
   #fronteira: DiagnosticoDoNucleo['fronteira'] = 'nao-consultada';
   #docsNaFronteira = 0;
+  #enviando = 0;
+  #recebendo = 0;
+  #ultimaVez: number | null = null;
+  #historiasConcluidas = 0;
+  #historiasTotal = 0;
 
   private constructor(d: DependenciasDoWriter, estante: Documento, espaco: Espaco, recusados: Record<string, number>) {
     this.#d = d;
@@ -517,11 +534,57 @@ export class EscritaNoNucleo {
   async #pronta(): Promise<void> {
     await this.#ideiasDoc().catch(() => undefined);
     await this.#limparVelhas().catch(() => undefined);
+    void this.#reassinarSeRevogado(this.estante);
     const cada = this.#d.passeioACada ?? 10 * MINUTO;
     if (cada > 0 && this.#relogioDoPasseio === null && this.#comRede) {
       this.#relogioDoPasseio = setInterval(() => void this.passear().catch(() => undefined), cada);
       void this.passear().catch(() => undefined);
     }
+  }
+
+  async #reassinarSeRevogado(doc: Documento): Promise<void> {
+    if (this.#fechado || !doc.podeFazerBase) return;
+    if (await doc.precisaBasePorRevogacao().catch(() => false)) {
+      await doc.fazerBase().catch(() => undefined);
+    }
+  }
+
+  /**
+   * Quando chegam revogações novas, confere os documentos abertos e refaz a base dos que tinham envelopes do revogado.
+   */
+  async conferirRevogacoes(): Promise<void> {
+    if (this.#fechado) return;
+    await this.#reassinarSeRevogado(this.estante);
+    for (const a of this.#abertos.values()) await this.#reassinarSeRevogado(a.doc);
+  }
+
+  /**
+   * Recuperação explícita pelo dono (FB-0058): depois de baixar a estante e marcar os aparelhos revogados como sem
+   * cobertura, gera uma base limpa assinada por este aparelho ativo na estante, nas ideias e nas histórias da pessoa.
+   */
+  async reassinarTudoParaAparelhoAtual(): Promise<void> {
+    this.#vivo();
+    await this.descarregar();
+    if (this.estante.podeFazerBase) await this.estante.fazerBase().catch(() => undefined);
+    const ideias = await this.#ideiasDoc().catch(() => null);
+    if (ideias) {
+      await this.#esperarEmDia(this.espacoDaEstante, () => this.#docsDoIndice(), ['baixar'], 10_000).catch(() => false);
+      if (ideias.podeFazerBase) await ideias.fazerBase().catch(() => undefined);
+    }
+    await this.sincronizarTudo({ sentidos: ['subir'], espera: 20_000, soEstante: true }).catch(() => undefined);
+    for (const e of this.#entradas()) {
+      if (this.#fechado) return;
+      if (e.dono !== this.pessoa) continue;
+      await this.#visitarHistoria(e.id, ['baixar'], 15_000).catch(() => false);
+      const h = await this.#historia(e.id).catch(() => null);
+      if (!h) continue;
+      for (const docId of this.#docsDaHistoria(h)) {
+        const doc = docId === h.doc.id ? h.doc : await this.#paraReceberNaHistoria(h, docId).catch(() => null);
+        if (doc && doc.podeFazerBase) await doc.fazerBase().catch(() => undefined);
+      }
+      await this.#visitarHistoria(e.id, ['subir'], 20_000).catch(() => false);
+    }
+    await this.descarregar();
   }
 
   /** PARA A MIGRAÇÃO (`migracao.ts`): começa a montar a tentativa `t` (a estante a registra; ainda não vale). */
@@ -1012,6 +1075,7 @@ export class EscritaNoNucleo {
       this.#abertos.set(doc.id, { doc, espaco: e.espaco.nome, cena: null, usado: Number.MAX_SAFE_INTEGER });
       this.#ligacoes.get(e.espaco.nome)?.vigiados.set(doc.id, this.#ligacoes.get(e.espaco.nome)!.sinc.vigiar(doc));
       this.#observarHistoria(h);
+      void this.#reassinarSeRevogado(doc);
       if (this.#ehV2(h)) await this.#sincronizarSubdocs(h);
       if (h.dono === this.pessoa && h.estado) void this.#completar(h).catch(() => undefined);
       return h;
@@ -1204,6 +1268,7 @@ export class EscritaNoNucleo {
         doc.y.on('update', (_u: Uint8Array, _o: unknown, _y: Y.Doc, tr: Y.Transaction) => this.#avisar({ origem: tr.local ? 'local' : 'servidor', ids: [cena] }));
       }
       aoAbrir?.(doc);
+      void this.#reassinarSeRevogado(doc);
       this.#podar();
       return doc;
     })().finally(() => this.#abrindo.delete(id));
@@ -1545,8 +1610,8 @@ export class EscritaNoNucleo {
    * Este aparelho e a nuvem estão iguais num espaço? `subir`: a nuvem tem tudo o que este aparelho tem; `baixar`: este
    * aparelho tem tudo o que a nuvem tem. Sem `nuvem` nas dependências, sim (não há o que conferir); sem resposta, não.
    */
-  async #emDia(espaco: Espaco, docs: readonly string[], sentido: 'subir' | 'baixar'): Promise<boolean> {
-    if (!this.#d.nuvem) return true;
+  async #emDia(espaco: Espaco, docs: readonly string[], sentido: 'subir' | 'baixar'): Promise<{ readonly ok: boolean; readonly soRevogados: boolean }> {
+    if (!this.#d.nuvem) return { ok: true, soRevogados: false };
     const daEstante = espaco.nome === this.espacoDaEstante.nome;
     const nuvem = await this.#d.nuvem(espaco).catch(() => null);
     if (!nuvem) {
@@ -1554,7 +1619,7 @@ export class EscritaNoNucleo {
         this.#fronteira = 'sem-resposta';
         this.#docsNaFronteira = 0;
       }
-      return false;
+      return { ok: false, soRevogados: false };
     }
     if (daEstante) {
       const n = Object.keys(nuvem.docs).length;
@@ -1562,22 +1627,53 @@ export class EscritaNoNucleo {
       this.#fronteira = n === 0 ? 'vazia' : 'ok';
     }
     const meu = await resumoDoArmazem(this.#d.armazem, docs);
-    if (sentido === 'subir') return docs.every((d) => !meu.docs[d] || !faltaAqui(nuvem.docs[d], meu.docs[d]!));
+    if (sentido === 'subir') return { ok: docs.every((d) => !meu.docs[d] || !faltaAqui(nuvem.docs[d], meu.docs[d]!)), soRevogados: false };
     // só os documentos que valem (o de uma tentativa que caiu pode estar lá até alguém apagar); a lista cresce quando a
-    // história chega com cenas novas, e a pergunta se repete
-    return docs.every((d) => !nuvem.docs[d] || !faltaAqui(meu.docs[d], nuvem.docs[d]!));
+    // história chega com cenas novas, e a pergunta se repete. Se um documento já tem estado válido no aparelho cobrindo os
+    // aparelhos ativos, envelopes residuais de aparelho revogado não prendem a espera.
+    let faltaAtivo = false;
+    let faltaRevogadoSemLocal = false;
+    for (const d of docs) {
+      const rNuvem = nuvem.docs[d];
+      if (!rNuvem) continue;
+      const rMeu = meu.docs[d];
+      if (!faltaAqui(rMeu, rNuvem)) continue;
+      const aps = new Set<string>([...rNuvem.ultimos, ...rNuvem.fronteira, ...rNuvem.lacunas].map((x) => x.aparelho));
+      let docFaltaAtivo = false;
+      let docFaltaRevogado = false;
+      for (const ap of aps) {
+        const tem = intervalosDe(rMeu, ap);
+        const falta = intervalosDe(rNuvem, ap).some(([a, b]) => !tem.some(([ea, eb]) => ea <= a && eb >= b));
+        if (!falta) continue;
+        const est = this.#d.porteiro.aparelho(ap);
+        if (!est.ok && est.erro === 'revogado') docFaltaRevogado = true;
+        else docFaltaAtivo = true;
+      }
+      if (docFaltaAtivo) faltaAtivo = true;
+      else if (docFaltaRevogado && !rMeu) faltaRevogadoSemLocal = true;
+    }
+    const ok = !faltaAtivo && !faltaRevogadoSemLocal;
+    const soRevogados = !ok && !faltaAtivo && faltaRevogadoSemLocal && (this.#recusados['revogado'] ?? 0) > 0;
+    return { ok, soRevogados };
   }
 
   async #esperarEmDia(espaco: Espaco, docs: () => readonly string[], sentidos: ReadonlyArray<'subir' | 'baixar'>, espera = this.#d.esperaDaNuvem ?? MINUTO, sinal?: AbortSignal): Promise<boolean> {
     const fim = this.#agoraReal() + espera;
     const cada = this.#d.perguntarACada ?? 500;
+    const apenasBaixar = sentidos.length === 1 && sentidos[0] === 'baixar';
     for (;;) {
       if (sinal?.aborted) return false;
       await Promise.all([...this.#abertos.values()].filter((a) => a.espaco === espaco.nome).map((a) => a.doc.descarregar().catch(() => undefined)));
       if (sinal?.aborted) return false;
       let ok = true;
-      for (const s of sentidos) if (!(await this.#emDia(espaco, docs(), s))) ok = false;
+      let soRevogados = false;
+      for (const s of sentidos) {
+        const r = await this.#emDia(espaco, docs(), s);
+        if (!r.ok) ok = false;
+        if (s === 'baixar' && r.soRevogados) soRevogados = true;
+      }
       if (ok) return true;
+      if (apenasBaixar && soRevogados) return false;
       if (this.#fechado || sinal?.aborted || this.#agoraReal() >= fim) return false;
       await dormirComSinal(cada, sinal);
     }
@@ -1625,12 +1721,23 @@ export class EscritaNoNucleo {
   /** O passeio de fundo: visita o espaço de cada história (uma de cada vez), para ter tudo mesmo sem abrir. */
   passear(): Promise<void> {
     this.#passeando ??= (async () => {
-      for (const e of this.#entradas()) {
+      const lista = this.#entradas().filter((e) => this.#ligada !== e.id);
+      this.#historiasTotal = lista.length;
+      this.#historiasConcluidas = 0;
+      this.#avisarProgresso();
+      for (const e of lista) {
         if (this.#fechado) return;
-        if (this.#ligada === e.id) continue;
         await this.#visitarHistoria(e.id, ['subir', 'baixar'], 20_000).catch(() => false);
+        this.#historiasConcluidas++;
+        this.#avisarProgresso();
       }
-    })().finally(() => (this.#passeando = null));
+      this.#ultimaVez = Date.now();
+    })().finally(() => {
+      this.#passeando = null;
+      this.#historiasTotal = 0;
+      this.#historiasConcluidas = 0;
+      this.#avisarProgresso();
+    });
     return this.#passeando;
   }
 
@@ -1679,6 +1786,36 @@ export class EscritaNoNucleo {
   aoMudarRede(f: (e: EstadoDaRede) => void): () => void {
     this.#ouvintesDaRede.add(f);
     return () => void this.#ouvintesDaRede.delete(f);
+  }
+
+  progressoDaNuvem(): ProgressoDaNuvem {
+    const pendentes = this.#enviando + this.#visitar.size;
+    return {
+      enviando: this.#enviando,
+      pendentes,
+      recebendo: this.#recebendo,
+      historiasConcluidas: this.#historiasConcluidas,
+      historiasTotal: this.#historiasTotal,
+      passeando: this.#passeando !== null,
+      ultimaVez: this.#ultimaVez,
+    };
+  }
+
+  aoMudarProgresso(f: (p: ProgressoDaNuvem) => void): () => void {
+    this.#ouvintesDoProgresso.add(f);
+    return () => void this.#ouvintesDoProgresso.delete(f);
+  }
+
+  registrarProgressoTransporte(p: { readonly enviando: number; readonly recebendo: number; readonly ultimaVez: number | null }): void {
+    this.#enviando = p.enviando;
+    this.#recebendo = p.recebendo;
+    if (p.ultimaVez !== null) this.#ultimaVez = Math.max(this.#ultimaVez ?? 0, p.ultimaVez);
+    this.#avisarProgresso();
+  }
+
+  #avisarProgresso(): void {
+    const p = this.progressoDaNuvem();
+    for (const f of [...this.#ouvintesDoProgresso]) f(p);
   }
 
   /** O app mostrou certificados novos ao porteiro: os avisos olham de novo. */
@@ -1762,6 +1899,7 @@ export class EscritaNoNucleo {
     await this.estante.fechar().catch(() => undefined);
     this.#ouvintes.clear();
     this.#ouvintesDaRede.clear();
+    this.#ouvintesDoProgresso.clear();
     this.#ouvintesDosMembros.clear();
     this.#ouvintesDaPresenca.clear();
   }

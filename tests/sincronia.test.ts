@@ -601,6 +601,25 @@ describe('os consertos da R2e (X4c-3)', () => {
     expect((await novo.fronteira()).map((m) => m.aparelho)).not.toContain(AP.anaCel.endereco);
   });
 
+  it('precisaBasePorRevogacao: aparelho sobrevivente refaz a base após revogação e aparelho novo recebe tudo', async () => {
+    const doc = novoDoc();
+    const pB = porteiro();
+    const a = await abrir(doc, AP.anaCel, { porteiro: pB });
+    await escrever(a, 0, 'texto antes da revogação');
+    const b = await abrir(doc, AP.anaPC, { porteiro: pB });
+    await b.receber(await a.envelopes());
+    expect(await b.precisaBasePorRevogacao()).toBe(false);
+    expect(pB.revogar(revogarAparelho(ana, AP.anaCel.endereco))).toBe(true);
+    expect(await b.precisaBasePorRevogacao()).toBe(true);
+    const novaBase = await b.fazerBase();
+    expect(await b.precisaBasePorRevogacao()).toBe(false);
+    // aparelho novo C entra com o mesmo porteiro (A revogado) e recebe o texto pela base de B
+    const c = await abrir(doc, AP.caio, { porteiro: pB });
+    expect(motivos(await c.receber(await a.envelopes()))).toEqual(['revogado']);
+    expect(motivos(await c.receber([novaBase.bytes]))).toEqual([]);
+    expect(texto(c)).toBe('texto antes da revogação');
+  });
+
   it('M4: o certificado com a prova de posse; o porteiro não troca a pessoa de um aparelho (a versão 2 vence a 1)', () => {
     const v2 = apresentarAparelho(ana, AP.anaCel, 'Celular da Ana');
     expect(v2.v).toBe(2);

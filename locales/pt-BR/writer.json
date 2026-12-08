@@ -992,5 +992,20 @@
   "alteracoes.acao.sai": "Removeu um membro",
   "alteracoes.acao.sair": "Saiu da história",
   "alteracoes.acao.epoca": "Renovou as chaves da história",
-  "alteracoes.acao.outro": "Atualizou a lista de membros"
+  "alteracoes.acao.outro": "Atualizou a lista de membros",
+  "nuvem.recebendo": "Recebendo da nuvem",
+  "nuvem.progresso.envio.one": "Envio: {n} pendente",
+  "nuvem.progresso.envio.other": "Envio: {n} pendentes",
+  "nuvem.progresso.envio.zero": "Envio: em dia",
+  "nuvem.progresso.recebimento": "Recebimento: baixando da nuvem",
+  "nuvem.progresso.recebimento.ok": "Recebimento: em dia",
+  "nuvem.progresso.historias": "Histórias verificadas: {feitas} de {total}",
+  "nuvem.progresso.ultima": "Última sincronização: {quando}",
+  "nuvem.sincronizar": "Sincronizar agora",
+  "nuvem.esperando.revogado": "Os textos na nuvem foram gravados por um aparelho revogado. Recupere-os neste aparelho para voltar a sincronizar.",
+  "nuvem.recuperar": "Recuperar textos da nuvem",
+  "nuvem.recuperando": "Recuperando textos…",
+  "nuvem.recuperar.confirmar": "Isso baixa os textos antigos que estão na nuvem (assinados por um aparelho revogado) e os assina novamente com este aparelho. Continuar?",
+  "nuvem.recuperar.ok": "Textos recuperados com sucesso.",
+  "nuvem.recuperar.erro": "Não foi possível recuperar os textos da nuvem agora."
 }

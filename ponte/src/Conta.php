@@ -767,7 +767,12 @@ final class Conta
         if ($pacote !== null) {
             Sessao::ligarAparelho((string) $aparelho);
         }
-        Sessao::lembrar($id);
+        $lembrar = (Entrada::json()['lembrar'] ?? true) !== false;
+        if ($lembrar) {
+            Sessao::lembrar($id);
+        } else {
+            Sessao::esquecer();
+        }
         Resposta::ok(['conta' => self::publica($id), 'csrf' => Sessao::csrf(), 'chaves' => Chaves::estado($id)] + ($reativada ? ['reativada' => true] : []));
     }
 

@@ -80,7 +80,66 @@ limpar() {
   if [ -r "$FILTRO" ] && command -v perl >/dev/null 2>&1; then perl "$FILTRO"; else cat >/dev/null; echo "(sem o filtro de redes: não gravado)"; fi
 }
 
+# segundos a partir de date +%z (+0200 ou -0300)
+segundos() { local z=$1 s=1; [ "${z:0:1}" = - ] && s=-1; echo $((s * (10#${z:1:2} * 3600 + 10#${z:3:2} * 60))); }
+
+# assinatura estável desta máquina (não identifica o usuário, só diferencia PCs ao usar o mesmo pendrive)
+id_maquina() {
+  cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name /sys/class/dmi/id/board_name /sys/class/dmi/id/bios_version /sys/class/dmi/id/product_uuid 2>/dev/null | sha256sum | cut -c1-16
+}
+
+# FB-0055: quando o NTP sincroniza (e o fuso não é UTC), descobre se o relógio da placa está em UTC ou LOCAL e grava
+# só em "/dados/Ekfrase Writer/.rtc-modo" (sem tocar no relógio da placa nem no Windows)
+detectar_rtc() {
+  findmnt -n /dados >/dev/null 2>&1 || return 0
+  local PASTA_APP="/dados/Ekfrase Writer"
+  local RTC_ARQ="$PASTA_APP/.rtc-modo"
+  [ -d "$PASTA_APP" ] && [ ! -L "$PASTA_APP" ] || return 0
+  [ -L "$RTC_ARQ" ] && return 0
+
+  local NTP=0
+  if [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = "yes" ]; then
+    NTP=1
+  elif command -v chronyc >/dev/null 2>&1 && chronyc tracking 2>/dev/null | grep -qE '^Stratum[[:space:]]*:[[:space:]]*([1-9]|1[0-4])([[:space:]]|$)'; then
+    NTP=1
+  fi
+  [ "$NTP" = 1 ] || return 0
+
+  local RTC SYS TZ_S ABS_TZ DIFF_UTC DIFF_LOCAL MODO ID_M TMP RESTANTES
+  RTC=$(cat /sys/class/rtc/rtc0/since_epoch 2>/dev/null || true)
+  case "$RTC" in
+    '' | *[!0-9]*) return 0 ;;
+  esac
+  SYS=$(date +%s)
+  TZ_S=$(segundos "$(date +%z)")
+  ABS_TZ=${TZ_S#-}
+  [ "$ABS_TZ" -ge 1800 ] || return 0
+
+  DIFF_UTC=$((RTC - SYS)); DIFF_UTC=${DIFF_UTC#-}
+  DIFF_LOCAL=$((RTC - (SYS + TZ_S))); DIFF_LOCAL=${DIFF_LOCAL#-}
+  if [ "$DIFF_UTC" -lt 300 ] && [ "$DIFF_LOCAL" -gt 900 ]; then
+    MODO=UTC
+  elif [ "$DIFF_LOCAL" -lt 300 ] && [ "$DIFF_UTC" -gt 900 ]; then
+    MODO=LOCAL
+  else
+    return 0
+  fi
+
+  ID_M=$(id_maquina)
+  [ -n "$ID_M" ] || return 0
+  RESTANTES=""
+  if [ -f "$RTC_ARQ" ] && [ ! -L "$RTC_ARQ" ]; then
+    RESTANTES=$(grep -v "^$ID_M " "$RTC_ARQ" 2>/dev/null | head -n 19 || true)
+  fi
+  TMP=$(mktemp -p "$PASTA_APP" .rtc-modo.tmp.XXXXXX 2>/dev/null) || return 0
+  {
+    printf '%s %s\n' "$ID_M" "$MODO"
+    [ -n "$RESTANTES" ] && printf '%s\n' "$RESTANTES"
+  } > "$TMP" && mv -f "$TMP" "$RTC_ARQ" || rm -f "$TMP"
+}
+
 fotografar() {
+  detectar_rtc || true
   preparar || return 0
   nomes_de_rede
   {
@@ -92,8 +151,8 @@ fotografar() {
     echo "maquina: $(cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name /sys/class/dmi/id/product_version 2>/dev/null | tr '\n' ' ')"
     echo "bios: $(cat /sys/class/dmi/id/bios_version /sys/class/dmi/id/bios_date 2>/dev/null | tr '\n' ' ')"
     echo "secureboot: $(od -An -t u1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | tr -d ' ')"
-    # o relógio da placa: LOCAL (como o Windows) e nunca gravado (18/11); o kernel diz a hora que leu dele
-    echo "relogio: placa=$(sed -n 3p /etc/adjtime 2>/dev/null) fuso=$(readlink /etc/localtime | sed 's|.*/zoneinfo/||') agora=$(date '+%F %T %z')"
+    # o relógio da placa: LOCAL (como o Windows) ou UTC (gravado por máquina em .rtc-modo quando há rede); nunca escreve no hardware
+    echo "relogio: placa=$(sed -n 3p /etc/adjtime 2>/dev/null) fuso=$(readlink /etc/localtime | sed 's|.*/zoneinfo/||') agora=$(date '+%F %T %z') rtc=$(cat /sys/class/rtc/rtc0/since_epoch 2>/dev/null || echo '?') sys=$(date +%s)"
     echo "memoria:$(grep -E '^(MemTotal|MemAvailable)' /proc/meminfo | tr -s ' ' | tr '\n' ' ')"
     echo
     echo "== placas de vídeo"

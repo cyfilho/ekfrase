@@ -17,6 +17,7 @@ import {
   type MembrosDaHistoria,
   type PassosV1,
   type PresencaNaHistoria,
+  type ProgressoDaNuvem,
 } from '@ekfrase/writer-nucleo/nucleo';
 export { ESPERAS_POR_TRAS, proximaEsperaPorTras };
 import { createContext } from 'preact';
@@ -38,6 +39,7 @@ import {
   portaDaConta,
   portaSemConta,
   quandoPassou,
+  recuperarContaDeRevogado,
   usarNaCasca,
 } from './nucleo.ts';
 import { historiaDeAgora, ligarAHistoriaDeAgora } from './pedidos.ts';
@@ -67,6 +69,7 @@ const nucleoPossivel = !naCasca || docsDaCasca !== null;
 /** A nuvem como o indicador a vê: o `Sincronizador` de antes, ou o do núcleo traduzido. */
 export interface NuvemDaSessao {
   readonly estado: EstadoSinc;
+  readonly progresso?: ProgressoDaNuvem;
   aoMudar(f: (e: EstadoSinc) => void): () => void;
   sincronizar(): Promise<unknown>;
   desligar(): void;
@@ -97,6 +100,8 @@ export interface Sessao {
    * núcleo assim que der (`App.tsx`), e o que se escrever aqui entra no núcleo pelo "por cima".
    */
   contaNoNucleo: boolean;
+  /** Motivo da espera (ex.: `aparelho-revogado`) quando a sessão abriu em fallback. */
+  motivoEspera: string | null;
   /**
    * O que tem de terminar antes de o armazém fechar (a folha aberta grava o que falta). Quem
    * registra devolve uma promessa; `fecharSessao` espera todas.
@@ -156,6 +161,7 @@ export async function abrirSessao(conta: Conta | null, o: AoAbrir = {}): Promise
     }
   };
   let pendente = false;
+  let motivoEspera: string | null = null;
   if (nucleoPossivel && !o.sinal?.aborted) {
     const n = await abrirNoNucleo(conta, dono, { ...o, aoAndamento: progredir }, false).catch(() => null);
     if (n && 'sessao' in n) {
@@ -164,18 +170,19 @@ export async function abrirSessao(conta: Conta | null, o: AoAbrir = {}): Promise
       return n.sessao;
     }
     pendente = n?.pendente === true;
+    motivoEspera = n?.motivo ?? null;
   }
   if (o.sinal?.aborted) {
     progredir(1);
     const contaNoNucleo = conta !== null && nucleoPossivel;
     if (conta) registrarDiagnostico({ passo: 'abrirSessao', resultado: 'v1', motivo: 'cancelado', ms: Date.now() - t0 });
-    return abrirNoFormatoDeAntes(conta, dono, true, contaNoNucleo);
+    return abrirNoFormatoDeAntes(conta, dono, true, contaNoNucleo, 'cancelado');
   }
   // a conta que já passou (noutro aparelho) não envia mais pelo formato de antes: a ponte responderia `migrou`
   const contaNoNucleo = conta !== null && nucleoPossivel && (await arbitroDaPonte().ver().catch(() => null))?.estado === 'nucleo';
   progredir(1);
   if (conta) registrarDiagnostico({ passo: 'abrirSessao', resultado: 'v1', motivo: contaNoNucleo ? 'conta-no-nucleo' : 'porta-ou-pendente', ms: Date.now() - t0 });
-  return abrirNoFormatoDeAntes(conta, dono, pendente || contaNoNucleo, contaNoNucleo);
+  return abrirNoFormatoDeAntes(conta, dono, pendente || contaNoNucleo, contaNoNucleo, motivoEspera);
 }
 
 export type ResultadoPorTras =
@@ -205,7 +212,7 @@ export async function prepararNoNucleoPorTras(conta: Conta, sinal?: AbortSignal)
   return { sessao: null, motivo };
 }
 
-async function abrirNoFormatoDeAntes(conta: Conta | null, dono: string, passagemPendente: boolean, contaNoNucleo = false): Promise<Sessao> {
+async function abrirNoFormatoDeAntes(conta: Conta | null, dono: string, passagemPendente: boolean, contaNoNucleo = false, motivoEspera: string | null = null): Promise<Sessao> {
   const { armazem, soMemoria } = await abrirArmazem(dono);
   const sinc = new Sincronizador({ armazem, transporte: conta && !contaNoNucleo ? new TransporteHttp() : null });
   const s: Sessao = {
@@ -219,6 +226,7 @@ async function abrirNoFormatoDeAntes(conta: Conta | null, dono: string, passagem
     soMemoria,
     passagemPendente,
     contaNoNucleo,
+    motivoEspera,
   };
   // outra aba levou os textos escritos sem conta para uma conta (ou vai passar ao núcleo): esta guarda e abre de novo
   s.pararAbas = ligarAbas(dono, armazem, () => recarregar(s));
@@ -454,14 +462,17 @@ async function limparSeVenceu(w: EscritaNoNucleo, dono: string, comConta: boolea
 }
 
 /** O estado da rede do núcleo, no formato do indicador da nuvem (`Nuvem.tsx`). */
-function estadoDoNucleo(e: EstadoDaRede | null, comConta: boolean): EstadoSinc {
-  const vazio = { pendentes: 0, recusados: 0, erro: null, ultimaVez: null, proximaTentativa: null, copias: 0 };
+function estadoDoNucleo(e: EstadoDaRede | null, p: ProgressoDaNuvem | undefined, comConta: boolean): EstadoSinc {
+  const vazio = { pendentes: p?.pendentes ?? 0, recusados: 0, erro: null, ultimaVez: p?.ultimaVez ?? null, proximaTentativa: null, copias: 0 };
   if (!comConta) return { ...vazio, situacao: 'sem-conta' };
   // as outras abas recebem pelo canal (só a líder fala com a ponte)
   if (e && !e.lider) return { ...vazio, situacao: 'em-dia' };
   const c = e?.caminhos.find((x) => x.id === 'ponte');
   if (!c) return { ...vazio, situacao: 'enviando' };
-  if (c.capacidade.disponivel) return { ...vazio, situacao: 'em-dia', ultimaVez: Date.now() };
+  if (c.capacidade.disponivel) {
+    const ativo = Boolean(p && (p.enviando > 0 || p.recebendo > 0 || p.passeando || p.pendentes > 0));
+    return { ...vazio, situacao: ativo ? 'enviando' : 'em-dia', ultimaVez: p?.ultimaVez ?? Date.now() };
+  }
   if (c.capacidade.porque === 'sem-internet') return { ...vazio, situacao: 'sem-rede' };
   if (c.capacidade.porque === 'sem-conta') return { ...vazio, situacao: 'sem-conta' };
   return { ...vazio, situacao: 'erro', erro: c.capacidade.porque };
@@ -470,12 +481,28 @@ function estadoDoNucleo(e: EstadoDaRede | null, comConta: boolean): EstadoSinc {
 function nuvemDoNucleo(w: EscritaNoNucleo, comConta: boolean): NuvemDaSessao {
   return {
     get estado() {
-      return estadoDoNucleo(w.estadoDaRede(), comConta);
+      return estadoDoNucleo(w.estadoDaRede(), w.progressoDaNuvem(), comConta);
     },
-    aoMudar: (f) => w.aoMudarRede((e) => f(estadoDoNucleo(e, comConta))),
+    get progresso() {
+      return w.progressoDaNuvem();
+    },
+    aoMudar: (f) => {
+      const p1 = w.aoMudarRede((e) => f(estadoDoNucleo(e, w.progressoDaNuvem(), comConta)));
+      const p2 = w.aoMudarProgresso((pr) => f(estadoDoNucleo(w.estadoDaRede(), pr, comConta)));
+      return () => {
+        p1();
+        p2();
+      };
+    },
     sincronizar: () => w.passear(),
     desligar: () => undefined,
   };
+}
+
+/** Recuperação explícita pelo dono quando a estante na nuvem veio de aparelhos revogados (FB-0058). */
+export async function recuperarDeRevogado(conta: Conta): Promise<boolean> {
+  if (!nucleoPossivel) return false;
+  return recuperarContaDeRevogado(String(conta.id), new LocalNoNavegador(String(conta.id)));
 }
 
 /** Os rascunhos guardados antes de a aba recarregar no núcleo entram aqui, como no formato de antes. */
@@ -491,6 +518,7 @@ async function sessaoDoNucleo(w: EscritaNoNucleo, conta: Conta | null, dono: str
     soMemoria: false,
     passagemPendente: false,
     contaNoNucleo: false,
+    motivoEspera: null,
   };
   const pararAbas = ligarAbas(dono, null, () => recarregar(s));
   const pararPorCima = porCimaPorTras(w, dono, local, conta !== null);

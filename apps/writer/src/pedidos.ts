@@ -130,3 +130,13 @@ export function definirTentarAgora(f: (() => void) | null): void {
 export function tentarNuvemAgora(): void {
   tentarAgoraFn?.();
 }
+
+let recuperarNuvemFn: (() => Promise<boolean>) | null = null;
+
+export function definirRecuperarNuvem(f: (() => Promise<boolean>) | null): void {
+  recuperarNuvemFn = f;
+}
+
+export function recuperarNuvemAgora(): Promise<boolean> {
+  return recuperarNuvemFn ? recuperarNuvemFn() : Promise.resolve(false);
+}
