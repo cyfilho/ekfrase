@@ -183,7 +183,13 @@ function rampa(hex: string): Rampa {
 }
 function rampaPele(hex: string): Rampa {
   const c = rgb(hex);
-  return [mistura(c, rgb('#6a2418'), 0.52), mistura(c, rgb('#d0683a'), 0.32), c, mistura(c, rgb('#fff2cc'), 0.32), mistura(c, rgb('#fff8e4'), 0.6)];
+  const lum = (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255;
+  const escura = Math.max(0, Math.min(1, (0.78 - lum) / 0.54));
+  const r0 = mistura(mistura(c, rgb('#6a2418'), 0.52), [c[0] * 0.44, c[1] * 0.35, c[2] * 0.32], escura);
+  const r1 = mistura(mistura(c, rgb('#d0683a'), 0.32), [c[0] * 0.72, c[1] * 0.64, c[2] * 0.6], escura);
+  const r3 = mistura(mistura(c, rgb('#fff2cc'), 0.32), mistura(c, rgb('#c98656'), 0.38), escura);
+  const r4 = mistura(mistura(c, rgb('#fff8e4'), 0.6), mistura(c, rgb('#e2a672'), 0.55), escura);
+  return [r0, r1, c, r3, r4];
 }
 
 /** O tom que a luz (de cima à esquerda) dá a um ponto da forma; nx e ny vão de -1 a 1 dentro da caixa dela. */
@@ -416,8 +422,8 @@ const MALHA = '#8d93a0';
 const ACO = '#9aa1ae';
 const PALHA = '#d6a44a';
 const MADEIRA = '#7a5232';
-const OLHO = rgb('#2a1a16');
-const OLHO_CLARO = rgb('#6e4a30');
+const OLHO = rgb('#1e1210');
+const OLHO_CLARO = rgb('#5a3b28');
 const BRANCO = rgb('#fffaf0');
 
 interface Mat {
@@ -441,6 +447,8 @@ interface Mat {
 
 function materiais(r: Roupa): Mat {
   const pele = rgb(r.pele);
+  const lum = (0.299 * pele[0] + 0.587 * pele[1] + 0.114 * pele[2]) / 255;
+  const escura = Math.max(0, Math.min(1, (0.75 - lum) / 0.52));
   return {
     pele: { r: rampaPele(r.pele), forma: 'esfera', luz: 2.35 },
     cabelo: { r: rampa(r.cabelo), forma: 'esfera', fios: 1.2, luz: 2.3 },
@@ -456,8 +464,8 @@ function materiais(r: Roupa): Mat {
     chapeu: { r: rampa(r.chapeuCor ?? r.capa ?? r.roupa), forma: 'esfera', pano: 0.3, luz: 2.4 },
     malha: { r: rampa(MALHA), pano: 0.7, luz: 2.2 },
     aco: { r: rampa(ACO), forma: 'esfera', luz: 2.2 },
-    boca: mistura(luz(pele, -0.45), rgb('#a0303a'), 0.45),
-    rubor: mistura(pele, rgb('#e86a6a'), 0.35),
+    boca: mistura(mistura(luz(pele, -0.45), rgb('#a0303a'), 0.45), mistura(pele, rgb('#361418'), 0.45), escura),
+    rubor: mistura(mistura(pele, rgb('#e86a6a'), 0.35), mistura(pele, rgb('#9c4438'), 0.22), escura),
   };
 }
 
@@ -1077,21 +1085,22 @@ function cabecaFrente(P: Pintor, r: Roupa, m: Mat, chapeu: string): void {
     P.cor([[15, 2], [16, 2]], luz(m.chapeu.r[2], 0.3));
   } else if (chapeu === 'bruxo') {
     const c: Tinta = { r: rampa('#3a2f5c'), pano: 0.3 };
-    P.poligono([[9, 7.5], [23, 7.5], [19.5, 1], [22, -0.5], [17, 0], [14, 1]], c, 'chapeu');
-    P.elipse(16, 8.4, 12.5, 2.4, escuro(c, 0.3), 'aba');
-    P.fileiras([[5, 10.5, 21.5], [6, 10, 22]], m.ouro, 'fita');
+    P.poligono([[9, 9], [23, 9], [20, 3.6], [22.5, 2.2], [17, 1.6], [13.5, 3.4]], c, 'chapeu');
+    P.elipse(16, 9.6, 12.2, 2.3, escuro(c, 0.3), 'aba');
+    P.fileiras([[7, 10, 22], [8, 9.5, 22.5]], m.ouro, 'fita');
   }
 }
 
 function olhosFrente(P: Pintor, r: Roupa, m: Mat): void {
   // olhos grandes: o cílio em cima, a íris escura com o brilho, a parte de baixo mais clara
+  const irisBaixo = mistura(OLHO_CLARO, m.pele.r[1], 0.45);
   for (const [a, b, c] of [[11, 12, 13], [20, 19, 18]] as const) {
     P.cor([[a, 15], [b, 15], [c, 15]], OLHO);
     P.cor([[a, 16], [c, 16], [b, 17], [c, 17]], OLHO);
     P.cor([[b, 16]], BRANCO);
-    P.cor([[a, 17]], OLHO_CLARO);
-    P.cor([[b, 18], [c, 18]], OLHO_CLARO);
-    P.cor([[a, 18]], luz(m.pele.r[2], -0.15));
+    P.cor([[a, 17]], irisBaixo);
+    P.cor([[b, 18], [c, 18]], irisBaixo);
+    P.cor([[a, 18]], m.pele.r[1]);
   }
   P.cor([[11, 19], [20, 19]], m.rubor);
   P.tom([[16, 19]], -0.9);
@@ -1190,7 +1199,7 @@ function costas(P: Pintor, r: Roupa, m: Mat, po: Pose, q: number): void {
   if (pent === 'raspado') P.elipse(16, 12, 8.6, 9, escuro(m.cabelo, 0.7), 'cabelo');
   else if (chapeu !== 'nenhum') {
     // sob a boina ou o chapéu: o cabelo da nuca, e o pescoço embaixo
-    P.ret(12, 19, 8, 4, escuro(m.pele, 0.4), 'pescoco');
+    P.ret(12, 16, 8, 7, escuro(m.pele, 0.4), 'pescoco');
     if (comprido(r)) P.poligono([[8, 14], [24, 14], [25, pent === 'longo' ? 32 : 26], [7, pent === 'longo' ? 32 : 26]], m.cabelo, 'cabelo-tras');
     P.fileiras([[10, 8, 24], [11, 8, 24], [12, 8, 24], [13, 8.5, 23.5], [14, 9, 23], [15, 9.5, 12.5], [15, 14, 18], [15, 19.5, 22.5], [16, 10, 12], [16, 15, 17], [16, 20, 22]], m.cabelo, 'cabelo');
     for (const x of [11, 14, 18, 21]) P.vinco(x, 12, x + (x < 16 ? -1 : 1), 15, -0.7);
@@ -1213,9 +1222,9 @@ function costas(P: Pintor, r: Roupa, m: Mat, po: Pose, q: number): void {
     P.cor([[15, 2], [16, 2]], luz(m.chapeu.r[2], 0.3));
   } else if (chapeu === 'bruxo') {
     const c: Tinta = { r: rampa('#3a2f5c'), pano: 0.3 };
-    P.poligono([[9, 7.5], [23, 7.5], [17.5, 1], [14, -0.5], [14.5, 1]], c, 'chapeu');
-    P.elipse(16, 8.4, 12.5, 2.4, escuro(c, 0.3), 'aba');
-    P.fileiras([[5, 10.5, 21.5], [6, 10, 22]], m.ouro, 'fita');
+    P.poligono([[9, 9], [23, 9], [18.5, 3.4], [15, 1.6], [9.5, 2.2], [12, 3.6]], c, 'chapeu');
+    P.elipse(16, 9.6, 12.2, 2.3, escuro(c, 0.3), 'aba');
+    P.fileiras([[7, 10, 22], [8, 9.5, 22.5]], m.ouro, 'fita');
   }
 }
 
@@ -1557,10 +1566,11 @@ function cabecaLado(P: Pintor, r: Roupa, m: Mat, chapeu: string): void {
     P.fileiras([[5, 10, 19], [6, 8, 21], [7, 7, 22], [8, 6.5, 22.5], [9, 6.5, 14], [10, 6.5, 14], [11, 7, 13.5], [12, 7.5, 13]], escuro(m.cabelo, 0.6), 'raspado');
   }
   // o olho grande, a sobrancelha, o rubor e a boca
+  const irisBaixo = mistura(OLHO_CLARO, m.pele.r[1], 0.45);
   P.cor([[19, 15], [20, 15], [21, 15]], OLHO);
   P.cor([[19, 16], [19, 17], [20, 17]], OLHO);
   P.cor([[20, 16]], BRANCO);
-  P.cor([[19, 18], [20, 18]], OLHO_CLARO);
+  P.cor([[19, 18], [20, 18]], irisBaixo);
   P.cor([[21, 19]], m.rubor);
   if (!r.barba) P.cor([[22, 20]], m.boca);
   if (r.barba) {
@@ -1585,8 +1595,8 @@ function cabecaLado(P: Pintor, r: Roupa, m: Mat, chapeu: string): void {
     P.cor([[13, 2], [14, 2]], luz(m.chapeu.r[2], 0.3));
   } else if (chapeu === 'bruxo') {
     const c: Tinta = { r: rampa('#3a2f5c'), pano: 0.3 };
-    P.poligono([[8, 7.5], [22, 7.5], [16, 1], [11, -0.5], [13, 1]], c, 'chapeu');
-    P.elipse(15, 8.4, 12.5, 2.4, escuro(c, 0.3), 'aba');
-    P.fileiras([[5, 9.5, 20.5], [6, 9, 21]], m.ouro, 'fita');
+    P.poligono([[8, 9], [22, 9], [16.5, 3.4], [10.5, 1.6], [12.5, 3.8]], c, 'chapeu');
+    P.elipse(15, 9.6, 12.2, 2.3, escuro(c, 0.3), 'aba');
+    P.fileiras([[7, 9, 21], [8, 8.5, 21.5]], m.ouro, 'fita');
   }
 }
