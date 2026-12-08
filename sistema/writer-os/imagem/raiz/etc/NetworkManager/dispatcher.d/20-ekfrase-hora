@@ -1,0 +1,12 @@
+#!/bin/bash
+# SPDX-License-Identifier: MPL-2.0
+# FB-0055: assim que a rede sobe ou a conectividade fica cheia, reinicia o chrony para acertar a hora na hora (iburst + makestep 1 -1), sem tocar no RTC da placa.
+case "${2:-}" in
+  up)
+    systemctl try-restart --no-block chrony.service >/dev/null 2>&1 || true
+    ;;
+  connectivity-change)
+    [ "${CONNECTIVITY_STATE:-}" = "FULL" ] && systemctl try-restart --no-block chrony.service >/dev/null 2>&1 || true
+    ;;
+esac
+exit 0

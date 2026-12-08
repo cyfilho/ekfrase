@@ -11,7 +11,7 @@ R=$1
 # (o `/` e os scripts root, como o ekfrase-atualizar.sh, de um uid que nem existe nela; o qemu.py teste_link_ext4 viu
 # "dono-atualizar UNKNOWN" em 26/11). Copiando como root sem preservar o dono, tudo nasce do root.
 cp -a --no-preserve=ownership "$AQUI/raiz/." "$R/"
-chmod 0755 "$R"/usr/lib/ekfrase/*.sh "$R"/etc/initramfs-tools/hooks/ekfrase-*
+chmod 0755 "$R"/usr/lib/ekfrase/*.sh "$R"/etc/initramfs-tools/hooks/ekfrase-* "$R"/etc/NetworkManager/dispatcher.d/20-ekfrase-hora
 # o ekfrase-numlock, compilado pelo montar.sh (fonte/ekfrase-numlock.c)
 install -m 0755 "$NUMLOCK" "$R/usr/lib/ekfrase/ekfrase-numlock"
 mkdir -p "$R/opt" "$R/usr/share/ekfrase" "$R/etc/ekfrase"

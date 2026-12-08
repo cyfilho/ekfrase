@@ -6,6 +6,7 @@ import { ArmazemIndexedDB, ArmazemMemoria, DONO_LOCAL, Escrita, Sincronizador, T
 import {
   ESPERAS_POR_TRAS,
   conferirParaLimpar,
+  copiarNucleoParaV1,
   levarMetaEDias,
   levarParaAConta,
   migrar,
@@ -43,6 +44,7 @@ import {
   usarNaCasca,
 } from './nucleo.ts';
 import { historiaDeAgora, ligarAHistoriaDeAgora } from './pedidos.ts';
+import { mudarPrefs } from './prefs.ts';
 import { recuperarRascunhos } from './rascunho.ts';
 
 /**
@@ -239,9 +241,11 @@ async function abrirNoFormatoDeAntes(conta: Conta | null, dono: string, passagem
       await Promise.allSettled([...[...s.antesDeFechar].map((f) => f()), ...s.emCurso]);
     };
     antesDeTrancar.add(gravarAntes);
+    const pararSair = conta ? ponte.aoPedirSair(() => guardarCopiaLocalAoSair(s)) : () => undefined;
     const parar = s.pararAbas;
     s.pararAbas = () => {
       antesDeTrancar.delete(gravarAntes);
+      pararSair();
       parar();
     };
   }
@@ -530,9 +534,9 @@ async function sessaoDoNucleo(w: EscritaNoNucleo, conta: Conta | null, dono: str
     if (hid) void w.atualizarMembros(hid).catch(() => undefined);
   };
   document.addEventListener('visibilitychange', aoVisivel);
-  // §14.5: no site, antes de a conta sair, a folha grava e a nuvem tem de ter tudo; no computador e no Writer OS, sair
-  // nunca apaga (a pasta é da pessoa e é cifrada), então não há o que conferir
-  const pararSair = conta && !naCasca ? ponte.aoPedirSair(() => conferirAntesDeSair(s)) : () => undefined;
+  // §14.5: no site, antes de a conta sair, a folha grava e a nuvem tem de ter tudo; no computador e no Writer OS,
+  // sair mantém uma cópia local dos textos da conta em `DONO_LOCAL` no cofre e ativa o modo sem conta (local-first, FB-0062).
+  const pararSair = conta ? ponte.aoPedirSair(() => (naCasca ? guardarCopiaLocalAoSair(s) : conferirAntesDeSair(s))) : () => undefined;
   const pararCasca = naCasca ? ligarNaCasca(s, w, dono) : () => undefined;
   s.pararAbas = () => {
     document.removeEventListener('visibilitychange', aoVisivel);
@@ -575,6 +579,47 @@ async function conferirAntesDeSair(s: Sessao): Promise<boolean> {
   const faltam = !r ? -1 : r.historias.length + (r.estante ? 0 : 1);
   if (faltam === 0) return true;
   return perguntaDoSair.faltam ? perguntaDoSair.faltam(Math.max(1, faltam)) : false;
+}
+
+async function garantirNucleoLocalPronto(w: EscritaNoNucleo, local: LocalDoAparelho): Promise<void> {
+  if (w.pronta) return;
+  const v1: PassosV1 = { armazem: new ArmazemMemoria({ dono: DONO_LOCAL }), sincronizar: async () => true, puxar: async () => true };
+  await migrar({ escrita: w, v1, arbitro: null, local }).catch(() => undefined);
+}
+
+/**
+ * Casca e Writer OS (FB-0062): ao sair da conta, salva uma cópia dos textos abertos em `DONO_LOCAL` (cifrados na
+ * mesma pasta) e ativa `semConta` para que os textos continuem acessíveis no aparelho mesmo deslogado.
+ */
+async function guardarCopiaLocalAoSair(s: Sessao): Promise<boolean> {
+  if (!s.conta || s.fechando) return true;
+  try {
+    for (const f of [...s.guardarJa]) f();
+    await Promise.allSettled([...[...s.antesDeFechar].map((f) => f()), ...s.emCurso]);
+    if (s.nucleo) await s.nucleo.descarregar().catch(() => undefined);
+    await comOsLocais(async (de) => {
+      if (s.nucleo) {
+        if ('nucleo' in de) {
+          await garantirNucleoLocalPronto(de.nucleo, de.local);
+          await levarParaAConta(s.nucleo, de.nucleo, { de: new LocalNoNavegador(s.dono), para: de.local });
+        } else {
+          await copiarNucleoParaV1(s.nucleo, de.v1, new LocalNoNavegador(s.dono));
+        }
+      } else if (s.armazem) {
+        if ('nucleo' in de) {
+          await garantirNucleoLocalPronto(de.nucleo, de.local);
+          await levarParaAConta(s.armazem, de.nucleo, { de: s.armazem, para: de.local });
+        } else {
+          const d = await s.armazem.despejar();
+          await de.v1.receber({ ...d, registros: d.registros.filter((r) => !r.apagado) });
+        }
+      }
+    });
+    mudarPrefs({ semConta: true });
+  } catch {
+    // falha na cópia nunca impede sair da conta
+  }
+  return true;
 }
 
 /**

@@ -185,11 +185,13 @@ function rampaPele(hex: string): Rampa {
   const c = rgb(hex);
   const lum = (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255;
   const escura = Math.max(0, Math.min(1, (0.78 - lum) / 0.54));
-  const r0 = mistura(mistura(c, rgb('#6a2418'), 0.52), [c[0] * 0.44, c[1] * 0.35, c[2] * 0.32], escura);
-  const r1 = mistura(mistura(c, rgb('#d0683a'), 0.32), [c[0] * 0.72, c[1] * 0.64, c[2] * 0.6], escura);
-  const r3 = mistura(mistura(c, rgb('#fff2cc'), 0.32), mistura(c, rgb('#c98656'), 0.38), escura);
-  const r4 = mistura(mistura(c, rgb('#fff8e4'), 0.6), mistura(c, rgb('#e2a672'), 0.55), escura);
-  return [r0, r1, c, r3, r4];
+  const quente = mistura(c, rgb('#7d4b31'), 0.32 * escura);
+  const r0 = mistura(mistura(c, rgb('#6a2418'), 0.52), mistura(quente, rgb('#2a120b'), 0.45), escura);
+  const r1 = mistura(mistura(c, rgb('#d0683a'), 0.32), mistura(quente, rgb('#3c1d12'), 0.22), escura);
+  const r2 = mistura(c, quente, escura);
+  const r3 = mistura(mistura(c, rgb('#fff2cc'), 0.32), mistura(quente, rgb('#d49464'), 0.44), escura);
+  const r4 = mistura(mistura(c, rgb('#fff8e4'), 0.6), mistura(quente, rgb('#edb483'), 0.62), escura);
+  return [r0, r1, r2, r3, r4];
 }
 
 /** O tom que a luz (de cima à esquerda) dá a um ponto da forma; nx e ny vão de -1 a 1 dentro da caixa dela. */
@@ -424,6 +426,7 @@ const PALHA = '#d6a44a';
 const MADEIRA = '#7a5232';
 const OLHO = rgb('#1e1210');
 const OLHO_CLARO = rgb('#5a3b28');
+const SCLERA = rgb('#f2e8d8');
 const BRANCO = rgb('#fffaf0');
 
 interface Mat {
@@ -464,8 +467,8 @@ function materiais(r: Roupa): Mat {
     chapeu: { r: rampa(r.chapeuCor ?? r.capa ?? r.roupa), forma: 'esfera', pano: 0.3, luz: 2.4 },
     malha: { r: rampa(MALHA), pano: 0.7, luz: 2.2 },
     aco: { r: rampa(ACO), forma: 'esfera', luz: 2.2 },
-    boca: mistura(mistura(luz(pele, -0.45), rgb('#a0303a'), 0.45), mistura(pele, rgb('#361418'), 0.45), escura),
-    rubor: mistura(mistura(pele, rgb('#e86a6a'), 0.35), mistura(pele, rgb('#9c4438'), 0.22), escura),
+    boca: mistura(mistura(luz(pele, -0.45), rgb('#a0303a'), 0.45), mistura(pele, rgb('#c46858'), 0.56), escura),
+    rubor: mistura(mistura(pele, rgb('#e86a6a'), 0.35), mistura(pele, rgb('#c45c48'), 0.36), escura),
   };
 }
 
@@ -934,6 +937,14 @@ function cabecaFrente(P: Pintor, r: Roupa, m: Mat, chapeu: string): void {
     P.vinco(22, 6, 24, 12, -0.8);
   } else if (r.guarda) {
     // o elmo fica por cima; atrás dele, nada
+  } else if (chapeu === 'bruxo' || chapeu === 'boina') {
+    // sob o chapéu de bruxo ou boina: só a moldura baixa atrás das orelhas (nada vaza para cima da aba)
+    P.fileiras(
+      [[10, 8, 24], [11, 8, 24], [12, 7.5, 24.5], [13, 7.5, 24.5], [14, 7.5, 24.5], [15, 8, 24], [16, 8, 24], [17, 8.5, 23.5], [18, 9, 23]],
+      m.cabelo,
+      'cabelo',
+    );
+    if (pent === 'cacheado') for (const [x, y] of [[8, 13.5], [8, 16.5], [24, 13.5], [24, 16.5]] as const) P.elipse(x, y, 2.3, 2.3, m.cabelo, 'cabelo');
   } else if (pent !== 'raspado') {
     // o casco do cabelo, atrás do rosto
     P.elipse(16, 11.8, 9, 8.6, m.cabelo, 'cabelo');
@@ -1020,6 +1031,13 @@ function cabecaFrente(P: Pintor, r: Roupa, m: Mat, chapeu: string): void {
     P.fileiras([[13, 9, 10.5], [14, 9, 10.5], [15, 9, 10], [16, 9, 10], [17, 9.5, 10.5], [18, 9.5, 10.5], [13, 21.5, 23], [14, 21.5, 23], [15, 22, 23], [16, 22, 23], [17, 21.5, 22.5], [18, 21.5, 22.5]], m.cabelo, 'mecha');
     P.vinco(13, 6, 10, 10, 1.2);
     P.vinco(19, 6, 21, 9, -0.5);
+  } else if (!r.guarda && (chapeu === 'bruxo' || chapeu === 'boina') && pent !== 'raspado') {
+    P.fileiras(
+      [[10, 6.5, 22.5], [11, 6.5, 23], [12, 6.5, 23], [13, 6.5, 22.5], [14, 7, 22], [15, 7, 21], [16, 7.5, 20]],
+      m.cabelo,
+      'cabelo',
+    );
+    if (pent === 'cacheado') for (const [x, y] of [[7, 13], [7, 16]] as const) P.elipse(x, y, 2.3, 2.3, m.cabelo, 'cabelo');
   } else if (!r.guarda && pent !== 'raspado') {
     P.fileiras(
       [
@@ -1085,25 +1103,29 @@ function cabecaFrente(P: Pintor, r: Roupa, m: Mat, chapeu: string): void {
     P.cor([[15, 2], [16, 2]], luz(m.chapeu.r[2], 0.3));
   } else if (chapeu === 'bruxo') {
     const c: Tinta = { r: rampa('#3a2f5c'), pano: 0.3 };
-    P.poligono([[9, 9], [23, 9], [20, 3.6], [22.5, 2.2], [17, 1.6], [13.5, 3.4]], c, 'chapeu');
-    P.elipse(16, 9.6, 12.2, 2.3, escuro(c, 0.3), 'aba');
-    P.fileiras([[7, 10, 22], [8, 9.5, 22.5]], m.ouro, 'fita');
+    P.poligono([[9.5, 9.5], [22.5, 9.5], [18.5, 4.5], [17.5, 2], [20.5, 1], [15.5, 1], [13, 4.5]], c, 'chapeu');
+    P.elipse(16, 10.2, 12.8, 2.0, escuro(c, 0.35), 'aba');
+    P.fileiras([[8, 10, 22], [9, 9.5, 22.5]], m.ouro, 'fita');
+    P.cor([[15, 8], [16, 8], [15, 9], [16, 9]], rgb('#fff0b0'));
+    P.vinco(13.5, 6.5, 16, 2, 0.8);
   }
 }
 
 function olhosFrente(P: Pintor, r: Roupa, m: Mat): void {
-  // olhos grandes: o cílio em cima, a íris escura com o brilho, a parte de baixo mais clara
-  const irisBaixo = mistura(OLHO_CLARO, m.pele.r[1], 0.45);
+  // olhos grandes: cílio em cima, sclera discreta no canto, íris com brilho e boca legível em qualquer pele
+  const irisBaixo = mistura(OLHO_CLARO, m.pele.r[1], 0.4);
+  const palpebra = mistura(SCLERA, m.pele.r[2], 0.55);
   for (const [a, b, c] of [[11, 12, 13], [20, 19, 18]] as const) {
     P.cor([[a, 15], [b, 15], [c, 15]], OLHO);
     P.cor([[a, 16], [c, 16], [b, 17], [c, 17]], OLHO);
+    P.cor([[a, 17]], SCLERA);
     P.cor([[b, 16]], BRANCO);
-    P.cor([[a, 17]], irisBaixo);
+    P.cor([[a, 18]], palpebra);
     P.cor([[b, 18], [c, 18]], irisBaixo);
-    P.cor([[a, 18]], m.pele.r[1]);
   }
   P.cor([[11, 19], [20, 19]], m.rubor);
-  P.tom([[16, 19]], -0.9);
+  P.tom([[15, 16], [15, 17], [16, 17]], 0.55);
+  P.tom([[16, 19]], -0.6);
   if (!r.barba) P.cor([[15, 21], [16, 21]], m.boca);
   if (r.oculos) {
     const aro = rgb('#3a2a20');
@@ -1222,9 +1244,10 @@ function costas(P: Pintor, r: Roupa, m: Mat, po: Pose, q: number): void {
     P.cor([[15, 2], [16, 2]], luz(m.chapeu.r[2], 0.3));
   } else if (chapeu === 'bruxo') {
     const c: Tinta = { r: rampa('#3a2f5c'), pano: 0.3 };
-    P.poligono([[9, 9], [23, 9], [18.5, 3.4], [15, 1.6], [9.5, 2.2], [12, 3.6]], c, 'chapeu');
-    P.elipse(16, 9.6, 12.2, 2.3, escuro(c, 0.3), 'aba');
-    P.fileiras([[7, 10, 22], [8, 9.5, 22.5]], m.ouro, 'fita');
+    P.poligono([[9.5, 9.5], [22.5, 9.5], [19, 4.5], [16.5, 1], [11.5, 1], [14.5, 2.5], [13.5, 5]], c, 'chapeu');
+    P.elipse(16, 10.2, 12.8, 2.0, escuro(c, 0.35), 'aba');
+    P.fileiras([[8, 10, 22], [9, 9.5, 22.5]], m.ouro, 'fita');
+    P.vinco(16, 2, 19, 7, -0.7);
   }
 }
 
@@ -1490,6 +1513,13 @@ function cabecaLado(P: Pintor, r: Roupa, m: Mat, chapeu: string): void {
     P.vinco(9, 5, 7, 12, 1);
     P.vinco(11, 15, 11, 21, -0.9);
     P.vinco(6, 16, 5, 21, -0.7);
+  } else if (!r.guarda && (chapeu === 'bruxo' || chapeu === 'boina') && pent !== 'raspado') {
+    P.fileiras(
+      [[10, 6.5, 22.5], [11, 6.5, 23], [12, 6.5, 23], [13, 6.5, 22.5], [14, 7, 22], [15, 7, 21], [16, 7.5, 20]],
+      m.cabelo,
+      'cabelo',
+    );
+    if (pent === 'cacheado') for (const [x, y] of [[7, 13], [7, 16]] as const) P.elipse(x, y, 2.3, 2.3, m.cabelo, 'cabelo');
   } else if (!r.guarda && pent !== 'raspado') {
     P.elipse(14.6, 11.8, 9, 8.6, m.cabelo, 'cabelo');
     if (pent === 'coque') {
@@ -1554,6 +1584,13 @@ function cabecaLado(P: Pintor, r: Roupa, m: Mat, chapeu: string): void {
     P.fileiras([[12, 15, 16.5], [13, 15, 16.5], [14, 15, 16.5], [15, 15.5, 16.5], [16, 15.5, 16.5], [17, 15.5, 16.5]], m.cabelo, 'mecha');
     P.vinco(9, 8, 17, 8, 1.1);
     P.vinco(8, 10, 12, 16, -0.6);
+  } else if (!r.guarda && (chapeu === 'bruxo' || chapeu === 'boina') && pent !== 'raspado') {
+    P.fileiras(
+      [[10, 6.5, 22.5], [11, 6.5, 23], [12, 6.5, 23], [13, 6.5, 22.5], [14, 7, 22], [15, 7, 21], [16, 7.5, 20]],
+      m.cabelo,
+      'cabelo',
+    );
+    if (pent === 'cacheado') for (const [x, y] of [[7, 13], [7, 16]] as const) P.elipse(x, y, 2.3, 2.3, m.cabelo, 'cabelo');
   } else if (!r.guarda && pent !== 'raspado') {
     const nuca = pent === 'longo' || pent === 'cacheado' ? 24 : 20;
     const f: Fileira[] = [[6, 9, 21], [7, 7.5, 23], [8, 7, 23.5], [9, 6.5, 23.5], [10, 6.5, 15], [10, 16, 23.5], [11, 6.5, 14], [11, 17.5, 20.5], [11, 21, 23.5], [12, 6.5, 13.5], [12, 19, 20], [12, 22, 23.5], [13, 6.5, 13.5], [13, 22.5, 23.5]];
@@ -1566,11 +1603,13 @@ function cabecaLado(P: Pintor, r: Roupa, m: Mat, chapeu: string): void {
     P.fileiras([[5, 10, 19], [6, 8, 21], [7, 7, 22], [8, 6.5, 22.5], [9, 6.5, 14], [10, 6.5, 14], [11, 7, 13.5], [12, 7.5, 13]], escuro(m.cabelo, 0.6), 'raspado');
   }
   // o olho grande, a sobrancelha, o rubor e a boca
-  const irisBaixo = mistura(OLHO_CLARO, m.pele.r[1], 0.45);
+  const irisBaixo = mistura(OLHO_CLARO, m.pele.r[1], 0.4);
   P.cor([[19, 15], [20, 15], [21, 15]], OLHO);
-  P.cor([[19, 16], [19, 17], [20, 17]], OLHO);
+  P.cor([[19, 16], [19, 17], [20, 17], [21, 16]], OLHO);
+  P.cor([[21, 17]], SCLERA);
   P.cor([[20, 16]], BRANCO);
   P.cor([[19, 18], [20, 18]], irisBaixo);
+  P.cor([[21, 18]], mistura(SCLERA, m.pele.r[2], 0.55));
   P.cor([[21, 19]], m.rubor);
   if (!r.barba) P.cor([[22, 20]], m.boca);
   if (r.barba) {
@@ -1595,8 +1634,9 @@ function cabecaLado(P: Pintor, r: Roupa, m: Mat, chapeu: string): void {
     P.cor([[13, 2], [14, 2]], luz(m.chapeu.r[2], 0.3));
   } else if (chapeu === 'bruxo') {
     const c: Tinta = { r: rampa('#3a2f5c'), pano: 0.3 };
-    P.poligono([[8, 9], [22, 9], [16.5, 3.4], [10.5, 1.6], [12.5, 3.8]], c, 'chapeu');
-    P.elipse(15, 9.6, 12.2, 2.3, escuro(c, 0.3), 'aba');
-    P.fileiras([[7, 9, 21], [8, 8.5, 21.5]], m.ouro, 'fita');
+    P.poligono([[8.5, 9.5], [21.5, 9.5], [17.5, 5], [14.5, 2], [9, 1], [12, 3], [11, 5.5]], c, 'chapeu');
+    P.elipse(15, 10.2, 12.8, 2.0, escuro(c, 0.35), 'aba');
+    P.fileiras([[8, 9, 21], [9, 8.5, 21.5]], m.ouro, 'fita');
+    P.cor([[19, 8], [20, 8], [19, 9], [20, 9]], rgb('#fff0b0'));
   }
 }

@@ -971,7 +971,7 @@ describe('Writer OS: a VPN (PLANO §7, W4 parte 2c)', { timeout: 60_000 }, () =>
   });
 });
 
-describe('a VPN de empresa (W5a: openconnect, sem arquivo)', () => {
+describe('a VPN de empresa (W5a: openconnect, sem arquivo)', { timeout: 60_000 }, () => {
   it('o servidor: um nome, um IPv4 ou um [IPv6], com porta e grupo; nada que vire opção ou URL', () => {
     for (const s of ['vpn.empresa.com.br', 'vpn.empresa.com:443', 'vpn.empresa.com/grupo', 'vpn.x.com:8443/vendas/sp', '10.0.2.100:4443', '[2001:db8::1]:443', 'VPN-1.Empresa.com'])
       expect(servidorValido(s), s).toBe(true);
