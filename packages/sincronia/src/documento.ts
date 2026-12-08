@@ -314,6 +314,45 @@ export class Documento {
   }
 
   /**
+   * Há envelopes ou bases de um aparelho revogado neste documento ainda sem uma base válida de aparelho ativo cobrindo-os?
+   * Quando um aparelho que sobreviveu descobre a revogação, refazer a base garante que aparelhos novos recebam o estado
+   * sem esbarrar em `revogado` nem perder cobertura.
+   */
+  async precisaBasePorRevogacao(): Promise<boolean> {
+    if (this.#fechado || !this.podeFazerBase) return false;
+    return this.#naVez(async () => {
+      await this.#conferirRevogados();
+      const regs = await this.#o.armazem.registros(this.id);
+      if (regs.length === 0) return false;
+      const todosSemCob = await this.#o.armazem.semCobertura();
+      const semCob = new Set(todosSemCob.map((x) => x.aparelho));
+      const revogados = new Set(todosSemCob.filter((x) => x.motivo === 'revogado').map((x) => x.aparelho));
+      for (const r of regs) {
+        const ap = this.#o.porteiro.aparelho(r.aparelho);
+        if (!ap.ok && ap.erro === 'revogado') revogados.add(r.aparelho);
+      }
+      for (const v of await this.#o.armazem.clientes(this.id)) {
+        const ap = this.#o.porteiro.aparelho(v.aparelho);
+        if (!ap.ok && ap.erro === 'revogado') revogados.add(v.aparelho);
+      }
+      if (revogados.size === 0) return false;
+      const basesRevogadas = new Set(regs.filter((r) => r.tipo === 'base' && revogados.has(r.aparelho)).map((r) => r.id));
+      let maxBaseRevogada = 0;
+      for (const r of regs) if (basesRevogadas.has(r.id)) maxBaseRevogada = Math.max(maxBaseRevogada, r.recebido);
+      const updatesRevogados = regs.filter((r) => r.tipo === 'atualizacao' && revogados.has(r.aparelho));
+      const temBaseAtivaLimpa = regs.some((b) => {
+        if (b.tipo !== 'base' || revogados.has(b.aparelho) || semCob.has(b.aparelho)) return false;
+        const ap = this.#o.porteiro.aparelho(b.aparelho);
+        if (!ap.ok) return false;
+        if (b.apoios.some((id) => basesRevogadas.has(id))) return false;
+        if (basesRevogadas.size > 0 && b.recebido < maxBaseRevogada) return false;
+        return updatesRevogados.every((u) => b.cobre.some((c) => c.aparelho === u.aparelho && c.seq >= u.seq));
+      });
+      return !temBaseAtivaLimpa;
+    });
+  }
+
+  /**
    * Os envelopes guardados depois da fronteira dada (o que o outro lado ainda não tem). Sem fronteira, todos. A
    * fronteira é a `fronteira()` do outro lado.
    */

@@ -992,5 +992,20 @@
   "alteracoes.acao.sai": "Removed a member",
   "alteracoes.acao.sair": "Left the story",
   "alteracoes.acao.epoca": "Rotated story keys",
-  "alteracoes.acao.outro": "Updated member list"
+  "alteracoes.acao.outro": "Updated member list",
+  "nuvem.recebendo": "Downloading from cloud",
+  "nuvem.progresso.envio.one": "Upload: {n} pending",
+  "nuvem.progresso.envio.other": "Upload: {n} pending",
+  "nuvem.progresso.envio.zero": "Upload: up to date",
+  "nuvem.progresso.recebimento": "Download: receiving from cloud",
+  "nuvem.progresso.recebimento.ok": "Download: up to date",
+  "nuvem.progresso.historias": "Stories checked: {feitas} of {total}",
+  "nuvem.progresso.ultima": "Last sync: {quando}",
+  "nuvem.sincronizar": "Sync now",
+  "nuvem.esperando.revogado": "The texts in the cloud were saved by a revoked device. Recover them on this device to resume syncing.",
+  "nuvem.recuperar": "Recover texts from cloud",
+  "nuvem.recuperando": "Recovering texts…",
+  "nuvem.recuperar.confirmar": "This downloads the old texts stored in the cloud (signed by a revoked device) and re-signs them with this device. Continue?",
+  "nuvem.recuperar.ok": "Texts recovered successfully.",
+  "nuvem.recuperar.erro": "Could not recover the texts from the cloud right now."
 }

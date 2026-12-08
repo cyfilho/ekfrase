@@ -32,6 +32,12 @@ export function lembrancaNaMemoria(): Lembranca {
   return { ler: (c) => m.get(c) ?? null, gravar: (c, v) => void m.set(c, v) };
 }
 
+export interface ProgressoDaPonte {
+  readonly enviando: number;
+  readonly recebendo: number;
+  readonly ultimaVez: number | null;
+}
+
 export interface OpcoesDaPonte {
   readonly pedir: PedirAPonte;
   /** O endereço DESTE aparelho (a própria presença não conta como "mais alguém"). */
@@ -51,6 +57,8 @@ export interface OpcoesDaPonte {
    * dos outros.) Sem isto, só este aparelho conta como da pessoa.
    */
   readonly daPessoa?: (aparelho: string) => boolean;
+  /** Avisa quando envelopes estão subindo/descendo ou quando uma volta termina (FB-0054). */
+  readonly aoProgredir?: (p: ProgressoDaPonte) => void;
 }
 
 const ERROS_QUE_DESLIGAM: Readonly<Record<string, Exclude<PorqueDoTransporte, 'ligado'>>> = {
@@ -144,11 +152,22 @@ export class TransportePonte implements Transporte {
   readonly #subindo = new Set<string>();
   /** As bases já baixadas, por espaço (aceitas ou recusadas: não descem de novo; R2e B1). */
   readonly #basesVistas = new Map<string, Set<string>>();
+  #enviando = 0;
+  #recebendo = 0;
+  #ultimaVez: number | null = null;
 
   constructor(o: OpcoesDaPonte) {
     this.#o = o;
     this.#lembranca = o.lembranca ?? lembrancaNaMemoria();
     this.#avisos = new Avisos(this.#antes() ?? ligado);
+  }
+
+  progresso(): ProgressoDaPonte {
+    return { enviando: this.#enviando, recebendo: this.#recebendo, ultimaVez: this.#ultimaVez };
+  }
+
+  #avisarProgresso(): void {
+    this.#o.aoProgredir?.(this.progresso());
   }
 
   /** Leva tudo: a atualização maior que o pedaço do servidor vira uma base nova, que vai em pedaços. */
@@ -267,8 +286,11 @@ export class TransportePonte implements Transporte {
             this.#falhou(e, x);
           }
         }
-        if (!falhou) this.#avisos.mudar(ligado);
-        else espera = this.#o.depoisDoErro ?? 10_000;
+        if (!falhou) {
+          this.#avisos.mudar(ligado);
+          this.#ultimaVez = Date.now();
+          this.#avisarProgresso();
+        } else espera = this.#o.depoisDoErro ?? 10_000;
       }
       for (const f of this.#aoTerminarVolta.splice(0)) f();
       if (this.#fechado) break;
@@ -343,26 +365,33 @@ export class TransportePonte implements Transporte {
     if (vistas.has(id)) return;
     const pedacos: Uint8Array[] = [];
     let total = 0;
-    for (let p = 0; p < partes; p++) {
-      // a falha de rede sobe (e a base é tentada de novo); o resto conta como vista
-      const r = await this.#pedir('GET', `docs/base?espaco=${encodeURIComponent(espaco)}&doc=${encodeURIComponent(doc)}&id=${encodeURIComponent(id)}&parte=${p}`);
-      const b = typeof r['b'] === 'string' ? doBase64url(r['b']) : null;
-      total += b?.length ?? 0;
-      if (!b || total > SEM_LIMITE.maxEnvelope) {
-        vistas.add(id);
-        return;
+    this.#recebendo++;
+    this.#avisarProgresso();
+    try {
+      for (let p = 0; p < partes; p++) {
+        // a falha de rede sobe (e a base é tentada de novo); o resto conta como vista
+        const r = await this.#pedir('GET', `docs/base?espaco=${encodeURIComponent(espaco)}&doc=${encodeURIComponent(doc)}&id=${encodeURIComponent(id)}&parte=${p}`);
+        const b = typeof r['b'] === 'string' ? doBase64url(r['b']) : null;
+        total += b?.length ?? 0;
+        if (!b || total > SEM_LIMITE.maxEnvelope) {
+          vistas.add(id);
+          return;
+        }
+        pedacos.push(b);
       }
-      pedacos.push(b);
+      vistas.add(id);
+      const inteiro = new Uint8Array(total);
+      let o = 0;
+      for (const b of pedacos) {
+        inteiro.set(b, o);
+        o += b.length;
+      }
+      if (idDoEnvelope(inteiro) !== id) return;
+      this.#avisos.chegou({ de: this.id, espaco, envelopes: [inteiro] });
+    } finally {
+      this.#recebendo = Math.max(0, this.#recebendo - 1);
+      this.#avisarProgresso();
     }
-    vistas.add(id);
-    const inteiro = new Uint8Array(total);
-    let o = 0;
-    for (const b of pedacos) {
-      inteiro.set(b, o);
-      o += b.length;
-    }
-    if (idDoEnvelope(inteiro) !== id) return;
-    this.#avisos.chegou({ de: this.id, espaco, envelopes: [inteiro] });
   }
 
   /** As bases dos aparelhos da própria pessoa primeiro (R2e A4), na ordem em que vieram. */
@@ -380,33 +409,40 @@ export class TransportePonte implements Transporte {
 
   async #ler(espaco: string, e: EspacoAberto): Promise<void> {
     const q = encodeURIComponent(espaco);
-    for (let volta = 0; volta < 100; volta++) {
-      const desde = Number(this.#lembranca.ler(this.#chaveDoCursor(espaco)) ?? '0') || 0;
-      let r: Record<string, unknown>;
-      try {
-        r = await this.#pedir('GET', `docs/mudancas?espaco=${q}&desde=${desde}`);
-      } catch (x) {
-        if (x instanceof ErroDaPonte && x.codigo === 'espaco') return;
-        throw x;
-      }
-      const lista = Array.isArray(r['envelopes']) ? (r['envelopes'] as Array<{ b?: unknown }>) : [];
-      const envelopes = lista.map((x) => (typeof x.b === 'string' ? doBase64url(x.b) : null)).filter((b): b is Uint8Array => b !== null);
-      for (const b of envelopes) {
-        const env = lerEnvelope(b);
-        if (env) e.mandados.add(env.id);
-      }
-      this.#avisos.chegou({ de: this.id, espaco, envelopes });
-      // uma base nova que cobre o que falta aqui (a mudança grande de outro aparelho)
-      const bases = Array.isArray(r['bases']) ? (r['bases'] as Array<{ doc?: unknown; id?: unknown; aparelho?: unknown; seq?: unknown; partes?: unknown }>) : [];
-      if (bases.length > 0) {
-        const meu = await e.fonte.resumo(espaco);
-        for (const x of this.#primeiroAsDaPessoa(bases)) {
-          if (typeof x.doc !== 'string' || typeof x.id !== 'string' || typeof x.aparelho !== 'string' || typeof x.seq !== 'number' || typeof x.partes !== 'number' || x.aparelho === this.#o.eu) continue;
-          if (!temNoResumo(meu.docs[x.doc], x.aparelho, x.seq)) await this.#baixarBase(espaco, x.doc, x.id, x.partes);
+    this.#recebendo++;
+    this.#avisarProgresso();
+    try {
+      for (let volta = 0; volta < 100; volta++) {
+        const desde = Number(this.#lembranca.ler(this.#chaveDoCursor(espaco)) ?? '0') || 0;
+        let r: Record<string, unknown>;
+        try {
+          r = await this.#pedir('GET', `docs/mudancas?espaco=${q}&desde=${desde}`);
+        } catch (x) {
+          if (x instanceof ErroDaPonte && x.codigo === 'espaco') return;
+          throw x;
         }
+        const lista = Array.isArray(r['envelopes']) ? (r['envelopes'] as Array<{ b?: unknown }>) : [];
+        const envelopes = lista.map((x) => (typeof x.b === 'string' ? doBase64url(x.b) : null)).filter((b): b is Uint8Array => b !== null);
+        for (const b of envelopes) {
+          const env = lerEnvelope(b);
+          if (env) e.mandados.add(env.id);
+        }
+        this.#avisos.chegou({ de: this.id, espaco, envelopes });
+        // uma base nova que cobre o que falta aqui (a mudança grande de outro aparelho)
+        const bases = Array.isArray(r['bases']) ? (r['bases'] as Array<{ doc?: unknown; id?: unknown; aparelho?: unknown; seq?: unknown; partes?: unknown }>) : [];
+        if (bases.length > 0) {
+          const meu = await e.fonte.resumo(espaco);
+          for (const x of this.#primeiroAsDaPessoa(bases)) {
+            if (typeof x.doc !== 'string' || typeof x.id !== 'string' || typeof x.aparelho !== 'string' || typeof x.seq !== 'number' || typeof x.partes !== 'number' || x.aparelho === this.#o.eu) continue;
+            if (!temNoResumo(meu.docs[x.doc], x.aparelho, x.seq)) await this.#baixarBase(espaco, x.doc, x.id, x.partes);
+          }
+        }
+        if (typeof r['cursor'] === 'number') this.#lembranca.gravar(this.#chaveDoCursor(espaco), String(r['cursor']));
+        if (r['mais'] !== true) break;
       }
-      if (typeof r['cursor'] === 'number') this.#lembranca.gravar(this.#chaveDoCursor(espaco), String(r['cursor']));
-      if (r['mais'] !== true) break;
+    } finally {
+      this.#recebendo = Math.max(0, this.#recebendo - 1);
+      this.#avisarProgresso();
     }
     // a presença dos outros
     try {
@@ -450,16 +486,24 @@ export class TransportePonte implements Transporte {
     let soma = 0;
     const ir = async () => {
       if (lote.length === 0) return;
-      const r = await this.#pedir('POST', 'docs/enviar', { espaco, ...(e.sal ? { sal: e.sal } : {}), envelopes: lote.map((b) => paraBase64url(b)) });
-      const resultados = Array.isArray(r['resultados']) ? (r['resultados'] as Array<{ r?: unknown; id?: unknown; motivo?: unknown }>) : [];
-      resultados.forEach((x, i) => {
-        if ((x.r === 'aceito' || x.r === 'repetido') && typeof x.id === 'string') e.mandados.add(x.id);
-        // o documento que a dona apagou (X7-1b): a nuvem nunca vai aceitar; não sobe de novo a cada volta
-        else if (x.r === 'recusado' && x.motivo === 'apagado') {
-          const b = lote[i];
-          if (b) e.mandados.add(idDoEnvelope(b));
-        }
-      });
+      const quantos = lote.length;
+      this.#enviando += quantos;
+      this.#avisarProgresso();
+      try {
+        const r = await this.#pedir('POST', 'docs/enviar', { espaco, ...(e.sal ? { sal: e.sal } : {}), envelopes: lote.map((b) => paraBase64url(b)) });
+        const resultados = Array.isArray(r['resultados']) ? (r['resultados'] as Array<{ r?: unknown; id?: unknown; motivo?: unknown }>) : [];
+        resultados.forEach((x, i) => {
+          if ((x.r === 'aceito' || x.r === 'repetido') && typeof x.id === 'string') e.mandados.add(x.id);
+          // o documento que a dona apagou (X7-1b): a nuvem nunca vai aceitar; não sobe de novo a cada volta
+          else if (x.r === 'recusado' && x.motivo === 'apagado') {
+            const b = lote[i];
+            if (b) e.mandados.add(idDoEnvelope(b));
+          }
+        });
+      } finally {
+        this.#enviando = Math.max(0, this.#enviando - quantos);
+        this.#avisarProgresso();
+      }
       lote = [];
       soma = 0;
     };
@@ -486,9 +530,16 @@ export class TransportePonte implements Transporte {
   async #subirBase(espaco: string, e: EspacoAberto, b: Uint8Array, id: string): Promise<void> {
     const tamanho = this.#pedaco;
     const partes = Math.max(1, Math.ceil(b.length / tamanho));
-    for (let p = 0; p < partes; p++) {
-      const r = await this.#pedir('POST', 'docs/base', { espaco, ...(e.sal ? { sal: e.sal } : {}), id, parte: p, partes, b: paraBase64url(b.subarray(p * tamanho, (p + 1) * tamanho)) });
-      if (r['completa'] === true && (r['r'] === 'aceito' || r['r'] === 'repetido' || r['motivo'] === 'apagado')) e.mandados.add(id);
+    this.#enviando++;
+    this.#avisarProgresso();
+    try {
+      for (let p = 0; p < partes; p++) {
+        const r = await this.#pedir('POST', 'docs/base', { espaco, ...(e.sal ? { sal: e.sal } : {}), id, parte: p, partes, b: paraBase64url(b.subarray(p * tamanho, (p + 1) * tamanho)) });
+        if (r['completa'] === true && (r['r'] === 'aceito' || r['r'] === 'repetido' || r['motivo'] === 'apagado')) e.mandados.add(id);
+      }
+    } finally {
+      this.#enviando = Math.max(0, this.#enviando - 1);
+      this.#avisarProgresso();
     }
   }
 

@@ -942,6 +942,8 @@ export class WriterOS {
     const j = this.pagina;
     const cofre = this.dados?.cofreAberto;
     if (!j?.aberta() || !cofre) return;
+    // não sobrescrever estado salvo antes depoisDeAbrir() restaurar o que estava no cofre neste boot
+    if (!this.paginaVoltou && cofre.segredo('pagina')) return;
     try {
       const copia = await j.copiarGuardado();
       if (typeof copia === 'string') cofre.porSegredo('pagina', copia);
@@ -952,9 +954,23 @@ export class WriterOS {
     }
   }
 
-  /** A senha foi dada: as redes voltam ao NetworkManager e o `localStorage` da página volta (uma vez por boot). */
+  /** A senha foi dada: o `localStorage` da página volta primeiro (local-first); as redes e VPNs voltam por trás. */
   async depoisDeAbrir(): Promise<void> {
     this.selarOsGuardados();
+    if (!this.paginaVoltou) {
+      this.paginaVoltou = true;
+      const guardado = this.dados?.cofreAberto?.segredo('pagina');
+      const j = this.pagina;
+      if (guardado && j?.aberta()) {
+        try {
+          const mudou = await j.porGuardado(guardado);
+          // a página leu o localStorage ao abrir: recarrega para valer (os textos continuam abertos)
+          if (mudou) setTimeout(() => j.recarregar(), 50);
+        } catch {
+          // segue sem
+        }
+      }
+    }
     for (const r of this.redesGuardadas()) await this.sistema.lembrarRede(r.ssid, r.senha);
     const volta = this.restaurarVpns()
       .catch((e: unknown) => this.depurar?.(`vpn nao voltou ${String(e)}`))
@@ -963,19 +979,6 @@ export class WriterOS {
         this.vpnsProntas();
       });
     this.restaurando = volta;
-
-    if (this.paginaVoltou) return;
-    this.paginaVoltou = true;
-    const guardado = this.dados?.cofreAberto?.segredo('pagina');
-    const j = this.pagina;
-    if (!guardado || !j?.aberta()) return;
-    try {
-      const mudou = await j.porGuardado(guardado);
-      // a página leu o localStorage ao abrir: recarrega para valer (os textos continuam abertos)
-      if (mudou) setTimeout(() => j.recarregar(), 50);
-    } catch {
-      // segue sem
-    }
   }
 
   // ---------- desligar, reiniciar, sobre ----------

@@ -15,7 +15,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { noOS } from './computador/casca.ts';
 import { useSessao, useSinc } from './estado.ts';
 import { IconeAviso, IconeSobe } from './icones.tsx';
-import { pedir, tentarNuvemAgora } from './pedidos.ts';
+import { pedir, recuperarNuvemAgora, tentarNuvemAgora } from './pedidos.ts';
 import { t, textoDoErro } from './textos.ts';
 import { avisar } from './ui.tsx';
 
@@ -29,22 +29,39 @@ export function textoDaNuvem(e: EstadoSinc, soMemoria: boolean): string {
 /** Duas frases juntas, sem ponto dobrado ("…enviar.. Apertar"). */
 const juntar = (a: string, b: string): string => `${/[.!?…]$/.test(a) ? a : `${a}.`} ${b}`;
 
+function formatarHora(ms: number): string {
+  try {
+    return new Intl.DateTimeFormat(document.documentElement.lang || 'pt-BR', { hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
+  } catch {
+    return '';
+  }
+}
+
 export function Nuvem() {
   const s = useSessao();
   const e = useSinc();
   const [aberto, setAberto] = useState(false);
+  const [confirmarRecuperar, setConfirmarRecuperar] = useState(false);
+  const [recuperando, setRecuperando] = useState(false);
   const caixa = useRef<HTMLDivElement>(null);
   const botao = useRef<HTMLButtonElement>(null);
   const esperando = !s.soMemoria && s.modo === 'v1' && s.conta !== null && (s.contaNoNucleo || s.passagemPendente);
+  const comPainel = esperando || (!s.soMemoria && s.conta !== null);
+  const pr = s.sinc.progresso;
 
   useEffect(() => {
-    if (!aberto) return;
-    if (!esperando) {
+    if (!aberto) {
+      setConfirmarRecuperar(false);
+      return;
+    }
+    if (!comPainel) {
       setAberto(false);
       return;
     }
-    const tentar = caixa.current?.querySelector<HTMLElement>('[data-teste="nuvem-tentar-agora"]');
-    tentar?.focus();
+    const alvoFoco = esperando
+      ? caixa.current?.querySelector<HTMLElement>('[data-teste="nuvem-tentar-agora"]')
+      : caixa.current?.querySelector<HTMLElement>('[data-teste="nuvem-sincronizar"]');
+    alvoFoco?.focus();
     const fora = (ev: Event) => {
       if (!caixa.current?.contains(ev.target as Node)) setAberto(false);
     };
@@ -62,15 +79,16 @@ export function Nuvem() {
       document.removeEventListener('pointerdown', fora);
       removeEventListener('keydown', tecla, true);
     };
-  }, [aberto, esperando]);
+  }, [aberto, comPainel, esperando]);
 
-  const texto = esperando ? t('writer.nuvem.esperando') : textoDaNuvem(e, s.soMemoria);
+  const recebendo = Boolean(pr && pr.recebendo > 0);
+  const texto = esperando ? t('writer.nuvem.esperando') : recebendo && e.situacao !== 'erro' ? t('writer.nuvem.recebendo') : textoDaNuvem(e, s.soMemoria);
   const situacao = s.soMemoria ? 'memoria' : esperando ? 'esperando' : e.situacao;
   const problema = situacao === 'erro' || situacao === 'memoria';
   const icone = problema ? <IconeAviso tamanho={16} /> : e.situacao === 'enviando' && !esperando ? <IconeSobe tamanho={16} /> : <IconeNuvem tamanho={20} />;
   const titulo = esperando ? t('writer.nuvem.esperando.curto') : s.conta ? juntar(texto, t('writer.nuvem.agora')) : texto;
   const apertar = () => {
-    if (esperando) {
+    if (comPainel) {
       setAberto((v) => !v);
       return;
     }
@@ -81,8 +99,28 @@ export function Nuvem() {
       return;
     }
     avisar(texto, problema ? 'erro' : 'ok');
-    if (s.conta) void s.sinc.sincronizar();
   };
+  const revogado = s.motivoEspera === 'aparelho-revogado';
+  const pendentesEnvio = pr?.pendentes ?? e.pendentes;
+  const enviando = (pr?.enviando ?? 0) > 0 || pendentesEnvio > 0;
+  const ultima = pr?.ultimaVez ?? e.ultimaVez;
+
+  const recuperar = async () => {
+    setRecuperando(true);
+    try {
+      const ok = await recuperarNuvemAgora();
+      if (ok) {
+        setAberto(false);
+        setConfirmarRecuperar(false);
+        avisar(t('writer.nuvem.recuperar.ok'), 'ok');
+      } else {
+        avisar(t('writer.nuvem.recuperar.erro'), 'erro');
+      }
+    } finally {
+      setRecuperando(false);
+    }
+  };
+
   return (
     <div class="nuvem-caixa" ref={caixa}>
       <button
@@ -91,7 +129,7 @@ export function Nuvem() {
         class={`nuvem ${situacao}`}
         title={titulo}
         aria-label={titulo}
-        aria-expanded={esperando ? aberto : undefined}
+        aria-expanded={comPainel ? aberto : undefined}
         onClick={apertar}
         data-teste="nuvem"
         data-situacao={situacao}
@@ -110,7 +148,79 @@ export function Nuvem() {
       </button>
       {esperando && aberto && (
         <div class="nuvem-popover" role="dialog" aria-label={t('writer.nuvem.esperando.curto')} data-teste="nuvem-esperando">
-          <p>{t('writer.nuvem.esperando')}</p>
+          <p>{revogado ? t('writer.nuvem.esperando.revogado') : t('writer.nuvem.esperando')}</p>
+          {revogado && confirmarRecuperar && (
+            <p class="nuvem-alerta">{t('writer.nuvem.recuperar.confirmar')}</p>
+          )}
+          <div class="acoes-linha">
+            <button
+              type="button"
+              class="botao pequeno"
+              onClick={() => {
+                setAberto(false);
+                botao.current?.focus();
+              }}
+              data-teste="nuvem-fechar"
+            >
+              {t('writer.fechar')}
+            </button>
+            {revogado && !confirmarRecuperar && (
+              <button
+                type="button"
+                class="botao pequeno"
+                onClick={() => setConfirmarRecuperar(true)}
+                data-teste="nuvem-recuperar"
+              >
+                {t('writer.nuvem.recuperar')}
+              </button>
+            )}
+            {revogado && confirmarRecuperar && (
+              <button
+                type="button"
+                class="botao pequeno principal"
+                disabled={recuperando}
+                onClick={() => void recuperar()}
+                data-teste="nuvem-recuperar-confirmar"
+              >
+                {recuperando ? t('writer.nuvem.recuperando') : t('writer.nuvem.recuperar')}
+              </button>
+            )}
+            <button
+              type="button"
+              class="botao pequeno principal"
+              onClick={() => {
+                setAberto(false);
+                botao.current?.focus();
+                avisar(t('writer.nuvem.esperando.curto'));
+                tentarNuvemAgora();
+              }}
+              data-teste="nuvem-tentar-agora"
+            >
+              {t('writer.nuvem.tentar-agora')}
+            </button>
+          </div>
+        </div>
+      )}
+      {!esperando && comPainel && aberto && (
+        <div class="nuvem-popover" role="dialog" aria-label={texto} data-teste="nuvem-painel">
+          <p>{texto}</p>
+          <div class="nuvem-progresso">
+            <div class="nuvem-linha">
+              <span>{enviando ? t('writer.nuvem.progresso.envio', { count: Math.max(1, pendentesEnvio), n: Math.max(1, pendentesEnvio) }) : t('writer.nuvem.progresso.envio.zero')}</span>
+              {enviando && <progress aria-label={t('writer.nuvem.enviando')} />}
+            </div>
+            <div class="nuvem-linha">
+              <span>{recebendo ? t('writer.nuvem.progresso.recebimento') : t('writer.nuvem.progresso.recebimento.ok')}</span>
+              {recebendo && <progress aria-label={t('writer.nuvem.recebendo')} />}
+            </div>
+            {pr && pr.passeando && pr.historiasTotal > 0 && (
+              <div class="nuvem-linha">
+                <span>{t('writer.nuvem.progresso.historias', { feitas: pr.historiasConcluidas, total: pr.historiasTotal })}</span>
+                <progress max={pr.historiasTotal} value={pr.historiasConcluidas} />
+              </div>
+            )}
+            {ultima !== null && <p class="nuvem-ultima">{t('writer.nuvem.progresso.ultima', { quando: formatarHora(ultima) })}</p>}
+          </div>
           <div class="acoes-linha">
             <button
               type="button"
@@ -127,14 +237,11 @@ export function Nuvem() {
               type="button"
               class="botao pequeno principal"
               onClick={() => {
-                setAberto(false);
-                botao.current?.focus();
-                avisar(t('writer.nuvem.esperando.curto'));
-                tentarNuvemAgora();
+                void s.sinc.sincronizar();
               }}
-              data-teste="nuvem-tentar-agora"
+              data-teste="nuvem-sincronizar"
             >
-              {t('writer.nuvem.tentar-agora')}
+              {t('writer.nuvem.sincronizar')}
             </button>
           </div>
         </div>

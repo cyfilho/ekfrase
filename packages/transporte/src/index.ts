@@ -39,7 +39,7 @@ export {
   type OpcoesDoPar,
   type OutroLado,
 } from './par.ts';
-export { lembrancaNaMemoria, resumoDoServidor, TransportePonte, type Lembranca, type OpcoesDaPonte, type PedirAPonte, type RespostaDaPonte } from './ponte.ts';
+export { lembrancaNaMemoria, resumoDoServidor, TransportePonte, type Lembranca, type OpcoesDaPonte, type PedirAPonte, type ProgressoDaPonte, type RespostaDaPonte } from './ponte.ts';
 export { Sincronizador, type AvisoDaRede, type CaminhoNoEstado, type EstadoDaRede, type Levar, type OpcoesDoSincronizador, type Trouxe } from './sincronizador.ts';
 export {
   faltaAqui,

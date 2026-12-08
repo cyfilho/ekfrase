@@ -98,6 +98,7 @@ export function FormConta({
   const [nome, setNome] = useState('');
   const [email, setEmail] = useState(emailInicial);
   const [senha, setSenha] = useState('');
+  const [lembrar, setLembrar] = useState(true);
   const [robo, setRobo] = useState('');
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
@@ -168,7 +169,7 @@ export function FormConta({
     }
     const r =
       modo === 'entrar'
-        ? await entrar(email, senha, o)
+        ? await entrar(email, senha, { ...o, lembrar })
         : await criarConta({ nome: v('nome').trim(), email, senha, idioma, site: v('site'), app, ...(convite ? { convite } : {}) }, o);
     setOcupado(false);
     setProgresso(null);
@@ -207,6 +208,12 @@ export function FormConta({
               onInput={(e) => setSenha(e.currentTarget.value)}
             />
             {modo === 'criar' && <small>{t('nucleo.conta.senha.ajuda')}</small>}
+          </label>
+        )}
+        {modo === 'entrar' && comSenha && (
+          <label class="ekf-lembrar">
+            <input type="checkbox" name="lembrar" checked={lembrar} onChange={(e) => setLembrar(e.currentTarget.checked)} />
+            <span>{t('nucleo.conta.lembrar')}</span>
           </label>
         )}
         {modo === 'criar' && (

@@ -127,6 +127,8 @@ export interface Opcoes {
   readonly aoProgredir?: (fracao: number) => void;
   /** O idioma da interface (o kit sai nele: pt ou en). */
   readonly idioma?: string;
+  /** Manter a sessão lembrada neste aparelho (FB-0059; padrão: sim). */
+  readonly lembrar?: boolean;
 }
 
 export type Pedir = <T = object>(metodo: 'GET' | 'POST', rota: string, corpo?: unknown) => Promise<Resposta<T>>;
@@ -573,7 +575,7 @@ export async function entrar(email: string, senha: string, o: Opcoes = {}): Prom
     return falha('kdf');
   }
   try {
-    const r = await pedir<{ conta: Conta; chaves: unknown }>('POST', 'conta/entrar', { email: e, entrar: b64(k.entrar) });
+    const r = await pedir<{ conta: Conta; chaves: unknown }>('POST', 'conta/entrar', { email: e, entrar: b64(k.entrar), lembrar: o.lembrar !== false });
     if (!r.ok) return r;
     const est = lerEstado(r.chaves);
     lembrarContaComChaves(hashDoEmail(e));

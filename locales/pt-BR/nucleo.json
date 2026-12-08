@@ -299,5 +299,6 @@
   "rede.aviso.dica_certificado": "Alguém mandou um certificado que diz que este aparelho é de outra pessoa. Nada mudou: ele continua de quem era. Se repetir, confira os seus aparelhos e troque a senha.",
   "app.notas": "Notas",
   "cadastro.abrir.notas": "Abrir o Notas",
-  "rodape.futuro": "Para onde vamos"
+  "rodape.futuro": "Para onde vamos",
+  "conta.lembrar": "Manter conectado neste aparelho"
 }

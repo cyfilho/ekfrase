@@ -22,7 +22,7 @@ import { useContaDoWriter } from './conta.ts';
 import { comandosDeAgora, emCampo, teclaDe, useComandos } from './comandos.ts';
 import { registrarDiagnostico } from './diagnostico.ts';
 import { Estante, novaHistoria } from './Estante.tsx';
-import { ProvedorDeSessao, abrirSessao, fecharSessao, levarLocais, perguntaDoSair, prepararNoNucleoPorTras, proximaEsperaPorTras, textosLocais, useSessao, type Sessao } from './estado.ts';
+import { ProvedorDeSessao, abrirSessao, fecharSessao, levarLocais, perguntaDoSair, prepararNoNucleoPorTras, proximaEsperaPorTras, recuperarDeRevogado, textosLocais, useSessao, type Sessao } from './estado.ts';
 import { Historia } from './Historia.tsx';
 import { Historico } from './Historico.tsx';
 import { IconeEngrenagem, IconeLampada, IconeLupa, IconePena, IconeTeclado } from './icones.tsx';
@@ -30,7 +30,7 @@ import { IdeiaRapida, Ideias } from './Ideias.tsx';
 import logo from './img/logo-writer.png';
 import { Nuvem } from './Nuvem.tsx';
 import { Atalhos, Paleta } from './Paleta.tsx';
-import { aoPedido, definirTentarAgora, pedir, pedirNotaNova, type Pedido } from './pedidos.ts';
+import { aoPedido, definirRecuperarNuvem, definirTentarAgora, pedir, pedirNotaNova, type Pedido } from './pedidos.ts';
 import { Personagens } from './Personagens.tsx';
 import { mudarPrefs, usePrefs } from './prefs.ts';
 import { ir, lerRota, useRota, type Rota } from './rotas.ts';
@@ -216,6 +216,9 @@ function AppDoWriter() {
           }
           return;
         }
+        if (r.motivo && sessaoRef.current && sessaoRef.current.motivoEspera !== r.motivo) {
+          setSessao((atual) => (atual ? { ...atual, motivoEspera: r.motivo } : atual));
+        }
         tentativa++;
         agendar();
       } finally {
@@ -225,6 +228,11 @@ function AppDoWriter() {
     };
 
     definirTentarAgora(() => void tentar());
+    definirRecuperarNuvem(async () => {
+      const ok = await recuperarDeRevogado(conta).catch(() => false);
+      if (ok) void tentar();
+      return ok;
+    });
     agendar();
     const voltou = () => void tentar();
     addEventListener('online', voltou);
@@ -240,6 +248,7 @@ function AppDoWriter() {
     return () => {
       vivo = false;
       definirTentarAgora(null);
+      definirRecuperarNuvem(null);
       if (relogio !== null) clearTimeout(relogio);
       ctrl?.abort();
       removeEventListener('online', voltou);
