@@ -283,7 +283,8 @@ async function jaMigrou(w: EscritaNoNucleo, t: number, aoBaixar?: () => void, si
       return { resultado: 'ja-migrou', tentativa: t };
     }
     const diag = typeof (w as { diagnostico?: () => { fronteira?: string; recusados?: Record<string, number>; tentativas?: readonly number[] } }).diagnostico === 'function' ? w.diagnostico() : null;
-    if (diag?.fronteira === 'ok' && ((diag.recusados?.['revogado'] ?? 0) > 0 || (diag.recusados?.['desconhecido'] ?? 0) > 0) && (diag.tentativas?.length ?? 0) === 0) {
+    // só `revogado` (RA-3/M2): um aparelho ainda desconhecido (um aparelho novo da pessoa) não é aparelho revogado
+    if (diag?.fronteira === 'ok' && (diag.recusados?.['revogado'] ?? 0) > 0 && (diag.tentativas?.length ?? 0) === 0) {
       progredir(1);
       return { resultado: 'sem-rede', motivo: 'aparelho-revogado' };
     }
