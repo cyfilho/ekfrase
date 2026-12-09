@@ -443,25 +443,19 @@ export class EscritaNoNucleo {
     const { doc, sal } = indiceDaPessoa(g1, 'writer');
     const nome = nomeDoEspaco(d.pessoa, sal);
     if (!nome) throw new ErroDoNucleo('sem-geracao');
+    // RA-3/M2: só os envelopes recusados de verdade (no `receber` de cada documento), nunca as consultas ao porteiro
     const recusados: Record<string, number> = {};
-    const porteiro: Porteiro = {
-      aparelho: (e) => {
-        const r = d.porteiro.aparelho(e);
-        if (!r.ok) recusados[r.erro] = (recusados[r.erro] ?? 0) + 1;
-        return r;
-      },
-      papel: (p, docId) => d.porteiro.papel(p, docId),
-    };
     const estante = await Documento.abrir({
       id: doc,
       tipo: TIPO_ESTANTE,
       armazem: d.armazem,
       identidade: d.identidade,
       chaveiro: chaveiroDaPessoa(doc, d.geracoes()),
-      porteiro,
+      porteiro: d.porteiro,
       canal: d.canal,
+      aoRecusar: (m) => void (recusados[m] = (recusados[m] ?? 0) + 1),
     });
-    const w = new EscritaNoNucleo({ ...d, porteiro }, estante, { nome, sal }, recusados);
+    const w = new EscritaNoNucleo(d, estante, { nome, sal }, recusados);
     w.#lembrarRestos();
     w.#indice = await w.#ligar('indice', w.espacoDaEstante, () => w.#docsDoIndice(), (id) => w.#paraReceberNoIndice(id));
     w.#tentativa = w.#tentativaFeita();
@@ -1068,6 +1062,7 @@ export class EscritaNoNucleo {
         chaveiro: this.#chaveiroDe(h, e.doc),
         porteiro: h.porteiro,
         canal: this.#d.canal,
+        aoRecusar: (m) => this.#contarRecusa(m),
         ...(this.#d.agora ? { agora: this.#d.agora } : {}),
       });
       (h as { doc: Documento }).doc = doc;
@@ -1257,6 +1252,7 @@ export class EscritaNoNucleo {
         chaveiro,
         porteiro,
         canal: this.#d.canal,
+        aoRecusar: (m) => this.#contarRecusa(m),
         ...(papeisQueEscrevem ? { papeisQueEscrevem } : {}),
         ...(tipo === TIPO_CENA ? { versaoACada: INTERVALO_DE_VERSAO, maximoDeVersoes: MAX_VERSOES_POR_CENA } : {}),
         ...(this.#d.agora ? { agora: this.#d.agora } : {}),
@@ -1610,6 +1606,19 @@ export class EscritaNoNucleo {
    * Este aparelho e a nuvem estão iguais num espaço? `subir`: a nuvem tem tudo o que este aparelho tem; `baixar`: este
    * aparelho tem tudo o que a nuvem tem. Sem `nuvem` nas dependências, sim (não há o que conferir); sem resposta, não.
    */
+  #contarRecusa(motivo: string): void {
+    this.#recusados[motivo] = (this.#recusados[motivo] ?? 0) + 1;
+  }
+
+  /**
+   * O porteiro de quem escreve num espaço (RA-3/M2): o da história (`h.porteiro`, que conhece os aparelhos dos membros) no
+   * espaço de uma história; o da conta na estante.
+   */
+  #porteiroDoEspaco(espaco: Espaco): Porteiro {
+    for (const h of this.#historias.values()) if (h.espaco.nome === espaco.nome) return h.porteiro;
+    return this.#d.porteiro;
+  }
+
   async #emDia(espaco: Espaco, docs: readonly string[], sentido: 'subir' | 'baixar'): Promise<{ readonly ok: boolean; readonly soRevogados: boolean }> {
     if (!this.#d.nuvem) return { ok: true, soRevogados: false };
     const daEstante = espaco.nome === this.espacoDaEstante.nome;
@@ -1630,7 +1639,10 @@ export class EscritaNoNucleo {
     if (sentido === 'subir') return { ok: docs.every((d) => !meu.docs[d] || !faltaAqui(nuvem.docs[d], meu.docs[d]!)), soRevogados: false };
     // só os documentos que valem (o de uma tentativa que caiu pode estar lá até alguém apagar); a lista cresce quando a
     // história chega com cenas novas, e a pergunta se repete. Se um documento já tem estado válido no aparelho cobrindo os
-    // aparelhos ativos, envelopes residuais de aparelho revogado não prendem a espera.
+    // aparelhos ativos, envelopes residuais de aparelho revogado não prendem a espera. Só `revogado` é "nunca vai chegar"
+    // (RA-3/M2): o aparelho `desconhecido` (de um coautor, ou um aparelho novo da pessoa que este ainda não conhece) espera,
+    // e o porteiro pede a lista de novo.
+    const porteiro = this.#porteiroDoEspaco(espaco);
     let faltaAtivo = false;
     let faltaRevogadoSemLocal = false;
     for (const d of docs) {
@@ -1645,15 +1657,15 @@ export class EscritaNoNucleo {
         const tem = intervalosDe(rMeu, ap);
         const falta = intervalosDe(rNuvem, ap).some(([a, b]) => !tem.some(([ea, eb]) => ea <= a && eb >= b));
         if (!falta) continue;
-        const est = this.#d.porteiro.aparelho(ap);
-        if (!est.ok) docFaltaRevogado = true;
+        const est = porteiro.aparelho(ap);
+        if (!est.ok && est.erro === 'revogado') docFaltaRevogado = true;
         else docFaltaAtivo = true;
       }
       if (docFaltaAtivo) faltaAtivo = true;
       else if (docFaltaRevogado && !rMeu) faltaRevogadoSemLocal = true;
     }
     const ok = !faltaAtivo && !faltaRevogadoSemLocal;
-    const soRevogados = !ok && !faltaAtivo && faltaRevogadoSemLocal && ((this.#recusados['revogado'] ?? 0) > 0 || (this.#recusados['desconhecido'] ?? 0) > 0);
+    const soRevogados = !ok && !faltaAtivo && faltaRevogadoSemLocal && (this.#recusados['revogado'] ?? 0) > 0;
     return { ok, soRevogados };
   }
 

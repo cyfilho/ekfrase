@@ -102,6 +102,11 @@ export interface OpcoesDoDocumento {
   readonly pedacosParaJuntar?: number;
   /** Papéis que podem gravar atualizações neste documento (padrão: `PAPEIS_QUE_ESCREVEM`). Em comentários/conversa (X9): `PAPEIS_QUE_COMENTAM`. */
   readonly papeisQueEscrevem?: ReadonlySet<Papel>;
+  /**
+   * Só para olhar: chamado uma vez por envelope de fora que o `receber` recusou, com o motivo (o diagnóstico do app conta
+   * os recusados de verdade, não as consultas ao porteiro). Não muda o que o documento faz.
+   */
+  readonly aoRecusar?: (motivo: MotivoDaRecusa) => void;
 }
 
 const ORIGEM_ARMAZEM = Symbol('ekfrase:armazem');
@@ -298,6 +303,17 @@ export class Documento {
         for (const [id, r] of await this.#tentarAdiadas()) {
           const i = envelopes.findIndex((b, j) => saida[j]?.r === 'recusado' && lerEnvelope(b)?.id === id);
           if (i >= 0) saida[i] = r;
+        }
+      }
+      const aoRecusar = this.#o.aoRecusar;
+      if (aoRecusar) {
+        for (const x of saida) {
+          if (x.r !== 'recusado') continue;
+          try {
+            aoRecusar(x.motivo);
+          } catch {
+            // quem olha não atrapalha o receber
+          }
         }
       }
       return saida;
