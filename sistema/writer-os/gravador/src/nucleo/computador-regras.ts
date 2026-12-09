@@ -41,3 +41,11 @@ export function recusaDoPreparar(info: InfoComputador, gb: number): RecusaPrepar
 
 /** Os tamanhos que cabem (o Windows fica com 20 GB livres ou mais). */
 export const tamanhosQueCabem = (info: InfoComputador): number[] => TAMANHOS_GB.filter((g) => !!info.windows && info.windows.livre - g * GB >= LIVRE_MINIMO_WINDOWS);
+
+/**
+ * Um texto entre aspas simples num script do PowerShell, o ÚNICO jeito de pôr nele algo que vem de fora (o número de
+ * série de um disco, um caminho do usuário). O PowerShell lê como aspa simples também as tipográficas ‘ ’ ‚ ‛ (U+2018,
+ * U+2019, U+201A, U+201B): só dobrar a `'` deixava um serial `x’ -or (calc) -or ‘` virar código no script elevado
+ * (RA-6/M5). Todas se dobram; dentro da string cada par vale a segunda aspa, então o texto chega igual.
+ */
+export const aspasPowerShell = (s: string): string => `'${s.replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&')}'`;

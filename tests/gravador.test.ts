@@ -14,9 +14,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ambienteSimulado, MARCA_SIMULADA, particaoLinux } from '../sistema/writer-os/gravador/src/nucleo/ambientes.ts';
+import { ambienteSimulado, guarda as guardaDoPendrive, MARCA_SIMULADA, particaoLinux } from '../sistema/writer-os/gravador/src/nucleo/ambientes.ts';
 import { CHAVE_EKFRASE, ID_CHAVE_EKFRASE } from '@ekfrase/atualizacoes';
-import { argumentosAtalhoReiniciar, computadorSimulado, criarAtalhoReiniciar, entradasDoWriter, executarComputador, GB, guardaDoSistema, lerInfo, marcarLnkComoAdministrador, pngParaIco, recusaDoPreparar, scriptCriarAtalho, scriptPreparar, SEM_COMPUTADOR, TAMANHOS_GB, tamanhosQueCabem } from '../sistema/writer-os/gravador/src/nucleo/computador.ts';
+import { argumentosAtalhoReiniciar, aspasPowerShell, computadorSimulado, criarAtalhoReiniciar, entradasDoWriter, executarComputador, GB, guardaDoSistema, lerInfo, marcarLnkComoAdministrador, pngParaIco, recusaDoPreparar, scriptCriarAtalho, scriptPreparar, SEM_COMPUTADOR, TAMANHOS_GB, tamanhosQueCabem } from '../sistema/writer-os/gravador/src/nucleo/computador.ts';
 import { discosDoLinux, discosDoWindows, MINIMO_DISCO, type Disco } from '../sistema/writer-os/gravador/src/nucleo/discos.ts';
 import { lerBpb, traduzir4k } from '../sistema/writer-os/gravador/src/nucleo/fat4k.ts';
 import { bytesParaGuid, crc32, guidParaBytes, lerGpt, montarGpt, NOME_BOOT, NOME_DADOS, TIPO } from '../sistema/writer-os/gravador/src/nucleo/gpt.ts';
@@ -444,6 +444,69 @@ describe('este computador: preparar e remover o Writer OS (computador.ts, PLANO 
     expect(guardaDoSistema({ disco: 2, serial: 'x', letra: 'D' }, false)).not.toContain('IsSystem');
     expect(() => guardaDoSistema({ disco: 0, serial: 'x', letra: 'C:; rm' })).toThrow();
     expect(() => scriptPreparar({ tipo: 'preparar', disco: 0, serial: 'x', letra: 'C', bytes: 1024 })).toThrow();
+  });
+
+  it('RA-6/M5: aspas tipográficas (‘ ’ ‚ ‛) no serial ou no caminho não saem da string do PowerShell', () => {
+    // a string entre aspas simples como o PowerShell a lê: ' ‘ ’ ‚ ‛ abrem e fecham; duas seguidas valem a segunda
+    const ehAspa = (c: string | undefined) => !!c && "'\u2018\u2019\u201A\u201B".includes(c);
+    const lerString = (s: string, i: number): { valor: string; fim: number } => {
+      expect(ehAspa(s[i])).toBe(true);
+      let valor = '';
+      for (let j = i + 1; j < s.length; j++) {
+        if (!ehAspa(s[j])) valor += s[j];
+        else if (ehAspa(s[j + 1])) valor += s[++j];
+        else return { valor, fim: j + 1 };
+      }
+      throw new Error('string sem fim');
+    };
+    const depoisDaString = (script: string, antes: string) => {
+      const i = script.indexOf(antes);
+      expect(i).toBeGreaterThan(-1);
+      const { valor, fim } = lerString(script, i + antes.length);
+      return { valor, resto: script.slice(fim, script.indexOf('\n', fim) < 0 ? undefined : script.indexOf('\n', fim)) };
+    };
+
+    const maus = ['x’ -or (calc) -or ‘', "x' -or (calc) -or '", 'a‚‚b‛ ; calc ; ‛', "’'‘'‚'‛'", '’'];
+    const scripts: string[] = [];
+    for (const serial of maus) {
+      // o pendrive (o script elevado da gravação) e o disco do sistema (o preparar/remover)
+      const usb = guardaDoPendrive({ id: 'disk2', caminho: '\\\\.\\PhysicalDrive2', tamanho: 16 * GB, serial } as Disco, ['USB', '7']);
+      const sistema = guardaDoSistema({ disco: 0, serial, letra: 'C' });
+      for (const s of [usb, sistema]) {
+        expect(depoisDaString(s, '.Trim() -ne ')).toEqual({ valor: serial, resto: ") { throw 'ekfrase:disco-mudou' }" });
+        scripts.push(s);
+      }
+      // o atalho: a Área de Trabalho de uma conta com ’ no nome
+      const atalho = scriptCriarAtalho({ caminho: `C:\\Users\\${serial}\\Desktop\\R.lnk`, alvo: 'C:\\Windows\\System32\\cmd.exe', argumentos: '/c echo ok', diretorio: 'C:\\', descricao: serial });
+      expect(depoisDaString(atalho, 'CreateShortcut(')).toEqual({ valor: `C:\\Users\\${serial}\\Desktop\\R.lnk`, resto: ')' });
+      expect(depoisDaString(atalho, '$s.Description = ')).toEqual({ valor: serial, resto: '' });
+      scripts.push(atalho);
+    }
+    expect(aspasPowerShell('x’y')).toBe("'x’’y'");
+
+    if (process.platform === 'win32') {
+      // o analisador do PowerShell de verdade: nenhum comando "calc" e o serial inteiro numa string só
+      const dir = mkdtempSync(join(pasta, 'aspas-'));
+      scripts.forEach((s, i) => writeFileSync(join(dir, `${i}.ps1`), `\uFEFF${s}`, 'utf8'));
+      const ler = [
+        `Get-ChildItem -LiteralPath ${aspasPowerShell(dir)} -Filter *.ps1 | Sort-Object { [int]$_.BaseName } | ForEach-Object {`,
+        `  $e = $null; $ast = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$e)`,
+        `  $cmds = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })`,
+        `  $txt = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.StringConstantType -ne 'BareWord' }, $true) | ForEach-Object { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_.Value)) })`,
+        `  ConvertTo-Json -Compress @{ erros = @($e).Count; comandos = $cmds; textos = $txt }`,
+        `}`,
+      ].join('\n');
+      const saida = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ler], { encoding: 'utf8' }).trim().split(/\r?\n/);
+      expect(saida).toHaveLength(scripts.length);
+      saida.forEach((linha, i) => {
+        const r = JSON.parse(linha) as { erros: number; comandos: string[] | string; textos: string[] | string };
+        const comandos = ([] as string[]).concat(r.comandos ?? []);
+        const textos = ([] as string[]).concat(r.textos ?? []).map((b) => Buffer.from(b, 'base64').toString('utf8'));
+        expect(r.erros, scripts[i]).toBe(0);
+        expect(comandos.map((c) => c.toLowerCase()), scripts[i]).not.toContain('calc');
+        expect(textos, scripts[i]).toContain(maus[Math.floor(i / 3)]);
+      });
+    }
   });
 
   it('acha no bcdedit só as entradas "Ekfrase Writer OS" (os rótulos vêm traduzidos)', () => {
