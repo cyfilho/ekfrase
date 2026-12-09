@@ -17,6 +17,7 @@ import { execFile } from 'node:child_process';
 import { constants, existsSync, readFileSync } from 'node:fs';
 import { open, type FileHandle } from 'node:fs/promises';
 import { promisify } from 'node:util';
+import { aspasPowerShell as aspas } from './computador-regras.ts';
 import { listarDiscos, type Contexto, type Disco } from './discos.ts';
 import { ErroGravar, type Ambiente, type Dispositivo } from './gravar.ts';
 import type { Modo, SistemaDados } from './plano.ts';
@@ -58,10 +59,9 @@ export function dispositivo(fh: FileHandle, setor: number): Dispositivo {
 // ---------------------------------------------------------------- Windows
 
 const ps = (script: string) => rodar('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { windowsHide: true, timeout: 180_000, maxBuffer: 8 << 20 });
-const aspas = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 /** O começo de todo script destrutivo: o disco N ainda é ESTE disco USB. */
-function guarda(d: Disco, barramentos: readonly string[]): string {
+export function guarda(d: Disco, barramentos: readonly string[]): string {
   const n = Number(d.id.slice(4));
   if (!Number.isInteger(n) || n < 0 || d.caminho !== `\\\\.\\PhysicalDrive${n}`) throw new ErroGravar('disco-mudou');
   return [

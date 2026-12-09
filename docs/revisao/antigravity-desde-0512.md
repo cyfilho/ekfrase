@@ -797,6 +797,13 @@ uma linha quando a mensagem é longa. *Conserto:* uma linha na janela do feedbac
 textos: <ver>"; com a caixa para tirar), a frase na Privacidade (pt-BR e en), e cortar o anexo só em fim de linha.
 
 **RA-6/M5 (já era assim, mas está na área tocada e é elevado): o `aspas` do PowerShell não trata aspas tipográficas.**
+**Consertado em 09/12** (ramo `conserto-ra6-m5`): um só `aspasPowerShell` em `computador-regras.ts`, que dobra `'` e as quatro
+tipográficas (no PowerShell, cada par vale a segunda: o texto chega igual, então o serial continua comparando certo e a conta com `’` no
+nome ganha o atalho em vez do erro); usado em `ambientes.ts`, `computador.ts` e também no `elevar.ts` (o `q` do `Start-Process`, a mesma
+regra copiada: o executável e a tarefa ficam na pasta do usuário). Teste "RA-6/M5" do `gravador`: com o serial `x’ -or (calc) -or ‘` (e mais
+quatro), a guarda do pendrive, a do sistema e o script do atalho têm o texto inteiro numa string só e nada depois dela além do que já
+vinha; no Windows, o analisador do PowerShell de verdade não acha comando `calc` e acha o serial inteiro. Com a regra antiga o teste falha
+(`-or (calc) -or` fora da string).
 `gravador/src/nucleo/computador.ts:137` e `ambientes.ts:61` (`const aspas = (s) => \`'${s.replace(/'/g, "''")}'\``). O PowerShell lê `’ ‘ ‚ ‛`
 (U+2019, U+2018, U+201A, U+201B) como aspa simples: **provado aqui** (`'x’; ''PWNED''; ‘'` encerra a string e dá erro de sintaxe; com
 `x’ -or (comando) -or ‘` o texto vira código). Onde isso chega: no atalho novo, `caminho` leva o nome da pasta Área de Trabalho do usuário
@@ -924,7 +931,7 @@ vai achar que algo falhou. *Conserto:* "0.22.0" (ou "a versão atual").
 - **A voz do Alcy:** o varrimento do ponto e vírgula mexeu em ~90 textos legais, de interface e de tutorial. Fora o M1, o M2 e o B1, o sentido
   continua e o tom também (frases mais curtas); as listas de teclas do Writer OS (`os.tutorial.teclas`) ficaram mais claras.
 
-**Ordem final dos consertos (todos os blocos):** 1) **RA-3/M2** (consertado em 09/12, ramo `conserto-ra3-m2`); 2) **RA-6/M5** (o único que mexe com administrador; independente); 3) os sérios da
+**Ordem final dos consertos (todos os blocos):** 1) **RA-3/M2** (consertado em 09/12, ramo `conserto-ra3-m2`); 2) **RA-6/M5** (consertado em 09/12, ramo `conserto-ra6-m5`); 3) os sérios da
 **RA-2** (S1, S2, S3); 4) os sérios da **RA-5** (S3, M2, S2, M1 e S1, que leva o RA-3/M1) e então o **RA-6/S1** (usa o ajudante comum do RA-5/S1);
 5) a **RA-1** (M1 a M3, B1 a B6); 6) o resto da **RA-2** (M1, M2, B1 a B5) e da **RA-3** (M3, B1 a B5); 7) a **RA-4** (M1, M3, B4, B1, B5, B2;
 **M2 e B3 pedem o Alcy antes**); 8) o resto da **RA-5** (M3, B1 a B4); 9) o resto da **RA-6** (M3, M1 e M2, M4, B1 a B6); 10) a **RA-7**, num PR só

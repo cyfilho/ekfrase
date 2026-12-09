@@ -20,7 +20,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } 
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { GB, LIVRE_MINIMO_WINDOWS, LIVRE_PARA_INSTALAR, SEGUNDOS_PARA_REINICIAR, type InfoComputador } from './computador-regras.ts';
+import { aspasPowerShell as aspas, GB, LIVRE_MINIMO_WINDOWS, LIVRE_PARA_INSTALAR, SEGUNDOS_PARA_REINICIAR, type InfoComputador } from './computador-regras.ts';
 import { lerGpt, NOME_BOOT, NOME_DADOS, TIPO } from './gpt.ts';
 
 export * from './computador-regras.ts';
@@ -133,8 +133,6 @@ export function computadorSimulado(tipo: string | undefined): InfoComputador {
 }
 
 // ---------------------------------------------------------------- mudar (no processo elevado)
-
-const aspas = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 /** O começo de todo script que muda o disco: o disco N ainda é o do sistema, com este número de série, e a letra é dele. */
 export function guardaDoSistema(t: Pick<Extract<TarefaComputador, { disco: number }>, 'disco' | 'serial' | 'letra'>, exigirSistema = true): string {

@@ -17,6 +17,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync
 import { createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { aspasPowerShell } from './nucleo/computador-regras.ts';
 import type { Aviso } from './nucleo/gravar.ts';
 import { rodarTrabalhador, type FimComputador, type Mensagem, type Pedido } from './nucleo/trabalhador.ts';
 
@@ -116,7 +117,7 @@ function rodarElevado(o: OpcoesElevar, pasta: string, tarefa: string): Promise<n
   return new Promise((ok) => {
     let filho;
     if (process.platform === 'win32') {
-      const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
+      const q = aspasPowerShell; // o executável e a tarefa ficam na pasta do usuário, que pode ter ’ no nome
       // -ArgumentList recebe uma linha de comando: o caminho da tarefa vai entre aspas duplas
       const script = `try { $p = Start-Process -FilePath ${q(o.executavel)} -ArgumentList @('--ekfrase-trabalhador', ${q(`"${tarefa}"`)}) -Verb RunAs -WindowStyle Hidden -PassThru -Wait; exit $p.ExitCode } catch { exit 1223 }`;
       filho = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { windowsHide: true, stdio: 'ignore' });
