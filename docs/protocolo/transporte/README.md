@@ -154,6 +154,8 @@ nenhuma; confere a forma do envelope (§1 de `../envelopes/`), a assinatura do a
   atualização para o documento; a presença, de qualquer
   membro que possa ver o documento. Em espaços `v: 2` com escopos, `docs/mudancas`, `docs/fronteira`, `docs/base` e
   `docs/presenca` filtram fora documentos fora dos escopos da conta (`doc_membros.escopos` / `doc_espacos.escopos_fechados`).
+  Só a lista `v: 1` dá acesso amplo a quem não tem escopos (a versão fica em `doc_espacos.lista_v`, da entrada 1): na `v: 2`,
+  ou sem lista, escopos que faltam ou não se leem são nenhum escopo, e capítulos fechados que não se leem fecham todos (RA-1/B2).
 - **Quem manda** pode ser outro membro (o que trouxe do pendrive): a assinatura é do aparelho que fez.
 - **A cadeia:** o mesmo `(documento, aparelho, seq)` com outro id, ou um vizinho que não bate com o `anterior`, é
   `bifurcacao`. Buraco não é erro, mas o `seq` não salta mais de 2²⁴ além do maior daquele aparelho no documento
