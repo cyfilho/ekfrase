@@ -165,7 +165,7 @@ Cada entrada `v: 2` tem **exatamente** os 20 campos: os 17 da `v: 1` (com `"v": 
 - `sai`: época `> atual`; avança as épocas globais (e registra a época para todo capítulo fechado ativo); entregas nessa `epoca` apenas para membros que ficam e dentro dos escopos de cada destinatário.
 - `sair`: assinada pelo próprio membro (`alvo = autor`, que não é o dono e é membro ativo; senão `quem` / `regra`). Remove da lista de membros e grava saída com época `atual + 1` (sem criar época nova na lista: o que já escreveu até `atual` continua valendo; assim que o dono abrir a próxima época `>= atual + 1`, nada novo dele entra). O pedido de troca (`precisaNovaEpoca`) só se apaga com uma época **global** (`epoca` ou `sai`) `>=` a da saída: uma `escopo` (fechar ou abrir capítulo) passa o `atual` mas não troca o `K_abertos` que quem saiu ainda guarda (RA-1/M2).
 - `epoca`: época `> atual`; avança as épocas globais (e registra para capítulos fechados); entregas nessa `epoca` apenas para membros ativos e dentro dos escopos de cada um.
-- `escopo`: só o dono (`quem`); época `> atual` (`regra`). Atualiza o estado fechado de `escopo` (`cap:<tag>`) e registra a época apenas para aquele capítulo (sem avançar as épocas globais dos demais capítulos nem da capa). Todas as entregas devem ter `epoca` igual à da entrada, `escopo` igual ao alvo da entrada, e `para` membro ativo autorizado: quando `fechado = true`, apenas membros que possuem `'cap:<tag>'` explicitamente em `escopos`; quando `fechado = false`, membros com `'*'` ou `'cap:<tag>'`.
+- `escopo`: só o dono (`quem`); época `> atual` (`regra`). Atualiza o estado fechado de `escopo` (`cap:<tag>`) e registra a época apenas para aquele capítulo (sem avançar as épocas globais dos demais capítulos nem da capa). Todas as entregas devem ter `epoca` igual à da entrada, `escopo` igual ao alvo da entrada, e `para` membro ativo autorizado: quando `fechado = true`, apenas membros que possuem `'cap:<tag>'` explicitamente em `escopos`; quando `fechado = false`, membros com `'*'` ou `'cap:<tag>'`. Quem ficou de fora ao fechar ainda escreve no capítulo pelas épocas antigas, pelo pendrive e pelo par (§7, RA-1/B1).
 
 ### 6.3 Árvore de chaves HKDF (`v: 2`)
 A partir do segredo `segredo_g` (32 bytes) da geração `g = geracaoDaEpoca(e)` (`e >= 2²⁰`) do dono:
@@ -197,6 +197,12 @@ Leva de 1 a 64 chaves de escopo (`abertos`, `capa`, `plan`, `cap:<tag>`), sempre
 - Quem saiu ainda tem a chave das épocas antigas: um envelope novo dele **numa época antiga** seria aceito por quem o
   recebesse de outro membro (pelo pendrive ou pelo par). A ponte não aceita (ele não é mais membro). Fechar isso pede o
   marco da saída (até onde vai a cadeia de cada aparelho dele), com o Servidor Ekfrase (X13).
+- O mesmo limite vale para **quem perdeu um capítulo que fechou** (RA-1/B1). O fechado é conferido na época do envelope
+  (`papelNoDoc`): quem tem `'*'` e ficou de fora de um capítulo fechado na época `e2` ainda guarda `K_abertos(e1)` e, dele,
+  `K_cap(tag, e1)`. Uma mudança nova dele nesse capítulo, cifrada e assinada na época `e1`, é aceita por quem a recebe
+  pelo pendrive ou pelo par e se junta por cima da base da `e2`. A ponte não aceita (confere os escopos de agora). Fechar
+  isso pede o mesmo marco, agora também no `escopo` (até onde ia a cadeia de cada aparelho de quem ficou de fora).
+  Quem perdeu o escopo por `papel` não entra aqui: o porteiro confere os escopos de agora, em qualquer época.
 - Mais de um administrador (a ordem pelo relógio lógico e "o dono vence", §6.3): na versão 1 e 2 só o dono administra a lista (embora membros possam `sair`), e o
   servidor põe as entradas em ordem (a segunda que chega com o mesmo `n` recebe `ordem` e assina de novo).
 - O tipo de envelope `membros` (3) continua reservado: a lista anda em JSON pela ponte; no pacote e no par ela vai junto

@@ -103,6 +103,8 @@ ainda tem `K_cap(tag, e1)` e pode mandar mudanças em `e1`, que os autorizados a
 ponte barra (usa os escopos de agora); pelo par e pelo pendrive passa. É o mesmo limite do README §6 para ex-membro, mas
 lá e no PLANO §15.8 só se fala de ex-membro. *Conserto:* escrever o limite no README §6 e no PLANO §15.8 já; quando vier o
 marco de saída da X13, cobrir também o fechar capítulo.
+**Consertado em 10/12** (ramo `conserto-ra1-b1`): o limite no `docs/protocolo/membros/README.md` §7 (o do ex-membro estava lá,
+não no §6), com uma linha na regra do `escopo` (§6.2), e no PLANO §15.8.
 
 **RA-1/B2: escopos ilegíveis viram acesso total.** `ponte/src/Sincronia.php:330-340` (`lerListaJson`), usado em
 `espaco()` e `aparelhoNoEspaco()`. `NULL` ou JSON estragado em `doc_membros.escopos` vira `null`, que é o "acesso
