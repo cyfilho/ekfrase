@@ -36,6 +36,27 @@ export function novaTagDeCapitulo(): string {
   return bytesToHex(randomBytes(8));
 }
 
+/**
+ * RA-2/S3: para o que um aparelho do dono criou sem internet nos mapas da X8 depois do `formato: 2`, a tag do capítulo e o
+ * uuid dos documentos saem do id do item (e não do sorteio): dois aparelhos do dono que levam a mesma entrada ao mesmo
+ * tempo chegam aos mesmos documentos, em vez de um deixar o outro solto. Não diz nada do título (o id já está no esqueleto).
+ */
+function derivado(rotulo: string, id: string): Uint8Array {
+  return sha256(new TextEncoder().encode(`ekfrase/writer/x8-depois/${rotulo}/${id}`));
+}
+
+export function tagDerivadaDeCapitulo(capId: string): string {
+  return bytesToHex(derivado('tag', capId).slice(0, 8));
+}
+
+export function uuidDerivado(rotulo: string, id: string): string {
+  const b = derivado(rotulo, id).slice(0, 16);
+  b[6] = (b[6]! & 0x0f) | 0x40;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const h = bytesToHex(b);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 export function docDePlanejamento(uuid: string): string {
   return `p.${uuid}`;
 }

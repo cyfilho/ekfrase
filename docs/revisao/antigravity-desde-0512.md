@@ -139,6 +139,14 @@ que o `tests/writer-x9.test.ts` cobre de fato.
 #### Sérios
 
 **RA-2/S1: compartilhar copia o texto velho e apaga na ponte o que outro aparelho do dono escreveu.**
+**Consertado em 09/12** (ramo `conserto-ra2-s1`): antes de copiar, o `compartilhar` baixa a história em dia (`#visitarHistoria(['baixar'])`,
+com o porteiro da história do RA-3/M2); sem conseguir, `sem-rede` antes de escrever a lista, e nada muda. Os docs da época 0 saem só
+deste aparelho; da ponte, 30 dias depois (`meta.compartilhadaEm`): o `#limparAnteriores`, chamado no fim do `#reconciliarFormato2` do
+dono, apaga lá cada `docAnterior` e marca o item (no S1 era `meta.anterioresLimpos`; o S2 passou a marca para cada item, `_anteriorLimpo`). O `docAnterior` fica
+no item, então um aparelho do dono que volta depois disso ainda reconcilia o que tem no próprio armazém. Testes "RA-2/S1" em `writer-x9`
+(o celular escreve e cria uma cena, sobe e some; o notebook compartilha sem ter recebido → o texto e a cena nova estão lá, nada foi
+apagado na ponte, e só depois de 30 dias saem os dois docs antigos; sem caminho para baixar → `sem-rede`, a lista e a ponte iguais); os
+dois falhavam antes. O teste da X9-2 que exigia os docs antigos fora da ponte logo depois passou a exigir o contrário.
 `packages/writer-nucleo/src/nucleo/escrita-nucleo.ts:3372-3505`. O `compartilhar` copia o texto que **este** aparelho tem de
 cada cena (3433-3465) sem baixar nada antes (não há `'baixar'` no caminho), sobe com `#visitarHistoria(['subir'])` sem olhar a
 resposta (3498-3500) e logo apaga os documentos antigos no armazém e **na ponte** (`apagarDoc`, 3501-3505). Caso: o dono
@@ -151,6 +159,19 @@ para que qualquer aparelho do dono possa reconciliar. Teste: dois aparelhos do d
 recebido → o texto de B está na cena (ou numa cópia de conflito).
 
 **RA-2/S2: mover uma cena para outro capítulo apaga na ponte o texto e os comentários que ainda não chegaram.**
+**Consertado em 09/12** (ramo `conserto-ra2-s2`): o `moverCenaPara` baixa em dia a cena e os comentários antes (o `#visitarHistoria`
+ganhou a lista `quais`; sem conseguir, `sem-rede`, e nada muda). O item novo guarda `docAnterior`, `_tAnterior` e `_anteriorEm`. O
+`#reconciliarFormato2` vale para qualquer membro (os chamadores perderam o "só o dono"), aceita o `docAnterior` do formato 2 e, por cena
+(`#reconciliarCena`), leva o texto (só com permissão de escrever; senão o antigo fica no aparelho) e os fios e respostas que faltam
+(`#copiarFios`, o mesmo do mover); o antigo só sai do aparelho quando tudo entrou, e um pedido no meio da reconciliação faz outra volta
+(`reconciliarDeNovo`). Na ponte, o antigo sai 30 dias depois pelo `#limparAnteriores` (agora por item, com `_anteriorLimpo`), ou **na
+hora** se alguém deixa de ver a cena com a mudança (`#alguemDeixaDeVer`: um membro, um convite aberto, ou quem entrar com `*` quando o
+destino é fechado), que é o que o PLANO §15 promete ao esconder uma cena. Mover de novo antes da limpeza guarda o antigo em
+`_anterioresVelhos`. Testes "RA-2/S2" em `writer-x9` (a escritora escreve e comenta sem internet, a dona move: ao voltar, o texto e o
+comentário estão nas duas, sem cópia de conflito e sem comentário dobrado; o que subiu e não chegou à dona: sem caminho, `sem-rede` e a
+cena no lugar; com caminho, move com o texto e o comentário; para um capítulo fechado, o antigo sai da ponte na hora); os dois falhavam
+antes. Limite: quem escreveu sem internet numa cena que foi para um capítulo que essa pessoa não vê não tem onde pôr o texto; ele fica no
+aparelho dela, sem aviso.
 `escrita-nucleo.ts:2460-2565`. No formato 2, mudar de capítulo copia o texto que este aparelho tem para um documento novo e
 apaga o antigo no armazém e na ponte (2555-2557), sem baixar antes e sem `docAnterior` (o que o `compartilhar` tem). O que
 outro membro (ou outro aparelho do dono) escreveu naquela cena e ainda não chegou se perde, e quem estava escrevendo sem
@@ -161,6 +182,16 @@ reconciliar para qualquer autor que ainda tenha pedaços do antigo (não só o d
 adiada). Teste: dois membros, um escreve sem internet, o outro move a cena; ao voltar, o texto está lá.
 
 **RA-2/S3: cena, personagem ou ideia criados sem internet no formato antigo somem depois do compartilhar.**
+**Consertado em 09/12** (ramo `conserto-ra2-s3`): o `#levarMapasX8`, no começo de cada volta do `#reconciliarFormato2` de um aparelho do
+dono, leva toda entrada dos mapas `cenas`, `personagens`, `ideias` e `capitulos` (o capítulo sem `doc`) do `historia` para o
+planejamento ou para o capítulo certo e a tira dali; o capítulo ganha tag e documento, e a cena vai com o documento dela como
+`docAnterior` (o texto vem pelo `#reconciliarCena` no aparelho que o tem). O observador da história chama a reconciliação quando chega
+entrada nesses mapas. A tag e os ids dos documentos novos saem do id do item (`tagDerivadaDeCapitulo`, `uuidDerivado` em `itens.ts`):
+os dois aparelhos do dono que levam a mesma entrada ao mesmo tempo chegam aos mesmos documentos. Teste "RA-2/S3" em `writer-x9` (o
+celular cria sem internet uma cena solta, uma no Cap 1, um capítulo com cena, um personagem e uma ideia; o notebook compartilha; o
+celular volta → tudo nos dois, com o texto, nada dobrado, e os mapas da X8 do `historia` vazios); falhava antes. Limite que fica (já
+dito no achado): a mudança num item que já existia (título, resumo, estado) caiu num mapa apagado, e o Yjs a descarta; o texto dela volta
+pelo `docAnterior`.
 `escrita-nucleo.ts:3483-3485` (o `clear()` dos mapas da história), `:1186-1203` (o observador) e `:3511-3571` (a reconciliação).
 Outro aparelho do dono, sem internet e sem saber que a história virou `formato: 2`, cria uma cena (ou personagem, ideia,
 capítulo) nos mapas da X8 do documento `historia`. A entrada nova sobrevive ao `clear()` (o Yjs junta), mas no formato 2 ninguém
@@ -932,7 +963,7 @@ vai achar que algo falhou. *Conserto:* "0.22.0" (ou "a versão atual").
   continua e o tom também (frases mais curtas); as listas de teclas do Writer OS (`os.tutorial.teclas`) ficaram mais claras.
 
 **Ordem final dos consertos (todos os blocos):** 1) **RA-3/M2** (consertado em 09/12, ramo `conserto-ra3-m2`); 2) **RA-6/M5** (consertado em 09/12, ramo `conserto-ra6-m5`); 3) os sérios da
-**RA-2** (S1, S2, S3); 4) os sérios da **RA-5** (S3, M2, S2, M1 e S1, que leva o RA-3/M1) e então o **RA-6/S1** (usa o ajudante comum do RA-5/S1);
+**RA-2** (S1, S2 e S3, consertados em 09/12, ramos `conserto-ra2-s1`, `-s2` e `-s3`); 4) os sérios da **RA-5** (S3, M2, S2, M1 e S1, que leva o RA-3/M1) e então o **RA-6/S1** (usa o ajudante comum do RA-5/S1);
 5) a **RA-1** (M1 a M3, B1 a B6); 6) o resto da **RA-2** (M1, M2, B1 a B5) e da **RA-3** (M3, B1 a B5); 7) a **RA-4** (M1, M3, B4, B1, B5, B2;
 **M2 e B3 pedem o Alcy antes**); 8) o resto da **RA-5** (M3, B1 a B4); 9) o resto da **RA-6** (M3, M1 e M2, M4, B1 a B6); 10) a **RA-7**, num PR só
 de textos (M1, M2, B1) e outro da `/futuro` (M3), por último porque mexe em `locales/` e o Alcy edita ali. Perguntas ao Alcy: RA-1/B7, RA-4/M2 e B3,
