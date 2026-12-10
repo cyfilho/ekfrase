@@ -120,9 +120,15 @@ lista, `[]`) e, do mesmo jeito, `escopos_fechados` estragado fecha todos os cap�
 `plan`; os comentários de um capítulo de tag `p` (`k.p.<uuid>` é `cap:p`) iriam para o escopo errado. O app sorteia 16
 caracteres hex (nunca `p`), mas o protocolo aceita qualquer `[a-z0-9_-]{1,28}`. *Conserto:* tag = `^[0-9a-f]{16}$` no TS,
 no PHP e no README, com caso congelado.
+**Consertado em 10/12, junto com o B4** (ramo `conserto-ra1-b3-b4`, ponte 0.23.2): tag `^[0-9a-f]{16}$` no `membros.ts` da sincronia
+(`TAG_DE_CAPITULO`), no `escopoDoDoc` dos dois lados, no PHP e no Writer (`TAG_CAPITULO` e os documentos em `itens.ts`); casos
+congelados em `casos-v2.json` (as recusadas novas e `escoposDosDocs`, conferido também no PHP).
 
 **RA-1/B4: `escopos` aceita qualquer texto.** `membros.ts:237` e `:246`; `Membros.php` (`escoposValidos`). Passa `abertos`,
 `cap:`, `x*y`. Não abre nada a mais hoje, mas o contrato fica frouxo. *Conserto:* só `*`, `capa`, `plan` e `cap:<tag>`.
+**Consertado em 10/12, junto com o B3** (ramo `conserto-ra1-b3-b4`): escopos de membro só `*`, `capa`, `plan` e `cap:<tag>`; os das
+chaves entregues, só `abertos`, `capa`, `plan` e `cap:<tag>` (TS, PHP, `normalizarEscopos` do Writer e README §6.1). Testes "RA-1/B3 e
+B4" no `ponte.test.ts` e as recusadas novas na conformidade.
 
 **RA-1/B5: o comentador só não escreve no texto se o app abrir o documento do jeito certo.** `membros.ts:916-931` e
 `packages/sincronia/src/documento.ts:104` e `:245` (`papeisQueEscrevem`). O `papelNoDoc` devolve `comentador` também em `cena` e

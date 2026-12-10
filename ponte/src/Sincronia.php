@@ -396,10 +396,10 @@ final class Docs
             return strlen($doc) > 4 ? 'plan' : null;
         }
         if (str_starts_with($doc, 'k.')) {
-            return preg_match('/^k\.([a-z0-9_-]{1,28})\.[A-Za-z0-9._-]+$/D', $doc, $m) === 1 ? 'cap:' . $m[1] : null;
+            return preg_match('/^k\.([0-9a-f]{16})\.[A-Za-z0-9._-]+$/D', $doc, $m) === 1 ? 'cap:' . $m[1] : null;
         }
         if (str_starts_with($doc, 'c.')) {
-            if (preg_match('/^c\.([a-z0-9_-]{1,28})\.[A-Za-z0-9._-]+$/D', $doc, $m) === 1) {
+            if (preg_match('/^c\.([0-9a-f]{16})\.[A-Za-z0-9._-]+$/D', $doc, $m) === 1) {
                 return 'cap:' . $m[1];
             }
             return preg_match('/^c\.[A-Za-z0-9_-]+$/D', $doc) === 1 ? 'capa' : null;

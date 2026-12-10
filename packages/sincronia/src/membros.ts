@@ -234,20 +234,24 @@ const inteiro = (x: unknown, min: number, max: number): x is number => typeof x 
 const ENDERECO = /^[0-9a-f]{32}$/;
 const NOME_DO_ESPACO = /^[A-Za-z0-9_-]{8,64}$/;
 const DOC = /^[A-Za-z0-9._-]{1,128}$/;
-const ESCOPO_LISTA = /^[a-z0-9:*_-]{1,32}$/;
-const ESCOPO_CHAVE_REGEX = /^[a-z0-9_-]{1,32}(:[a-z0-9_-]{1,28})?$/;
-const ESCOPO_CAP = /^cap:[a-z0-9_-]{1,28}$/;
-const TAG_CAP = /^[a-z0-9_-]{1,28}$/;
+/** A tag de um capítulo: 16 letras hex minúsculas (8 bytes; RA-1/B3: nunca `p`, que é o planejamento em `c.p.<uuid>`). */
+export const TAG_DE_CAPITULO = /^[0-9a-f]{16}$/;
+const ESCOPO_CAP = /^cap:[0-9a-f]{16}$/;
+/** Os escopos de um membro (RA-1/B4): só `*`, `capa`, `plan` e `cap:<tag>`. */
+const ESCOPO_DE_MEMBRO = /^(?:\*|capa|plan|cap:[0-9a-f]{16})$/;
+/** Os escopos de uma chave entregue: `abertos`, `capa`, `plan` e `cap:<tag>`. */
+const ESCOPO_DE_CHAVE = /^(?:abertos|capa|plan|cap:[0-9a-f]{16})$/;
+const TAG_CAP = TAG_DE_CAPITULO;
 
 function escopoDeChaveValido(x: unknown): x is string {
-  return typeof x === 'string' && x.length <= 32 && ESCOPO_CHAVE_REGEX.test(x);
+  return typeof x === 'string' && ESCOPO_DE_CHAVE.test(x);
 }
 
 function escoposValidos(x: unknown): x is readonly string[] {
   if (!Array.isArray(x) || x.length < 1 || x.length > ESCOPOS_MAXIMO) return false;
   const vistos = new Set<string>();
   for (const s of x) {
-    if (typeof s !== 'string' || !ESCOPO_LISTA.test(s) || vistos.has(s)) return false;
+    if (typeof s !== 'string' || !ESCOPO_DE_MEMBRO.test(s) || vistos.has(s)) return false;
     vistos.add(s);
   }
   return true;
@@ -304,11 +308,11 @@ export function escopoDoDoc(doc: string): string | null {
   if (doc.startsWith('p.')) return doc.length > 2 ? 'plan' : null;
   if (doc.startsWith('c.p.')) return doc.length > 4 ? 'plan' : null;
   if (doc.startsWith('k.')) {
-    const m = /^k\.([a-z0-9_-]{1,28})\.[A-Za-z0-9._-]+$/.exec(doc);
+    const m = /^k\.([0-9a-f]{16})\.[A-Za-z0-9._-]+$/.exec(doc);
     return m ? `cap:${m[1]}` : null;
   }
   if (doc.startsWith('c.')) {
-    const m = /^c\.([a-z0-9_-]{1,28})\.[A-Za-z0-9._-]+$/.exec(doc);
+    const m = /^c\.([0-9a-f]{16})\.[A-Za-z0-9._-]+$/.exec(doc);
     if (m) return `cap:${m[1]}`;
     return /^c\.[A-Za-z0-9_-]+$/.test(doc) ? 'capa' : null;
   }
