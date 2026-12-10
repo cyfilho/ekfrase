@@ -106,5 +106,7 @@
   "cdd.390": "Costumes, etiqueta e folclore",
   "cdd.398.42": "Bruxas e feiticeiras no folclore",
   "genero.mitologia": "Mitologia",
-  "genero.celtas": "Celtas"
+  "genero.celtas": "Celtas",
+  "leitor.cofre": "O cofre da sua conta está trancado, então aqui o livro fica só para ler: as anotações que aparecem são as de antes, e nada do que fizer agora é guardado. Abra o cofre (com o kit de recuperação ou com outro aparelho seu) para ver as de agora e voltar a anotar.",
+  "leitor.anotar_cofre": "Para destacar e anotar, abra o cofre da sua conta."
 }

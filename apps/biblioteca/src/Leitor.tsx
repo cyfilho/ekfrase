@@ -15,9 +15,9 @@ import { temaEfetivo } from '@ekfrase/nucleo';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { BotaoInventario, useCatalogo } from './App.tsx';
-import { CORES, baixar, exportar, lerDados, marcar, selecaoEm, type Anotacao, type Cor, type DadosLivro } from './anotacoes.ts';
-import type { LeituraNoNucleo } from './leitura.ts';
-import { ligarLeituraNoNavegador } from './nucleo.ts';
+import { CORES, baixar, exportar, marcar, selecaoEm, type Anotacao, type Cor, type DadosLivro } from './anotacoes.ts';
+import { lerItemDaPonte, semNucleo, type LeituraNoNucleo, type SemNucleo } from './leitura.ts';
+import { ligarLeituraNoNavegador, migrarNoNavegador } from './nucleo.ts';
 import { t } from './textos.ts';
 
 type Tema = 'claro' | 'sepia' | 'noturno';
@@ -60,6 +60,7 @@ function lerPref(): Preferencias {
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
+const NADA_SEM_NUCLEO: SemNucleo = { dados: null, soLer: false, gravar: () => false };
 const ir = (tela: string) => irPara(noApp('biblioteca', tela));
 
 interface Capitulo {
@@ -91,6 +92,9 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
   const restaurar = useRef<number | null>(null);
   const dadosRef = useRef<DadosLivro | null>(null);
   const leituraRef = useRef<LeituraNoNucleo | null>(null);
+  /** Sem o núcleo (o cofre trancado): o que o caminho de antes pode gravar na ponte (com a marca, nada: RA-5/M1). */
+  const semNucleoRef = useRef<SemNucleo>(NADA_SEM_NUCLEO);
+  const [soLer, setSoLer] = useState(false);
   const timer = useRef(0);
   const [chavesVer, setChavesVer] = useState(0);
   const total = sumario?.length ?? livro?.capitulos ?? 0;
@@ -131,6 +135,8 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
     };
 
     const ler = async () => {
+      semNucleoRef.current = NADA_SEM_NUCLEO;
+      setSoLer(false);
       if (!conta) {
         fecharLigada();
         dadosRef.current = null;
@@ -152,9 +158,11 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
         return;
       }
 
-      const antigo = r.ok ? lerDados(r.item.dados) : null;
+      // `undefined` = a ponte não respondeu (sem internet): o núcleo não marca "migrado" sem migrar (RA-5/S3); com a marca
+      // da migração no item, nada migra (RA-5/S2)
+      const item = r.ok ? lerItemDaPonte(r.item.dados) : undefined;
       if (!ligada) {
-        const res = await ligarLeituraNoNavegador(id, async () => antigo);
+        const res = await ligarLeituraNoNavegador(id, async () => item);
         if (!ativo) {
           if (res) void res.leitura.fechar();
           return;
@@ -176,6 +184,9 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
           return;
         }
       } else {
+        // aberto sem internet e a ponte agora respondeu: migra o que ficou para trás (RA-5/S3)
+        if (item !== undefined && !item.marca && !ligada.jaMigrado()) await migrarNoNavegador(ligada, item);
+        if (!ativo) return;
         const atual = ligada.ler();
         dadosRef.current = atual;
         setDados(atual);
@@ -183,9 +194,13 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
         return;
       }
 
-      // fallback se as chaves ainda estiverem trancadas
-      dadosRef.current = antigo;
-      setDados(antigo);
+      // fallback se as chaves ainda estiverem trancadas: com a marca da migração na ponte, só leitura (RA-5/M1)
+      const sem = semNucleo(item, (d) => void ponte.gravarDadosDoItem('livros', id, d));
+      semNucleoRef.current = sem;
+      setSoLer(sem.soLer);
+      setAviso(true);
+      dadosRef.current = sem.dados;
+      setDados(sem.dados);
       setPronto(true);
     };
 
@@ -222,7 +237,7 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
       .catch(() => setErro(true));
   }, [id, capitulo]);
 
-  /** Grava a posição no núcleo (ou na ponte se o cofre ainda estiver trancado) pouco depois da última mudança. */
+  /** Grava a posição no núcleo (ou na ponte se o cofre ainda estiver trancado e ninguém migrou) pouco depois da última mudança. */
   const gravarPosicao = (d: DadosLivro, ja = false) => {
     clearTimeout(timer.current);
     const f = () => {
@@ -231,7 +246,7 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
         l.definirPosicao(d.capitulo, d.fracao);
         if (ja) void l.descarregar();
       } else {
-        void ponte.gravarDadosDoItem('livros', id, d);
+        semNucleoRef.current.gravar(d);
       }
     };
     if (ja) f();
@@ -319,7 +334,7 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
   }, [capitulo, total]);
 
   const criar = (cor: Cor): Anotacao | null => {
-    if (!dados || !sel || capitulo === null) return null;
+    if (!dados || !sel || capitulo === null || soLer) return null;
     const a: Anotacao = {
       id: crypto.randomUUID(),
       capitulo,
@@ -352,7 +367,7 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
       return;
     }
     const m = alvo.closest?.('mark[data-anotacao]') as HTMLElement | null;
-    if (m && dados) setEditando(dados.anotacoes.find((x) => x.id === m.dataset['anotacao']) ?? null);
+    if (m && dados && !soLer) setEditando(dados.anotacoes.find((x) => x.id === m.dataset['anotacao']) ?? null);
   };
 
   if (erro)
@@ -412,6 +427,15 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
         </button>
       )}
 
+      {!foco && pronto && soLer && aviso && (
+        <div class="leitor-aviso" role="status">
+          <p>{t('biblioteca.leitor.cofre')}</p>
+          <button type="button" class="botao pequeno" onClick={() => setAviso(false)}>
+            {t('biblioteca.fechar')}
+          </button>
+        </div>
+      )}
+
       {!foco && pronto && !dados && aviso && (
         <div class="leitor-aviso">
           <p>{t(conta ? 'biblioteca.leitor.sem_guardar' : 'biblioteca.leitor.sem_conta')}</p>
@@ -450,7 +474,7 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
 
       {sel && !editando && (
         <div class="leitor-selecao" style={{ top: `${Math.max(8, sel.caixa.top - 58)}px`, left: `${Math.min(Math.max(8, sel.caixa.left + sel.caixa.width / 2 - 150), innerWidth - 308)}px` }} onMouseDown={(e) => e.preventDefault()}>
-          {dados ? (
+          {dados && !soLer ? (
             <>
               {CORES.map((c) => (
                 <button key={c} type="button" class={`cor cor-${c}`} title={t(`biblioteca.cor.${c}`)} aria-label={t('biblioteca.destacar', { cor: t(`biblioteca.cor.${c}`) })} onClick={() => criar(c)} />
@@ -467,7 +491,7 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
               </button>
             </>
           ) : (
-            <p>{t('biblioteca.leitor.anotar_pede')}</p>
+            <p>{t(soLer ? 'biblioteca.leitor.anotar_cofre' : 'biblioteca.leitor.anotar_pede')}</p>
           )}
         </div>
       )}
@@ -508,7 +532,7 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
         </aside>
       )}
 
-      {editando && dados && (
+      {editando && dados && !soLer && (
         <EditarNota
           a={editando}
           fechar={() => setEditando(null)}
