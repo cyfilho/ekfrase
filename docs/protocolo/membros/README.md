@@ -193,6 +193,36 @@ A partir do segredo `segredo_g` (32 bytes) da geração `g = geracaoDaEpoca(e)` 
 ```
 Leva de 1 a 64 chaves de escopo (`abertos`, `capa`, `plan`, `cap:<tag>`), sempre em épocas `>= 2²⁰`. Quem aceita refecha cada chave como `EntregaV2` para a própria chave de caixa com contexto `chave-escopo:<espaco>:<escopo>:<epoca>`. Casos congelados da `v: 2`: `casos-v2.json`.
 
+### 6.6 Os selos dos comentários, respostas e mensagens (RA-2/M1)
+Quem escreve num documento `c.*` (comentários de uma cena ou a conversa) muda qualquer campo dele: o porteiro confere
+quem manda cada envelope, mas não qual campo do `Y.Map` cada um pode mudar. Por isso o **conteúdo** leva a assinatura de
+quem o escreveu, e quem lê confere (`packages/writer-nucleo/src/nucleo/comentarios.ts`).
+
+- **O selo:** `{ "certificado": <certificado do aparelho>, "assinatura": "<b64u, 64 bytes>" }`. A assinatura é do aparelho
+  (Ed25519, `identidade` §2) com o contexto **`writer-comentario`** sobre os bytes UTF-8 de `JSON.stringify(corpo)`, onde
+  `corpo` é uma lista (os textos podem ter quebra de linha, que o JSON canônico do §3 não aceita):
+
+  | Campo do `Y.Map` | `corpo` | Vale se quem assinou é |
+  |---|---|---|
+  | `selo` do fio | `["fio", cena, fio, tipo, autor, criado_em, trecho, texto, sugestao]` | o `autor` |
+  | `selo` da resposta | `["resposta", cena, fio, resposta, autor, texto, criado_em]` | o `autor` |
+  | `selo` da mensagem | `["mensagem", conversa, mensagem, autor, texto, criado_em]` | o `autor` |
+  | `selo_estado` do fio | `["estado", cena, fio, estado, resolvido_por, resolvido_em]` | `resolvido`/`aberto` (reaberto): o autor do fio ou quem escreve na cena; `recusada`: idem, só em sugestão; `aceita`: quem escreve na cena, só em sugestão. Fora `aberto`, `resolvido_por` é quem assinou |
+  | `selo_apagado` (lápide) | `["apagado", cena, fio]`, `["apagado", cena, fio, resposta]` ou `["apagado", conversa, mensagem]` | o autor (conferido) ou o dono/editor |
+
+  `cena` é o id do item da cena (não muda quando a cena troca de capítulo); `conversa`, o id do documento `c.<docHistoria>`.
+  "Quem escreve na cena" é o papel de hoje no documento da cena (`dono`, `editor` ou `escritor` com acesso).
+- **Ao ler:** o certificado é conferido (`conferirCertificado`) e dá a pessoa; o que não confere **não conta**: o fio, a
+  resposta ou a mensagem aparecem com `autor` vazio e `confere: false` (a tela mostra "Autor não confere" e nenhum botão de
+  autor); o estado sem selo válido volta a `aberto`; a lápide sem selo válido é ignorada.
+- **Ao mudar a cena de capítulo**, os comentários vão para o documento novo copiados campo a campo, com os selos (por isso
+  assinatura, e não o `clientID` de quem gravou: quem copia é outra pessoa).
+- **Limites:** quem escreve no documento ainda pode tirar uma chave do mapa (o fio some) ou repor um estado antigo com o selo
+  que ele tinha (a assinatura não diz qual estado é o mais novo); um `aberto` sem selo é igual ao do começo, então reabrir
+  sem selo passa. Quem fez é visível nas Alterações (cada envelope é assinado). Quem saiu da história deixa de valer para
+  `selo_estado` e lápide (o papel conferido é o de hoje); o que escreveu continua conferindo. Comentários e mensagens de
+  antes de 10/12/2026 não têm selo e aparecem como "Autor não confere".
+
 ## 7. O que fica para depois
 - O convite para uma pessoa pela caixa de entrada (sem link).
 - Quem saiu ainda tem a chave das épocas antigas: um envelope novo dele **numa época antiga** seria aceito por quem o

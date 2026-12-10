@@ -2340,6 +2340,8 @@ kbd {
 .cracha-3 { background: var(--cursor-3); }
 .cracha-4 { background: var(--cursor-4); }
 .cracha-5 { background: var(--cursor-5); }
+/* RA-2/M1: o selo não confere com o autor (sem cor de pessoa, borda tracejada) */
+.cracha-nao-confere { background: transparent; color: inherit; border-style: dashed; }
 
 .presenca-faixa {
   display: flex;

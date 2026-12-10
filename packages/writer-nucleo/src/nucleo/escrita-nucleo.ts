@@ -40,6 +40,7 @@ import {
   nomeDoEspacoDe,
   novoSegredoDeConvite,
   PAPEIS_QUE_COMENTAM,
+  PAPEIS_QUE_ESCREVEM,
   papelNoEspaco,
   podeVerDoc,
   preencherChaveiro,
@@ -84,15 +85,25 @@ import { contarPalavras } from '../palavras.ts';
 import { uuidv7 } from '../uuid.ts';
 import {
   ancorarTrecho,
+  camposDaLapide,
+  camposDaMensagemNova,
+  camposDaRespostaNova,
+  camposDoEstado,
+  camposDoFioNovo,
+  fioApagado,
+  gravarCampos,
   lerFio,
   lerFios,
   lerMensagens,
   MAX_SUGESTAO,
   MAX_TEXTO_COMENTARIO,
   MAX_TEXTO_MENSAGEM,
+  mensagemApagada,
   resolverAncora,
+  type ConferenciaDosComentarios,
   type FioDeComentario,
   type MensagemDaConversa,
+  type QuemSela,
   type ResultadoAceitarSugestao,
 } from './comentarios.ts';
 import {
@@ -884,6 +895,30 @@ export class EscritaNoNucleo {
     if (h.dono === this.pessoa) return 'dono';
     if (!h.estado || h.fora) return null;
     return h.porteiro.papel(this.pessoa, docId);
+  }
+
+  /** O papel de outra pessoa num documento da história, hoje (`null` = não é membro). */
+  #papelDe(h: HistoriaNaMemoria, pessoa: string, docId: string): Papel | null {
+    if (pessoa === h.dono) return 'dono';
+    if (!h.estado) return null;
+    return h.porteiro.papel(pessoa, docId);
+  }
+
+  /** RA-2/M1: o que a leitura dos comentários de uma cena confere (quem apaga, quem resolve e aceita). */
+  #conferencia(h: HistoriaNaMemoria, docCom: string, docCena: string): ConferenciaDosComentarios {
+    return {
+      papelNoDoc: (p) => this.#papelDe(h, p, docCom),
+      escreveNaCena: (p) => {
+        const x = this.#papelDe(h, p, docCena);
+        return x !== null && PAPEIS_QUE_ESCREVEM.has(x);
+      },
+    };
+  }
+
+  /** RA-2/M1: quem sela o que este aparelho escreve nos comentários e na conversa. Sem certificado, `sem-rede`. */
+  #quemSela(): QuemSela {
+    if (!this.#d.certificado) throw new ErroDoNucleo('sem-rede');
+    return { identidade: this.#d.identidade, certificado: this.#d.certificado };
   }
 
   #lerGuardadoLista(espaco: string): unknown {
@@ -2593,10 +2628,10 @@ export class EscritaNoNucleo {
       const pedCom = h.comentariosDocs.has(antigoDocCom) ? [1] : await this.#d.armazem.pedacos(antigoDocCom);
       if (pedCom.length > 0 && this.#podeVer(h, antigoDocCom) && this.#podeVer(h, novoDocCom)) {
         const oldCom = await this.#abrirDocComentarios(h, id, antigoDocCena);
-        const fios = lerFios(oldCom.y, id);
+        const fios = lerFios(oldCom.y, id, this.#conferencia(h, antigoDocCom, antigoDocCena));
         if (fios.length > 0) {
           const newCom = await this.#abrirDocComentarios(h, id, novoDocCena);
-          this.#copiarFios(newCom, fios, oldCenaDoc.y, novoCenaDoc.y);
+          this.#copiarFios(newCom, oldCom.y, fios, oldCenaDoc.y, novoCenaDoc.y);
           if (newCom.podeFazerBase) await newCom.fazerBase().catch(() => undefined);
         }
       }
@@ -3794,14 +3829,14 @@ export class EscritaNoNucleo {
         const yOldCom = new Y.Doc();
         try {
           for (const p of pedOldCom) Y.applyUpdate(yOldCom, p.bytes);
-          const fios = lerFios(yOldCom, cenaId);
+          const fios = lerFios(yOldCom, cenaId, this.#conferencia(h, docDeComentarios(oldDoc), oldDoc));
           if (fios.length > 0) {
             const papel = this.#papelEm(h, docDeComentarios(newDocId));
             if (papel === null || !PAPEIS_QUE_COMENTAM.has(papel)) comFeito = false;
             else {
               const docNew = await this.#docDaCena(h, cenaId, m);
               const newCom = await this.#abrirDocComentarios(h, cenaId, newDocId);
-              if (newCom.podeEscrever) this.#copiarFios(newCom, fios, yOld, docNew.y);
+              if (newCom.podeEscrever) this.#copiarFios(newCom, yOldCom, fios, yOld, docNew.y);
               else comFeito = this.#faltamFios(newCom, fios).length === 0;
             }
           }
@@ -3860,22 +3895,28 @@ export class EscritaNoNucleo {
 
   /**
    * Copia para os comentários `destCom` os fios que faltam (as âncoras refeitas de `yAntigo` para `yNovo`, o texto da cena
-   * de antes e o de agora) e, nos fios que já estão lá, as respostas que faltam. Não mexe no que já está lá.
+   * de antes e o de agora) e, nos fios que já estão lá, as respostas que faltam. Não mexe no que já está lá. Copia os
+   * campos como estão em `origem` (RA-2/M1: os selos vão junto, e o autor continua conferindo depois da cópia).
    */
-  #copiarFios(destCom: Documento, fios: readonly FioDeComentario[], yAntigo: Y.Doc, yNovo: Y.Doc): void {
+  #copiarFios(destCom: Documento, origem: Y.Doc, fios: readonly FioDeComentario[], yAntigo: Y.Doc, yNovo: Y.Doc): void {
     const faltam = this.#faltamFios(destCom, fios);
     if (faltam.length === 0) return;
-    const resposta = (r: FioDeComentario['respostas'][number]) => {
-      const ry = new Y.Map<unknown>();
-      ry.set('autor', r.autor);
-      ry.set('texto', r.texto);
-      ry.set('criado_em', r.criado_em);
-      ry.set('apagado', false);
-      return ry;
+    const fiosDeOrigem = origem.getMap<Y.Map<unknown>>('fios');
+    const copia = (de: Y.Map<unknown>, pular: ReadonlySet<string> = new Set()): Y.Map<unknown> => {
+      const para = new Y.Map<unknown>();
+      for (const [k, v] of de.entries()) {
+        if (pular.has(k)) continue;
+        if (v instanceof Y.Map) para.set(k, copia(v));
+        else if (!(v instanceof Y.AbstractType)) para.set(k, v);
+      }
+      return para;
     };
     destCom.mudar(() => {
       const mapaFios = destCom.y.getMap<Y.Map<unknown>>('fios');
       for (const f of faltam) {
+        const fonte = fiosDeOrigem.get(f.id);
+        if (!(fonte instanceof Y.Map)) continue;
+        const respsFonte = fonte.get('respostas');
         const ja = mapaFios.get(f.id);
         if (ja instanceof Y.Map) {
           let rm = ja.get('respostas');
@@ -3883,26 +3924,22 @@ export class EscritaNoNucleo {
             rm = new Y.Map<unknown>();
             ja.set('respostas', rm);
           }
-          for (const r of f.respostas) if (!(rm as Y.Map<unknown>).has(r.id)) (rm as Y.Map<unknown>).set(r.id, resposta(r));
+          for (const r of f.respostas) {
+            const rf = respsFonte instanceof Y.Map ? respsFonte.get(r.id) : undefined;
+            if (rf instanceof Y.Map && !(rm as Y.Map<unknown>).has(r.id)) (rm as Y.Map<unknown>).set(r.id, copia(rf));
+          }
           continue;
         }
         const pos = resolverAncora(yAntigo, f);
-        const anc = pos ? ancorarTrecho(yNovo, pos.de, pos.ate) : { de: f.de, ate: f.ate, trecho: f.trecho };
-        const fm = new Y.Map<unknown>();
-        fm.set('tipo', f.tipo);
-        fm.set('autor', f.autor);
-        fm.set('criado_em', f.criado_em);
+        const anc = pos ? ancorarTrecho(yNovo, pos.de, pos.ate) : { de: f.de, ate: f.ate };
+        const fm = copia(fonte, new Set(['de', 'ate', 'respostas']));
         fm.set('de', anc.de);
         fm.set('ate', anc.ate);
-        fm.set('trecho', f.trecho);
-        fm.set('texto', f.texto);
-        fm.set('sugestao', f.sugestao);
-        fm.set('estado', f.estado);
-        fm.set('resolvido_por', f.resolvido_por);
-        fm.set('resolvido_em', f.resolvido_em);
-        fm.set('apagado', false);
         const rm = new Y.Map<unknown>();
-        for (const r of f.respostas) rm.set(r.id, resposta(r));
+        for (const r of f.respostas) {
+          const rf = respsFonte instanceof Y.Map ? respsFonte.get(r.id) : undefined;
+          if (rf instanceof Y.Map) rm.set(r.id, copia(rf));
+        }
         fm.set('respostas', rm);
         mapaFios.set(f.id, fm);
       }
@@ -4375,12 +4412,13 @@ export class EscritaNoNucleo {
     const docCom = docDeComentarios(docCena);
     const papel = this.#papelEm(h, docCom);
     if (papel === null || !PAPEIS_QUE_COMENTAM.has(papel)) return [];
+    const conf = this.#conferencia(h, docCom, docCena);
     const ja = h.comentariosDocs.get(docCom);
-    if (ja) return lerFios(ja.y, cenaId);
+    if (ja) return lerFios(ja.y, cenaId, conf);
     const pedacos = await this.#d.armazem.pedacos(docCom);
     if (pedacos.length === 0) return [];
     const doc = await this.#abrirDocComentarios(h, cenaId, docCena);
-    return lerFios(doc.y, cenaId);
+    return lerFios(doc.y, cenaId, conf);
   }
 
   async comentar(
@@ -4393,6 +4431,7 @@ export class EscritaNoNucleo {
     const docCena = await this.#docDaCena(h, cenaId, a.m);
     const docCom = await this.#abrirDocComentarios(h, cenaId, docCena.id);
     if (!docCom.podeEscrever) throw new ErroDoNucleo('sem-permissao');
+    const quem = this.#quemSela();
     const ancora = ancorarTrecho(docCena.y, o.de, o.ate);
     const id = uuidv7(this.#agora());
     const tipo = o.sugestao !== undefined && o.sugestao !== null ? 'sugestao' : 'comentario';
@@ -4402,23 +4441,12 @@ export class EscritaNoNucleo {
     this.#mudar(docCom, h, () => {
       const fios = docCom.y.getMap<Y.Map<unknown>>('fios');
       const m = new Y.Map<unknown>();
-      m.set('tipo', tipo);
-      m.set('autor', this.pessoa);
-      m.set('criado_em', agora);
-      m.set('de', ancora.de);
-      m.set('ate', ancora.ate);
-      m.set('trecho', ancora.trecho);
-      m.set('texto', texto);
-      m.set('sugestao', sugestao);
-      m.set('estado', 'aberto');
-      m.set('resolvido_por', null);
-      m.set('resolvido_em', null);
-      m.set('apagado', false);
+      gravarCampos(m, camposDoFioNovo(quem, cenaId, id, { tipo, autor: this.pessoa, criado_em: agora, de: ancora.de, ate: ancora.ate, trecho: ancora.trecho, texto, sugestao }));
       m.set('respostas', new Y.Map<unknown>());
       fios.set(id, m);
     }, false);
     const criado = docCom.y.getMap<Y.Map<unknown>>('fios').get(id)!;
-    return lerFio(id, cenaId, criado);
+    return lerFio(id, cenaId, criado, this.#conferencia(h, docCom.id, docCena.id));
   }
 
   async responder(cenaId: string, fioId: string, texto: string): Promise<FioDeComentario> {
@@ -4426,8 +4454,10 @@ export class EscritaNoNucleo {
     const h = a.h!;
     const docCom = await this.abrirComentarios(cenaId);
     if (!docCom.podeEscrever) throw new ErroDoNucleo('sem-permissao');
+    const conf = this.#conferencia(h, docCom.id, docDaCena(cenaId, a.m));
     const fio = docCom.y.getMap<Y.Map<unknown>>('fios').get(fioId);
-    if (!(fio instanceof Y.Map) || fio.get('apagado') === true) throw new ErroEscrita('nao-existe');
+    if (!(fio instanceof Y.Map) || fioApagado(fioId, cenaId, fio, conf)) throw new ErroEscrita('nao-existe');
+    const quem = this.#quemSela();
     const respId = uuidv7(this.#agora());
     const limpo = bemFormado(texto).slice(0, MAX_TEXTO_COMENTARIO);
     const agora = this.#agora();
@@ -4438,13 +4468,10 @@ export class EscritaNoNucleo {
         fio.set('respostas', resps);
       }
       const r = new Y.Map<unknown>();
-      r.set('autor', this.pessoa);
-      r.set('texto', limpo);
-      r.set('criado_em', agora);
-      r.set('apagado', false);
+      gravarCampos(r, camposDaRespostaNova(quem, cenaId, fioId, respId, { autor: this.pessoa, texto: limpo, criado_em: agora }));
       (resps as Y.Map<unknown>).set(respId, r);
     }, false);
-    return lerFio(fioId, cenaId, fio);
+    return lerFio(fioId, cenaId, fio, conf);
   }
 
   async resolverComentario(cenaId: string, fioId: string, resolvido = true): Promise<FioDeComentario> {
@@ -4452,16 +4479,16 @@ export class EscritaNoNucleo {
     const h = a.h!;
     const docCena = await this.#docDaCena(h, cenaId, a.m);
     const docCom = await this.abrirComentarios(cenaId);
+    const conf = this.#conferencia(h, docCom.id, docCena.id);
     const fio = docCom.y.getMap<Y.Map<unknown>>('fios').get(fioId);
-    if (!(fio instanceof Y.Map) || fio.get('apagado') === true) throw new ErroEscrita('nao-existe');
-    if (!docCena.podeEscrever && fio.get('autor') !== this.pessoa) throw new ErroDoNucleo('sem-permissao');
+    if (!(fio instanceof Y.Map) || fioApagado(fioId, cenaId, fio, conf)) throw new ErroEscrita('nao-existe');
+    if (!docCena.podeEscrever && lerFio(fioId, cenaId, fio, conf).autor !== this.pessoa) throw new ErroDoNucleo('sem-permissao');
+    const quem = this.#quemSela();
     const agora = this.#agora();
     this.#mudar(docCom, h, () => {
-      fio.set('estado', resolvido ? 'resolvido' : 'aberto');
-      fio.set('resolvido_por', resolvido ? this.pessoa : null);
-      fio.set('resolvido_em', resolvido ? agora : null);
+      gravarCampos(fio, camposDoEstado(quem, cenaId, fioId, { estado: resolvido ? 'resolvido' : 'aberto', resolvido_por: resolvido ? this.pessoa : null, resolvido_em: resolvido ? agora : null }));
     }, false);
-    return lerFio(fioId, cenaId, fio);
+    return lerFio(fioId, cenaId, fio, conf);
   }
 
   async aceitarSugestao(cenaId: string, fioId: string, opcoes: { readonly forcar?: boolean } = {}): Promise<ResultadoAceitarSugestao> {
@@ -4470,9 +4497,11 @@ export class EscritaNoNucleo {
     const docCena = await this.#docDaCena(h, cenaId, a.m);
     if (!docCena.podeEscrever) throw new ErroDoNucleo('sem-permissao');
     const docCom = await this.abrirComentarios(cenaId);
+    const conf = this.#conferencia(h, docCom.id, docCena.id);
     const fioMap = docCom.y.getMap<Y.Map<unknown>>('fios').get(fioId);
-    if (!(fioMap instanceof Y.Map) || fioMap.get('apagado') === true) throw new ErroEscrita('nao-existe');
-    const fio = lerFio(fioId, cenaId, fioMap);
+    if (!(fioMap instanceof Y.Map) || fioApagado(fioId, cenaId, fioMap, conf)) throw new ErroEscrita('nao-existe');
+    const fio = lerFio(fioId, cenaId, fioMap, conf);
+    const quem = this.#quemSela();
     if (fio.tipo !== 'sugestao' || fio.sugestao === null) throw new ErroEscrita('invalido');
     const pos = resolverAncora(docCena.y, fio);
     if (!pos) {
@@ -4504,11 +4533,9 @@ export class EscritaNoNucleo {
     await this.#d.local.somarDia(this.#dia(this.#agora()), palavras - contarPalavras(antes));
     const agora = this.#agora();
     this.#mudar(docCom, h, () => {
-      fioMap.set('estado', 'aceita');
-      fioMap.set('resolvido_por', this.pessoa);
-      fioMap.set('resolvido_em', agora);
+      gravarCampos(fioMap, camposDoEstado(quem, cenaId, fioId, { estado: 'aceita', resolvido_por: this.pessoa, resolvido_em: agora }));
     }, false);
-    return { ok: true, fio: lerFio(fioId, cenaId, fioMap) };
+    return { ok: true, fio: lerFio(fioId, cenaId, fioMap, conf) };
   }
 
   async recusarSugestao(cenaId: string, fioId: string): Promise<FioDeComentario> {
@@ -4516,28 +4543,30 @@ export class EscritaNoNucleo {
     const h = a.h!;
     const docCena = await this.#docDaCena(h, cenaId, a.m);
     const docCom = await this.abrirComentarios(cenaId);
+    const conf = this.#conferencia(h, docCom.id, docCena.id);
     const fio = docCom.y.getMap<Y.Map<unknown>>('fios').get(fioId);
-    if (!(fio instanceof Y.Map) || fio.get('apagado') === true) throw new ErroEscrita('nao-existe');
+    if (!(fio instanceof Y.Map) || fioApagado(fioId, cenaId, fio, conf)) throw new ErroEscrita('nao-existe');
     if (fio.get('tipo') !== 'sugestao') throw new ErroEscrita('invalido');
-    if (!docCena.podeEscrever && fio.get('autor') !== this.pessoa) throw new ErroDoNucleo('sem-permissao');
+    if (!docCena.podeEscrever && lerFio(fioId, cenaId, fio, conf).autor !== this.pessoa) throw new ErroDoNucleo('sem-permissao');
+    const quem = this.#quemSela();
     const agora = this.#agora();
     this.#mudar(docCom, h, () => {
-      fio.set('estado', 'recusada');
-      fio.set('resolvido_por', this.pessoa);
-      fio.set('resolvido_em', agora);
+      gravarCampos(fio, camposDoEstado(quem, cenaId, fioId, { estado: 'recusada', resolvido_por: this.pessoa, resolvido_em: agora }));
     }, false);
-    return lerFio(fioId, cenaId, fio);
+    return lerFio(fioId, cenaId, fio, conf);
   }
 
   async apagarComentario(cenaId: string, fioId: string): Promise<void> {
     const a = await this.#um('cenas', cenaId);
     const h = a.h!;
     const docCom = await this.abrirComentarios(cenaId);
+    const conf = this.#conferencia(h, docCom.id, docDaCena(cenaId, a.m));
     const fio = docCom.y.getMap<Y.Map<unknown>>('fios').get(fioId);
-    if (!(fio instanceof Y.Map) || fio.get('apagado') === true) throw new ErroEscrita('nao-existe');
+    if (!(fio instanceof Y.Map) || fioApagado(fioId, cenaId, fio, conf)) throw new ErroEscrita('nao-existe');
     const papel = this.#papelEm(h, docCom.id);
-    if (fio.get('autor') !== this.pessoa && papel !== 'dono' && papel !== 'editor') throw new ErroDoNucleo('sem-permissao');
-    this.#mudar(docCom, h, () => void fio.set('apagado', true), false);
+    if (lerFio(fioId, cenaId, fio, conf).autor !== this.pessoa && papel !== 'dono' && papel !== 'editor') throw new ErroDoNucleo('sem-permissao');
+    const quem = this.#quemSela();
+    this.#mudar(docCom, h, () => gravarCampos(fio, camposDaLapide(quem, cenaId, fioId)), false);
   }
 
   // ---------- conversa dos autores ----------
@@ -4580,40 +4609,42 @@ export class EscritaNoNucleo {
     const docConv = docDeConversa(h.doc.id);
     const papel = this.#papelEm(h, docConv);
     if (papel === null || !PAPEIS_QUE_COMENTAM.has(papel)) return [];
-    if (h.conversaDoc) return lerMensagens(h.conversaDoc.y);
+    const conf = { papelNoDoc: (p: string) => this.#papelDe(h, p, docConv) };
+    if (h.conversaDoc) return lerMensagens(h.conversaDoc.y, docConv, conf);
     const pedacos = await this.#d.armazem.pedacos(docConv);
     if (pedacos.length === 0) return [];
     const doc = await this.#abrirDocConversa(h);
-    return lerMensagens(doc.y);
+    return lerMensagens(doc.y, docConv, conf);
   }
 
   async enviarMensagem(historiaId: string, texto: string): Promise<MensagemDaConversa> {
     const h = await this.#historia(historiaId);
     const doc = await this.abrirConversa(historiaId);
     if (!doc.podeEscrever) throw new ErroDoNucleo('sem-permissao');
+    const quem = this.#quemSela();
     const id = uuidv7(this.#agora());
     const limpo = bemFormado(texto).slice(0, MAX_TEXTO_MENSAGEM);
     const agora = this.#agora();
     this.#mudar(doc, h, () => {
       const m = new Y.Map<unknown>();
-      m.set('autor', this.pessoa);
-      m.set('texto', limpo);
-      m.set('criado_em', agora);
-      m.set('apagado', false);
+      gravarCampos(m, camposDaMensagemNova(quem, doc.id, id, { autor: this.pessoa, texto: limpo, criado_em: agora }));
       doc.y.getMap<Y.Map<unknown>>('mensagens').set(id, m);
     }, false);
     await this.marcarConversaLida(historiaId, agora);
-    return { id, autor: this.pessoa, texto: limpo, criado_em: agora };
+    return { id, autor: this.pessoa, texto: limpo, criado_em: agora, confere: true };
   }
 
   async apagarMensagem(historiaId: string, msgId: string): Promise<void> {
     const h = await this.#historia(historiaId);
     const doc = await this.abrirConversa(historiaId);
+    const conf = { papelNoDoc: (p: string) => this.#papelDe(h, p, doc.id) };
     const m = doc.y.getMap<Y.Map<unknown>>('mensagens').get(msgId);
-    if (!(m instanceof Y.Map) || m.get('apagado') === true) throw new ErroEscrita('nao-existe');
+    if (!(m instanceof Y.Map) || mensagemApagada(doc.id, msgId, m, conf)) throw new ErroEscrita('nao-existe');
     const papel = this.#papelEm(h, doc.id);
-    if (m.get('autor') !== this.pessoa && papel !== 'dono' && papel !== 'editor') throw new ErroDoNucleo('sem-permissao');
-    this.#mudar(doc, h, () => void m.set('apagado', true), false);
+    const autor = lerMensagens(doc.y, doc.id, conf).find((x) => x.id === msgId)?.autor ?? '';
+    if (autor !== this.pessoa && papel !== 'dono' && papel !== 'editor') throw new ErroDoNucleo('sem-permissao');
+    const quem = this.#quemSela();
+    this.#mudar(doc, h, () => gravarCampos(m, camposDaLapide(quem, doc.id, msgId)), false);
   }
 
   async naoLidas(historiaId: string): Promise<number> {

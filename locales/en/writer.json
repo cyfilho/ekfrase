@@ -937,6 +937,8 @@
   "comentarios.ir-trecho": "Jump to text",
   "comentarios.aviso-apagado": "Excerpt deleted or changed",
   "comentarios.aviso-alterado": "The excerpt changed since this comment",
+  "comentarios.nao-confere": "Author not verified",
+  "comentarios.nao-confere-dica": "The signature on this text does not match who it says wrote it. Someone else may have changed it.",
   "comentarios.original": "Original",
   "comentarios.atual": "Current",
   "comentarios.sugerido": "Suggested",

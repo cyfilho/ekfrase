@@ -129,7 +129,13 @@ export function GavetaConversa({
               return (
                 <li key={m.id} class={`conversa-msg${propria ? ' propria' : ''}`} data-teste="conversa-msg">
                   <div class="conversa-topo">
-                    <span class={`cracha cracha-${corDoIndice(m.autor)}`}>{nomeDe(m.autor)}</span>
+                    {m.confere ? (
+                      <span class={`cracha cracha-${corDoIndice(m.autor)}`}>{nomeDe(m.autor)}</span>
+                    ) : (
+                      <span class="cracha cracha-nao-confere" title={t('writer.comentarios.nao-confere-dica')} data-teste="conversa-nao-confere">
+                        {t('writer.comentarios.nao-confere')}
+                      </span>
+                    )}
                     <span class="fio-meta">{diaEHora(m.criado_em)}</span>
                   </div>
                   <p class="conversa-texto">{m.texto}</p>

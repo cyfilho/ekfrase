@@ -154,6 +154,12 @@ capítulos no `historia` (`ordem`, `tag`, `fechado`), lido por todos com `K_capa
 onde ficam, enquanto o §15.2 promete o capítulo fechado "escondido de vez". *Conserto:* o Alcy decide (o Yjs não separa por
 campo: para o escritor não mudar a ficha, ela precisa de outro documento; o esqueleto pode deixar os fechados de fora). O
 RA-2 confere o que a X9-2 fez.
+**O Alcy decidiu em 10/12:** (1) acesso a capítulos (um, vários ou todos, dados um por um ou de uma vez) faz **coautor**: escreve
+nos capítulos e **não** muda a ficha. Acesso **à história inteira** (tudo o que ela tem e terá) faz um **administrador**: os
+mesmos poderes de quem criou, inclusive convidar, mudar papéis e tirar pessoas. Os nomes dos papéis podem mudar para ficar claro.
+(2) Os capítulos fechados **podem** sair da lista que todos veem; **o autor escolhe** (uma opção do dono). O desenho (o escritor
+com `*` vira `leitor` no `historia`, o papel novo que assina na lista de membros, o esqueleto sem os fechados) e o RA-4/B2 vão
+para um chat de planejamento (prompt no `COMECAR.md`).
 
 ### RA-2, parte 1 (09/12/2026): X9-2, o núcleo colaborativo do Writer
 
@@ -249,6 +255,14 @@ sugestão como "aceita". As travas de `resolverComentario`, `recusarSugestao`, `
 *Conserto:* ao ler, conferir o `autor` (e quem mudou `texto`/`estado`/`apagado`) com a pessoa do aparelho que assinou o envelope
 (o `clientID` do Yjs de cada mudança → o aparelho, como o `agruparAlteracoes` já faz com os registros); o que não confere aparece
 como "não confere" e não conta. Conferir antes se o PLANO §15.4 já aceitou esse limite; se aceitou, só escrever no README §6.
+**Consertado em 10/12** (ramo `conserto-ra2-m1`): o PLANO §15.4 aceitava que o comentador escreve no documento, mas prometia
+"toda mudança assinada e atribuída", então o conserto vale. Em vez do `clientID` (quem grava a cópia, quando a cena muda de
+capítulo, é outra pessoa), cada fio, resposta e mensagem leva o **selo** do aparelho de quem escreveu (certificado e assinatura,
+contexto `writer-comentario`), e cada estado e lápide, o de quem mudou (`comentarios.ts`: `selar`, `quemSelou`, `lerFio`,
+`lerFios`, `lerMensagens`; README de membros §6.6). O que não confere vem com `autor` vazio e `confere: false` (as telas mostram
+"Autor não confere" e nenhum botão de autor); o estado volta a `aberto`; a lápide é ignorada. O `#copiarFios` copia campo a campo,
+com os selos. Teste "RA-2/M1" no `writer-x9` (comentário "da Ana" com selo copiado, texto trocado, `aceita` e lápide falsos, selo
+de estado de outro fio, resposta e mensagem falsas; mover a cena mantém tudo conferindo).
 
 **RA-2/M2: Sair da história sem internet apaga o que não subiu e não sai da lista.** `escrita-nucleo.ts:3972-4006`. Com
 `rede`, o `sairDaHistoria` segue: apaga os documentos do aparelho sem conferir se as mudanças desta pessoa subiram (o escritor
