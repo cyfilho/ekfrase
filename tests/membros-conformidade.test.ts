@@ -8,7 +8,9 @@
  *
  * Com `EKFRASE_GERAR_CASOS=1`, o arquivo é escrito de novo (só quando o formato mudar de propósito: é contrato).
  */
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   apresentarAparelho,
@@ -33,6 +35,7 @@ import {
   codigoDoSegredo,
   derivarDoEscopoAberto,
   entregarEscopo,
+  escopoDoDoc,
   escreverLink,
   escreverLinkV2,
   idDaEntrada,
@@ -262,6 +265,15 @@ function gerarV2() {
   r('escopo fechado entregue a quem só tem *', montarEntradaV2(qa, espaco, depois, 'escopo', { escopo: ESCOPO_CAP, fechado: true, epoca: e5 + 1, chaves: [entregarEscopo(kCap6F, decBia)!] }, T + 30_000), 'regra');
   r('escopos vazio', { ...montarEntradaV2(qa, espaco, depois, 'convite', { papel: 'leitor', escopos: ['capa'], codigo: codigoDoSegredo(segredos[2]!), ate: T * 2 }, T + 30_000), escopos: [] }, 'formato');
   r('convite cancelado', montarEntradaV2(qc, espaco, depois, 'aceita', { pessoa: publicasParaJson(caio.publicas), papel: 'leitor', escopos: ['capa'], alvo: c3.n, segredo: paraBase64url(segredos[2]!) }, T + 30_000), 'regra');
+  // RA-1/B3 e B4: a tag tem 16 hex e os escopos de um membro são só `*`, `capa`, `plan` e `cap:<tag>`
+  const conviteCom = (escopos: unknown) => ({ ...montarEntradaV2(qa, espaco, depois, 'convite', { papel: 'leitor', escopos: ['capa'], codigo: codigoDoSegredo(segredos[2]!), ate: T * 2 }, T + 30_000), escopos });
+  r('escopos com um nome inventado (abertos)', conviteCom(['capa', 'abertos']), 'formato');
+  r('escopos com cap: sem tag', conviteCom(['capa', 'cap:']), 'formato');
+  r('escopos com x*y', conviteCom(['x*y']), 'formato');
+  r('escopos com a tag p (o planejamento)', conviteCom(['capa', 'cap:p']), 'formato');
+  r('escopos com a tag em maiúsculas', conviteCom(['capa', 'cap:AABBCCDDEEFF0011']), 'formato');
+  r('escopos com a tag curta', conviteCom(['capa', 'cap:00112233']), 'formato');
+  r('ação escopo com a tag p', { ...montarEntradaV2(qa, espaco, depois, 'escopo', { escopo: ESCOPO_CAP, fechado: true, epoca: e5 + 1 }, T + 30_000), escopo: 'cap:p' }, 'formato');
   r('dono v2 com época menor que 2^20', montarEntradaV2(qa, espaco, null, 'dono', { pessoa: publicasParaJson(ana.publicas), papel: 'dono', sal, epoca: 0 }, T), 'regra_inicial');
 
   const hkdfAbertos = chaveAbertos(g1Ana.segredo, espaco, e1);
@@ -294,6 +306,21 @@ function gerarV2() {
       atual: e5,
     },
     recusadas,
+    // o escopo de cada documento (RA-1/B3: `k.p.<uuid>` não é capítulo; `c.p.<uuid>` é sempre o planejamento)
+    escoposDosDocs: [
+      { doc: DOC_HIST, escopo: 'capa' },
+      { doc: `c.${DOC_HIST}`, escopo: 'capa' },
+      { doc: DOC_PLAN, escopo: 'plan' },
+      { doc: `c.p.${DOC_HIST}`, escopo: 'plan' },
+      { doc: DOC_CENA, escopo: ESCOPO_CAP },
+      { doc: DOC_COM, escopo: ESCOPO_CAP },
+      { doc: `k.p.${DOC_HIST}`, escopo: null },
+      { doc: `k.abc.${DOC_HIST}`, escopo: null },
+      { doc: `k.AABBCCDDEEFF0011.${DOC_HIST}`, escopo: null },
+      { doc: `c.abc.${DOC_HIST}`, escopo: null },
+      { doc: 'k.', escopo: null },
+      { doc: 'p.', escopo: null },
+    ] as Array<{ doc: string; escopo: string | null }>,
     chavesDeEscopo: {
       geracao1: bytesToHex(g1Ana.segredo),
       epoca: e1,
@@ -356,6 +383,21 @@ describe('a lista de membros v2: os casos congelados (docs/protocolo/membros/cas
       if (x.erro === 'regra_inicial') expect([x.nome, cabeNoRegistro(null, k.espaco, x.entrada)]).toEqual([x.nome, { ok: false, erro: 'regra' }]);
       else expect([x.nome, cabeNoRegistro(r.estado, k.espaco, x.entrada)]).toEqual([x.nome, { ok: false, erro: x.erro }]);
     }
+  });
+
+  it('o escopo de cada documento (RA-1/B3), no TS e na ponte (PHP)', () => {
+    const k = c2();
+    expect(k.escoposDosDocs.length).toBeGreaterThan(0);
+    for (const x of k.escoposDosDocs) expect([x.doc, escopoDoDoc(x.doc)]).toEqual([x.doc, x.escopo]);
+    const php = existsSync('C:/xampp/php/php.exe') ? 'C:/xampp/php/php.exe' : 'php';
+    const sincronia = fileURLToPath(new URL('../ponte/src/Sincronia.php', import.meta.url)).replace(/\\/g, '/');
+    const r = spawnSync(php, ['-r', `require '${sincronia}'; echo json_encode(array_map(fn ($d) => \\Ekfrase\\Ponte\\Docs::escopoDoDoc($d), json_decode(stream_get_contents(STDIN), true)));`], {
+      input: JSON.stringify(k.escoposDosDocs.map((x) => x.doc)),
+      encoding: 'utf8',
+    });
+    if (r.error) return; // sem PHP neste computador: o ponte.test.ts e o CI conferem
+    expect(r.stderr).toBe('');
+    expect(JSON.parse(r.stdout)).toEqual(k.escoposDosDocs.map((x) => x.escopo));
   });
 
   it('as chaves HKDF por escopo e o link v2', () => {

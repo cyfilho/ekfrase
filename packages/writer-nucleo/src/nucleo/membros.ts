@@ -155,7 +155,8 @@ export interface PreviaDoConvite {
 }
 
 const ENDERECO = /^[0-9a-f]{32}$/;
-const ESCOPO_LISTA = /^[a-z0-9:*_-]{1,32}$/;
+/** Os escopos de um membro (RA-1/B4): só `*`, `capa`, `plan` e `cap:<tag>` (16 hex). */
+const ESCOPO_LISTA = /^(?:\*|capa|plan|cap:[0-9a-f]{16})$/;
 const ehObjeto = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 
 /** A lista que veio da ponte (ou do guardado) com a forma certa; `null` se não. O conteúdo é conferido depois. */

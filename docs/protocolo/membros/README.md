@@ -131,12 +131,13 @@ Cada entrada `v: 2` tem **exatamente** os 20 campos: os 17 da `v: 1` (com `"v": 
 ```
 
 - **`papel`:** na `v: 2`, aceita `dono`, `editor`, `escritor`, `comentador` e `leitor` (os quatro últimos para convite e `papel`).
-- **`escopos`:** lista não vazia de até 100 strings únicas casando com `^[a-z0-9:*_-]{1,32}$` (ex.: `["*"]`, `["*", "cap:<tag>"]`, `["capa", "plan", "cap:<tag>"]`).
-- **`escopo`:** `^cap:[a-z0-9_-]{1,28}$` (na ação `escopo`).
+- **A tag de um capítulo:** `^[0-9a-f]{16}$` (8 bytes em hex; RA-1/B3: nunca `p`, que é o planejamento em `c.p.<uuid>`).
+- **`escopos`:** lista não vazia de até 100 strings únicas, cada uma só `*`, `capa`, `plan` ou `cap:<tag>` (`^(?:\*|capa|plan|cap:[0-9a-f]{16})$`, RA-1/B4; ex.: `["*"]`, `["*", "cap:<tag>"]`, `["capa", "plan", "cap:<tag>"]`).
+- **`escopo`:** `^cap:[0-9a-f]{16}$` (na ação `escopo`).
 - **`fechado`:** booleano (`true` ou `false`, na ação `escopo`).
 - **`epoca` na `dono` `v: 2`:** deve ser `>= 2²⁰` (`epocaSeguinte`, geração ≥ 1), senão `regra`.
 - **`chaves` na `v: 2`:** entregas com 5 campos `{ "para", "escopo", "epoca", "geracao", "caixa" }`:
-  - `escopo`: string de até 32 letras casando com `^[a-z0-9_-]{1,32}(:[a-z0-9_-]{1,28})?$` (`abertos`, `capa`, `plan`, `cap:<tag>`).
+  - `escopo`: só `abertos`, `capa`, `plan` ou `cap:<tag>` (`^(?:abertos|capa|plan|cap:[0-9a-f]{16})$`).
   - `epoca`: `>= 2²⁰` e válida em `geracaoDaEpoca`.
   - `caixa`: HPKE para a pública da geração `geracao` do destinatário com contexto **`chave-escopo:<espaco>:<escopo>:<epoca>`** levando os 32 bytes de `K_escopo`.
 
@@ -179,7 +180,7 @@ A partir do segredo `segredo_g` (32 bytes) da geração `g = geracaoDaEpoca(e)` 
 
 ### 6.4 Mapeamento de documentos para escopos e papéis no `PorteiroDoEspaco`
 - `p.<uuid>` e `c.p.<uuid>` → `plan`
-- `k.<tag>.<uuid>` e `c.<tag>.<uuid>` → `cap:<tag>` (`tag` em `^[a-z0-9_-]{1,28}$`)
+- `k.<tag>.<uuid>` e `c.<tag>.<uuid>` → `cap:<tag>` (`tag` em `^[0-9a-f]{16}$`; `k.p.<uuid>` ou outra tag fora disso é inválido). Os casos congelados: `escoposDosDocs` em `casos-v2.json`
 - `c.<docHistoria>` (`^c\.[A-Za-z0-9_-]+$`) → `capa` (conversa)
 - `<uuid>` (demais ids válidos sem prefixo reservado) → `capa`
 - Prefixo reservado malformado (`p.`, `k.`, `c.`) → inválido (recusado).

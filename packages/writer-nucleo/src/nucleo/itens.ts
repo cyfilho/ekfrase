@@ -24,11 +24,12 @@ export const TIPO_COMENTARIOS = 'comentarios';
 export const TIPO_CONVERSA = 'conversa';
 
 export const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export const TAG_CAPITULO = /^[a-z0-9_-]{1,28}$/;
+/** A tag de um capítulo: 16 hex (RA-1/B3; a mesma do `TAG_DE_CAPITULO` do `@ekfrase/sincronia`). */
+export const TAG_CAPITULO = /^[0-9a-f]{16}$/;
 
-const DOC_CAP_OU_CENA = /^k\.([a-z0-9_-]{1,28})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const DOC_CAP_OU_CENA = /^k\.([0-9a-f]{16})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const DOC_PLAN_OU_SOLTA = /^p\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
-const DOC_COMENTARIO_CAP = /^c\.([a-z0-9_-]{1,28})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const DOC_COMENTARIO_CAP = /^c\.([0-9a-f]{16})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const DOC_COMENTARIO_SOLTA = /^c\.p\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
 /** Gera uma tag opaca de capítulo (8 bytes em hex = 16 caracteres). */

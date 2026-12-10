@@ -71,7 +71,7 @@ final class Membros
 
     private static function escopoDeChaveValido(mixed $x): bool
     {
-        return is_string($x) && strlen($x) <= 32 && preg_match('/^[a-z0-9_-]{1,32}(:[a-z0-9_-]{1,28})?$/D', $x) === 1;
+        return is_string($x) && preg_match('/^(?:abertos|capa|plan|cap:[0-9a-f]{16})$/D', $x) === 1;
     }
 
     private static function escoposValidos(mixed $x): bool
@@ -81,7 +81,8 @@ final class Membros
         }
         $vistos = [];
         foreach ($x as $s) {
-            if (!is_string($s) || preg_match('/^[a-z0-9:*_-]{1,32}$/D', $s) !== 1 || isset($vistos[$s])) {
+            // RA-1/B4: só `*`, `capa`, `plan` e `cap:<tag>`, a tag com 16 hex (RA-1/B3)
+            if (!is_string($s) || preg_match('/^(?:\*|capa|plan|cap:[0-9a-f]{16})$/D', $s) !== 1 || isset($vistos[$s])) {
                 return false;
             }
             $vistos[$s] = true;
@@ -145,7 +146,7 @@ final class Membros
         }
         if ($v === 2) {
             if (($x['escopos'] !== null && !self::escoposValidos($x['escopos']))
-                || ($x['escopo'] !== null && (!is_string($x['escopo']) || preg_match('/^cap:[a-z0-9_-]{1,28}$/D', $x['escopo']) !== 1))
+                || ($x['escopo'] !== null && (!is_string($x['escopo']) || preg_match('/^cap:[0-9a-f]{16}$/D', $x['escopo']) !== 1))
                 || ($x['fechado'] !== null && !is_bool($x['fechado']))) {
                 return 'formato';
             }
