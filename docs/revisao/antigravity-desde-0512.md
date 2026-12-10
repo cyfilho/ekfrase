@@ -111,6 +111,10 @@ não no §6), com uma linha na regra do `escopo` (§6.2), e no PLANO §15.8.
 amplo" da v1: num espaço v2 esse membro veria e escreveria tudo, até capítulo fechado. Hoje só o `Membros.php` grava a
 coluna, sempre com lista. *Conserto:* guardar a versão da lista em `doc_espacos` (ou ler a entrada 1 do `doc_registro`) e,
 na v2, tratar `NULL` ou estragado como `[]`; teste no `ponte.test.ts`.
+**Consertado em 10/12** (ramo `conserto-ra1-b2`, ponte 0.23.1): a coluna `doc_espacos.lista_v` (gravada pela entrada 1; a migração
+`0010-versao-da-lista.sql` lê a das listas que já existiam), `Docs::escoposDoMembro` (acesso amplo só na `v: 1`; na `v: 2` ou sem
+lista, `[]`) e, do mesmo jeito, `escopos_fechados` estragado fecha todos os capítulos (`fechadosDoEspaco`). Teste "RA-1/B2" no
+`ponte.test.ts` (sem o conserto, o membro com `NULL` via os três documentos).
 
 **RA-1/B3: a tag `p` cai no planejamento.** `membros.ts:302-316` e `Sincronia.php:343-364`. `c.p.<uuid>` é sempre
 `plan`; os comentários de um capítulo de tag `p` (`k.p.<uuid>` é `cap:p`) iriam para o escopo errado. O app sorteia 16

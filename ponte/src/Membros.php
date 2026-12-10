@@ -562,6 +562,10 @@ final class Membros
                 Resposta::erro($novo, $novo === 'ordem' ? 409 : 403, $novo === 'ordem' ? ['n' => $s['ultimo']['n'] ?? 0] : []);
             }
             Banco::executar('INSERT INTO doc_registro (espaco_id, n, id, acao, entrada) VALUES (:e, :n, :i, :a, :t)', ['e' => $esp['id'], 'n' => $l['e']['n'], 'i' => $l['id'], 'a' => $acao, 't' => $l['canonica']]);
+            if ($l['e']['n'] === 1) {
+                // a versão da lista (RA-1/B2): só na 1 os escopos `NULL` de `doc_membros` valem acesso amplo
+                Banco::executar('UPDATE doc_espacos SET lista_v = :v WHERE id = :e', ['v' => $l['e']['v'], 'e' => $esp['id']]);
+            }
             // a lista manda no papel, nos escopos e nos capítulos fechados do espaço
             $escoposJson = ($l['e']['v'] === 2 && isset($l['e']['escopos']))
                 ? json_encode(array_values($l['e']['escopos']), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
@@ -598,7 +602,7 @@ final class Membros
                 );
                 if ($l['e']['fechado'] === true) {
                     foreach (Banco::linhas('SELECT conta_id, papel, escopos FROM doc_membros WHERE espaco_id = :e AND conta_id <> :d', ['e' => $esp['id'], 'd' => $esp['dono']]) as $m) {
-                        self::limparPresencaInvisivel($esp['id'], (int) $m['conta_id'], (string) $m['papel'], Docs::lerListaJson($m['escopos']), $fechados);
+                        self::limparPresencaInvisivel($esp['id'], (int) $m['conta_id'], (string) $m['papel'], Docs::escoposDoMembro(2, $m['escopos']), $fechados);
                     }
                 }
             }

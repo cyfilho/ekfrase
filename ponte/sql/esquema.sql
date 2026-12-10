@@ -510,6 +510,8 @@ CREATE TABLE IF NOT EXISTS cadastros (
 -- diferenciam maiúsculas: ascii_bin.
 -- Um espaço: quem participa de um conjunto de documentos. `seq` é o contador do servidor (o cursor de docs/mudancas):
 -- toda gravação trava esta linha primeiro, e é isso que garante que o `seq` aparece em ordem. `bytes` = a cota.
+-- `lista_v` (RA-1/B2): a versão da lista de membros (1 ou 2; `NULL` enquanto não há lista). Só na 1 os escopos `NULL`
+-- de `doc_membros` valem acesso amplo.
 CREATE TABLE IF NOT EXISTS doc_espacos (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   nome VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
@@ -517,6 +519,7 @@ CREATE TABLE IF NOT EXISTS doc_espacos (
   seq BIGINT UNSIGNED NOT NULL DEFAULT 0,
   bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
   escopos_fechados TEXT NULL,
+  lista_v TINYINT UNSIGNED NULL,
   criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_doc_espacos_nome (nome),

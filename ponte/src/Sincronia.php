@@ -334,17 +334,53 @@ final class Docs
         return is_string($d) && preg_match('/^[A-Za-z0-9._-]{1,128}$/D', $d) === 1;
     }
 
-    /** @return list<string>|null */
+    /**
+     * Uma lista JSON de textos (`["*","cap:a"]`); o que não for exatamente isso (vazio, `NULL`, estragado, objeto, item
+     * que não é texto) é `null`.
+     * @return list<string>|null
+     */
     public static function lerListaJson(mixed $json): ?array
     {
         if (!is_string($json) || $json === '') {
             return null;
         }
         $d = json_decode($json, true);
-        if (!is_array($d)) {
+        if (!is_array($d) || !array_is_list($d)) {
             return null;
         }
-        return array_values(array_filter($d, 'is_string'));
+        foreach ($d as $x) {
+            if (!is_string($x)) {
+                return null;
+            }
+        }
+        return $d;
+    }
+
+    /**
+     * Os escopos de um membro em `doc_membros.escopos` (RA-1/B2). Só na lista `v: 1` vale `null` (acesso amplo, o
+     * Maker); na `v: 2`, ou sem versão conhecida, o `NULL` ou estragado vira `[]` (nada), nunca acesso total. O dono não
+     * passa por aqui (`podeVerDoc` olha o papel antes).
+     * @return list<string>|null
+     */
+    public static function escoposDoMembro(mixed $versaoDaLista, mixed $json): ?array
+    {
+        if ((int) $versaoDaLista === 1) {
+            return null;
+        }
+        return self::lerListaJson($json) ?? [];
+    }
+
+    /**
+     * Os capítulos fechados do espaço (`doc_espacos.escopos_fechados`): `NULL` = nenhum; estragado = `['*']`, todos
+     * fechados (RA-1/B2: na dúvida, quem tem só `'*'` não vê capítulo; o `cap:<tag>` explícito continua valendo).
+     * @return list<string>
+     */
+    public static function fechadosDoEspaco(mixed $json): array
+    {
+        if ($json === null || $json === '') {
+            return [];
+        }
+        return self::lerListaJson($json) ?? ['*'];
     }
 
     /** O escopo do documento (X9, idêntico ao `escopoDoDoc` do packages/sincronia). */
@@ -387,7 +423,7 @@ final class Docs
         if ($escopo === 'capa' || $escopo === 'plan') {
             return true;
         }
-        return str_starts_with($escopo, 'cap:') && !in_array($escopo, $fechados, true);
+        return str_starts_with($escopo, 'cap:') && !in_array($escopo, $fechados, true) && !in_array('*', $fechados, true);
     }
 
     public static function podeVerDoc(string $doc, ?string $papel, ?array $escopos, array $fechados): bool
@@ -446,7 +482,7 @@ final class Docs
         if (!self::nomeValido($nome)) {
             Resposta::erro('dados');
         }
-        $sql = 'SELECT e.id, e.dono_conta, e.escopos_fechados, m.papel, m.escopos FROM doc_espacos e JOIN doc_membros m ON m.espaco_id = e.id AND m.conta_id = :c WHERE e.nome = :n';
+        $sql = 'SELECT e.id, e.dono_conta, e.escopos_fechados, e.lista_v, m.papel, m.escopos FROM doc_espacos e JOIN doc_membros m ON m.espaco_id = e.id AND m.conta_id = :c WHERE e.nome = :n';
         $l = Banco::linha($sql, ['c' => $conta, 'n' => $nome]);
         if ($l === null && $criar) {
             $pessoa = Banco::valor('SELECT endereco FROM id_pessoas WHERE conta_id = :c', ['c' => $conta]);
@@ -476,8 +512,8 @@ final class Docs
             'id' => (int) $l['id'],
             'papel' => (string) $l['papel'],
             'dono' => (int) $l['dono_conta'],
-            'escopos' => self::lerListaJson($l['escopos']),
-            'fechados' => self::lerListaJson($l['escopos_fechados']) ?? [],
+            'escopos' => self::escoposDoMembro($l['lista_v'], $l['escopos']),
+            'fechados' => self::fechadosDoEspaco($l['escopos_fechados']),
         ];
     }
 
@@ -495,9 +531,10 @@ final class Docs
             return self::$aparelhos[$chave];
         }
         $linhas = Banco::linhas(
-            'SELECT a.certificado, a.revogado_em, a.tirado_em, m.papel, m.escopos, p.endereco AS pessoa
+            'SELECT a.certificado, a.revogado_em, a.tirado_em, m.papel, m.escopos, e.lista_v, p.endereco AS pessoa
                FROM id_aparelhos a
                JOIN doc_membros m ON m.conta_id = a.conta_id AND m.espaco_id = :e
+               JOIN doc_espacos e ON e.id = m.espaco_id
                JOIN id_pessoas p ON p.conta_id = a.conta_id
               WHERE a.endereco = :a',
             ['e' => $espaco, 'a' => $endereco]
@@ -514,7 +551,7 @@ final class Docs
                 $r = ['erro' => 'revogado'];
                 continue;
             }
-            $r = ['publica' => $pub, 'papel' => (string) $l['papel'], 'escopos' => self::lerListaJson($l['escopos'])];
+            $r = ['publica' => $pub, 'papel' => (string) $l['papel'], 'escopos' => self::escoposDoMembro($l['lista_v'], $l['escopos'])];
             break;
         }
         return self::$aparelhos[$chave] = $r;
