@@ -149,7 +149,9 @@ nenhuma; confere a forma do envelope (§1 de `../envelopes/`), a assinatura do a
 - **O aparelho do envelope** tem de estar apresentado por uma conta membro, ser da pessoa de agora dela e não estar
   revogado nem tirado (`desconhecido`, `revogado`). A atualização é só de quem pode escrever naquele documento (`dono`,
   `escritor`, `editor`, ou `comentador` em documentos `c.*`; `escritor`/`editor` sem `'*'` não escreve na capa; senão
-  `sem-permissao`); a **base** é só de `dono` e `editor` com escrita no documento (R2e A4); a presença, de qualquer
+  `sem-permissao`); a **base** é só de `dono` e `editor` com escrita no documento (R2e A4); a **atualização grande**
+  em pedaços (`docs/base` com `tipo: "atualizacao"`, §5.6), de quem escreve ou comenta, com a mesma regra da
+  atualização para o documento; a presença, de qualquer
   membro que possa ver o documento. Em espaços `v: 2` com escopos, `docs/mudancas`, `docs/fronteira`, `docs/base` e
   `docs/presenca` filtram fora documentos fora dos escopos da conta (`doc_membros.escopos` / `doc_espacos.escopos_fechados`).
 - **Quem manda** pode ser outro membro (o que trouxe do pendrive): a assinatura é do aparelho que fez.
@@ -195,6 +197,11 @@ Os envelopes depois do cursor, na ordem do servidor: `{envelopes: [{seq, b}], cu
 500 envelopes (ou `limite`) ou 4 MiB. `bases` = as bases novas no trecho (`{doc, id, aparelho, seq, tamanho, partes}`;
 os bytes vêm por `docs/base`). Uma base também anda o cursor. Documentos fora dos escopos da conta (`v: 2`) ficam de
 fora, mas o `cursor` continua avançando até o contador atual.
+**A atualização grande** (RA-1/M3, ponte 0.23.0; §5.6) vem em `envelopes`, no lugar dela na ordem, **sem `b`**:
+`{seq, doc, id, aparelho, aseq, tamanho, partes}`. Os bytes vêm por `GET docs/base` (`doc`, `id`, `parte`), e ela não
+pesa nos 4 MiB da página. O aparelho entrega ao documento o que veio antes dela, baixa os pedaços (o SHA-256 do envelope
+inteiro igual ao `id`, como a base) e só depois segue; pula a que o resumo dele já tem. O app de antes da 0.23.0 pula a
+entrada sem `b`.
 
 ### 5.5 `GET docs/fronteira?espaco=&depois=`
 O que o servidor tem, para a troca (§2): `{docs: [{doc, aparelhos: [{aparelho, ate, n, seqs?}], bases}], mais, depois,
@@ -226,6 +233,18 @@ O GET sem `parte` diz as bases que valem do documento (`{bases: [{id, aparelho, 
 `parte`, `{b}` (`parte` 404; o `id` de uma base que não vale também).
 **Quando o aparelho faz uma base sozinho:** quando uma mudança passa do `pedaco` (a base cobre a mudança). Quem
 não tem um pedaço da cadeia coberto pela base do servidor baixa a base.
+**A atualização grande em pedaços** (RA-1/M3, ponte 0.23.0): quem não faz base (`escritor`, `comentador`) manda a
+própria mudança grande pela mesma rota, com `tipo: "atualizacao"` no corpo (sem `tipo`, ou com `"base"`, é a base de
+sempre; outro valor: `dados`). Os pedaços são os mesmos (`partes`, `pedaco`, o SHA-256 `id`, os limites do trânsito);
+com o último, o envelope tem de ser uma atualização (a base mandada assim é `recusado` `tipo`, e vice-versa) e passa pela
+conferência de `docs/enviar` (cadeia, `bifurcacao`, `seq`, `documentos`, `apagado`, `cota`): `{completa: true, r:
+"aceito", id, seq}` (o `seq` do servidor, como em §5.3) ou `repetido`/`recusado`. Ela entra na cadeia do aparelho como
+qualquer atualização, com os bytes guardados nos pedaços (não vira base); a faxina e a conta do trânsito não a tocam, e
+ela sai com o documento (§5.2.2) ou com o espaço. O GET com `id` e `parte` serve os pedaços dela também.
+**O aparelho:** com uma mudança maior que o `pedaco`, tenta a base primeiro (quem pode); se não fez base, manda a
+própria mudança em pedaços. Se o servidor recusa (o de antes da 0.23.0 responde `sem-permissao` 403), o aparelho guarda a
+mudança e avisa (`naoSubiram` no progresso da ponte; no Writer, "uma mudança grande não subiu"); não tenta de novo a
+cada troca, só quando o espaço abre de novo.
 **Como o aparelho baixa uma base** (R2e B1): só com `partes` de 1 a 64; o envelope inteiro até o maior envelope (32 MiB
 + 64 KiB), e o SHA-256 dele igual ao `id` antes de entregar ao documento. Cada base é baixada **uma vez por espaço**:
 a que o documento recusa (o aparelho que a fez foi revogado, falta a chave) ou que veio errada não desce de novo a cada

@@ -86,6 +86,14 @@ capítulo inteiro de uma vez), mas é o tipo de "parar de sincronizar sem aviso"
 *Conserto:* deixar a atualização grande subir em pedaços pela mesma rota das bases, como `tipo: atualizacao` (a ponte
 confere o papel com `podeEscreverDoc`, não `FAZEM_BASE`), com teste no `ponte.test.ts`; e, até lá, um aviso na
 `Nuvem` ("uma mudança grande não subiu") em vez do silêncio.
+**Consertado em 10/12** (ramo `conserto-ra1-m3`, ponte 0.23.0): `docs/base` aceita `tipo: "atualizacao"` (papéis de `COMENTAM`;
+o envelope passa pela trava do `docs/enviar` e fica em `doc_envelopes` com `bytes` vazio e a coluna nova `partes`, migração
+`0009-atualizacao-em-pedacos.sql`; os pedaços continuam em `doc_base_pedacos`, a faxina e o trânsito não os tocam, o `apagar`
+do documento os leva). `docs/mudancas` devolve a linha sem `b` e a `TransportePonte` baixa os pedaços e entrega na ordem. O app
+tenta a base primeiro e, sem ela, sobe a própria mudança; se a ponte recusa (a de antes responde `sem-permissao`), o progresso
+conta `naoSubiram` e a `Nuvem` do Writer mostra "Uma mudança grande não subiu…" (`writer.erro.grande-nao-subiu`). README do
+transporte §5.1, §5.4 e §5.6; testes "RA-1/M3" em `tests/transporte.test.ts` e `tests/ponte.test.ts`. Os outros apps (Notas,
+Maker, Biblioteca) também sobem e baixam a mudança grande, mas ainda não mostram o aviso.
 
 #### Baixos
 
@@ -969,6 +977,7 @@ Ficaram, de propósito ou por histórico: a etimologia em `docs/explicado/EKFRAS
 
 **RA-7/B5: o `SERVIDOR.md` mostra `"versao":"0.21.0"` na resposta da saúde** (linha ~198); a ponte está na 0.22.0. É um exemplo, mas quem confere
 vai achar que algo falhou. *Conserto:* "0.22.0" (ou "a versão atual").
+**Consertado em 10/12** junto com o RA-1/M3 (ramo `conserto-ra1-m3`): o exemplo diz `"0.23.0"`, a versão que esse conserto pôs na ponte.
 
 **Conferido e certo**
 - **O `ARQUITETURA.md`** (§0, §12.2, §16, §20) bate com o `REDE.md` §8 e §9 e com as DEC-P085 a P088; o limite honesto (aba não recebe conexão), o

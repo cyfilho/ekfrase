@@ -33,6 +33,7 @@
   "erro.recusado": "The server refused a text. It is still kept on this device.",
   "erro.invalido": "A record was damaged and the server did not accept it.",
   "erro.grande_demais": "A scene went over 5 MB and was not sent to the cloud. Split it into smaller scenes.",
+  "erro.grande-nao-subiu": "A large change did not go up to the cloud. It is still saved on this device, and the Writer will try again the next time it opens.",
   "erro.nao-existe": "This no longer exists (maybe it was deleted on another device).",
   "erro.sem-historia": "Choose a story first.",
   "nuvem.em-dia": "Everything in the cloud",

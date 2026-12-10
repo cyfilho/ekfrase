@@ -365,6 +365,8 @@ export interface ProgressoDaNuvem {
   readonly enviando: number;
   readonly pendentes: number;
   readonly recebendo: number;
+  /** As mudanças grandes que a nuvem recusou (RA-1/M3): ficam só neste aparelho, e a Nuvem mostra o problema. */
+  readonly naoSubiram: number;
   readonly historiasConcluidas: number;
   readonly historiasTotal: number;
   readonly passeando: boolean;
@@ -428,8 +430,11 @@ export class EscritaNoNucleo {
   readonly #recusados: Record<string, number>;
   #fronteira: DiagnosticoDoNucleo['fronteira'] = 'nao-consultada';
   #docsNaFronteira = 0;
-  #enviando = 0;
-  #recebendo = 0;
+  /**
+   * O progresso de cada caminho que ainda tem algo a dizer (FB-0054). Cada história tem a sua ponte (`caminhos()` a cada
+   * ligação): as contas se somam, e o caminho parado e sem recusa sai daqui (RA-1/M3: senão o aviso de uma piscava).
+   */
+  readonly #progressoPorCaminho = new Map<unknown, { readonly enviando: number; readonly recebendo: number; readonly naoSubiram: number }>();
   #ultimaVez: number | null = null;
   #historiasConcluidas = 0;
   #historiasTotal = 0;
@@ -1857,11 +1862,19 @@ export class EscritaNoNucleo {
   }
 
   progressoDaNuvem(): ProgressoDaNuvem {
-    const pendentes = this.#enviando + this.#visitar.size;
+    let enviando = 0;
+    let recebendo = 0;
+    let naoSubiram = 0;
+    for (const c of this.#progressoPorCaminho.values()) {
+      enviando += c.enviando;
+      recebendo += c.recebendo;
+      naoSubiram += c.naoSubiram;
+    }
     return {
-      enviando: this.#enviando,
-      pendentes,
-      recebendo: this.#recebendo,
+      enviando,
+      pendentes: enviando + this.#visitar.size,
+      recebendo,
+      naoSubiram,
       historiasConcluidas: this.#historiasConcluidas,
       historiasTotal: this.#historiasTotal,
       passeando: this.#passeando !== null,
@@ -1874,9 +1887,14 @@ export class EscritaNoNucleo {
     return () => void this.#ouvintesDoProgresso.delete(f);
   }
 
-  registrarProgressoTransporte(p: { readonly enviando: number; readonly recebendo: number; readonly ultimaVez: number | null }): void {
-    this.#enviando = p.enviando;
-    this.#recebendo = p.recebendo;
+  /**
+   * O progresso de um caminho; `de` = quem avisa (a ponte de cada história; sem ele, um caminho só). `naoSubiram`
+   * (RA-1/M3): as mudanças grandes que a nuvem recusou, que a Nuvem mostra como problema.
+   */
+  registrarProgressoTransporte(p: { readonly enviando: number; readonly recebendo: number; readonly ultimaVez: number | null; readonly naoSubiram?: number }, de: unknown = null): void {
+    const naoSubiram = p.naoSubiram ?? 0;
+    if (p.enviando > 0 || p.recebendo > 0 || naoSubiram > 0) this.#progressoPorCaminho.set(de, { enviando: p.enviando, recebendo: p.recebendo, naoSubiram });
+    else this.#progressoPorCaminho.delete(de);
     if (p.ultimaVez !== null) this.#ultimaVez = Math.max(this.#ultimaVez ?? 0, p.ultimaVez);
     this.#avisarProgresso();
   }

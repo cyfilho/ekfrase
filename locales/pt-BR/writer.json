@@ -33,6 +33,7 @@
   "erro.recusado": "O servidor recusou um texto. Ele continua guardado neste aparelho.",
   "erro.invalido": "Um registro estava estragado e o servidor não aceitou.",
   "erro.grande_demais": "Uma cena passou de 5 MB e não foi para a nuvem. Divida em cenas menores.",
+  "erro.grande-nao-subiu": "Uma mudança grande não subiu para a nuvem. Ela continua guardada neste aparelho, e o Writer tenta de novo da próxima vez que for aberto.",
   "erro.nao-existe": "Isso não existe mais (talvez tenha sido apagado em outro aparelho).",
   "erro.sem-historia": "Escolha antes uma história.",
   "nuvem.em-dia": "Tudo na nuvem",
