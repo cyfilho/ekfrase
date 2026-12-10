@@ -210,11 +210,15 @@ final class Docs
         }
     }
 
-    /** A faxina (R2e A1): os pedaços de base que não terminaram em um dia, as horas de uso velhas, a presença vencida. */
+    /**
+     * A faxina (R2e A1): os pedaços que não terminaram em um dia, as horas de uso velhas, a presença vencida. Os pedaços
+     * da base de agora e os de uma atualização grande guardada (RA-1/M3: ela está em `doc_envelopes`) ficam.
+     */
     private static function faxina(): void
     {
         Banco::executar('DELETE FROM doc_base_pedacos WHERE criado_em < NOW() - INTERVAL 1 DAY
-            AND NOT EXISTS (SELECT 1 FROM doc_bases b WHERE b.espaco_id = doc_base_pedacos.espaco_id AND b.id = doc_base_pedacos.id AND b.atual = 1)');
+            AND NOT EXISTS (SELECT 1 FROM doc_bases b WHERE b.espaco_id = doc_base_pedacos.espaco_id AND b.id = doc_base_pedacos.id AND b.atual = 1)
+            AND NOT EXISTS (SELECT 1 FROM doc_envelopes v WHERE v.espaco_id = doc_base_pedacos.espaco_id AND v.id = doc_base_pedacos.id AND v.partes > 0)');
         Banco::executar('DELETE FROM doc_uso WHERE hora < NOW() - INTERVAL 2 HOUR');
         Banco::executar('DELETE FROM doc_presenca WHERE expira_em < NOW() - INTERVAL 1 HOUR');
     }
@@ -244,12 +248,16 @@ final class Docs
         }
     }
 
-    /** @return array{bases: list<string>, bytes: int} as bases que a conta começou a mandar e que ainda não estão guardadas */
+    /**
+     * @return array{bases: list<string>, bytes: int} o que a conta começou a mandar em pedaços (bases e, RA-1/M3,
+     * atualizações grandes) e que ainda não está guardado
+     */
     private static function emTransito(int $conta): array
     {
         $linhas = Banco::linhas(
             'SELECT p.espaco_id, p.id, SUM(p.tamanho) AS t FROM doc_base_pedacos p WHERE p.conta_id = :c
-               AND NOT EXISTS (SELECT 1 FROM doc_bases b WHERE b.espaco_id = p.espaco_id AND b.id = p.id) GROUP BY p.espaco_id, p.id',
+               AND NOT EXISTS (SELECT 1 FROM doc_bases b WHERE b.espaco_id = p.espaco_id AND b.id = p.id)
+               AND NOT EXISTS (SELECT 1 FROM doc_envelopes v WHERE v.espaco_id = p.espaco_id AND v.id = p.id AND v.partes > 0) GROUP BY p.espaco_id, p.id',
             ['c' => $conta]
         );
         return [
@@ -666,6 +674,11 @@ final class Docs
                 'DELETE p FROM doc_base_pedacos p JOIN doc_bases b ON b.espaco_id = p.espaco_id AND b.id = p.id WHERE b.espaco_id = :e AND b.doc = :d',
                 $p
             );
+            // os pedaços das atualizações grandes do documento (RA-1/M3)
+            Banco::executar(
+                'DELETE p FROM doc_base_pedacos p JOIN doc_envelopes v ON v.espaco_id = p.espaco_id AND v.id = p.id WHERE v.espaco_id = :e AND v.doc = :d AND v.partes > 0',
+                $p
+            );
             Banco::executar('DELETE FROM doc_bases WHERE espaco_id = :e AND doc = :d', $p);
             Banco::executar('DELETE FROM doc_envelopes WHERE espaco_id = :e AND doc = :d', $p);
             Banco::executar('DELETE FROM doc_presenca WHERE espaco_id = :e AND doc = :d', $p);
@@ -778,7 +791,9 @@ final class Docs
     /**
      * GET docs/mudancas?espaco=&desde=&limite=: os envelopes depois do cursor, na ordem do servidor. A página fecha em
      * 500 envelopes (ou `limite`) ou 4 MiB: `{envelopes: [{seq, b}], cursor, mais, bases}`. `bases` = as bases novas no
-     * trecho (`{doc, id, aparelho, seq, tamanho, partes}`; os bytes vêm por docs/base).
+     * trecho (`{doc, id, aparelho, seq, tamanho, partes}`; os bytes vêm por docs/base). A atualização grande (RA-1/M3)
+     * vem no lugar dela, sem `b`: `{seq, doc, id, aparelho, aseq, tamanho, partes}`; os bytes vêm por docs/base, e ela não
+     * conta nos 4 MiB da página. O app de antes da 0.23.0 pula a entrada sem `b`.
      */
     public static function mudancas(): void
     {
@@ -789,7 +804,7 @@ final class Docs
         // o retrato do contador primeiro: tudo até ele já está gravado (o contador e a linha entram juntos)
         $agora = (int) Banco::valor('SELECT seq FROM doc_espacos WHERE id = :e', ['e' => $esp['id']]);
         $st = Banco::executar(
-            'SELECT seq, doc, tamanho, bytes FROM doc_envelopes WHERE espaco_id = :e AND seq > :d AND seq <= :a ORDER BY seq LIMIT ' . ($limite + 1),
+            'SELECT seq, doc, aparelho, aseq, id, tamanho, partes, bytes FROM doc_envelopes WHERE espaco_id = :e AND seq > :d AND seq <= :a ORDER BY seq LIMIT ' . ($limite + 1),
             ['e' => $esp['id'], 'd' => $desde, 'a' => $agora]
         );
         $saida = [];
@@ -799,7 +814,9 @@ final class Docs
         $mais = false;
         while (($l = $st->fetch()) !== false) {
             $lidos++;
-            if ($lidos > $limite || ($saida !== [] && $soma + (int) $l['tamanho'] > self::PAGINA_BYTES)) {
+            $grande = (int) $l['partes'] > 0;
+            $peso = $grande ? 0 : (int) $l['tamanho'];
+            if ($lidos > $limite || ($saida !== [] && $soma + $peso > self::PAGINA_BYTES)) {
                 $mais = true;
                 break;
             }
@@ -807,8 +824,10 @@ final class Docs
             if (!self::podeVerDoc((string) $l['doc'], $esp['papel'], $esp['escopos'], $esp['fechados'])) {
                 continue;
             }
-            $saida[] = ['seq' => $cursor, 'b' => Cripto::paraB64u((string) $l['bytes'])];
-            $soma += (int) $l['tamanho'];
+            $saida[] = $grande
+                ? ['seq' => $cursor, 'doc' => (string) $l['doc'], 'id' => (string) $l['id'], 'aparelho' => (string) $l['aparelho'], 'aseq' => (int) $l['aseq'], 'tamanho' => (int) $l['tamanho'], 'partes' => (int) $l['partes']]
+                : ['seq' => $cursor, 'b' => Cripto::paraB64u((string) $l['bytes'])];
+            $soma += $peso;
         }
         $st->closeCursor();
         if (!$mais) {
@@ -948,6 +967,12 @@ final class Docs
      * Ela passa a ser a base daquele aparelho no documento; os pedaços da de antes DO MESMO APARELHO saem (R2e A2).
      * Pedaço de uma base já guardada não muda: igual = `repetido`, outro = `recusado` `formato` (a base fica).
      * Os pedaços que ainda não viraram base contam para a conta que os mandou: até 2 bases e 64 MiB (`cota` 413).
+     *
+     * Com `tipo: 'atualizacao'` (RA-1/M3, ponte 0.23.0), o mesmo caminho leva a atualização maior que o `pedaco`, de quem
+     * escreve ou comenta (o escritor e o comentador não fazem base): no último pedaço ela passa pela conferência de uma
+     * atualização (o `podeEscreverDoc`) e pelo mesmo corpo travado do `docs/enviar` (apagado, cadeia, cota, `seq`,
+     * `documentos`) e entra em `doc_envelopes` com `bytes` vazio e `partes`; os bytes ficam nos pedaços, pela chave `id`
+     * (`{completa: true, r: "aceito", id, seq}`). Sem `tipo` (ou `base`), a base de sempre.
      */
     public static function enviarBase(): void
     {
@@ -958,8 +983,13 @@ final class Docs
         self::travarConta($conta);
         self::faxina();
         $j = Entrada::json();
+        $tipo = $j['tipo'] ?? 'base';
+        if (!in_array($tipo, ['base', 'atualizacao'], true)) {
+            Resposta::erro('dados');
+        }
         $esp = self::espaco($j['espaco'] ?? null, $conta, true, $j['sal'] ?? null);
-        if (!in_array($esp['papel'], self::FAZEM_BASE, true)) {
+        // a base, só de quem faz base; a atualização, de quem escreve ou comenta (COMENTAM já contém os que escrevem)
+        if (!in_array($esp['papel'], $tipo === 'base' ? self::FAZEM_BASE : self::COMENTAM, true)) {
             Resposta::erro('sem-permissao', 403);
         }
         $id = $j['id'] ?? null;
@@ -972,7 +1002,9 @@ final class Docs
         self::usar($conta, strlen($bytes));
         $cota = self::cota();
         $chave = ['e' => $esp['id'], 'i' => $id];
-        $guardada = static fn (): bool => Banco::valor('SELECT 1 FROM doc_bases WHERE espaco_id = :e AND id = :i', $chave) !== null;
+        // guardada como base ou como atualização grande (RA-1/M3): os pedaços dela não mudam mais
+        $guardada = static fn (): bool => Banco::valor('SELECT 1 FROM doc_bases WHERE espaco_id = :e AND id = :i', $chave) !== null
+            || Banco::valor('SELECT 1 FROM doc_envelopes WHERE espaco_id = :e AND id = :i AND partes > 0', $chave) !== null;
         if (!$guardada()) {
             $transito = self::emTransito($conta);
             if (!in_array($esp['id'] . ':' . $id, $transito['bases'], true) && count($transito['bases']) >= self::BASES_EM_TRANSITO) {
@@ -1013,22 +1045,25 @@ final class Docs
                 break;
             }
         }
-        // apaga só os pedaços de uma base que não foi guardada (nunca os da base de agora: R2e A2)
+        // apaga só os pedaços do que não foi guardado (nunca os da base de agora, R2e A2, nem os de uma atualização
+        // grande guardada, RA-1/M3)
         $limpar = static fn () => Banco::executar(
-            'DELETE FROM doc_base_pedacos WHERE espaco_id = :e AND id = :i AND NOT EXISTS (SELECT 1 FROM doc_bases WHERE espaco_id = :e2 AND id = :i2)',
-            $chave + ['e2' => $chave['e'], 'i2' => $chave['i']]
+            'DELETE FROM doc_base_pedacos WHERE espaco_id = :e AND id = :i AND NOT EXISTS (SELECT 1 FROM doc_bases WHERE espaco_id = :e2 AND id = :i2)
+               AND NOT EXISTS (SELECT 1 FROM doc_envelopes WHERE espaco_id = :e3 AND id = :i3 AND partes > 0)',
+            $chave + ['e2' => $chave['e'], 'i2' => $chave['i'], 'e3' => $chave['e'], 'i3' => $chave['i']]
         );
         if (Cripto::paraB64u(hash('sha256', $inteiro, true)) !== $id) {
             $limpar();
             Resposta::ok(['completa' => true, 'r' => 'recusado', 'motivo' => 'formato']);
         }
         $e = EnvelopeDoc::ler($inteiro);
-        $recusa = self::recusa($esp, $e, ['base']);
+        // o tipo do envelope tem de ser o pedido: a atualização confere o papel como no docs/enviar (`podeEscreverDoc`)
+        $recusa = self::recusa($esp, $e, [$tipo]);
         if ($recusa !== null) {
             $limpar();
             Resposta::ok(['completa' => true, 'r' => 'recusado', 'motivo' => $recusa]);
         }
-        $r = self::travado($esp['id'], static function (int $seq, int $bytesDoEspaco) use ($esp, $e, $partes, $cota): array {
+        $r = self::travado($esp['id'], static function (int $seq, int $bytesDoEspaco) use ($esp, $e, $partes, $conta, $cota): array {
             if (self::apagado($esp['id'], $e['doc'])) {
                 return ['r' => 'recusado', 'motivo' => 'apagado'];
             }
@@ -1039,6 +1074,19 @@ final class Docs
             $alem = self::alemDaCadeia($esp['id'], $e);
             if ($alem !== null) {
                 return ['r' => 'recusado', 'motivo' => $alem];
+            }
+            // RA-1/M3: a atualização grande entra na cadeia como as do docs/enviar, com os bytes nos pedaços
+            if ($e['tipo'] === 'atualizacao') {
+                if ($bytesDoEspaco + $e['tamanho'] > $cota) {
+                    return ['r' => 'recusado', 'motivo' => 'cota'];
+                }
+                $novo = $seq + 1;
+                Banco::executar(
+                    "INSERT INTO doc_envelopes (espaco_id, seq, doc, aparelho, aseq, id, anterior, tamanho, bytes, partes, conta_id) VALUES (:e, :q, :d, :a, :s, :i, :n, :t, '', :p, :c)",
+                    ['e' => $esp['id'], 'q' => $novo, 'd' => $e['doc'], 'a' => $e['aparelho'], 's' => $e['seq'], 'i' => $e['id'], 'n' => $e['anterior'], 't' => $e['tamanho'], 'p' => $partes, 'c' => $conta]
+                );
+                Banco::executar('UPDATE doc_espacos SET seq = :q, bytes = :b WHERE id = :e', ['q' => $novo, 'b' => $bytesDoEspaco + $e['tamanho'], 'e' => $esp['id']]);
+                return ['r' => 'aceito', 'id' => $e['id'], 'seq' => $novo];
             }
             // uma base por documento E por aparelho: a nova tira só a de antes deste aparelho
             $daqui = ['e' => $esp['id'], 'd' => $e['doc'], 'a' => $e['aparelho']];
@@ -1059,7 +1107,8 @@ final class Docs
             Banco::executar('UPDATE doc_espacos SET seq = :q, bytes = :b WHERE id = :e', ['q' => $seq + 1, 'b' => $fica, 'e' => $esp['id']]);
             return ['r' => 'aceito', 'id' => $e['id']];
         });
-        if ($r['r'] === 'recusado') {
+        // recusada ou repetida (a atualização pequena já guardada inteira, RA-1/M3): os pedaços não ficam
+        if ($r['r'] !== 'aceito') {
             $limpar();
         }
         Resposta::ok(['completa' => true] + $r);
@@ -1067,7 +1116,8 @@ final class Docs
 
     /**
      * GET docs/base?espaco=&doc=: as bases que valem do documento (uma por aparelho), `{bases: [{id, aparelho, seq,
-     * tamanho, partes}]}`; com `&id=&parte=n`, aquele pedaço da base `id`: `{b}` (`parte` 404 se não houver).
+     * tamanho, partes}]}`; com `&id=&parte=n`, aquele pedaço da base `id`: `{b}` (`parte` 404 se não houver). O `id` pode
+     * ser também o de uma atualização grande guardada daquele documento (RA-1/M3), que o `docs/mudancas` lista sem `b`.
      */
     public static function base(): void
     {
@@ -1092,7 +1142,8 @@ final class Docs
         if (Cripto::b64u($id, 32) === null) {
             Resposta::erro('dados');
         }
-        $viva = in_array($id, array_column($bases, 'id'), true);
+        $viva = in_array($id, array_column($bases, 'id'), true)
+            || Banco::valor('SELECT 1 FROM doc_envelopes WHERE espaco_id = :e AND id = :i AND doc = :d AND partes > 0', ['e' => $esp['id'], 'i' => $id, 'd' => $doc]) !== null;
         $bytes = $viva ? Banco::valor('SELECT bytes FROM doc_base_pedacos WHERE espaco_id = :e AND id = :i AND parte = :p', ['e' => $esp['id'], 'i' => $id, 'p' => $parte]) : null;
         if ($bytes === null) {
             Resposta::erro('parte', 404);

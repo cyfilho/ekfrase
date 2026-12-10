@@ -478,8 +478,9 @@ export async function ligarDaConta(dono: string, local: LocalDoAparelho): Promis
     armazem,
     porteiro,
     canal: canalDoNavegador(nomeDasAbas(ap.pessoa)),
-    caminhos: () => [
-      new TransportePonte({
+    // uma ponte por história: cada uma avisa o próprio progresso, e o Writer soma (RA-1/M3)
+    caminhos: () => {
+      const caminho: TransportePonte = new TransportePonte({
         pedir,
         eu: ap.identidade.endereco,
         temConta: () => {
@@ -489,9 +490,10 @@ export async function ligarDaConta(dono: string, local: LocalDoAparelho): Promis
         online: () => navigator.onLine !== false,
         lembranca,
         daPessoa,
-        aoProgredir: (p) => w?.registrarProgressoTransporte(p),
-      }),
-    ],
+        aoProgredir: (p) => w?.registrarProgressoTransporte(p, caminho),
+      });
+      return [caminho];
+    },
     lider: (nome) => new Lider(nome),
     nuvem: (e) => nuvemDaPonte(e),
     apagarEspaco: ponte.apagarEspacoDoNucleo,

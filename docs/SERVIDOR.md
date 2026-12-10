@@ -195,7 +195,7 @@ Depois de publicar, teste estes quatro pontos:
 1. **Saúde e sodium:** abra `https://seu-dominio.exemplo/api/v1/saude`.
    Deve responder HTTP 200 com algo como:
    ```json
-   {"ok":true,"versao":"0.21.0","sodium":true}
+   {"ok":true,"versao":"0.23.0","sodium":true}
    ```
    Se `"sodium": false`, habilite a extensão `sodium` do PHP antes de continuar.
 

@@ -540,6 +540,8 @@ CREATE TABLE IF NOT EXISTS doc_membros (
 
 -- Os envelopes (atualizações), um por (documento, aparelho, aseq): aseq é o lugar na cadeia do aparelho; seq, o do
 -- servidor. O id é o SHA-256 do envelope (base64url) e o anterior, o id do envelope aseq − 1 ('' no primeiro).
+-- A atualização maior que o pedaço (RA-1/M3, migração 0009) fica aqui com `bytes` vazio e `partes` > 0: os bytes dela
+-- ficam em `doc_base_pedacos`, pela chave `id`, como os de uma base.
 CREATE TABLE IF NOT EXISTS doc_envelopes (
   espaco_id INT UNSIGNED NOT NULL,
   seq BIGINT UNSIGNED NOT NULL,
@@ -550,10 +552,12 @@ CREATE TABLE IF NOT EXISTS doc_envelopes (
   anterior VARCHAR(43) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   tamanho INT UNSIGNED NOT NULL,
   bytes MEDIUMBLOB NOT NULL,
+  partes SMALLINT UNSIGNED NOT NULL DEFAULT 0,
   conta_id INT UNSIGNED NULL,
   recebido_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (espaco_id, seq),
   UNIQUE KEY uq_doc_envelopes_cadeia (espaco_id, doc, aparelho, aseq),
+  KEY ix_doc_envelopes_id (espaco_id, id),
   CONSTRAINT fk_doc_envelopes_espaco FOREIGN KEY (espaco_id) REFERENCES doc_espacos (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -576,9 +580,10 @@ CREATE TABLE IF NOT EXISTS doc_bases (
   CONSTRAINT fk_doc_bases_espaco FOREIGN KEY (espaco_id) REFERENCES doc_espacos (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Os pedaços de uma base (até 1 MiB cada, por causa do max_allowed_packet), pelo id do envelope inteiro. Os pedaços
--- de uma base que não terminou de chegar somem depois de um dia. A migração 0006 põe conta_id e tamanho (quem mandou
--- e quanto: as bases em trânsito contam para a conta).
+-- Os pedaços de uma base (até 1 MiB cada, por causa do max_allowed_packet), pelo id do envelope inteiro; também os de
+-- uma atualização grande (RA-1/M3), guardada em doc_envelopes com `partes` > 0. Os pedaços que não viraram base nem
+-- atualização guardada somem depois de um dia. A migração 0006 põe conta_id e tamanho (quem mandou e quanto: os que
+-- ainda estão chegando contam para a conta).
 CREATE TABLE IF NOT EXISTS doc_base_pedacos (
   espaco_id INT UNSIGNED NOT NULL,
   id CHAR(43) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,

@@ -10,7 +10,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { strToU8, unzipSync, zipSync } from 'fflate';
-import { apresentarAparelho, Chaveiro, novaChaveDeDocumento, novaPessoa, novoAparelho, paraBase64url, type CertificadoDeAparelho, type ChaveDeDocumento, type Identidade } from '../packages/identidade/src/index.ts';
+import { apresentarAparelho, Chaveiro, doBase64url, novaChaveDeDocumento, novaPessoa, novoAparelho, paraBase64url, type CertificadoDeAparelho, type ChaveDeDocumento, type Identidade } from '../packages/identidade/src/index.ts';
 import { ArmazemMemoria, canalDoNavegador, Documento, idDoEnvelope, lerEnvelope, Lider, Memoria, PorteiroSimples, type Armazem, type Travas } from '../packages/sincronia/src/index.ts';
 import {
   BANDA_ESTREITA,
@@ -94,15 +94,22 @@ class Aparelho {
     this.porteiro.definirPapel(bia.endereco, 'escritor');
   }
 
+  /** A abertura em andamento conta (como o `#abrindo` do Writer): duas levas que chegam juntas abrem um documento só. */
+  readonly #abrindo = new Map<string, Promise<Documento>>();
+
   async abrir(id: string): Promise<Documento> {
-    const ja = this.abertos.get(id);
+    const ja = this.abertos.get(id) ?? this.#abrindo.get(id);
     if (ja) return ja;
-    const chaveiro = new Chaveiro(id);
-    chaveiro.guardar(chaves.get(id) as ChaveDeDocumento);
-    const d = await Documento.abrir({ id, tipo: 'nota', armazem: this.armazem, identidade: this.identidade, chaveiro, porteiro: this.porteiro, agrupar: 5 });
-    this.abertos.set(id, d);
-    this.sinc?.vigiar(d);
-    return d;
+    const p = (async () => {
+      const chaveiro = new Chaveiro(id);
+      chaveiro.guardar(chaves.get(id) as ChaveDeDocumento);
+      const d = await Documento.abrir({ id, tipo: 'nota', armazem: this.armazem, identidade: this.identidade, chaveiro, porteiro: this.porteiro, agrupar: 5 });
+      this.abertos.set(id, d);
+      this.sinc?.vigiar(d);
+      return d;
+    })().finally(() => this.#abrindo.delete(id));
+    this.#abrindo.set(id, p);
+    return p;
   }
 
   documentos = async () => (await this.armazem.documentos()).map((i) => i.id);
@@ -790,5 +797,153 @@ describe('os consertos da R2e no transporte (X4c-2)', () => {
     expect(3 * 200 * 1024 * 1024).toBeGreaterThan(PACOTE_MAXIMO);
     expect(lerPacote(p)).toEqual({ ok: false, erro: 'grande' });
     expect(ARQUIVOS_NO_PACOTE).toBe(100_000);
+  });
+});
+
+// --- RA-1/M3: a mudança grande de quem não faz base ----------------------------------------------------------------------
+
+describe('RA-1/M3: a mudança grande do escritor sobe ela mesma, em pedaços (ponte 0.23.0)', () => {
+  const PEDACO = 4096;
+  /** Um texto que não se comprime (o envelope comprime antes de cifrar). */
+  const textoAleatorio = (n: number) => {
+    let x = 12345;
+    return Array.from({ length: n }, () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0), String.fromCharCode(0x4e00 + ((x >>> 16) % 20000)))).join('');
+  };
+  type Corpo = { tipo?: string; id: string; parte: number; partes: number; b: string; envelopes?: string[] };
+  /** Os envelopes que um aparelho fez num documento, na ordem da cadeia dele. */
+  const daCadeia = async (a: Aparelho, doc: string) => (await a.armazem.registros(doc)).filter((r) => r.aparelho === a.identidade.endereco).sort((x, y) => x.seq - y.seq).map((r) => r.bytes);
+
+  /**
+   * Uma nuvem de mentira com o pedaço pequeno. A de agora junta os pedaços de `docs/base` e confere o envelope inteiro (o
+   * id e o tipo pedido); a `antiga` (antes da 0.23.0) só deixa quem faz base usar `docs/base`: o escritor leva `sem-permissao`.
+   */
+  function nuvem(o: { antiga?: boolean } = {}) {
+    const pedidos: Array<{ rota: string; corpo: Partial<Corpo> }> = [];
+    const guardados = new Map<string, Uint8Array>();
+    const chegando = new Map<string, Uint8Array[]>();
+    const enviados: string[] = [];
+    const pedir: PedirAPonte = async (metodo, rota, corpo) => {
+      const r = rota.split('?')[0] as string;
+      pedidos.push({ rota: `${metodo} ${r}`, corpo: (corpo ?? {}) as Partial<Corpo> });
+      if (r === 'docs/fronteira') return { ok: true, docs: [], mais: false, pedaco: PEDACO, envelopes_por_pedido: 200, bytes_por_pedido: 4 << 20 };
+      if (r === 'docs/mudancas') return { ok: true, envelopes: [], cursor: 0, mais: false, bases: [] };
+      if (r === 'docs/presenca') return { ok: true, presenca: [] };
+      if (r === 'docs/enviar') {
+        const ids = ((corpo as Corpo).envelopes ?? []).map((b) => idDoEnvelope(doBase64url(b) as Uint8Array));
+        enviados.push(...ids);
+        return { ok: true, resultados: ids.map((id) => ({ r: 'aceito', id, seq: 1 })) };
+      }
+      if (r === 'docs/base' && metodo === 'POST') {
+        if (o.antiga) return { ok: false, erro: 'sem-permissao' };
+        const c = corpo as Corpo;
+        const lista = chegando.get(c.id) ?? new Array<Uint8Array>(c.partes);
+        lista[c.parte] = doBase64url(c.b) as Uint8Array;
+        chegando.set(c.id, lista);
+        if (lista.filter(Boolean).length < c.partes) return { ok: true, completa: false };
+        const inteiro = new Uint8Array(lista.reduce((n, p) => n + p.length, 0));
+        lista.reduce((i, p) => (inteiro.set(p, i), i + p.length), 0);
+        if (idDoEnvelope(inteiro) !== c.id || lerEnvelope(inteiro)?.tipo !== (c.tipo ?? 'base')) return { ok: true, completa: true, r: 'recusado', motivo: 'tipo' };
+        guardados.set(c.id, inteiro);
+        return { ok: true, completa: true, r: 'aceito', id: c.id, seq: 2 };
+      }
+      return { ok: false, erro: 'rota' };
+    };
+    const tentativas = () => pedidos.filter((p) => p.rota === 'POST docs/base');
+    return { pedir, pedidos, guardados, enviados, tentativas };
+  }
+
+  it('o escritor manda a própria atualização em pedaços, com tipo "atualizacao" (nenhuma base); as pequenas seguem por docs/enviar', async () => {
+    const n = nuvem();
+    // a Bia é escritora (o porteiro do `Aparelho`): não faz base (R2e A4)
+    const bi = aparelho(AP.bia);
+    const nota = novoId();
+    await bi.escrever(nota, 'Começo. ');
+    const ponte = new TransportePonte({ pedir: n.pedir, eu: AP.bia.endereco, temConta: () => true, sozinho: 60_000 });
+    await bi.ligar([ponte]);
+    await bi.escrever(nota, textoAleatorio(5000));
+    await bi.escrever(nota, ' Fim.');
+    const [p1, grande, p2] = (await daCadeia(bi, nota)) as [Uint8Array, Uint8Array, Uint8Array];
+    expect(grande.length).toBeGreaterThan(PEDACO);
+    const id = idDoEnvelope(grande);
+    await vi.waitFor(() => expect(n.guardados.get(id)).toEqual(grande));
+    await vi.waitFor(() => expect(n.enviados).toEqual(expect.arrayContaining([idDoEnvelope(p1), idDoEnvelope(p2)])));
+    expect(n.enviados).not.toContain(id);
+    expect(n.tentativas()).toHaveLength(Math.ceil(grande.length / PEDACO));
+    expect(n.tentativas().every((p) => p.corpo.tipo === 'atualizacao' && p.corpo.id === id)).toBe(true);
+    expect(ponte.progresso().naoSubiram).toBe(0);
+  });
+
+  it('no servidor de antes (sem-permissao) vira o aviso sem derrubar o caminho; não sobe a cada troca; sobe de novo ao reabrir; fechado, sai da conta', async () => {
+    const n = nuvem({ antiga: true });
+    let conectado = true;
+    const avisos: number[] = [];
+    const ponte = new TransportePonte({ pedir: n.pedir, eu: AP.bia.endereco, temConta: () => true, online: () => conectado, sozinho: 60_000, aoProgredir: (p) => avisos.push(p.naoSubiram) });
+    const bi = aparelho(AP.bia);
+    const nota = novoId();
+    await bi.escrever(nota, 'Começo. ');
+    await bi.ligar([ponte]);
+    await bi.escrever(nota, textoAleatorio(5000));
+    await vi.waitFor(() => expect(ponte.progresso().naoSubiram).toBe(1));
+    expect(ponte.capacidade()).toEqual({ disponivel: true, porque: 'ligado' });
+    expect(n.tentativas()).toHaveLength(1);
+    // a pequena que vem depois continua subindo
+    await bi.escrever(nota, ' Fim.');
+    const fim = idDoEnvelope((await daCadeia(bi, nota))[2] as Uint8Array);
+    await vi.waitFor(() => expect(n.enviados).toContain(fim));
+    // a troca seguinte (a internet caiu e voltou) não manda a grande de novo
+    const trocas = () => n.pedidos.filter((p) => p.rota === 'GET docs/fronteira').length;
+    conectado = false;
+    ponte.acordar();
+    await vi.waitFor(() => expect(ponte.capacidade()).toEqual({ disponivel: false, porque: 'sem-internet' }));
+    conectado = true;
+    ponte.acordar();
+    await vi.waitFor(() => expect([trocas(), ponte.capacidade().disponivel]).toEqual([2, true]));
+    expect(n.tentativas()).toHaveLength(1);
+    expect(ponte.progresso().naoSubiram).toBe(1);
+    // reaberto o espaço (o papel ou o servidor podem ter mudado), ela tenta de novo
+    avisos.length = 0;
+    await ponte.abrir(ESPACO, bi.sinc.fonte);
+    expect(n.tentativas()).toHaveLength(2);
+    expect(avisos[0]).toBe(0);
+    expect(ponte.progresso().naoSubiram).toBe(1);
+    // a ponte fechada (a história fechada) tira a recusa dela da conta
+    await ponte.fechar();
+    expect(ponte.progresso().naoSubiram).toBe(0);
+    expect(avisos.at(-1)).toBe(0);
+  });
+
+  it('a atualização grande que docs/mudancas lista sem "b" desce em pedaços, no lugar dela, e o texto chega inteiro', async () => {
+    const bi = aparelho(AP.bia);
+    const nota = novoId();
+    const grandeTexto = textoAleatorio(5000);
+    await bi.escrever(nota, 'Antes. ');
+    await bi.escrever(nota, grandeTexto);
+    await bi.escrever(nota, ' Depois.');
+    const [p1, g, p2] = (await daCadeia(bi, nota)) as [Uint8Array, Uint8Array, Uint8Array];
+    const id = idDoEnvelope(g);
+    const partes = Math.ceil(g.length / PEDACO);
+    expect(partes).toBeGreaterThan(1);
+    const pedir: PedirAPonte = async (_metodo, rota) => {
+      const [r, q] = rota.split('?') as [string, string | undefined];
+      const p = new URLSearchParams(q);
+      if (r === 'docs/fronteira') return { ok: true, docs: [], mais: false, pedaco: PEDACO, envelopes_por_pedido: 200, bytes_por_pedido: 4 << 20 };
+      if (r === 'docs/mudancas' && p.get('desde') === '0')
+        return { ok: true, envelopes: [{ seq: 1, b: paraBase64url(p1) }, { seq: 2, doc: nota, id, aparelho: AP.bia.endereco, aseq: 2, tamanho: g.length, partes }, { seq: 3, b: paraBase64url(p2) }], cursor: 3, mais: false, bases: [] };
+      if (r === 'docs/mudancas') return { ok: true, envelopes: [], cursor: 3, mais: false, bases: [] };
+      if (r === 'docs/base' && p.get('id') === id) {
+        const parte = Number(p.get('parte'));
+        return { ok: true, b: paraBase64url(g.subarray(parte * PEDACO, (parte + 1) * PEDACO)) };
+      }
+      if (r === 'docs/presenca') return { ok: true, presenca: [] };
+      if (r === 'docs/enviar') return { ok: true, resultados: [] };
+      return { ok: false, erro: 'rota' };
+    };
+    const ponte = new TransportePonte({ pedir, eu: AP.anaPC.endereco, temConta: () => true, sozinho: 60_000 });
+    const ordem: string[] = [];
+    ponte.aoReceber((c) => c.envelopes.forEach((b) => ordem.push(idDoEnvelope(b))));
+    const pc = aparelho(AP.anaPC);
+    await pc.ligar([ponte]);
+    await vi.waitFor(async () => expect(await pc.texto(nota)).toBe(`Antes. ${grandeTexto} Depois.`));
+    expect(ordem).toEqual([idDoEnvelope(p1), id, idDoEnvelope(p2)]);
   });
 });

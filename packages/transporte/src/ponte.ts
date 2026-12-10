@@ -8,8 +8,11 @@
  * - Ao abrir um espaço (e sempre que a ligação volta), a troca "o que eu tenho": `docs/fronteira` diz o que o servidor
  *   tem; o aparelho manda o que falta lá e, se o servidor tem o que falta aqui, lê tudo de novo desde o começo.
  * - Depois, `docs/mudancas` a cada 2 s quando há mais alguém no espaço (a presença) e a cada 20 s sozinho.
- * - A mudança maior que o pedaço do servidor (1 MiB) não vai como atualização: vai uma BASE nova, em pedaços, que a
- *   cobre. O aparelho que não tem um pedaço da cadeia coberto por uma base do servidor baixa a base.
+ * - A mudança maior que o pedaço do servidor (1 MiB) não vai por `docs/enviar`: quem faz base (o dono, o editor) manda
+ *   uma BASE nova, em pedaços, que a cobre; quem não faz (o escritor, o comentador) manda a própria atualização em
+ *   pedaços pela mesma rota (`tipo: 'atualizacao'`, RA-1/M3, ponte 0.23.0). O aparelho que não tem um pedaço da cadeia
+ *   coberto por uma base do servidor baixa a base; a atualização grande desce em pedaços no lugar dela em `docs/mudancas`.
+ *   A que a nuvem recusa (o servidor de antes, a cota) vira o aviso `naoSubiram` do progresso, em vez do silêncio.
  */
 import { idDoEnvelope, lerEnvelope } from '@ekfrase/sincronia';
 import { doBase64url, paraBase64url } from '@ekfrase/identidade';
@@ -36,6 +39,12 @@ export interface ProgressoDaPonte {
   readonly enviando: number;
   readonly recebendo: number;
   readonly ultimaVez: number | null;
+  /**
+   * As mudanças grandes deste aparelho que a nuvem não aceitou (RA-1/M3: o servidor de antes da 0.23.0, a cota, a
+   * recusa): continuam guardadas aqui, e o app avisa ("uma mudança grande não subiu"). Volta a zero quando o espaço é
+   * aberto de novo (elas são tentadas outra vez) ou quando uma base deste aparelho as cobre.
+   */
+  readonly naoSubiram: number;
 }
 
 export interface OpcoesDaPonte {
@@ -68,6 +77,8 @@ const ERROS_QUE_DESLIGAM: Readonly<Record<string, Exclude<PorqueDoTransporte, 'l
   sem_sodium: 'sem-sodium',
   antiga: 'sem-conta',
 };
+/** Os erros que passam sozinhos (a volta seguinte tenta de novo). Numa mudança grande, os outros são recusa (RA-1/M3). */
+const ERROS_DE_PASSAGEM: ReadonlySet<string> = new Set(['devagar', 'servidor', 'csrf']);
 
 class ErroDaPonte extends Error {
   readonly codigo: string;
@@ -146,8 +157,13 @@ interface EspacoAberto {
   precisaTroca: boolean;
   /** Os ids que o servidor já disse ter (para não mandar de novo). */
   readonly mandados: Set<string>;
-  /** Os documentos em que já se pediu uma base por causa de uma mudança grande. */
-  readonly basesPedidas: Set<string>;
+  /**
+   * Os documentos em que já se pediu uma base por causa de uma mudança grande, nesta ida (`#baseQueCobre`): `subiu`, a
+   * base deste aparelho a cobre; `recusada`; `null`, este aparelho não faz base (e a mudança sobe ela mesma, RA-1/M3).
+   */
+  readonly basesPedidas: Map<string, Promise<'subiu' | 'recusada' | null>>;
+  /** As mudanças grandes que a nuvem recusou (id → documento; RA-1/M3): não sobem de novo até o espaço ser aberto outra vez. */
+  readonly naoSubiram: Map<string, string>;
   acompanhado: boolean;
   /** A presença que espera para ir (a última de cada documento). */
   readonly presencas: Map<string, Uint8Array>;
@@ -183,14 +199,16 @@ export class TransportePonte implements Transporte {
   }
 
   progresso(): ProgressoDaPonte {
-    return { enviando: this.#enviando, recebendo: this.#recebendo, ultimaVez: this.#ultimaVez };
+    let naoSubiram = 0;
+    for (const e of this.#espacos.values()) naoSubiram += e.naoSubiram.size;
+    return { enviando: this.#enviando, recebendo: this.#recebendo, ultimaVez: this.#ultimaVez, naoSubiram };
   }
 
   #avisarProgresso(): void {
     this.#o.aoProgredir?.(this.progresso());
   }
 
-  /** Leva tudo: a atualização maior que o pedaço do servidor vira uma base nova, que vai em pedaços. */
+  /** Leva tudo: a atualização maior que o pedaço do servidor vai em pedaços (numa base nova que a cobre, ou ela mesma). */
   readonly limite: Limite = SEM_LIMITE;
 
   capacidade(): Capacidade {
@@ -209,7 +227,10 @@ export class TransportePonte implements Transporte {
   abrir(espaco: string, fonte: Fonte, sal?: string): Promise<void> {
     // ao reabrir o espaço com chave/escopo novo (X9), bases antes recusadas por `sem-chave` podem voltar a descer
     this.#basesVistas.delete(espaco);
-    this.#espacos.set(espaco, { fonte, ...(sal ? { sal } : {}), precisaTroca: true, mandados: new Set(), basesPedidas: new Set(), acompanhado: false, presencas: new Map(), ultimaPresenca: 0 });
+    // e as mudanças grandes que a nuvem recusou sobem de novo (o papel ou o servidor podem ter mudado: RA-1/M3)
+    const recusadas = this.#espacos.get(espaco)?.naoSubiram.size ?? 0;
+    this.#espacos.set(espaco, { fonte, ...(sal ? { sal } : {}), precisaTroca: true, mandados: new Set(), basesPedidas: new Map(), naoSubiram: new Map(), acompanhado: false, presencas: new Map(), ultimaPresenca: 0 });
+    if (recusadas > 0) this.#avisarProgresso();
     return this.#rodarAgora();
   }
 
@@ -244,6 +265,11 @@ export class TransportePonte implements Transporte {
     await this.#rodando?.catch(() => undefined);
     this.#avisos.mudar(desligado('fechado'));
     this.#avisos.limpar();
+    // quem soma o progresso dos caminhos (o Writer) deixa de contar as recusas deste: elas sobem de novo quando o espaço
+    // for aberto outra vez, por outro caminho (RA-1/M3)
+    const recusas = [...this.#espacos.values()].some((e) => e.naoSubiram.size > 0);
+    this.#espacos.clear();
+    if (recusas) this.#avisarProgresso();
   }
 
   // ---------- por dentro ----------
@@ -349,10 +375,10 @@ export class TransportePonte implements Transporte {
       if (!meu.docs[d.doc]) continue;
       for (const b of this.#primeiroAsDaPessoa(Array.isArray(d.bases) ? d.bases : [])) {
         if (!ehObjeto(b) || typeof b.aparelho !== 'string' || typeof b.seq !== 'number') continue;
-        if (!temNoResumo(meu.docs[d.doc], b.aparelho, b.seq)) await this.#baixarBase(espaco, d.doc, b.id, b.partes);
+        if (!temNoResumo(meu.docs[d.doc], b.aparelho, b.seq)) await this.#baixarEmPedacos(espaco, d.doc, b.id, b.partes);
       }
     }
-    // tudo o que falta lá (sem limite de tamanho: o que passa do pedaço vira base em #mandar)
+    // tudo o que falta lá (sem limite de tamanho: o que passa do pedaço vai em pedaços em #mandar)
     const falta = await e.fonte.faltaNoOutro(espaco, servidor, { maxEnvelope: Number.MAX_SAFE_INTEGER, presenca: false, bases: false });
     await this.#mandar(espaco, e, falta);
     e.precisaTroca = false;
@@ -374,11 +400,12 @@ export class TransportePonte implements Transporte {
   }
 
   /**
-   * Baixa uma base que cobre o que falta aqui (R2e B1): no máximo 64 partes, o envelope inteiro até o maior envelope, e o
-   * SHA-256 conferido com o `id` antes de entregar. Cada base é baixada uma vez por espaço: se o `Documento` a recusa (o
-   * aparelho que a fez foi revogado, falta a chave), ela não vem de novo a cada troca. Só a falha de rede tenta de novo.
+   * Baixa em pedaços, por `docs/base`, uma base que cobre o que falta aqui (R2e B1) ou uma atualização grande que falta
+   * aqui (RA-1/M3): no máximo 64 partes, o envelope inteiro até o maior envelope, e o SHA-256 conferido com o `id` antes
+   * de entregar. Cada uma é baixada uma vez por espaço: se o `Documento` a recusa (o aparelho que a fez foi revogado,
+   * falta a chave), ela não vem de novo a cada troca. Só a falha de rede tenta de novo.
    */
-  async #baixarBase(espaco: string, doc: string, id: unknown, partes: unknown): Promise<void> {
+  async #baixarEmPedacos(espaco: string, doc: string, id: unknown, partes: unknown): Promise<void> {
     if (typeof id !== 'string' || !ID.test(id) || typeof partes !== 'number' || !Number.isSafeInteger(partes) || partes < 1 || partes > PARTES_MAXIMAS) return;
     let vistas = this.#basesVistas.get(espaco);
     if (!vistas) this.#basesVistas.set(espaco, (vistas = new Set()));
@@ -441,11 +468,25 @@ export class TransportePonte implements Transporte {
           if (x instanceof ErroDaPonte && x.codigo === 'espaco') return;
           throw x;
         }
-        const lista = Array.isArray(r['envelopes']) ? (r['envelopes'] as Array<{ b?: unknown }>) : [];
-        const envelopes = lista.map((x) => (typeof x.b === 'string' ? doBase64url(x.b) : null)).filter((b): b is Uint8Array => b !== null);
-        for (const b of envelopes) {
-          const env = lerEnvelope(b);
-          if (env) e.mandados.add(env.id);
+        const lista = Array.isArray(r['envelopes']) ? (r['envelopes'] as Array<{ b?: unknown; doc?: unknown; id?: unknown; aparelho?: unknown; aseq?: unknown; partes?: unknown }>) : [];
+        let envelopes: Uint8Array[] = [];
+        let aqui: Resumo | null = null;
+        for (const x of lista) {
+          const b = typeof x.b === 'string' ? doBase64url(x.b) : null;
+          if (b) {
+            const env = lerEnvelope(b);
+            if (env) e.mandados.add(env.id);
+            envelopes.push(b);
+            continue;
+          }
+          // a atualização grande (RA-1/M3) vem sem `b`: desce em pedaços, no lugar dela, depois das que vieram antes
+          if (typeof x.b === 'string' || typeof x.doc !== 'string' || typeof x.id !== 'string' || typeof x.aparelho !== 'string' || typeof x.aseq !== 'number' || e.mandados.has(x.id)) continue;
+          aqui ??= await e.fonte.resumo(espaco);
+          if (temNoResumo(aqui.docs[x.doc], x.aparelho, x.aseq)) continue;
+          this.#avisos.chegou({ de: this.id, espaco, envelopes });
+          envelopes = [];
+          await this.#baixarEmPedacos(espaco, x.doc, x.id, x.partes);
+          e.mandados.add(x.id);
         }
         this.#avisos.chegou({ de: this.id, espaco, envelopes });
         // uma base nova que cobre o que falta aqui (a mudança grande de outro aparelho)
@@ -454,7 +495,7 @@ export class TransportePonte implements Transporte {
           const meu = await e.fonte.resumo(espaco);
           for (const x of this.#primeiroAsDaPessoa(bases)) {
             if (typeof x.doc !== 'string' || typeof x.id !== 'string' || typeof x.aparelho !== 'string' || typeof x.seq !== 'number' || typeof x.partes !== 'number' || x.aparelho === this.#o.eu) continue;
-            if (!temNoResumo(meu.docs[x.doc], x.aparelho, x.seq)) await this.#baixarBase(espaco, x.doc, x.id, x.partes);
+            if (!temNoResumo(meu.docs[x.doc], x.aparelho, x.seq)) await this.#baixarEmPedacos(espaco, x.doc, x.id, x.partes);
           }
         }
         if (typeof r['cursor'] === 'number') this.#lembranca.gravar(this.#chaveDoCursor(espaco), String(r['cursor']));
@@ -478,89 +519,140 @@ export class TransportePonte implements Transporte {
   }
 
   async #mandar(espaco: string, e: EspacoAberto, envelopes: readonly Uint8Array[]): Promise<void> {
-    const pequenos: Uint8Array[] = [];
-    for (const b of envelopes) {
-      const env = lerEnvelope(b);
-      if (!env || e.mandados.has(env.id)) continue;
-      if (env.tipo === 'presenca') {
-        e.presencas.set(env.doc, b);
-        continue;
-      }
-      if (env.tipo === 'base') {
-        await this.#mandarBase(espaco, e, b, env.id);
-        continue;
-      }
-      if (b.length > this.#pedaco) {
-        // a mudança grande vai dentro de uma base nova, uma vez por documento a cada volta
-        if (!e.basesPedidas.has(env.doc)) {
-          e.basesPedidas.add(env.doc);
-          const base = await e.fonte.fazerBase(espaco, env.doc);
-          const lida = base ? lerEnvelope(base) : null;
-          if (base && lida) await this.#mandarBase(espaco, e, base, lida.id);
+    try {
+      const pequenos: Uint8Array[] = [];
+      for (const b of envelopes) {
+        const env = lerEnvelope(b);
+        if (!env || e.mandados.has(env.id)) continue;
+        if (env.tipo === 'presenca') {
+          e.presencas.set(env.doc, b);
+          continue;
         }
-        continue;
+        if (env.tipo === 'base') {
+          await this.#mandarEmPedacos(espaco, e, b, env.id, 'base');
+          continue;
+        }
+        if (b.length > this.#pedaco) {
+          await this.#mandarGrande(espaco, e, b, env.id, env.doc);
+          continue;
+        }
+        pequenos.push(b);
       }
-      pequenos.push(b);
-    }
-    let lote: Uint8Array[] = [];
-    let soma = 0;
-    const ir = async () => {
-      if (lote.length === 0) return;
-      const quantos = lote.length;
-      this.#enviando += quantos;
-      this.#avisarProgresso();
-      try {
-        const r = await this.#pedir('POST', 'docs/enviar', { espaco, ...(e.sal ? { sal: e.sal } : {}), envelopes: lote.map((b) => paraBase64url(b)) });
-        const resultados = Array.isArray(r['resultados']) ? (r['resultados'] as Array<{ r?: unknown; id?: unknown; motivo?: unknown }>) : [];
-        resultados.forEach((x, i) => {
-          if ((x.r === 'aceito' || x.r === 'repetido') && typeof x.id === 'string') e.mandados.add(x.id);
-          // o documento que a dona apagou (X7-1b): a nuvem nunca vai aceitar; não sobe de novo a cada volta
-          else if (x.r === 'recusado' && x.motivo === 'apagado') {
-            const b = lote[i];
-            if (b) e.mandados.add(idDoEnvelope(b));
-          }
-        });
-      } finally {
-        this.#enviando = Math.max(0, this.#enviando - quantos);
+      let lote: Uint8Array[] = [];
+      let soma = 0;
+      const ir = async () => {
+        if (lote.length === 0) return;
+        const quantos = lote.length;
+        this.#enviando += quantos;
         this.#avisarProgresso();
+        try {
+          const r = await this.#pedir('POST', 'docs/enviar', { espaco, ...(e.sal ? { sal: e.sal } : {}), envelopes: lote.map((b) => paraBase64url(b)) });
+          const resultados = Array.isArray(r['resultados']) ? (r['resultados'] as Array<{ r?: unknown; id?: unknown; motivo?: unknown }>) : [];
+          resultados.forEach((x, i) => {
+            if ((x.r === 'aceito' || x.r === 'repetido') && typeof x.id === 'string') e.mandados.add(x.id);
+            // o documento que a dona apagou (X7-1b): a nuvem nunca vai aceitar; não sobe de novo a cada volta
+            else if (x.r === 'recusado' && x.motivo === 'apagado') {
+              const b = lote[i];
+              if (b) e.mandados.add(idDoEnvelope(b));
+            }
+          });
+        } finally {
+          this.#enviando = Math.max(0, this.#enviando - quantos);
+          this.#avisarProgresso();
+        }
+        lote = [];
+        soma = 0;
+      };
+      for (const b of pequenos) {
+        if (lote.length >= this.#porPedido || soma + b.length > this.#bytesPorPedido) await ir();
+        lote.push(b);
+        soma += b.length;
       }
-      lote = [];
-      soma = 0;
-    };
-    for (const b of pequenos) {
-      if (lote.length >= this.#porPedido || soma + b.length > this.#bytesPorPedido) await ir();
-      lote.push(b);
-      soma += b.length;
+      await ir();
+    } finally {
+      // também na falha: a promessa recusada de uma base não pode prender a próxima ida
+      e.basesPedidas.clear();
     }
-    await ir();
-    e.basesPedidas.clear();
   }
 
-  async #mandarBase(espaco: string, e: EspacoAberto, b: Uint8Array, id: string): Promise<void> {
+  /**
+   * A mudança maior que o pedaço do servidor. Quem faz base (o dono, o editor; R2e A4) manda uma base nova que a cobre,
+   * uma vez por documento a cada ida; quem não faz (o escritor, o comentador: `fazerBase` dá `null`) manda a própria
+   * atualização em pedaços, com `tipo: 'atualizacao'` (RA-1/M3, ponte 0.23.0). A que a nuvem recusa (o servidor de antes
+   * responde `sem-permissao` 403; a cota; a recusa no último pedaço) fica em `naoSubiram`, o aviso do progresso, e não
+   * sobe de novo até o espaço ser aberto outra vez. A falha que passa (a rede, o `devagar`) sobe: a volta tenta de novo.
+   */
+  async #mandarGrande(espaco: string, e: EspacoAberto, b: Uint8Array, id: string, doc: string): Promise<void> {
+    let base = e.basesPedidas.get(doc);
+    if (!base) e.basesPedidas.set(doc, (base = this.#baseQueCobre(espaco, e, doc)));
+    const feita = await base;
+    if (feita === 'recusada') return this.#naoSubiu(e, id, doc);
+    if (feita === 'subiu' || e.naoSubiram.has(id)) return;
+    let r: Record<string, unknown> | null;
+    try {
+      r = await this.#mandarEmPedacos(espaco, e, b, id, 'atualizacao');
+    } catch (x) {
+      if (!(x instanceof ErroDaPonte) || Object.hasOwn(ERROS_QUE_DESLIGAM, x.codigo) || ERROS_DE_PASSAGEM.has(x.codigo)) throw x;
+      return this.#naoSubiu(e, id, doc);
+    }
+    // `null`: já subiu, ou está subindo por outra ida; sem `completa`, a próxima troca manda de novo
+    if (r?.['completa'] === true && !e.mandados.has(id)) this.#naoSubiu(e, id, doc);
+  }
+
+  /**
+   * A base nova do documento, que cobre a mudança grande: `subiu`; `recusada` (a nuvem não a aceitou); ou `null`, quando
+   * este aparelho não faz base. A base aceita cobre também as mudanças grandes do documento que a nuvem tinha recusado.
+   */
+  async #baseQueCobre(espaco: string, e: EspacoAberto, doc: string): Promise<'subiu' | 'recusada' | null> {
+    const base = await e.fonte.fazerBase(espaco, doc);
+    const lida = base ? lerEnvelope(base) : null;
+    if (!base || !lida) return null;
+    const r = await this.#mandarEmPedacos(espaco, e, base, lida.id, 'base');
+    if (!e.mandados.has(lida.id)) return r?.['completa'] === true ? 'recusada' : 'subiu';
+    let saiu = false;
+    for (const [id, d] of e.naoSubiram) if (d === doc && e.naoSubiram.delete(id)) saiu = true;
+    if (saiu) this.#avisarProgresso();
+    return 'subiu';
+  }
+
+  #naoSubiu(e: EspacoAberto, id: string, doc: string): void {
+    if (e.naoSubiram.has(id)) return;
+    e.naoSubiram.set(id, doc);
+    this.#avisarProgresso();
+  }
+
+  /**
+   * Sobe um envelope em pedaços por `docs/base`: uma base, ou a atualização grande de quem não faz base (RA-1/M3). A
+   * resposta do último pedaço; `null` quando ele já subiu ou já está subindo por outra ida.
+   */
+  async #mandarEmPedacos(espaco: string, e: EspacoAberto, b: Uint8Array, id: string, tipo: 'base' | 'atualizacao'): Promise<Record<string, unknown> | null> {
     // a base feita aqui sai também pelo `aoSair` do documento: uma subida só
-    if (e.mandados.has(id) || this.#subindo.has(id)) return;
+    if (e.mandados.has(id) || this.#subindo.has(id)) return null;
     this.#subindo.add(id);
     try {
-      await this.#subirBase(espaco, e, b, id);
+      return await this.#subirEmPedacos(espaco, e, b, id, tipo);
     } finally {
       this.#subindo.delete(id);
     }
   }
 
-  async #subirBase(espaco: string, e: EspacoAberto, b: Uint8Array, id: string): Promise<void> {
+  async #subirEmPedacos(espaco: string, e: EspacoAberto, b: Uint8Array, id: string, tipo: 'base' | 'atualizacao'): Promise<Record<string, unknown> | null> {
     const tamanho = this.#pedaco;
     const partes = Math.max(1, Math.ceil(b.length / tamanho));
+    let ultima: Record<string, unknown> | null = null;
     this.#enviando++;
     this.#avisarProgresso();
     try {
       for (let p = 0; p < partes; p++) {
-        const r = await this.#pedir('POST', 'docs/base', { espaco, ...(e.sal ? { sal: e.sal } : {}), id, parte: p, partes, b: paraBase64url(b.subarray(p * tamanho, (p + 1) * tamanho)) });
-        if (r['completa'] === true && (r['r'] === 'aceito' || r['r'] === 'repetido' || r['motivo'] === 'apagado')) e.mandados.add(id);
+        // a base vai sem `tipo`, como antes da 0.23.0
+        ultima = await this.#pedir('POST', 'docs/base', { espaco, ...(e.sal ? { sal: e.sal } : {}), ...(tipo === 'atualizacao' ? { tipo } : {}), id, parte: p, partes, b: paraBase64url(b.subarray(p * tamanho, (p + 1) * tamanho)) });
+        if (ultima['completa'] === true && (ultima['r'] === 'aceito' || ultima['r'] === 'repetido' || ultima['motivo'] === 'apagado')) e.mandados.add(id);
       }
     } finally {
       this.#enviando = Math.max(0, this.#enviando - 1);
       this.#avisarProgresso();
     }
+    return ultima;
   }
 
   async #mandarPresencas(espaco: string, e: EspacoAberto): Promise<void> {

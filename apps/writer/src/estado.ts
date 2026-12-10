@@ -474,6 +474,8 @@ function estadoDoNucleo(e: EstadoDaRede | null, p: ProgressoDaNuvem | undefined,
   const c = e?.caminhos.find((x) => x.id === 'ponte');
   if (!c) return { ...vazio, situacao: 'enviando' };
   if (c.capacidade.disponivel) {
+    // RA-1/M3: a mudança grande que a nuvem recusou fica só aqui; o resto sobe, mas a Nuvem não diz "tudo na nuvem"
+    if (p && p.naoSubiram > 0) return { ...vazio, situacao: 'erro', erro: 'grande-nao-subiu' };
     const ativo = Boolean(p && (p.enviando > 0 || p.recebendo > 0 || p.passeando || p.pendentes > 0));
     return { ...vazio, situacao: ativo ? 'enviando' : 'em-dia', ultimaVez: p?.ultimaVez ?? Date.now() };
   }
