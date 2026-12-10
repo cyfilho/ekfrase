@@ -677,6 +677,56 @@ describe('X9: a lista de membros v2, escopos por capítulo e árvore HKDF', () =
     for (const d of [histAna, histBia, cenaBia, cenaCaio, comAna, comCaio]) await d.fechar();
   });
 
+  it('RA-1/B5: fora de `c.*` o comentador é leitor, mesmo num documento de texto aberto com `PAPEIS_QUE_COMENTAM` por engano', async () => {
+    const { l, e1 } = compartilhadoV2();
+    const kCapa1 = chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, 'capa', e1);
+    const kCap1_1 = chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, `cap:${TAG1}`, e1);
+    convidarV2(l, caio, 'comentador', ['capa', `cap:${TAG1}`], [kCapa1, kCap1_1]);
+    const s = l.estado();
+
+    const porteiro = new PorteiroDoEspaco(ana.endereco);
+    for (const c of [ana.cert, caio.cert]) porteiro.apresentar(c);
+    porteiro.usarLista(s);
+
+    // o papel por documento: comentador só nos `c.*` (comentários e conversa); na capa e na cena, leitor; fora do escopo, nada
+    expect(porteiro.papel(caio.endereco, COM1)).toBe('comentador');
+    expect(porteiro.papel(caio.endereco, `c.${HIST}`)).toBe('comentador');
+    expect(porteiro.papel(caio.endereco, HIST)).toBe('leitor');
+    expect(porteiro.papel(caio.endereco, CENA1)).toBe('leitor');
+    expect(porteiro.papel(caio.endereco, CENA1, e1)).toBe('leitor');
+    expect(porteiro.papel(caio.endereco, CENA2)).toBeNull();
+
+    // o app que abre a cena com `PAPEIS_QUE_COMENTAM` por engano: o Caio não escreve nela
+    const abrirDoc = (docId: string, quem: typeof ana, p: Porteiro = porteiro) =>
+      Documento.abrir({
+        id: docId,
+        tipo: 'teste',
+        armazem: new ArmazemMemoria(),
+        identidade: quem.ap,
+        chaveiro: chaveiroDoEspaco(docId, s, quem.endereco, quem.geracoes),
+        porteiro: p,
+        canal: null,
+        papeisQueEscrevem: PAPEIS_QUE_COMENTAM,
+      });
+    const cenaCaio = await abrirDoc(CENA1, caio);
+    expect(cenaCaio.podeEscrever).toBe(false);
+    expect(() => cenaCaio.mudar((y) => y.getText('texto').insert(0, 'Mexi'))).toThrow();
+
+    // e a mudança que ele mandar mesmo assim (um app com o porteiro de antes, que o via como comentador) é recusada
+    const porteiroDeAntes: Porteiro = { aparelho: (e) => porteiro.aparelho(e), papel: (p, d, ep) => porteiro.papel(p, d, ep) && 'comentador' };
+    const cenaCaioAntes = await abrirDoc(CENA1, caio, porteiroDeAntes);
+    const cenaAna = await abrirDoc(CENA1, ana);
+    const saiu: Uint8Array[] = [];
+    cenaCaioAntes.aoSair((e) => saiu.push(e.bytes));
+    cenaCaioAntes.mudar((y) => y.getText('texto').insert(0, 'Mexi'));
+    await cenaCaioAntes.descarregar();
+    expect(saiu.length).toBeGreaterThan(0);
+    expect((await cenaAna.receber(saiu)).map((r) => r.r)).toEqual(['recusado']);
+    expect(cenaAna.y.getText('texto').toString()).toBe('');
+
+    for (const d of [cenaCaio, cenaCaioAntes, cenaAna]) await d.fechar();
+  });
+
   it('link v2: escreve, lê e recusa os formatos inválidos', () => {
     const e1 = EPOCAS_POR_GERACAO;
     const kAb = chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, 'abertos', e1);

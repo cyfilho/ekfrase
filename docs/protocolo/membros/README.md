@@ -185,7 +185,7 @@ A partir do segredo `segredo_g` (32 bytes) da geração `g = geracaoDaEpoca(e)` 
 - `<uuid>` (demais ids válidos sem prefixo reservado) → `capa`
 - Prefixo reservado malformado (`p.`, `k.`, `c.`) → inválido (recusado).
 - Documentos com prefixo `c.` são documentos de comentário/conversa (aceitam também `comentador`).
-- No `PorteiroDoEspaco`: na `v: 2`, `papel(pessoa, doc, epoca)` verifica se a pessoa tinha acesso ao escopo de `doc` na `epoca` (considerando capítulos fechados naquela época). Para `escritor` ou `editor` sem `'*'` (acesso restrito), o papel retornado para o documento `historia` (`escopo === 'capa'` sem prefixo `c.`) é rebaixado para `leitor` (lê capa e anuncia presença, mas não altera a ficha nem o esqueleto).
+- No `PorteiroDoEspaco`: na `v: 2`, `papel(pessoa, doc, epoca)` verifica se a pessoa tinha acesso ao escopo de `doc` na `epoca` (considerando capítulos fechados naquela época). Para `escritor` ou `editor` sem `'*'` (acesso restrito), o papel retornado para o documento `historia` (`escopo === 'capa'` sem prefixo `c.`) é rebaixado para `leitor` (lê capa e anuncia presença, mas não altera a ficha nem o esqueleto). O `comentador` só é `comentador` nos documentos `c.*`; nos de texto (capa, planejamento, capítulo, cena) o papel retornado é `leitor`, para que um documento de texto aberto com os papéis que comentam não o deixe escrever.
 
 ### 6.5 O link de convite `v: 2`
 ```
