@@ -14,8 +14,8 @@
  * cursor do espaço na ponte só anda sobre o que ficou guardado. O `LeituraNoNucleo` é só o documento de um livro.
  */
 import { chaveiroDaPessoa, indiceDaPessoa, type Identidade } from '@ekfrase/identidade';
-import { Documento, nomeDasAbas, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
-import { faltaAqui, nomeDoEspaco, resumoDoArmazem, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Resumo, type Transporte } from '@ekfrase/transporte';
+import { Documento, nomeDasAbas, refazerBaseSeRevogado, temAparelhoRevogado, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
+import { esperarBaixar, faltaAqui, nomeDoEspaco, resumoDoArmazem, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Resumo, type Transporte } from '@ekfrase/transporte';
 import { lerDados, type Anotacao, type DadosLivro } from './anotacoes.ts';
 
 export const TIPO_LEITURA = 'leitura';
@@ -40,6 +40,8 @@ export interface DependenciasDaLeitura {
    * nuvem para conferir, e a marca da migração não vai à ponte (RA-5/S2).
    */
   readonly nuvem?: (espaco: Espaco) => Promise<Resumo | null>;
+  /** Quanto esperar a nuvem antes da base depois da revogação (ms; 10 s). Sem ficar em dia, a base fica para depois (RA-5/S1). */
+  readonly esperaDaNuvem?: number;
 }
 
 /**
@@ -392,6 +394,7 @@ export class BibliotecaNoNucleo {
   readonly #ouvintesDaRede = new Set<(e: EstadoDaRede) => void>();
   #sinc: Sincronizador | null = null;
   #lider: Lider | null = null;
+  #conferindo: Promise<number> | null = null;
   #fechado = false;
 
   private constructor(d: DependenciasDaLeitura, g1: Uint8Array, espaco: Espaco, fecharSemLivros: boolean) {
@@ -415,6 +418,8 @@ export class BibliotecaNoNucleo {
     if (!nome) throw new Error('sem-geracao');
     const b = new BibliotecaNoNucleo(d, g1, { nome, sal }, o.fecharSemLivros === true);
     await b.#ligarRede();
+    // o porteiro aprende as revogações ao abrir: a base depois delas corre à parte (espera baixar)
+    void b.conferirRevogacoes();
     return b;
   }
 
@@ -463,6 +468,16 @@ export class BibliotecaNoNucleo {
     return { tem: Boolean(la), emDia: Boolean(la) && (!meu || !faltaAqui(la, meu)) };
   }
 
+  /**
+   * A base depois da revogação (RA-5/S1): cada livro com envelopes de um aparelho revogado, depois de baixar o que a nuvem
+   * tem dele, ganha uma base deste aparelho, uma vez por revogação (`refazerBaseSeRevogado`); sem ela, o aparelho novo
+   * recusa o que o revogado escreveu e não lê nada do que veio depois. Roda ao abrir; devolve quantas bases fez.
+   */
+  conferirRevogacoes(): Promise<number> {
+    this.#conferindo ??= this.#conferir().finally(() => (this.#conferindo = null));
+    return this.#conferindo;
+  }
+
   /** A troca "o que eu tenho" de novo (depois de o porteiro aprender um aparelho novo, ou para mandar tudo agora). */
   async sincronizarAgora(): Promise<void> {
     await this.descarregar();
@@ -486,6 +501,35 @@ export class BibliotecaNoNucleo {
   }
 
   // ---------- por dentro ----------
+
+  async #conferir(): Promise<number> {
+    const { armazem, porteiro } = this.#d;
+    let feitas = 0;
+    for (const i of await armazem.documentos().catch(() => [])) {
+      if (this.#fechado) break;
+      if (i.tipo !== TIPO_LEITURA || !(await temAparelhoRevogado(armazem, porteiro, i.id).catch(() => false))) continue;
+      const a = await this.#doc(i.id).catch(() => null);
+      if (a && (await refazerBaseSeRevogado(a.doc, { emDia: () => this.#baixou(i.id) }))) feitas++;
+    }
+    return feitas;
+  }
+
+  /** O documento já tem o que a nuvem tem dele (o de aparelho revogado não conta)? Sem nuvem, sim. */
+  #baixou(doc: string): Promise<boolean> {
+    const nuvem = this.#d.nuvem;
+    if (!nuvem) return Promise.resolve(true);
+    return esperarBaixar({
+      armazem: this.#d.armazem,
+      docs: [doc],
+      nuvem: () => nuvem(this.espaco),
+      revogado: (ap) => {
+        const x = this.#d.porteiro.aparelho(ap);
+        return !x.ok && x.erro === 'revogado';
+      },
+      espera: this.#d.esperaDaNuvem ?? 10_000,
+      parar: () => this.#fechado,
+    });
+  }
 
   /** Os documentos do espaço: os livros do inventário, os `leitura` do armazém e os abertos. */
   async #documentos(): Promise<string[]> {

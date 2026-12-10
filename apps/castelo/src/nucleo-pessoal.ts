@@ -9,7 +9,7 @@
 import { conferirCertificado } from '@ekfrase/identidade';
 import { chaves, ponte } from '@ekfrase/interface';
 import { ArmazemIndexedDB, canalDoNavegador, Lider, nomeDasAbas, PorteiroSimples, type Porteiro } from '@ekfrase/sincronia';
-import { TransportePonte, type Lembranca, type PedirAPonte } from '@ekfrase/transporte';
+import { nuvemDoEspaco, TransportePonte, type Lembranca, type PedirAPonte } from '@ekfrase/transporte';
 import { PessoalNoNucleo, type OndeNoCastelo, type PreferenciasPessoais } from './pessoal.ts';
 
 export type Onde = 'nuvem' | 'aparelho';
@@ -143,6 +143,7 @@ export async function ligarPessoalNoNavegador(): Promise<PessoalLigado | null> {
           : [],
       lider: (nome) => new Lider(nome),
       conflitos: () => simples.conflitos(),
+      ...(grava ? { nuvem: (e: { readonly nome: string }) => nuvemDoEspaco(ponte.pedir as PedirAPonte, e.nome) } : {}),
     });
     if (grava) gravar(GRAVOU + ap.pessoa, String(Date.now()));
 

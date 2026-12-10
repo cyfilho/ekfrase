@@ -9,8 +9,8 @@
  * vazio, ele é semeado de forma leve a partir do que já estiver salvo localmente no navegador.
  */
 import { chaveiroDaPessoa, indiceDaPessoa, type Identidade } from '@ekfrase/identidade';
-import { Documento, nomeDasAbas, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
-import { nomeDoEspaco, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Transporte } from '@ekfrase/transporte';
+import { Documento, nomeDasAbas, refazerBaseSeRevogado, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
+import { esperarBaixar, nomeDoEspaco, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Resumo, type Transporte } from '@ekfrase/transporte';
 
 export const TIPO_PESSOAL = 'pessoal';
 
@@ -39,6 +39,10 @@ export interface DependenciasDoPessoal {
   readonly caminhos: () => Transporte[];
   readonly lider: (nome: string) => Lider | null;
   readonly conflitos?: () => readonly ConflitoDeAparelho[];
+  /** O que a nuvem tem do espaço (a `docs/fronteira`); `null` = a ponte não respondeu. Sem isto (só no aparelho), não há nuvem. */
+  readonly nuvem?: (espaco: Espaco) => Promise<Resumo | null>;
+  /** Quanto esperar a nuvem antes da base depois da revogação (ms; 10 s). Sem ficar em dia, a base fica para depois (RA-5/S1). */
+  readonly esperaDaNuvem?: number;
 }
 
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -105,7 +109,34 @@ export class PessoalNoNucleo {
     });
     const p = new PessoalNoNucleo(d, doc, { nome, sal });
     await p.#ligarRede();
+    // o porteiro aprende as revogações ao abrir: a base depois delas corre à parte (espera baixar)
+    void p.conferirRevogacoes();
     return p;
+  }
+
+  /**
+   * A base depois da revogação (RA-5/S1): com envelopes de um aparelho revogado no documento, depois de baixar o que a
+   * nuvem tem dele, uma base deste aparelho, uma vez por revogação (`refazerBaseSeRevogado`); sem ela, o aparelho novo
+   * recusa o que o revogado escreveu e não lê as preferências que vieram depois. Devolve se fez.
+   */
+  conferirRevogacoes(): Promise<boolean> {
+    const nuvem = this.#d.nuvem;
+    const emDia = nuvem
+      ? () =>
+          esperarBaixar({
+            armazem: this.#d.armazem,
+            docs: [this.doc.id],
+            nuvem: () => nuvem(this.espaco),
+            revogado: (ap) => {
+              const x = this.#d.porteiro.aparelho(ap);
+              return !x.ok && x.erro === 'revogado';
+            },
+            espera: this.#d.esperaDaNuvem ?? 10_000,
+            parar: () => this.#fechado,
+          })
+      : undefined;
+    if (this.#fechado) return Promise.resolve(false);
+    return refazerBaseSeRevogado(this.doc, emDia ? { emDia } : {});
   }
 
   get #prefs(): Y.Map<unknown> {

@@ -379,6 +379,10 @@ Nenhum perde texto sozinho hoje, mas o **M2 tem de sair antes dos consertos S1 e
 #### Médios
 
 **RA-3/M1 (confirmado): a base por revogação se repete a cada abertura, para sempre, quando a cadeia do revogado tem um buraco.**
+**Consertado em 10/12, junto com o RA-5/S1** (ramo `conserto-ra5-s1`): o `precisaBasePorRevogacao` pede cobertura só dos envelopes do
+revogado até a fronteira de agora (`retrato().fronteira`), que é o que uma base nova cobre; e a base sai do ajudante comum
+`refazerBaseSeRevogado` (`packages/sincronia/src/base-por-revogacao.ts`), só depois de baixar. Teste "RA-3/M1" em `tests/sincronia.test.ts`
+(o caso abaixo: três aberturas, uma base; o aparelho novo lê tudo; sem o conserto, três bases).
 `packages/sincronia/src/documento.ts:321-353` (`precisaBasePorRevogacao`), `escrita-nucleo.ts:537`, `:1078`, `:1271`
 (`#reassinarSeRevogado`) e `ponte/src/Sincronia.php:1043-1054`. O caminho real do buraco: a ponte guarda **uma base por documento e
 por aparelho** e apaga os pedaços da anterior quando o mesmo aparelho faz outra. Se o aparelho R fez duas bases num documento
@@ -612,6 +616,14 @@ falha no aparelho novo depois de revogar outro (S1), e as apagadas voltam (S2).
 #### Sérios
 
 **RA-5/S1 (provado): depois de revogar um aparelho, o aparelho novo perde o que ele escreveu e tudo o que veio depois.**
+**Consertado em 10/12** (ramo `conserto-ra5-s1`, com o RA-3/M1): o ajudante comum `refazerBaseSeRevogado(doc, { emDia })` no
+`packages/sincronia` (se `precisaBasePorRevogacao()`, espera baixar e faz uma base; a base no armazém é a marca do aparelho, uma vez
+por revogação; duas chamadas ao mesmo tempo esperam a mesma vez), e `temAparelhoRevogado` para escolher os documentos sem abri-los. A
+`BibliotecaNoNucleo` e o `PessoalNoNucleo` chamam ao abrir (`conferirRevogacoes`), com a espera da nuvem pelo `esperarBaixar` do
+`packages/transporte` (e `nuvemDoEspaco`, a `docs/fronteira` comum); o Writer troca a base ao abrir pelo mesmo ajudante, depois do
+`#esperarEmDia(..., ['baixar'])`. Testes "RA-5/S1" em `tests/x10-biblioteca-castelo.test.ts` (o `leitura` e o `pessoal`: N lê tudo,
+uma base em três aberturas; sem a nuvem em dia, nenhuma) e em `tests/sincronia.test.ts`. **O Notas e o Maker precisam dele** (nenhum
+refaz a base depois de revogar; o Notas nunca faz base): ficam para o PR seguinte (`conserto-ra5-s1-notas-maker`).
 `apps/biblioteca/src/leitura.ts:80-100` e `:226-246`, `apps/castelo/src/pessoal.ts:90-109` e `:207-227`: nenhum dos dois chama
 `precisaBasePorRevogacao` nem faz base. Os documentos são pequenos, então a base sozinha (a mudança maior que o pedaço) nunca
 acontece. O aparelho novo recusa os envelopes do revogado (`documento.ts:579-581`, `revogado`), e as mudanças dos outros

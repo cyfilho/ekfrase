@@ -112,6 +112,26 @@ export function resumoDoServidor(f: FronteiraDoServidor): Resumo {
   return { v: 1, docs };
 }
 
+/**
+ * O que a nuvem tem de um espaço (`docs/fronteira`, em páginas), para o app saber se já baixou tudo (RA-5/S1) ou se a
+ * nuvem já tem um documento (RA-5/S2). O espaço que ainda não existe lá = vazio; sem resposta = `null`.
+ */
+export async function nuvemDoEspaco(pedir: PedirAPonte, espaco: string): Promise<Resumo | null> {
+  const q = encodeURIComponent(espaco);
+  const docs: Array<FronteiraDoServidor['docs'][number]> = [];
+  let depois = '';
+  for (let pagina = 0; pagina < 1000; pagina++) {
+    const r = await pedir('GET', `docs/fronteira?espaco=${q}${depois ? `&depois=${encodeURIComponent(depois)}` : ''}`).catch(() => null);
+    if (!r) return null;
+    if (!r.ok) return r.erro === 'espaco' ? RESUMO_VAZIO : null;
+    if (Array.isArray(r['docs'])) docs.push(...(r['docs'] as Array<FronteiraDoServidor['docs'][number]>));
+    const proximo = typeof r['depois'] === 'string' ? r['depois'] : '';
+    if (r['mais'] !== true || !proximo || proximo <= depois) break;
+    depois = proximo;
+  }
+  return resumoDoServidor({ docs, pedaco: 0, envelopes_por_pedido: 0, bytes_por_pedido: 0 });
+}
+
 const ENDERECO = /^[0-9a-f]{32}$/;
 const DOC = /^[A-Za-z0-9._-]{1,128}$/;
 const ID = /^[A-Za-z0-9_-]{43}$/;

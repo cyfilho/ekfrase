@@ -37,6 +37,8 @@ import {
   paraATela,
   PAPEIS_QUE_COMENTAM,
   PorteiroSimples,
+  refazerBaseSeRevogado,
+  temAparelhoRevogado,
   Y,
   type Armazem,
   type CanalDeAbas,
@@ -618,6 +620,73 @@ describe('os consertos da R2e (X4c-3)', () => {
     expect(motivos(await c.receber(await a.envelopes()))).toEqual(['revogado']);
     expect(motivos(await c.receber([novaBase.bytes]))).toEqual([]);
     expect(texto(c)).toBe('texto antes da revogação');
+  });
+
+  it('RA-3/M1: com um buraco na cadeia do revogado, no máximo uma base em três aberturas, e o aparelho novo lê tudo', async () => {
+    const doc = novoDoc();
+    const R = novoAparelho().identidade;
+    const N = novoAparelho().identidade;
+    const p = porteiro();
+    expect(p.apresentar(apresentarAparelho(ana, R, 'Revogado'))).toBe(true);
+    expect(p.apresentar(apresentarAparelho(ana, N, 'Novo'))).toBe(true);
+    // R: atualização 1, base 2, atualização 3, base 4, atualização 5
+    const r = await abrir(doc, R, { porteiro: p });
+    await escrever(r, 99, 'um');
+    const base2 = await r.fazerBase();
+    await escrever(r, 99, ' três');
+    await r.fazerBase();
+    await escrever(r, 99, ' cinco');
+    expect((await r.envelopes()).map((b) => lerEnvelope(b)!.seq)).toEqual([1, 2, 3, 4, 5]);
+    // B recebe tudo menos a base 2 (a ponte a tirou quando chegou a 4) e fica com a cadeia de R furada
+    const armB = new ArmazemMemoria();
+    const b = await abrir(doc, AP.anaPC, { porteiro: p, armazem: armB });
+    await b.receber((await r.envelopes()).filter((x) => lerEnvelope(x)!.id !== base2.id));
+    expect(texto(b)).toBe('um três cinco');
+    expect(p.revogar(revogarAparelho(ana, R.endereco))).toBe(true);
+    expect(await temAparelhoRevogado(armB, p, doc.id)).toBe(true);
+    // três aberturas em B: uma base só
+    const feitas: boolean[] = [];
+    for (let vez = 0; vez < 3; vez++) {
+      const aberto = await abrir(doc, AP.anaPC, { porteiro: p, armazem: armB });
+      feitas.push(await refazerBaseSeRevogado(aberto));
+      await aberto.fechar();
+    }
+    expect(feitas).toEqual([true, false, false]);
+    const basesDeB = (await armB.registros(doc.id)).filter((x) => x.tipo === 'base' && x.aparelho === AP.anaPC.endereco);
+    expect(basesDeB).toHaveLength(1);
+    // o aparelho novo recusa o que é de R e lê o texto inteiro pela base de B
+    const novo = await abrir(doc, N, { porteiro: p });
+    const rs = await novo.receber(await b.envelopes());
+    expect(motivos(rs).every((m) => m === 'revogado')).toBe(true);
+    expect(texto(novo)).toBe('um três cinco');
+  });
+
+  it('RA-5/S1: o ajudante espera baixar (sem ficar em dia, nenhuma base) e duas chamadas ao mesmo tempo fazem uma base só', async () => {
+    const doc = novoDoc();
+    const p = porteiro();
+    const cel = await abrir(doc, AP.anaCel, { porteiro: p });
+    await escrever(cel, 0, 'antes');
+    const armPC = new ArmazemMemoria();
+    const pc = await abrir(doc, AP.anaPC, { porteiro: p, armazem: armPC });
+    await pc.receber(await cel.envelopes());
+    // sem revogação, nada
+    expect(await refazerBaseSeRevogado(pc)).toBe(false);
+    expect(p.revogar(revogarAparelho(ana, AP.anaCel.endereco))).toBe(true);
+    // a nuvem ainda não respondeu: nenhuma base agora
+    expect(await refazerBaseSeRevogado(pc, { emDia: async () => false })).toBe(false);
+    expect((await armPC.registros(doc.id)).some((x) => x.tipo === 'base')).toBe(false);
+    // em dia: duas chamadas juntas, uma base
+    let perguntas = 0;
+    const emDia = async () => {
+      perguntas++;
+      return true;
+    };
+    expect(await Promise.all([refazerBaseSeRevogado(pc, { emDia }), refazerBaseSeRevogado(pc, { emDia })])).toEqual([true, false]);
+    expect(perguntas).toBe(1);
+    expect((await armPC.registros(doc.id)).filter((x) => x.tipo === 'base')).toHaveLength(1);
+    // o leitor não faz base
+    const caio = await abrir(doc, AP.caio, { porteiro: p, armazem: armPC });
+    expect(await refazerBaseSeRevogado(caio)).toBe(false);
   });
 
   it('M4: o certificado com a prova de posse; o porteiro não troca a pessoa de um aparelho (a versão 2 vence a 1)', () => {

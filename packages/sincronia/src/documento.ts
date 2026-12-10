@@ -355,7 +355,11 @@ export class Documento {
       const basesRevogadas = new Set(regs.filter((r) => r.tipo === 'base' && revogados.has(r.aparelho)).map((r) => r.id));
       let maxBaseRevogada = 0;
       for (const r of regs) if (basesRevogadas.has(r.id)) maxBaseRevogada = Math.max(maxBaseRevogada, r.recebido);
-      const updatesRevogados = regs.filter((r) => r.tipo === 'atualizacao' && revogados.has(r.aparelho));
+      // só o que uma base nova consegue cobrir (RA-3/M1): ela cobre a fronteira de agora, então o que está acima de um
+      // buraco da cadeia do revogado (que só uma base dele, que não vale mais, preenchia) nunca seria coberto, e a base se
+      // repetiria a cada abertura. O estado desses envelopes já está nos pedaços: a base nova o leva do mesmo jeito.
+      const ate = new Map((await this.#o.armazem.retrato(this.id)).fronteira.map((m) => [m.aparelho, m.seq] as const));
+      const updatesRevogados = regs.filter((r) => r.tipo === 'atualizacao' && revogados.has(r.aparelho) && r.seq <= (ate.get(r.aparelho) ?? 0));
       const temBaseAtivaLimpa = regs.some((b) => {
         if (b.tipo !== 'base' || revogados.has(b.aparelho) || semCob.has(b.aparelho)) return false;
         const ap = this.#o.porteiro.aparelho(b.aparelho);
