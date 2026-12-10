@@ -1460,7 +1460,6 @@ export class EscritaNoNucleo {
   /** Os documentos do espaço de uma história visíveis a esta pessoa. */
   #docsDaHistoria(h: HistoriaNaMemoria): string[] {
     const ids = new Set<string>([h.doc.id]);
-    const papelCapa = this.#papelEm(h, h.doc.id);
     const podeComentar = (docCom: string) => {
       const p = this.#papelEm(h, docCom);
       return p !== null && PAPEIS_QUE_COMENTAM.has(p);
@@ -1469,9 +1468,9 @@ export class EscritaNoNucleo {
       for (const [id, m] of h.doc.y.getMap<Y.Map<unknown>>('cenas').entries()) if (m instanceof Y.Map) ids.add(docDaCena(id, m));
       return [...ids];
     }
-    if (h.estado && papelCapa !== null && PAPEIS_QUE_COMENTAM.has(papelCapa)) {
-      ids.add(docDeConversa(h.doc.id));
-    }
+    // o papel na conversa (`c.*`), não na capa: fora dos `c.*` o comentador é leitor (RA-1/B5)
+    const docConv = docDeConversa(h.doc.id);
+    if (h.estado && podeComentar(docConv)) ids.add(docConv);
     const planId = this.#docDoPlanejamento(h);
     if (planId && this.#podeVer(h, planId)) {
       ids.add(planId);

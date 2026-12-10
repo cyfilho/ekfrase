@@ -135,6 +135,9 @@ B4" no `ponte.test.ts` e as recusadas novas na conformidade.
 `capitulo`; quem barra é o conjunto passado ao abrir. Um app que abrir um documento de texto com `PAPEIS_QUE_COMENTAM` por
 engano deixa o comentador escrever no texto (a ponte barra; o par e o pendrive não). *Conserto:* no `papelNoDoc`,
 comentador fora de `c.*` vira `leitor`, como já acontece com o escritor restrito na capa. O RA-2 confere o uso.
+**Consertado em 10/12** (ramo `conserto-ra1-b5`): o `papelNoDoc` devolve `leitor` ao comentador fora dos `c.*` (README §6.4), e o
+Writer decide abrir a conversa pelo papel nela (`c.<historia>`), não pelo da capa (`#docsDaHistoria`). Teste "RA-1/B5" no
+`membros.test.ts` (a cena aberta com `PAPEIS_QUE_COMENTAM`: o comentador não escreve, e a mudança dele é recusada).
 
 **RA-1/B6: `docs/fronteira` e `docs/presenca` sem `LIMIT`.** `Sincronia.php:846` e `:1141`. O `SELECT DISTINCT doc …
 ORDER BY doc` agora lê todos os documentos do espaço a cada página; com centenas de cenas e consulta a cada 2 s, pesa na

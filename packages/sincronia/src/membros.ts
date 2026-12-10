@@ -915,7 +915,9 @@ function fechadoNaEpoca(estado: EstadoDosMembros, escopo: string, epoca?: number
  * O papel da pessoa num documento específico (`PorteiroDoEspaco` na `v: 2` e na `v: 1`):
  * - na `v: 1`, delega para `papelNoEspaco`;
  * - na `v: 2`, confere o escopo do documento na época do envelope e restringe `escritor`/`editor` sem `'*'` a `'leitor'`
- *   na capa da história (`historia`).
+ *   na capa da história (`historia`);
+ * - o `comentador` só é `comentador` nos documentos `c.*` (comentários e conversa); nos de texto (capa, planejamento,
+ *   capítulo, cena) é `'leitor'`, para que nem um app que abra o texto com `PAPEIS_QUE_COMENTAM` deixe ele escrever (RA-1/B5).
  */
 export function papelNoDoc(estado: EstadoDosMembros, pessoa: string, doc: string, epoca?: number): Papel | null {
   if (estado.versao === 1) return papelNoEspaco(estado, pessoa, epoca);
@@ -928,6 +930,7 @@ export function papelNoDoc(estado: EstadoDosMembros, pessoa: string, doc: string
   if (escopo === null) return null;
   const fechados = fechadoNaEpoca(estado, escopo, epoca) ? new Set([escopo]) : new Set<string>();
   if (!temAcessoAoEscopo(escopo, ativo.escopos, fechados)) return null;
+  if (ativo.papel === 'comentador' && !ehDocDeComentario(doc)) return 'leitor';
   if (escopo === 'capa' && !ehDocDeComentario(doc) && (ativo.papel === 'escritor' || ativo.papel === 'editor') && !ativo.escopos.includes('*')) {
     return 'leitor';
   }
