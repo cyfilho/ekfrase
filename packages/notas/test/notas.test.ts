@@ -4,7 +4,7 @@
  * O Notas no núcleo (X7-1): o texto, as tabelas, e dois aparelhos da mesma pessoa com o caderno e as notas num espaço
  * só, por uma "nuvem" na memória que guarda os envelopes por espaço e apaga um documento (como `docs/apagar` com `doc`).
  */
-import { apresentarAparelho, chaveDeCaixa, identidadeDaSemente, novoAparelho, novoKit, type Identidade } from '@ekfrase/identidade';
+import { apresentarAparelho, chaveDeCaixa, identidadeDaSemente, novoAparelho, novoKit, revogarAparelho, type Identidade } from '@ekfrase/identidade';
 import { ArmazemMemoria, lerEnvelope, Memoria, PorteiroSimples } from '@ekfrase/sincronia';
 import { Avisos, ligado, RESUMO_VAZIO, SEM_LIMITE, type Chegada, type Fonte, type Transporte } from '@ekfrase/transporte';
 import { gravarEkfr } from '@ekfrase/arquivo/ekfr';
@@ -424,5 +424,107 @@ describe('X7-1b: o .ekfr das notas', () => {
     // o que sai daqui volta igual
     const ida = { pastas: [{ nome: 'A', ordem: 3 }], notas: [{ texto: 't', pasta: 'A', fixada: false, cor: 'rosa' as const, criada: 0, mudou: 1000 }] };
     expect(lerNotasDoEkfr(notasParaEkfr(ida))).toEqual(ida);
+  });
+});
+
+describe('RA-5/S1: depois de revogar um aparelho, o aparelho novo lê tudo', () => {
+  /** Três aparelhos da mesma pessoa (R, que vai ser revogado; A, que fica; N, novo), com um porteiro só e a nuvem. */
+  function trio() {
+    const kit = novoKit('pt');
+    const pessoa = identidadeDaSemente(kit.semente);
+    const geracoes = new Map([[1, chaveDeCaixa(kit.semente, 1).segredo]]);
+    const nuvem = new Nuvem();
+    const [r, a, n, n2] = [novoAparelho().identidade, novoAparelho().identidade, novoAparelho().identidade, novoAparelho().identidade];
+    const porteiro = new PorteiroSimples();
+    for (const [ap, nome] of [[r, 'R'], [a, 'A'], [n, 'N'], [n2, 'N2']] as const) porteiro.apresentar(apresentarAparelho(pessoa, ap, nome));
+    porteiro.definirPapel(pessoa.endereco, 'dono');
+    const aparelho = (id: Identidade) => {
+      const armazem = new ArmazemMemoria(new Memoria());
+      return {
+        id,
+        armazem,
+        ligar: (extra: { readonly nuvem?: () => Promise<null>; readonly esperaDaNuvem?: number } = {}) =>
+          NotasNoNucleo.ligar({
+            pessoa: pessoa.endereco,
+            identidade: id,
+            geracoes: () => geracoes,
+            armazem,
+            porteiro,
+            canal: null,
+            caminhos: () => [new LigacaoDaNuvem(nuvem)],
+            lider: () => null,
+            apagarDoc: async (e, d) => nuvem.apagarDoc(e, d),
+            fecharTrancaEm: 0,
+            ...extra,
+          }),
+      };
+    };
+    return { pessoa, porteiro, r: aparelho(r), a: aparelho(a), n: aparelho(n), n2: aparelho(n2) };
+  }
+  const basesDe = async (arm: ArmazemMemoria, doc: string, aparelho: string) => (await arm.registros(doc)).filter((x) => x.tipo === 'base' && x.aparelho === aparelho).length;
+
+  it('R escreve, A muda por cima, R revogado → uma base de A em três aberturas (no caderno e na nota de R), e N lê tudo', async () => {
+    const { pessoa, porteiro, r, a, n, n2 } = trio();
+    const nr = await r.ligar();
+    const deR = (await nr.criarNota({ texto: '# Compras\npão' })).id;
+    await nr.descarregar();
+    await nr.sincronizarAgora();
+    await nr.fechar();
+
+    const na = await a.ligar();
+    await ate(() => na.nota(deR) !== null);
+    const doc = await na.abrirNota(deR);
+    await ate(() => textoDe(doc) === '# Compras\npão');
+    mudarTexto(doc, '# Compras\npão\nleite');
+    const deA = (await na.criarNota({ texto: '# Outra\nde A' })).id;
+    await na.descarregar();
+    await na.sincronizarAgora();
+    const caderno = na.caderno.id;
+    await na.fechar();
+
+    expect(porteiro.revogar(revogarAparelho(pessoa, r.id.endereco))).toBe(true);
+    // sem a base, o aparelho novo recusa o que R escreveu, e o que A mudou por cima não se lê (o defeito)
+    const nn = await n.ligar();
+    await ate(() => nn.nota(deA) !== null);
+    expect(nn.nota(deR)).toBeNull();
+    await nn.fechar();
+
+    for (let vez = 0; vez < 3; vez++) {
+      const x = await a.ligar();
+      await x.conferirRevogacoes();
+      await x.sincronizarAgora();
+      await x.fechar();
+    }
+    expect(await basesDe(a.armazem, caderno, a.id.endereco)).toBe(1);
+    expect(await basesDe(a.armazem, deR, a.id.endereco)).toBe(1);
+    // a nota que só A escreveu não precisa de base
+    expect(await basesDe(a.armazem, deA, a.id.endereco)).toBe(0);
+
+    const novo = await n2.ligar();
+    await ate(() => novo.nota(deR) !== null && novo.nota(deA) !== null);
+    expect(novo.nota(deR)?.titulo).toBe('Compras');
+    const lida = await novo.abrirNota(deR);
+    await ate(() => textoDe(lida) === '# Compras\npão\nleite');
+    await novo.fechar();
+  });
+
+  it('sem ficar em dia com a nuvem, nenhuma base (fica para a próxima vez)', async () => {
+    const { pessoa, porteiro, r, a } = trio();
+    const nr = await r.ligar();
+    await nr.criarNota({ texto: 'de R' });
+    await nr.descarregar();
+    await nr.sincronizarAgora();
+    await nr.fechar();
+    const na = await a.ligar();
+    await ate(() => na.notas().length === 1);
+    const caderno = na.caderno.id;
+    await na.fechar();
+    expect(porteiro.revogar(revogarAparelho(pessoa, r.id.endereco))).toBe(true);
+
+    // a nuvem não responde: a base fica para depois
+    const calada = await a.ligar({ nuvem: async () => null, esperaDaNuvem: 50 });
+    expect(await calada.conferirRevogacoes()).toBe(0);
+    await calada.fechar();
+    expect(await basesDe(a.armazem, caderno, a.id.endereco)).toBe(0);
   });
 });

@@ -56,6 +56,7 @@ import {
   novoSegredoDeConvite,
   PorteiroDoEspaco,
   preencherChaveiro,
+  refazerBaseSeRevogado,
   Y,
   type AcaoDeMembros,
   type AparelhoDoPorteiro,
@@ -70,7 +71,7 @@ import {
   type Papel,
   type Porteiro,
 } from '@ekfrase/sincronia';
-import { nomeDoEspaco, novoEspaco, Sincronizador, TransporteAparelho, type EstadoDaRede, type Espaco, type Transporte } from '@ekfrase/transporte';
+import { esperarBaixar, nomeDoEspaco, novoEspaco, Sincronizador, TransporteAparelho, type EstadoDaRede, type Espaco, type Resumo, type Transporte } from '@ekfrase/transporte';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 
 /** O tipo do documento de um mundo (o `donoDe` do `ekfrase.app.json`). */
@@ -139,6 +140,10 @@ export interface Dependencias {
   /** A lista de membros (X6b); sem isto, nada de compartilhar. */
   readonly membros?: PonteDosMembros;
   readonly guardado?: Guardado;
+  /** O que a nuvem tem de um espaço (a `docs/fronteira`); `null` = a ponte não respondeu. Sem isto (só no aparelho), nada a esperar. */
+  readonly nuvem?: (espaco: Espaco) => Promise<Resumo | null>;
+  /** Quanto esperar a nuvem antes da base depois da revogação (ms; 10 s). Sem ficar em dia, a base fica para depois (RA-5/S1). */
+  readonly esperaDaNuvem?: number;
   readonly conflitos?: () => readonly ConflitoDeAparelho[];
   readonly agora?: () => number;
   /** Quanto esperar, ao abrir, por um mundo que ainda não chegou a este aparelho (ms). */
@@ -222,6 +227,8 @@ interface MundoAberto {
   ultimaBusca: number;
   buscando: Promise<void> | null;
   vigia: ReturnType<typeof setInterval> | null;
+  /** A base depois da revogação ao abrir (RA-5/S1; depois do `#completar` do dono, para sair na época nova). */
+  revogacao: Promise<boolean> | null;
 }
 
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -345,7 +352,23 @@ export class MakerNoNucleo {
     });
     const m = new MakerNoNucleo(d, indice, { nome, sal });
     m.#ligacaoDoIndice = await m.#sincronizar('indice', m.espacoDoIndice, indice);
+    void m.#baseSeRevogado(indice, m.espacoDoIndice, d.porteiro);
     return m;
+  }
+
+  /**
+   * A base depois da revogação (RA-5/S1): o índice e o mundo aberto, se têm envelopes de um aparelho revogado, depois de
+   * baixar o que a nuvem tem deles, ganham uma base deste aparelho, uma vez por revogação (`refazerBaseSeRevogado`); sem
+   * ela, o aparelho novo recusa o que o revogado escreveu e não lê nada do que veio depois. Roda sozinho ao ligar e ao
+   * abrir um mundo; isto espera essas vezes e confere de novo. Devolve quantas bases fez.
+   */
+  async conferirRevogacoes(): Promise<number> {
+    const m = this.#mundo;
+    const feitas = await Promise.all([
+      this.#baseSeRevogado(this.indice, this.espacoDoIndice, this.#d.porteiro),
+      m?.doc ? (m.revogacao ?? Promise.resolve(false)).then(async (a) => (await this.#baseSeRevogado(m.doc!, m.espaco, m.porteiro)) || a) : false,
+    ]);
+    return feitas.filter(Boolean).length;
   }
 
   // ---------- o índice ----------
@@ -470,6 +493,7 @@ export class MakerNoNucleo {
       ultimaBusca: 0,
       buscando: null,
       vigia: null,
+      revogacao: null,
     };
     m.porteiro = new PorteiroDoMundo(this.#d.porteiro, this.pessoa, w.dono, () => this.#desconhecido(m));
     const guardada = lerListaDaPonte(this.#lerGuardado(w.espaco.nome));
@@ -489,7 +513,8 @@ export class MakerNoNucleo {
     m.ligacao = await this.#sincronizar(`mundo:${id}`, w.espaco, doc);
     const vigiar = this.#d.vigiarLista ?? 60_000;
     if (vigiar > 0 && this.#d.membros) m.vigia = setInterval(() => void this.#atualizar(m), vigiar);
-    if (meu) void this.#completar(m).catch(() => undefined);
+    const completou = meu ? this.#completar(m).catch(() => undefined) : Promise.resolve();
+    m.revogacao = completou.then(() => this.#baseSeRevogado(doc, w.espaco, m.porteiro));
     if (esperar && !DocStore.hasWorld(doc.y)) {
       const chegou = await this.#esperarMundo(doc);
       if (!chegou) {
@@ -930,6 +955,28 @@ export class MakerNoNucleo {
     if (lider && !lider.ehLider) await Promise.race([lider.quandoLider(), dormir(1500)]);
     await sinc.abrirEspaco(espaco.nome, async () => [doc.id], espaco.sal);
     return { sinc, lider, parar };
+  }
+
+  /** A base depois da revogação de um documento (o porteiro dele diz quem foi revogado). */
+  #baseSeRevogado(doc: Documento, espaco: Espaco, porteiro: Porteiro): Promise<boolean> {
+    return refazerBaseSeRevogado(doc, { emDia: () => this.#baixou(doc.id, espaco, porteiro) });
+  }
+
+  /** O documento já tem o que a nuvem tem dele (o de aparelho revogado não conta)? Sem nuvem, sim. */
+  #baixou(doc: string, espaco: Espaco, porteiro: Porteiro): Promise<boolean> {
+    const nuvem = this.#d.nuvem;
+    if (!nuvem) return Promise.resolve(true);
+    return esperarBaixar({
+      armazem: this.#d.armazem,
+      docs: [doc],
+      nuvem: () => nuvem(espaco),
+      revogado: (ap) => {
+        const x = porteiro.aparelho(ap);
+        return !x.ok && x.erro === 'revogado';
+      },
+      espera: this.#d.esperaDaNuvem ?? 10_000,
+      parar: () => this.#fechado,
+    });
   }
 
   async #desligar(l: Ligacao | null): Promise<void> {
