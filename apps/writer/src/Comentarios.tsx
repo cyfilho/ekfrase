@@ -326,7 +326,13 @@ export function GavetaComentarios({
                   data-teste="fio-comentario"
                 >
                   <div class="fio-topo">
-                    <span class={`cracha cracha-${corDoIndice(fio.autor)}`}>{nomeDe(fio.autor)}</span>
+                    {fio.confere ? (
+                      <span class={`cracha cracha-${corDoIndice(fio.autor)}`}>{nomeDe(fio.autor)}</span>
+                    ) : (
+                      <span class="cracha cracha-nao-confere" title={t('writer.comentarios.nao-confere-dica')} data-teste="fio-nao-confere">
+                        {t('writer.comentarios.nao-confere')}
+                      </span>
+                    )}
                     <span class="fio-meta">
                       {t(`writer.comentarios.tipo.${fio.tipo}`)} · {t(`writer.comentarios.estado.${fio.estado}`)} · {diaEHora(fio.criado_em)}
                     </span>
@@ -384,7 +390,13 @@ export function GavetaComentarios({
                       {fio.respostas.map((resp) => (
                         <li key={resp.id} class="fio-resposta" data-teste="fio-resposta">
                           <div class="fio-topo">
-                            <span class={`cracha cracha-${corDoIndice(resp.autor)}`}>{nomeDe(resp.autor)}</span>
+                            {resp.confere ? (
+                              <span class={`cracha cracha-${corDoIndice(resp.autor)}`}>{nomeDe(resp.autor)}</span>
+                            ) : (
+                              <span class="cracha cracha-nao-confere" title={t('writer.comentarios.nao-confere-dica')} data-teste="resposta-nao-confere">
+                                {t('writer.comentarios.nao-confere')}
+                              </span>
+                            )}
                             <span class="fio-meta">{diaEHora(resp.criado_em)}</span>
                           </div>
                           <p class="fio-texto">{resp.texto}</p>

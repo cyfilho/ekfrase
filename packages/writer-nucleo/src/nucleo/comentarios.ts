@@ -3,8 +3,8 @@
 /**
  * COMENTÁRIOS, SUGESTÕES ANCORADAS (`Y.RelativePosition`) E CONVERSA DOS AUTORES (X9-2; `docs/writer/PLANO.md` §15.4, §15.5).
  */
-import { doBase64url, paraBase64url } from '@ekfrase/identidade';
-import { Y } from '@ekfrase/sincronia';
+import { assinar, conferirAssinatura, conferirCertificado, doBase64url, paraBase64url, type Identidade } from '@ekfrase/identidade';
+import { Y, type Papel } from '@ekfrase/sincronia';
 
 export const MAX_TRECHO = 2000;
 export const MAX_TEXTO_COMENTARIO = 10_000;
@@ -16,15 +16,19 @@ export type EstadoComentario = 'aberto' | 'resolvido' | 'aceita' | 'recusada';
 
 export interface RespostaComentario {
   readonly id: string;
+  /** Quem escreveu, conferido pelo selo (RA-2/M1); `''` quando não confere. */
   readonly autor: string;
   readonly texto: string;
   readonly criado_em: number;
+  /** O selo bate com o autor e o texto? Se não, a tela mostra "não confere" e o `autor` vem vazio. */
+  readonly confere: boolean;
 }
 
 export interface FioDeComentario {
   readonly id: string;
   readonly cena: string;
   readonly tipo: TipoComentario;
+  /** Quem abriu, conferido pelo selo (RA-2/M1); `''` quando não confere. */
   readonly autor: string;
   readonly criado_em: number;
   readonly de: string;
@@ -36,6 +40,8 @@ export interface FioDeComentario {
   readonly resolvido_por: string | null;
   readonly resolvido_em: number | null;
   readonly respostas: readonly RespostaComentario[];
+  /** O selo bate com o autor e o conteúdo? Se não, a tela mostra "não confere" e o `autor` vem vazio. */
+  readonly confere: boolean;
 }
 
 export interface PosicaoAncorada {
@@ -60,9 +66,189 @@ export type ResultadoAceitarSugestao =
 
 export interface MensagemDaConversa {
   readonly id: string;
+  /** Quem escreveu, conferido pelo selo (RA-2/M1); `''` quando não confere. */
   readonly autor: string;
   readonly texto: string;
   readonly criado_em: number;
+  readonly confere: boolean;
+}
+
+// ---------- os selos (RA-2/M1) ----------
+//
+// Quem pode escrever no documento de comentários (o comentador, por exemplo) muda qualquer campo dele: um app mexido
+// poria um comentário "do dono", trocaria o texto de outro, apagaria ou marcaria uma sugestão como aceita. Por isso cada
+// comentário, resposta e mensagem leva o SELO do aparelho de quem escreveu (o certificado do aparelho e a assinatura dele
+// sobre o conteúdo), e cada mudança de estado e cada lápide leva o selo de quem mudou. Ao ler, o que não confere não conta:
+// o autor vem vazio (`confere: false`), o estado volta a `aberto` e a lápide é ignorada. O selo vai junto quando a cena
+// muda de capítulo e os comentários são copiados por outra pessoa (por isso uma assinatura, e não o `clientID` de quem
+// gravou). Formato: `docs/protocolo/membros/README.md` §6.6.
+
+/** O contexto da assinatura do selo (`identidade` §2). */
+export const CONTEXTO_SELO = 'writer-comentario';
+
+/** O selo: o certificado do aparelho que assinou e a assinatura dele (64 bytes em base64url). */
+export interface Selo {
+  readonly certificado: unknown;
+  readonly assinatura: string;
+}
+
+/** Quem assina: a identidade deste aparelho e o certificado dele. */
+export interface QuemSela {
+  readonly identidade: Identidade;
+  readonly certificado: unknown;
+}
+
+/** O que se assina: uma lista de textos, números e `null`, em JSON (o texto do comentário pode ter quebra de linha). */
+export type CorpoDoSelo = readonly (string | number | null)[];
+
+const corpoDoFio = (cena: string, id: string, f: { tipo: string; autor: string; criado_em: number; trecho: string; texto: string; sugestao: string | null }): CorpoDoSelo => [
+  'fio',
+  cena,
+  id,
+  f.tipo,
+  f.autor,
+  f.criado_em,
+  f.trecho,
+  f.texto,
+  f.sugestao,
+];
+const corpoDaResposta = (cena: string, fio: string, id: string, r: { autor: string; texto: string; criado_em: number }): CorpoDoSelo => [
+  'resposta',
+  cena,
+  fio,
+  id,
+  r.autor,
+  r.texto,
+  r.criado_em,
+];
+const corpoDoEstado = (cena: string, fio: string, e: { estado: string; resolvido_por: string | null; resolvido_em: number | null }): CorpoDoSelo => [
+  'estado',
+  cena,
+  fio,
+  e.estado,
+  e.resolvido_por,
+  e.resolvido_em,
+];
+const corpoDaMensagem = (conversa: string, id: string, m: { autor: string; texto: string; criado_em: number }): CorpoDoSelo => [
+  'mensagem',
+  conversa,
+  id,
+  m.autor,
+  m.texto,
+  m.criado_em,
+];
+/** A lápide: `onde` é a cena (ou a conversa); `ids`, o fio (e a resposta) ou a mensagem. */
+const corpoDaLapide = (onde: string, ...ids: string[]): CorpoDoSelo => ['apagado', onde, ...ids];
+
+const bytesDoCorpo = (c: CorpoDoSelo): Uint8Array => new TextEncoder().encode(JSON.stringify(c));
+
+export function selar(q: QuemSela, corpo: CorpoDoSelo): Selo {
+  return { certificado: q.certificado, assinatura: paraBase64url(assinar(q.identidade, CONTEXTO_SELO, bytesDoCorpo(corpo))) };
+}
+
+// Conferir custa três assinaturas (as duas do certificado e a do selo): o resultado fica guardado, porque a gaveta lê
+// a lista inteira a cada mudança.
+const CONFERIDOS_MAXIMO = 4096;
+const certificadosConferidos = new Map<string, { pessoa: string; assinar: Uint8Array } | null>();
+const selosConferidos = new Map<string, string | null>();
+const guardar = <T>(m: Map<string, T>, k: string, v: T): T => {
+  if (m.size >= CONFERIDOS_MAXIMO) m.clear();
+  m.set(k, v);
+  return v;
+};
+
+function conferirCert(cert: unknown): { pessoa: string; assinar: Uint8Array } | null {
+  let k: string;
+  try {
+    k = JSON.stringify(cert);
+  } catch {
+    return null;
+  }
+  if (typeof k !== 'string') return null;
+  const ja = certificadosConferidos.get(k);
+  if (ja !== undefined) return ja;
+  const c = conferirCertificado(cert);
+  return guardar(certificadosConferidos, k, c.ok ? { pessoa: c.pessoa, assinar: c.publicas.assinar } : null);
+}
+
+/** A pessoa (endereço) cujo aparelho assinou `corpo` com este selo; `null` se não confere. */
+export function quemSelou(selo: unknown, corpo: CorpoDoSelo): string | null {
+  if (typeof selo !== 'object' || selo === null || Array.isArray(selo)) return null;
+  const s = selo as Record<string, unknown>;
+  const assinatura = s['assinatura'];
+  if (typeof assinatura !== 'string') return null;
+  const c = conferirCert(s['certificado']);
+  if (!c) return null;
+  const k = `${c.pessoa}\u0000${assinatura}\u0000${JSON.stringify(corpo)}`;
+  const ja = selosConferidos.get(k);
+  if (ja !== undefined) return ja;
+  const a = doBase64url(assinatura);
+  const ok = a !== null && a.length === 64 && conferirAssinatura(c.assinar, CONTEXTO_SELO, bytesDoCorpo(corpo), a);
+  return guardar(selosConferidos, k, ok ? c.pessoa : null);
+}
+
+/** O que a leitura precisa saber da história para conferir quem pode mudar o estado e apagar. */
+export interface ConferenciaDosComentarios {
+  /** O papel de `pessoa` no documento de comentários (ou de conversa); `null` = não é membro hoje. */
+  papelNoDoc(pessoa: string): Papel | null;
+  /** `pessoa` escreve no texto desta cena (resolve, recusa e aceita qualquer fio)? */
+  escreveNaCena(pessoa: string): boolean;
+}
+
+const apagaTudo = (p: Papel | null): boolean => p === 'dono' || p === 'editor';
+
+/** Os campos de um fio novo, já com o selo (o `comentar` grava estes). */
+export function camposDoFioNovo(
+  q: QuemSela,
+  cena: string,
+  id: string,
+  f: { tipo: TipoComentario; autor: string; criado_em: number; de: string; ate: string; trecho: string; texto: string; sugestao: string | null },
+): Record<string, unknown> {
+  return {
+    tipo: f.tipo,
+    autor: f.autor,
+    criado_em: f.criado_em,
+    de: f.de,
+    ate: f.ate,
+    trecho: f.trecho,
+    texto: f.texto,
+    sugestao: f.sugestao,
+    selo: selar(q, corpoDoFio(cena, id, f)),
+    estado: 'aberto',
+    resolvido_por: null,
+    resolvido_em: null,
+    apagado: false,
+  };
+}
+
+/** Os campos de uma resposta nova, já com o selo. */
+export function camposDaRespostaNova(q: QuemSela, cena: string, fio: string, id: string, r: { autor: string; texto: string; criado_em: number }): Record<string, unknown> {
+  return { autor: r.autor, texto: r.texto, criado_em: r.criado_em, apagado: false, selo: selar(q, corpoDaResposta(cena, fio, id, r)) };
+}
+
+/** Os campos de uma mudança de estado do fio, já com o selo de quem mudou. */
+export function camposDoEstado(
+  q: QuemSela,
+  cena: string,
+  fio: string,
+  e: { estado: EstadoComentario; resolvido_por: string | null; resolvido_em: number | null },
+): Record<string, unknown> {
+  return { estado: e.estado, resolvido_por: e.resolvido_por, resolvido_em: e.resolvido_em, selo_estado: selar(q, corpoDoEstado(cena, fio, e)) };
+}
+
+/** Os campos de uma mensagem nova da conversa, já com o selo. */
+export function camposDaMensagemNova(q: QuemSela, conversa: string, id: string, m: { autor: string; texto: string; criado_em: number }): Record<string, unknown> {
+  return { autor: m.autor, texto: m.texto, criado_em: m.criado_em, apagado: false, selo: selar(q, corpoDaMensagem(conversa, id, m)) };
+}
+
+/** Os campos da lápide (`apagado: true`), com o selo de quem apagou. `onde` é a cena (ou a conversa). */
+export function camposDaLapide(q: QuemSela, onde: string, ...ids: string[]): Record<string, unknown> {
+  return { apagado: true, selo_apagado: selar(q, corpoDaLapide(onde, ...ids)) };
+}
+
+/** Grava `campos` no `Y.Map` (dentro da transação de quem chama). */
+export function gravarCampos(m: Y.Map<unknown>, campos: Record<string, unknown>): void {
+  for (const [k, v] of Object.entries(campos)) m.set(k, v);
 }
 
 /** Cria âncoras `Y.RelativePosition` em base64url no `Y.Text('texto')` da cena para `[de, ate]`. */
@@ -105,64 +291,125 @@ export function resolverAncora(yCena: Y.Doc, fio: Pick<FioDeComentario, 'de' | '
 const str = (v: unknown, padrao = ''): string => (typeof v === 'string' ? v : padrao);
 const num = (v: unknown, padrao = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : padrao);
 
-export function lerFio(id: string, cena: string, m: Y.Map<unknown>): FioDeComentario {
+/** A lápide vale? Quem apagou é o autor (conferido) ou o dono/editor. */
+function lapideVale(m: Y.Map<unknown>, autor: string, conf: ConferenciaDosComentarios, corpo: CorpoDoSelo): boolean {
+  if (m.get('apagado') !== true) return false;
+  const quem = quemSelou(m.get('selo_apagado'), corpo);
+  return quem !== null && ((autor !== '' && quem === autor) || apagaTudo(conf.papelNoDoc(quem)));
+}
+
+/** A resposta (sem olhar a lápide). */
+function lerResposta(cena: string, fio: string, id: string, rm: Y.Map<unknown>): RespostaComentario {
+  const r = { autor: str(rm.get('autor')), texto: str(rm.get('texto')), criado_em: num(rm.get('criado_em')) };
+  const confere = r.autor !== '' && quemSelou(rm.get('selo'), corpoDaResposta(cena, fio, id, r)) === r.autor;
+  return { id, ...r, autor: confere ? r.autor : '', confere };
+}
+
+/**
+ * Lê um fio conferindo os selos (RA-2/M1): o autor e o conteúdo pelo selo de quem abriu; o estado pelo selo de quem o
+ * mudou (o autor do fio resolve, reabre e recusa; quem escreve na cena, tudo, e só ele aceita). O estado que não confere
+ * volta a `aberto`. As respostas apagadas com lápide válida ficam de fora.
+ */
+export function lerFio(id: string, cena: string, m: Y.Map<unknown>, conf: ConferenciaDosComentarios): FioDeComentario {
   const tipo = m.get('tipo') === 'sugestao' ? 'sugestao' : 'comentario';
-  const est = m.get('estado');
-  const estado: EstadoComentario = est === 'resolvido' || est === 'aceita' || est === 'recusada' ? est : 'aberto';
   const sug = m.get('sugestao');
+  const base = {
+    tipo,
+    autor: str(m.get('autor')),
+    criado_em: num(m.get('criado_em')),
+    trecho: str(m.get('trecho')),
+    texto: str(m.get('texto')),
+    sugestao: typeof sug === 'string' ? sug : null,
+  } as const;
+  const confere = base.autor !== '' && quemSelou(m.get('selo'), corpoDoFio(cena, id, base)) === base.autor;
+  const autor = confere ? base.autor : '';
+
   const resps: RespostaComentario[] = [];
   const mapResps = m.get('respostas');
   if (mapResps instanceof Y.Map) {
     for (const [rid, rm] of mapResps.entries()) {
-      if (!(rm instanceof Y.Map) || rm.get('apagado') === true) continue;
-      resps.push({
-        id: rid,
-        autor: str(rm.get('autor')),
-        texto: str(rm.get('texto')),
-        criado_em: num(rm.get('criado_em')),
-      });
+      if (!(rm instanceof Y.Map)) continue;
+      const r = lerResposta(cena, id, rid, rm);
+      if (lapideVale(rm, r.autor, conf, corpoDaLapide(cena, id, rid))) continue;
+      resps.push(r);
     }
   }
   resps.sort((a, b) => a.criado_em - b.criado_em || (a.id < b.id ? -1 : 1));
+
+  const est = m.get('estado');
   const resPor = m.get('resolvido_por');
   const resEm = m.get('resolvido_em');
+  let estado: EstadoComentario = est === 'resolvido' || est === 'aceita' || est === 'recusada' ? est : 'aberto';
+  let resolvido_por = typeof resPor === 'string' ? resPor : null;
+  let resolvido_em = typeof resEm === 'number' && Number.isFinite(resEm) ? resEm : null;
+  // o `aberto` do começo vem no selo do fio; qualquer outro estado (e o `aberto` de quem reabriu) tem o selo de quem mudou
+  const doComeco = estado === 'aberto' && resolvido_por === null && resolvido_em === null;
+  if (!doComeco) {
+    const quem = quemSelou(m.get('selo_estado'), corpoDoEstado(cena, id, { estado, resolvido_por, resolvido_em }));
+    const escreve = quem !== null && conf.escreveNaCena(quem);
+    const doAutor = quem !== null && autor !== '' && quem === autor;
+    const vale =
+      quem !== null &&
+      (estado === 'aberto' ? resolvido_por === null : resolvido_por === quem) &&
+      (estado === 'aceita' ? escreve && tipo === 'sugestao' : estado === 'recusada' ? (escreve || doAutor) && tipo === 'sugestao' : escreve || doAutor);
+    if (!vale) {
+      estado = 'aberto';
+      resolvido_por = null;
+      resolvido_em = null;
+    }
+  }
+
   return {
     id,
     cena,
-    tipo,
-    autor: str(m.get('autor')),
-    criado_em: num(m.get('criado_em')),
+    ...base,
+    autor,
     de: str(m.get('de')),
     ate: str(m.get('ate')),
-    trecho: str(m.get('trecho')),
-    texto: str(m.get('texto')),
-    sugestao: typeof sug === 'string' ? sug : null,
     estado,
-    resolvido_por: typeof resPor === 'string' ? resPor : null,
-    resolvido_em: typeof resEm === 'number' && Number.isFinite(resEm) ? resEm : null,
+    resolvido_por,
+    resolvido_em,
     respostas: resps,
+    confere,
   };
 }
 
-export function lerFios(docCom: Y.Doc, cena: string): FioDeComentario[] {
+/** O fio está apagado (lápide de quem pode)? */
+export function fioApagado(id: string, cena: string, m: Y.Map<unknown>, conf: ConferenciaDosComentarios): boolean {
+  if (m.get('apagado') !== true) return false;
+  return lapideVale(m, lerFio(id, cena, m, conf).autor, conf, corpoDaLapide(cena, id));
+}
+
+export function lerFios(docCom: Y.Doc, cena: string, conf: ConferenciaDosComentarios): FioDeComentario[] {
   const saida: FioDeComentario[] = [];
   for (const [id, m] of docCom.getMap<Y.Map<unknown>>('fios').entries()) {
-    if (!(m instanceof Y.Map) || m.get('apagado') === true) continue;
-    saida.push(lerFio(id, cena, m));
+    if (!(m instanceof Y.Map)) continue;
+    const f = lerFio(id, cena, m, conf);
+    if (lapideVale(m, f.autor, conf, corpoDaLapide(cena, id))) continue;
+    saida.push(f);
   }
   return saida.sort((a, b) => a.criado_em - b.criado_em || (a.id < b.id ? -1 : 1));
 }
 
-export function lerMensagens(docConv: Y.Doc): MensagemDaConversa[] {
+/** Lê a mensagem conferindo o selo (sem olhar a lápide). */
+function lerMensagem(conversa: string, id: string, m: Y.Map<unknown>): MensagemDaConversa {
+  const b = { autor: str(m.get('autor')), texto: str(m.get('texto')), criado_em: num(m.get('criado_em')) };
+  const confere = b.autor !== '' && quemSelou(m.get('selo'), corpoDaMensagem(conversa, id, b)) === b.autor;
+  return { id, ...b, autor: confere ? b.autor : '', confere };
+}
+
+/** A mensagem está apagada (lápide do autor ou do dono/editor)? */
+export function mensagemApagada(conversa: string, id: string, m: Y.Map<unknown>, conf: Pick<ConferenciaDosComentarios, 'papelNoDoc'>): boolean {
+  if (m.get('apagado') !== true) return false;
+  return lapideVale(m, lerMensagem(conversa, id, m).autor, { ...conf, escreveNaCena: () => false }, corpoDaLapide(conversa, id));
+}
+
+/** `conversa` é o id do documento de conversa (`c.<docHistoria>`), que entra no selo. */
+export function lerMensagens(docConv: Y.Doc, conversa: string, conf: Pick<ConferenciaDosComentarios, 'papelNoDoc'>): MensagemDaConversa[] {
   const saida: MensagemDaConversa[] = [];
   for (const [id, m] of docConv.getMap<Y.Map<unknown>>('mensagens').entries()) {
-    if (!(m instanceof Y.Map) || m.get('apagado') === true) continue;
-    saida.push({
-      id,
-      autor: str(m.get('autor')),
-      texto: str(m.get('texto')),
-      criado_em: num(m.get('criado_em')),
-    });
+    if (!(m instanceof Y.Map) || mensagemApagada(conversa, id, m, conf)) continue;
+    saida.push(lerMensagem(conversa, id, m));
   }
   return saida.sort((a, b) => a.criado_em - b.criado_em || (a.id < b.id ? -1 : 1));
 }

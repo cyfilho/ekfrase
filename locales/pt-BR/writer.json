@@ -937,6 +937,8 @@
   "comentarios.ir-trecho": "Ver no texto",
   "comentarios.aviso-apagado": "Trecho apagado ou alterado",
   "comentarios.aviso-alterado": "O trecho mudou desde este comentário",
+  "comentarios.nao-confere": "Autor não confere",
+  "comentarios.nao-confere-dica": "A assinatura deste texto não confere com quem diz ter escrito. Pode ter sido mudado por outra pessoa.",
   "comentarios.original": "Original",
   "comentarios.atual": "Atual",
   "comentarios.sugerido": "Sugerido",
