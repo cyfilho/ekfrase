@@ -54,6 +54,7 @@ import {
   podeVerDoc,
   precisaNovaEpoca,
   preencherChaveiro,
+  rotacoesPendentes,
   type ChaveDeEscopo,
   type EntradaDeMembros,
   type EntradaDeMembrosV2,
@@ -521,6 +522,71 @@ describe('X9: a lista de membros v2, escopos por capítulo e árvore HKDF', () =
     const v1Misturada = montarEntrada(anaAssina, ESPACO, l.ultimo, 'epoca', { epoca: epocaSeguinte(s.atual, 1) as number });
     expect(lerEntrada(v1Misturada).ok).toBe(true);
     expect(cabeNoRegistro(s, ESPACO, v1Misturada)).toMatchObject({ ok: false, erro: 'regra' });
+  });
+
+  it('RA-1/M1: tirar escopo pede troca de chave (global ao perder `*` ou capítulo aberto; `escopo` ao perder capítulo fechado)', () => {
+    const { l, e1 } = compartilhadoV2();
+    const nada = { global: false, fechados: [] };
+    const chave = (escopo: string, epoca: number, fechado = false) => chaveDeEscopoDoDono(ana.g1.segredo, ESPACO, escopo, epoca, fechado);
+    convidarV2(l, bia, 'escritor', ['*'], [chave('abertos', e1)]);
+    convidarV2(l, caio, 'comentador', ['capa', `cap:${TAG1}`], [chave('capa', e1), chave(`cap:${TAG1}`, e1)]);
+    expect(rotacoesPendentes(l.estado())).toEqual(nada);
+
+    // Bia perde o `*`: ainda tem K_abertos de e1, que decifra capa, plan e todos os capítulos abertos → época global
+    l.por(anaAssina, 'papel', { pessoa: bia.publicas, papel: 'escritor', escopos: ['capa', `cap:${TAG1}`], chaves: [] });
+    let s = l.estado();
+    expect(rotacoesPendentes(s)).toEqual({ global: true, fechados: [] });
+    const e2 = epocaSeguinte(s.atual, 1) as number;
+    l.por(anaAssina, 'epoca', {
+      epoca: e2,
+      chaves: [bia, caio].flatMap((p) => [entregarEscopo(chave('capa', e2), p.declaracao)!, entregarEscopo(chave(`cap:${TAG1}`, e2), p.declaracao)!]),
+    });
+    s = l.estado();
+    expect(rotacoesPendentes(s)).toEqual(nada);
+    expect(chaveiroDoEspaco(CENA2, s, bia.endereco, bia.geracoes).epocas()).toEqual([e1]); // o que vier em e2 no cap:TAG2, não lê
+    expect(chaveiroDoEspaco(CENA1, s, bia.endereco, bia.geracoes).epocas()).toEqual([e1, e2]);
+
+    // Bia volta ao `*` com o cap:TAG2, que fecha; depois perde o cap:TAG2 fechado (mantém o `*`) → só a entrada `escopo`
+    l.por(anaAssina, 'papel', { pessoa: bia.publicas, papel: 'escritor', escopos: ['*', `cap:${TAG2}`], chaves: [entregarEscopo(chave('abertos', e2), bia.declaracao)!] });
+    const e3 = epocaSeguinte(l.estado().atual, 1) as number;
+    l.por(anaAssina, 'escopo', { escopo: `cap:${TAG2}`, fechado: true, epoca: e3, chaves: [entregarEscopo(chave(`cap:${TAG2}`, e3, true), bia.declaracao)!] });
+    expect(rotacoesPendentes(l.estado())).toEqual(nada);
+    l.por(anaAssina, 'papel', { pessoa: bia.publicas, papel: 'escritor', escopos: ['*'], chaves: [] });
+    s = l.estado();
+    expect(rotacoesPendentes(s)).toEqual({ global: false, fechados: [`cap:${TAG2}`] });
+    const e4 = epocaSeguinte(s.atual, 1) as number;
+    l.por(anaAssina, 'escopo', { escopo: `cap:${TAG2}`, fechado: true, epoca: e4, chaves: [] });
+    s = l.estado();
+    expect(rotacoesPendentes(s)).toEqual(nada);
+    expect(chaveiroDoEspaco(CENA2, s, bia.endereco, bia.geracoes).epocas()).toEqual([e1, e2, e3]); // e4 não
+
+    // Caio perde o cap:TAG1 aberto (chave derivada de K_abertos) → época global; mudar só o papel não pede nada
+    l.por(anaAssina, 'papel', { pessoa: caio.publicas, papel: 'leitor', escopos: ['capa', `cap:${TAG1}`], chaves: [] });
+    expect(rotacoesPendentes(l.estado())).toEqual(nada);
+    l.por(anaAssina, 'papel', { pessoa: caio.publicas, papel: 'leitor', escopos: ['capa'], chaves: [] });
+    expect(rotacoesPendentes(l.estado())).toEqual({ global: true, fechados: [] });
+
+    // a época global cobre também o capítulo fechado perdido junto
+    l.por(anaAssina, 'papel', { pessoa: bia.publicas, papel: 'escritor', escopos: ['*', `cap:${TAG2}`], chaves: [] });
+    l.por(anaAssina, 'papel', { pessoa: caio.publicas, papel: 'leitor', escopos: ['capa', `cap:${TAG2}`], chaves: [] });
+    s = l.estado();
+    const e5 = epocaSeguinte(s.atual, 1) as number;
+    l.por(anaAssina, 'epoca', {
+      epoca: e5,
+      chaves: [
+        entregarEscopo(chave('abertos', e5), bia.declaracao)!,
+        entregarEscopo(chave(`cap:${TAG2}`, e5, true), bia.declaracao)!,
+        entregarEscopo(chave('capa', e5), caio.declaracao)!,
+        entregarEscopo(chave(`cap:${TAG2}`, e5, true), caio.declaracao)!,
+      ],
+    });
+    expect(rotacoesPendentes(l.estado())).toEqual(nada);
+    l.por(anaAssina, 'papel', { pessoa: bia.publicas, papel: 'escritor', escopos: ['capa'], chaves: [] });
+    expect(rotacoesPendentes(l.estado())).toEqual({ global: true, fechados: [] });
+
+    // quem sai por conta própria continua pedindo a época global
+    l.por({ identidade: caio.ap, certificado: caio.cert }, 'sair', { pessoa: caio.publicas });
+    expect(rotacoesPendentes(l.estado()).global).toBe(true);
   });
 
   it('PorteiroDoEspaco com Documento: comentador só comenta, escritor restrito não edita capa, leitor lê só o que pode', async () => {

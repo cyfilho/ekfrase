@@ -60,6 +60,10 @@ capítulo fechado" passa por uma entrada `escopo`; o caso "perdeu o `*`" não es
 com os que ele já teve e diga o que falta trocar: época global quando perdeu `*`, `capa`, `plan` ou um capítulo aberto;
 entrada `escopo` (`fechado: true`, época nova) quando perdeu um capítulo fechado. O `mudarEscopos` da X9-2 encadeia a troca
 logo depois do `papel`. Testes em `tests/membros.test.ts` e uma linha no README §6.
+**Consertado em 10/12** (ramo `conserto-ra1-m1`): `rotacoesPendentes(estado)` em `membros.ts` (a entrega da época vigente que o membro
+já não poderia receber pede época global ou `escopo` fechada; a saída por `sair` conta como global); no Writer, o `#trocarChaves` é o
+mesmo no `mudarEscopos` e no `#completar`, que refaz a troca que falhou (a nota do RA-2 abaixo). README §6.2; testes "RA-1/M1" em
+`tests/membros.test.ts` e `tests/writer-x9.test.ts`.
 
 **RA-1/M2: depois de um `sair`, fechar um capítulo apaga o aviso de trocar a chave.** `membros.ts:763-769` e `:943-948`.
 O `sair` grava a saída em `atual + 1` e o `precisaNovaEpoca` compara com `estado.atual`, que conta também as épocas das

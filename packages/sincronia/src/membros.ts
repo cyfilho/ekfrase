@@ -947,6 +947,40 @@ export function precisaNovaEpoca(estado: EstadoDosMembros): boolean {
   return false;
 }
 
+/** O que falta trocar de chave para que ninguém guarde a chave de agora de um escopo que não é mais seu (RA-1/M1). */
+export interface RotacoesPendentes {
+  /**
+   * Pede uma época global nova (`epoca`): alguém saiu por conta própria (`precisaNovaEpoca`) ou um membro ainda tem a
+   * chave de agora de `abertos`, `capa`, `plan` ou de um capítulo aberto que perdeu (tirar o `*` ou um capítulo aberto).
+   * A época global troca também as chaves dos capítulos fechados.
+   */
+  readonly global: boolean;
+  /** Os capítulos fechados (`cap:<tag>`, em ordem) que pedem uma entrada `escopo` com `fechado: true` e época nova; vazio com `global`. */
+  readonly fechados: readonly string[];
+}
+
+/**
+ * Compara as chaves entregues a cada membro com os escopos que ele tem agora (RA-1/M1). Uma entrega da época vigente do
+ * seu escopo que o membro não poderia mais receber (`papel` com menos escopos) é uma chave que ainda decifra o que for
+ * escrito depois: pede troca. Na `v: 1` só vale a saída por conta própria.
+ */
+export function rotacoesPendentes(estado: EstadoDosMembros): RotacoesPendentes {
+  let global = precisaNovaEpoca(estado);
+  const fechados = new Set<string>();
+  if (estado.versao === 2) {
+    for (const en of estado.entregas) {
+      if (!en.escopo) continue;
+      const m = estado.membros.get(en.para);
+      if (!m || !m.escopos) continue;
+      if (en.epoca < epocaAtualDoEscopo(estado, en.escopo)) continue;
+      if (podeReceberChave(en.escopo, m.escopos, estado.fechados)) continue;
+      if (estado.fechados.has(en.escopo)) fechados.add(en.escopo);
+      else global = true;
+    }
+  }
+  return { global, fechados: global ? [] : [...fechados].sort() };
+}
+
 /** Os escopos/épocas que faltam ser entregues a um membro `v: 2` (ex.: entrou por link antigo ou houve rotação). */
 export function escoposFaltando(estado: EstadoDosMembros, pessoa: string): { readonly escopo: string; readonly epoca: number; readonly fechado: boolean }[] {
   if (estado.versao === 1) return [];

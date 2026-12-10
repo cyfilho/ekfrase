@@ -102,6 +102,7 @@ export {
   podeVerDoc,
   precisaNovaEpoca,
   preencherChaveiro,
+  rotacoesPendentes,
   PorteiroDoEspaco,
   temAcessoAoEscopo,
   VERSAO_DOS_MEMBROS,
@@ -123,6 +124,7 @@ export {
   type LinkDoConviteV2,
   type MembroDoEspaco,
   type RegistroLido,
+  type RotacoesPendentes,
 } from './membros.ts';
 export { PAPEIS, PAPEIS_QUE_COMENTAM, PAPEIS_QUE_ESCREVEM, PAPEIS_QUE_FAZEM_BASE, PorteiroSimples, type AparelhoDoPorteiro, type ConflitoDeAparelho, type Papel, type Porteiro } from './porteiro.ts';
 export { clientesDoAviso, NOME_NA_PRESENCA, paraATela, Presenca, PRESENCA_MAXIMA, type OpcoesDaPresenca, type ParaATela, type Presente } from './presenca.ts';

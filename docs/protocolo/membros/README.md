@@ -156,7 +156,12 @@ Cada entrada `v: 2` tem **exatamente** os 20 campos: os 17 da `v: 1` (com `"v": 
 
 ### 6.2 Regras da `v: 2`
 - `aceita`: `escopos` deve ser idêntico ao do convite (mesmos itens e ordem); todas as entregas em `chaves` devem ter `para = autor` e escopo permitido ao conjunto `escopos` do membro considerando os capítulos fechados atuais (`abertos` exige `'*'`; `cap:<tag>` fechado exige `'cap:<tag>'` explícito).
-- `papel`: atualiza `papel` e `escopos`; entregas só para `alvo` e dentro dos novos `escopos`.
+- `papel`: atualiza `papel` e `escopos`; entregas só para `alvo` e dentro dos novos `escopos`. Com **menos** escopos, a
+  entrada não troca chave nenhuma: o membro ainda guarda as chaves de agora do que perdeu. O dono troca logo depois
+  (`rotacoesPendentes(estado)`, RA-1/M1): perdeu `'*'`, `capa`, `plan` ou um capítulo aberto (chaves que saem de
+  `K_abertos`) → uma `epoca` nova; perdeu um capítulo fechado → uma `escopo` (`fechado = true`) com época nova. Uma entrega
+  da época vigente do seu escopo que o membro já não poderia receber é o sinal; o que não der para trocar agora (sem rede)
+  fica pendente na lista, e o dono troca na próxima vez que abrir.
 - `sai`: época `> atual`; avança as épocas globais (e registra a época para todo capítulo fechado ativo); entregas nessa `epoca` apenas para membros que ficam e dentro dos escopos de cada destinatário.
 - `sair`: assinada pelo próprio membro (`alvo = autor`, que não é o dono e é membro ativo; senão `quem` / `regra`). Remove da lista de membros e grava saída com época `atual + 1` (sem criar época nova na lista: o que já escreveu até `atual` continua valendo; assim que o dono abrir a próxima época `>= atual + 1`, nada novo dele entra).
 - `epoca`: época `> atual`; avança as épocas globais (e registra para capítulos fechados); entregas nessa `epoca` apenas para membros ativos e dentro dos escopos de cada um.
