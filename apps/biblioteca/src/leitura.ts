@@ -7,10 +7,15 @@
  *
  * O inventário em si (`livros` + contagem pública de leitores) continua na ponte porque é público; os dados privados
  * da leitura (onde parou e anotações) moram aqui e migram silenciosamente da ponte (`inventario/item`) na primeira vez.
+ *
+ * UM SINCRONIZADOR POR PESSOA (RA-5/M2): o espaço `biblioteca` é um só para todos os livros, então quem cuida dele é a
+ * `BibliotecaNoNucleo` (um `Sincronizador` e um líder entre as abas), como o caderno do Notas. O que chega de qualquer
+ * livro abre o documento dele na hora e fica no armazém, com o livro aberto na tela ou não; nada é jogado fora, e o
+ * cursor do espaço na ponte só anda sobre o que ficou guardado. O `LeituraNoNucleo` é só o documento de um livro.
  */
 import { chaveiroDaPessoa, indiceDaPessoa, type Identidade } from '@ekfrase/identidade';
 import { Documento, nomeDasAbas, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
-import { nomeDoEspaco, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Transporte } from '@ekfrase/transporte';
+import { faltaAqui, nomeDoEspaco, resumoDoArmazem, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Resumo, type Transporte } from '@ekfrase/transporte';
 import { lerDados, type Anotacao, type DadosLivro } from './anotacoes.ts';
 
 export const TIPO_LEITURA = 'leitura';
@@ -26,7 +31,143 @@ export interface DependenciasDaLeitura {
   readonly lider: (nome: string) => Lider | null;
   readonly conflitos?: () => readonly ConflitoDeAparelho[];
   readonly agora?: () => number;
+  /** Os livros do inventário (os ids do catálogo): os documentos deles entram na troca do espaço (RA-5/M2). */
+  readonly livros?: () => readonly string[];
+  /** Quantos documentos de livros que a tela não segura ficam abertos na memória (os usados há mais tempo fecham). */
+  readonly abertosMax?: number;
+  /**
+   * O que a nuvem tem do espaço (a `docs/fronteira`); `null` = a ponte não respondeu. Sem isto (só no aparelho), não há
+   * nuvem para conferir, e a marca da migração não vai à ponte (RA-5/S2).
+   */
+  readonly nuvem?: (espaco: Espaco) => Promise<Resumo | null>;
 }
+
+/**
+ * A MARCA DA MIGRAÇÃO NA PONTE (RA-5/S2; §12.1, regras 1 e 4): depois de o documento `leitura` migrado estar na nuvem,
+ * o `inventario/item` passa a ser `{ migrado: <data ISO>, antes: <os dados de antes> | null }`. Com a marca, nenhum
+ * aparelho migra de novo (espera o documento descer); o `antes` fica 30 dias e depois sai.
+ */
+export interface MarcaDaPonte {
+  readonly migrado: string;
+  readonly antes: DadosLivro | null;
+}
+
+/** O `inventario/item` lido: a marca (se já migrado) e os dados de antes (os do `antes`, ou os do item sem marca). */
+export interface ItemDaPonte {
+  readonly marca: MarcaDaPonte | null;
+  readonly dados: DadosLivro | null;
+}
+
+export const DIAS_DO_ANTES = 30;
+const DIA = 24 * 60 * 60 * 1000;
+
+/** Lê os `dados` do `inventario/item` (com a marca ou do jeito de antes). */
+export function lerItemDaPonte(dados: unknown): ItemDaPonte {
+  if (!dados || typeof dados !== 'object') return { marca: null, dados: null };
+  const d = dados as Record<string, unknown>;
+  if (typeof d['migrado'] === 'string' && Number.isFinite(Date.parse(d['migrado']))) {
+    const antes = d['antes'] && typeof d['antes'] === 'object' ? lerDados(d['antes']) : null;
+    return { marca: { migrado: d['migrado'], antes }, dados: antes };
+  }
+  return { marca: null, dados: lerDados(dados) };
+}
+
+/** O que o leitor mostra e grava sem o núcleo ligado (o cofre trancado ou a falha ao ligar). */
+export interface SemNucleo {
+  /** Os dados para mostrar (`null` = nada: o livro sem resposta da ponte). */
+  readonly dados: DadosLivro | null;
+  /** Com a marca na ponte, nada é gravado no `inventario/item` (RA-5/M1). */
+  readonly soLer: boolean;
+  /** Grava no `inventario/item` (do jeito de antes) só sem a marca; devolve se gravou. */
+  readonly gravar: (d: DadosLivro) => boolean;
+}
+
+/**
+ * O caminho de antes, sem o núcleo (RA-5/M1). Sem a marca (ninguém migrou ainda), segue como antes: mostra e grava os
+ * dados do `inventario/item`. Com a marca, o documento `leitura` é o que vale: gravar ali sumiria quando o cofre abrisse
+ * (e deixaria o texto da pessoa em claro no servidor, contra a §6.2), então fica só leitura, com o `antes` à vista.
+ */
+export function semNucleo(item: ItemDaPonte | undefined, gravarNaPonte: (d: DadosLivro) => unknown): SemNucleo {
+  if (item?.marca) return { dados: item.dados ?? { capitulo: 1, fracao: 0, anotacoes: [] }, soLer: true, gravar: () => false };
+  return {
+    dados: item?.dados ?? null,
+    soLer: false,
+    gravar: (d) => {
+      gravarNaPonte(d);
+      return true;
+    },
+  };
+}
+
+export interface OpcoesDaMarca {
+  /** Grava a marca no `inventario/item` (`true` = a ponte gravou). */
+  readonly gravarMarca: (m: MarcaDaPonte) => Promise<boolean>;
+  readonly agora?: () => number;
+  /** Quanto esperar o documento chegar à nuvem antes de desistir da marca nesta abertura (ms). */
+  readonly espera?: number;
+  /** De quanto em quanto tempo perguntar à nuvem enquanto espera (ms). */
+  readonly intervalo?: number;
+}
+
+export interface ResultadoDaMarca {
+  readonly migrou: boolean;
+  /**
+   * A marca na ponte (gravada, ou regravada sem o `antes`): `true` quando a ponte gravou. Corre à parte, porque espera o
+   * documento chegar à nuvem; a tela não espera por ela.
+   */
+  readonly marca: Promise<boolean>;
+}
+
+/**
+ * Abre a leitura de um livro com a migração da §12.1 (RA-5/S2):
+ * - `item` `undefined` = a ponte não respondeu: nada (RA-5/S3);
+ * - com a marca, ninguém migra: o documento desce da nuvem; depois de 30 dias (e com o documento aqui e na nuvem), o
+ *   `antes` sai da marca;
+ * - sem a marca, migra só se a nuvem respondeu e não tem o documento (outro aparelho já migrou e ainda não marcou: espera
+ *   descer), ou se não há nuvem (só no aparelho). Depois, com o documento na nuvem, grava a marca. O aparelho que migrou
+ *   antes deste conserto (o documento já marcado, a ponte sem a marca) também grava.
+ */
+export async function migrarComMarca(leitura: LeituraNoNucleo, item: ItemDaPonte | undefined, o: OpcoesDaMarca): Promise<ResultadoDaMarca> {
+  const agora = o.agora ?? Date.now;
+  const nada: ResultadoDaMarca = { migrou: false, marca: Promise.resolve(false) };
+  if (item === undefined) return nada;
+  if (item.marca) {
+    const { migrado, antes } = item.marca;
+    if (!antes || agora() - Date.parse(migrado) <= DIAS_DO_ANTES * DIA || !leitura.jaMigrado()) return nada;
+    const marca = (async () => {
+      const n = await leitura.naNuvem();
+      if (typeof n !== 'object' || !n.emDia) return false;
+      return o.gravarMarca({ migrado, antes: null }).catch(() => false);
+    })();
+    return { migrou: false, marca };
+  }
+  let migrou = false;
+  if (!leitura.jaMigrado()) {
+    const n = await leitura.naNuvem();
+    if (n === 'sem-resposta') return nada;
+    if (typeof n === 'object' && n.tem) return nada;
+    const res = leitura.migrarDaPonte(item.dados);
+    if (!res.conferido) return nada;
+    migrou = res.migrou;
+    await leitura.descarregar();
+  }
+  // a marca só vai à ponte com o documento lá (senão os outros aparelhos esperariam o que nunca desce)
+  const marca = (async () => {
+    const fim = agora() + (o.espera ?? 30_000);
+    for (;;) {
+      const n = await leitura.naNuvem();
+      if (n === 'sem-nuvem') return false;
+      if (typeof n === 'object' && n.tem && n.emDia) break;
+      if (agora() >= fim) return false;
+      await dormir(o.intervalo ?? 1000);
+    }
+    return o.gravarMarca({ migrado: new Date(agora()).toISOString(), antes: item.dados }).catch(() => false);
+  })();
+  return { migrou, marca };
+}
+
+/** O documento na nuvem (`naNuvem`). */
+export type NaNuvem = 'sem-nuvem' | 'sem-resposta' | { readonly tem: boolean; readonly emDia: boolean };
 
 export interface ResultadoDaMigracao {
   readonly migrou: boolean;
@@ -34,6 +175,7 @@ export interface ResultadoDaMigracao {
 }
 
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function nomeDoDocDeLeitura(livroId: string): string {
   const limpo = livroId.toLowerCase().replace(/[^a-z0-9.-]/g, '-').replace(/^-+|-+$/g, '') || 'livro';
@@ -48,55 +190,48 @@ function nomeDoDocDeLeitura(livroId: string): string {
   return `leitura.${limpo.slice(0, 36)}.${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
 }
 
+/** O documento `leitura` de um livro, aberto pela `BibliotecaNoNucleo` da pessoa (que cuida da rede do espaço). */
 export class LeituraNoNucleo {
   readonly livroId: string;
   readonly pessoa: string;
   readonly doc: Documento;
   readonly espaco: Espaco;
-  readonly #d: DependenciasDaLeitura;
+  readonly biblioteca: BibliotecaNoNucleo;
   readonly #agora: () => number;
-  #sinc: Sincronizador | null = null;
-  #lider: Lider | null = null;
-  readonly #parar: Array<() => void> = [];
+  readonly #soltar: () => Promise<void>;
+  readonly #aoAtualizar: () => void;
   readonly #ouvintes = new Set<(d: DadosLivro) => void>();
-  readonly #ouvintesDaRede = new Set<(e: EstadoDaRede) => void>();
   #fechado = false;
 
-  private constructor(livroId: string, d: DependenciasDaLeitura, doc: Documento, espaco: Espaco) {
+  /** Só a `BibliotecaNoNucleo` cria (`biblioteca.livro(id)`). */
+  constructor(livroId: string, biblioteca: BibliotecaNoNucleo, doc: Documento, agora: () => number, soltar: () => Promise<void>) {
     this.livroId = livroId;
-    this.#d = d;
-    this.pessoa = d.pessoa;
+    this.biblioteca = biblioteca;
+    this.pessoa = biblioteca.pessoa;
     this.doc = doc;
-    this.espaco = espaco;
-    this.#agora = d.agora ?? Date.now;
-    doc.y.on('update', () => {
+    this.espaco = biblioteca.espaco;
+    this.#agora = agora;
+    this.#soltar = soltar;
+    this.#aoAtualizar = () => {
       if (this.#fechado) return;
       const atual = this.ler();
       for (const f of this.#ouvintes) f(atual);
-    });
+    };
+    doc.y.on('update', this.#aoAtualizar);
   }
 
-  /** Abre o documento `leitura` do livro para a pessoa e liga a sincronia do espaço da Biblioteca. */
+  /**
+   * Abre o documento `leitura` do livro numa `BibliotecaNoNucleo` só dele, que fecha junto com ele (os testes, um livro
+   * de cada vez). O app abre uma biblioteca por pessoa e os livros por ela.
+   */
   static async abrir(livroId: string, d: DependenciasDaLeitura): Promise<LeituraNoNucleo> {
-    const g1 = d.geracoes().get(1);
-    if (!g1) throw new Error('sem-geracao');
-    const { sal } = indiceDaPessoa(g1, 'biblioteca');
-    const nome = nomeDoEspaco(d.pessoa, sal);
-    if (!nome) throw new Error('sem-geracao');
-    const { doc: docId } = indiceDaPessoa(g1, nomeDoDocDeLeitura(livroId));
-    const doc = await Documento.abrir({
-      id: docId,
-      tipo: TIPO_LEITURA,
-      esquema: 1,
-      armazem: d.armazem,
-      identidade: d.identidade,
-      chaveiro: chaveiroDaPessoa(docId, d.geracoes()),
-      porteiro: d.porteiro,
-      canal: d.canal,
-    });
-    const l = new LeituraNoNucleo(livroId, d, doc, { nome, sal });
-    await l.#ligarRede();
-    return l;
+    const b = await BibliotecaNoNucleo.abrir(d, { fecharSemLivros: true });
+    try {
+      return await b.livro(livroId);
+    } catch (x) {
+      await b.fechar();
+      throw x;
+    }
   }
 
   get #estado(): Y.Map<unknown> {
@@ -159,9 +294,14 @@ export class LeituraNoNucleo {
    * Migração silenciosa a partir do `inventario/item` antigo na ponte (§12.1 e §12.2):
    * nunca sobrescreve progresso já gravado nem duplica anotações, marca `migrado: true` para não ressuscitar
    * anotações apagadas depois, e confere de volta que todos os dados antigos ficaram intactos.
+   *
+   * `antigo` distingue "não sei" de "não há" (RA-5/S3): `undefined` quer dizer que a ponte não respondeu (sem internet,
+   * erro) e então nada é marcado, para migrar na próxima abertura com rede; `null` (ou dados vazios) quer dizer que a
+   * ponte respondeu `ok` sem nada a trazer, e só então o documento fica marcado como migrado.
    */
-  migrarDaPonte(antigo: DadosLivro | null): ResultadoDaMigracao {
+  migrarDaPonte(antigo: DadosLivro | null | undefined): ResultadoDaMigracao {
     if (this.jaMigrado()) return { migrou: false, conferido: true };
+    if (antigo === undefined) return { migrou: false, conferido: false };
     if (!this.doc.podeEscrever) return { migrou: false, conferido: false };
     const vazio = !antigo || (antigo.capitulo === 1 && antigo.fracao === 0 && antigo.anotacoes.length === 0);
     if (vazio) {
@@ -198,37 +338,169 @@ export class LeituraNoNucleo {
   }
 
   aoMudarRede(f: (e: EstadoDaRede) => void): () => void {
-    this.#ouvintesDaRede.add(f);
-    return () => void this.#ouvintesDaRede.delete(f);
+    return this.biblioteca.aoMudarRede(f);
   }
 
-  async sincronizarAgora(): Promise<void> {
-    await this.descarregar();
-    await this.#sinc?.abrirEspaco(this.espaco.nome, async () => [this.doc.id], this.espaco.sal);
+  sincronizarAgora(): Promise<void> {
+    return this.biblioteca.sincronizarAgora();
+  }
+
+  /** O documento na nuvem: se ela o tem e se tem tudo o que este aparelho tem dele (RA-5/S2). */
+  naNuvem(): Promise<NaNuvem> {
+    return this.biblioteca.naNuvem(this.doc.id);
   }
 
   async descarregar(): Promise<void> {
     await this.doc.descarregar().catch(() => undefined);
   }
 
+  /** A tela largou o livro: grava o que falta e solta o documento (que a biblioteca fecha quando quiser). */
   async fechar(): Promise<void> {
     if (this.#fechado) return;
     this.#fechado = true;
-    await this.doc.fechar().catch(() => undefined);
+    this.doc.y.off('update', this.#aoAtualizar);
+    this.#ouvintes.clear();
+    await this.descarregar();
+    await this.#soltar();
+  }
+}
+
+interface Aberto {
+  readonly doc: Documento;
+  usado: number;
+  /** Quantos `LeituraNoNucleo` a tela segura deste documento. */
+  presas: number;
+  readonly parar: () => void;
+}
+
+/**
+ * A Biblioteca da pessoa no núcleo (RA-5/M2): um `Sincronizador` e um líder entre as abas para o espaço `biblioteca`,
+ * com os documentos de todos os livros. A lista da troca (`documentos()`) é a dos livros do inventário, mais os
+ * documentos `leitura` que já estão no armazém e os abertos; o envelope de um livro que a tela não abriu abre o
+ * documento dele na hora (como as notas no caderno do Notas) e fica guardado.
+ */
+export class BibliotecaNoNucleo {
+  readonly pessoa: string;
+  readonly espaco: Espaco;
+  readonly #d: DependenciasDaLeitura;
+  readonly #g1: Uint8Array;
+  readonly #agora: () => number;
+  readonly #fecharSemLivros: boolean;
+  readonly #abertos = new Map<string, Aberto>();
+  readonly #abrindo = new Map<string, Promise<Aberto>>();
+  readonly #parar: Array<() => void> = [];
+  readonly #ouvintesDaRede = new Set<(e: EstadoDaRede) => void>();
+  #sinc: Sincronizador | null = null;
+  #lider: Lider | null = null;
+  #fechado = false;
+
+  private constructor(d: DependenciasDaLeitura, g1: Uint8Array, espaco: Espaco, fecharSemLivros: boolean) {
+    this.#d = d;
+    this.#g1 = g1;
+    this.pessoa = d.pessoa;
+    this.espaco = espaco;
+    this.#agora = d.agora ?? Date.now;
+    this.#fecharSemLivros = fecharSemLivros;
+  }
+
+  /**
+   * Liga a sincronia do espaço da Biblioteca da pessoa. Com `fecharSemLivros`, ela fecha sozinha quando a tela solta o
+   * último livro.
+   */
+  static async abrir(d: DependenciasDaLeitura, o: { readonly fecharSemLivros?: boolean } = {}): Promise<BibliotecaNoNucleo> {
+    const g1 = d.geracoes().get(1);
+    if (!g1) throw new Error('sem-geracao');
+    const { sal } = indiceDaPessoa(g1, 'biblioteca');
+    const nome = nomeDoEspaco(d.pessoa, sal);
+    if (!nome) throw new Error('sem-geracao');
+    const b = new BibliotecaNoNucleo(d, g1, { nome, sal }, o.fecharSemLivros === true);
+    await b.#ligarRede();
+    return b;
+  }
+
+  get fechado(): boolean {
+    return this.#fechado;
+  }
+
+  /** O id do documento `leitura` de um livro (derivado da geração 1: o servidor não sabe de que livro é). */
+  idDoLivro(livroId: string): string {
+    return indiceDaPessoa(this.#g1, nomeDoDocDeLeitura(livroId)).doc;
+  }
+
+  /** Abre o documento do livro para a tela (o mesmo que a sincronia já tem aberto, se tiver). */
+  async livro(livroId: string): Promise<LeituraNoNucleo> {
+    if (this.#fechado) throw new Error('fechado');
+    const id = this.idDoLivro(livroId);
+    const a = await this.#doc(id);
+    if (this.#fechado) throw new Error('fechado');
+    a.presas++;
+    a.usado = this.#agora();
+    let solto = false;
+    return new LeituraNoNucleo(livroId, this, a.doc, this.#agora, async () => {
+      if (solto) return;
+      solto = true;
+      a.presas = Math.max(0, a.presas - 1);
+      if (this.#fecharSemLivros && ![...this.#abertos.values()].some((x) => x.presas > 0)) await this.fechar();
+      else this.#podar();
+    });
+  }
+
+  aoMudarRede(f: (e: EstadoDaRede) => void): () => void {
+    this.#ouvintesDaRede.add(f);
+    return () => void this.#ouvintesDaRede.delete(f);
+  }
+
+  /**
+   * O que a nuvem tem de um documento do espaço: `sem-nuvem` (só no aparelho), `sem-resposta` (a ponte não respondeu) ou
+   * se ela o tem e se tem tudo o que este aparelho tem dele (`emDia`).
+   */
+  async naNuvem(doc: string): Promise<NaNuvem> {
+    if (!this.#d.nuvem) return 'sem-nuvem';
+    const nuvem = await this.#d.nuvem(this.espaco).catch(() => null);
+    if (!nuvem) return 'sem-resposta';
+    const la = nuvem.docs[doc];
+    const meu = (await resumoDoArmazem(this.#d.armazem, [doc])).docs[doc];
+    return { tem: Boolean(la), emDia: Boolean(la) && (!meu || !faltaAqui(la, meu)) };
+  }
+
+  /** A troca "o que eu tenho" de novo (depois de o porteiro aprender um aparelho novo, ou para mandar tudo agora). */
+  async sincronizarAgora(): Promise<void> {
+    await this.descarregar();
+    await this.#sinc?.abrirEspaco(this.espaco.nome, () => this.#documentos(), this.espaco.sal);
+  }
+
+  async descarregar(): Promise<void> {
+    await Promise.all([...this.#abertos.values()].map((a) => a.doc.descarregar().catch(() => undefined)));
+  }
+
+  async fechar(): Promise<void> {
+    if (this.#fechado) return;
+    this.#fechado = true;
+    await Promise.all([...this.#abrindo.values()].map((p) => p.catch(() => undefined)));
+    for (const id of [...this.#abertos.keys()]) await this.#fecharDoc(id);
     for (const f of this.#parar) f();
     this.#parar.length = 0;
     await this.#sinc?.fechar().catch(() => undefined);
     this.#lider?.soltar();
-    this.#ouvintes.clear();
     this.#ouvintesDaRede.clear();
   }
 
+  // ---------- por dentro ----------
+
+  /** Os documentos do espaço: os livros do inventário, os `leitura` do armazém e os abertos. */
+  async #documentos(): Promise<string[]> {
+    const ids = new Set<string>(this.#abertos.keys());
+    for (const l of this.#d.livros?.() ?? []) ids.add(this.idDoLivro(l));
+    for (const i of await this.#d.armazem.documentos().catch(() => [])) if (i.tipo === TIPO_LEITURA) ids.add(i.id);
+    return [...ids];
+  }
+
   async #ligarRede(): Promise<void> {
-    const lider = this.#d.lider(`${nomeDasAbas(this.pessoa)}:biblioteca:${this.livroId}`);
+    const lider = this.#d.lider(`${nomeDasAbas(this.pessoa)}:biblioteca`);
     this.#lider = lider;
     const sinc = new Sincronizador({
       armazem: this.#d.armazem,
-      abrir: async (id, esp) => (!this.#fechado && esp === this.espaco.nome && id === this.doc.id ? this.doc : null),
+      abrir: async (id, esp) => (!this.#fechado && esp === this.espaco.nome && UUID.test(id) ? this.#doc(id).then((a) => a.doc).catch(() => null) : null),
       transportes: this.#d.caminhos(),
       aparelho: new TransporteAparelho(this.#d.canal),
       lider,
@@ -236,12 +508,58 @@ export class LeituraNoNucleo {
     });
     this.#sinc = sinc;
     this.#parar.push(
-      sinc.vigiar(this.doc),
       sinc.aoMudar((e) => {
         for (const f of this.#ouvintesDaRede) f(e);
       }),
     );
     if (lider && !lider.ehLider) await Promise.race([lider.quandoLider(), dormir(1500)]);
-    await sinc.abrirEspaco(this.espaco.nome, async () => [this.doc.id], this.espaco.sal);
+    await sinc.abrirEspaco(this.espaco.nome, () => this.#documentos(), this.espaco.sal);
+  }
+
+  /** O documento aberto na memória (abre do armazém se preciso, e a sincronia passa a vigiá-lo). */
+  #doc(id: string): Promise<Aberto> {
+    const a = this.#abertos.get(id);
+    if (a) {
+      a.usado = this.#agora();
+      return Promise.resolve(a);
+    }
+    const ja = this.#abrindo.get(id);
+    if (ja) return ja;
+    const p = (async () => {
+      if (this.#fechado) throw new Error('fechado');
+      const doc = await Documento.abrir({
+        id,
+        tipo: TIPO_LEITURA,
+        esquema: 1,
+        armazem: this.#d.armazem,
+        identidade: this.#d.identidade,
+        chaveiro: chaveiroDaPessoa(id, this.#d.geracoes()),
+        porteiro: this.#d.porteiro,
+        canal: this.#d.canal,
+      });
+      const novo: Aberto = { doc, usado: this.#agora(), presas: 0, parar: this.#sinc ? this.#sinc.vigiar(doc) : () => undefined };
+      this.#abertos.set(id, novo);
+      this.#podar();
+      return novo;
+    })().finally(() => this.#abrindo.delete(id));
+    this.#abrindo.set(id, p);
+    return p;
+  }
+
+  /** Fecha os documentos que passaram de `abertosMax` (os usados há mais tempo; os que a tela segura ficam). */
+  #podar(): void {
+    const max = this.#d.abertosMax ?? 20;
+    const livres = [...this.#abertos.entries()].filter(([, a]) => a.presas === 0);
+    if (livres.length <= max) return;
+    livres.sort((x, y) => x[1].usado - y[1].usado);
+    for (const [id] of livres.slice(0, livres.length - max)) void this.#fecharDoc(id);
+  }
+
+  async #fecharDoc(id: string): Promise<void> {
+    const a = this.#abertos.get(id);
+    if (!a) return;
+    this.#abertos.delete(id);
+    a.parar();
+    await a.doc.fechar().catch(() => undefined);
   }
 }
