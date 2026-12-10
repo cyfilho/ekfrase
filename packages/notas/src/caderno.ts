@@ -18,8 +18,8 @@
  *   sozinha depois de `fecharTrancaEm` sem usar.
  */
 import { chaveiroDaPessoa, indiceDaPessoa, lerCofre, type Cofre, type Identidade, type OpcoesDaSenha } from '@ekfrase/identidade';
-import { Documento, nomeDasAbas, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
-import { nomeDoEspaco, Sincronizador, TransporteAparelho, type EstadoDaRede, type Espaco, type Transporte } from '@ekfrase/transporte';
+import { Documento, nomeDasAbas, refazerBaseSeRevogado, temAparelhoRevogado, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
+import { esperarBaixar, nomeDoEspaco, Sincronizador, TransporteAparelho, type EstadoDaRede, type Espaco, type Resumo, type Transporte } from '@ekfrase/transporte';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 import { lerNotasDoEkfr, notasParaEkfr, type NotaNoArquivo, type PastaNoArquivo } from './arquivo.ts';
 import { casa, previaDe, TEXTO_MAX, tituloDe } from './texto.ts';
@@ -51,6 +51,10 @@ export interface Dependencias {
   readonly lider: (nome: string) => Lider | null;
   /** Apaga um documento do espaço na nuvem (`docs/apagar` com `doc`); sem isto, só daqui. */
   readonly apagarDoc?: (espaco: string, doc: string) => Promise<boolean>;
+  /** O que a nuvem tem do espaço (a `docs/fronteira`); `null` = a ponte não respondeu. Sem isto (só no aparelho), nada a esperar. */
+  readonly nuvem?: (espaco: Espaco) => Promise<Resumo | null>;
+  /** Quanto esperar a nuvem antes da base depois da revogação (ms; 10 s). Sem ficar em dia, a base fica para depois (RA-5/S1). */
+  readonly esperaDaNuvem?: number;
   readonly conflitos?: () => readonly ConflitoDeAparelho[];
   readonly agora?: () => number;
   /** Em quanto tempo sem usar a tranca aberta se fecha (ms; 5 min; 0 = só ao fechar). */
@@ -156,6 +160,7 @@ export class NotasNoNucleo {
   #ids = '';
   #refazer: ReturnType<typeof setTimeout> | null = null;
   #fechado = false;
+  #conferindo: Promise<number> | null = null;
   readonly #ouvintes = new Set<() => void>();
   readonly #ouvintesDaRede = new Set<(e: EstadoDaRede) => void>();
 
@@ -192,7 +197,18 @@ export class NotasNoNucleo {
     await n.#ligarRede();
     n.#apagarRemovidas();
     await n.limparLixeira();
+    void n.conferirRevogacoes();
     return n;
+  }
+
+  /**
+   * A base depois da revogação (RA-5/S1): o caderno e cada nota com envelopes de um aparelho revogado, depois de baixar o
+   * que a nuvem tem deles, ganham uma base deste aparelho, uma vez por revogação (`refazerBaseSeRevogado`); sem ela, o
+   * aparelho novo recusa o que o revogado escreveu e não lê nada do que veio depois. Roda ao ligar; devolve quantas bases fez.
+   */
+  conferirRevogacoes(): Promise<number> {
+    this.#conferindo ??= this.#conferir().finally(() => (this.#conferindo = null));
+    return this.#conferindo;
   }
 
   // ---------- o caderno ----------
@@ -786,6 +802,35 @@ export class NotasNoNucleo {
 
   #vivo(): void {
     if (this.#fechado) throw new ErroDasNotas('fechado');
+  }
+
+  async #conferir(): Promise<number> {
+    const { armazem, porteiro } = this.#d;
+    let feitas = 0;
+    for (const id of this.#documentos()) {
+      if (this.#fechado) break;
+      if (!(await temAparelhoRevogado(armazem, porteiro, id).catch(() => false))) continue;
+      const doc = id === this.caderno.id ? this.caderno : await this.#doc(id).catch(() => null);
+      if (doc && (await refazerBaseSeRevogado(doc, { emDia: () => this.#baixou(id) }))) feitas++;
+    }
+    return feitas;
+  }
+
+  /** O documento já tem o que a nuvem tem dele (o de aparelho revogado não conta)? Sem nuvem, sim. */
+  #baixou(doc: string): Promise<boolean> {
+    const nuvem = this.#d.nuvem;
+    if (!nuvem) return Promise.resolve(true);
+    return esperarBaixar({
+      armazem: this.#d.armazem,
+      docs: [doc],
+      nuvem: () => nuvem(this.espaco),
+      revogado: (ap) => {
+        const x = this.#d.porteiro.aparelho(ap);
+        return !x.ok && x.erro === 'revogado';
+      },
+      espera: this.#d.esperaDaNuvem ?? 10_000,
+      parar: () => this.#fechado,
+    });
   }
 
   #mudarNota(id: string, f: (m: Y.Map<unknown>) => void, mudou = true): void {

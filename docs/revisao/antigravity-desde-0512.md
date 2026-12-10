@@ -622,8 +622,11 @@ por revogação; duas chamadas ao mesmo tempo esperam a mesma vez), e `temAparel
 `BibliotecaNoNucleo` e o `PessoalNoNucleo` chamam ao abrir (`conferirRevogacoes`), com a espera da nuvem pelo `esperarBaixar` do
 `packages/transporte` (e `nuvemDoEspaco`, a `docs/fronteira` comum); o Writer troca a base ao abrir pelo mesmo ajudante, depois do
 `#esperarEmDia(..., ['baixar'])`. Testes "RA-5/S1" em `tests/x10-biblioteca-castelo.test.ts` (o `leitura` e o `pessoal`: N lê tudo,
-uma base em três aberturas; sem a nuvem em dia, nenhuma) e em `tests/sincronia.test.ts`. **O Notas e o Maker precisam dele** (nenhum
-refaz a base depois de revogar; o Notas nunca faz base): ficam para o PR seguinte (`conserto-ra5-s1-notas-maker`).
+uma base em três aberturas; sem a nuvem em dia, nenhuma) e em `tests/sincronia.test.ts`. **O Notas e o Maker também, no PR
+seguinte** (`conserto-ra5-s1-notas-maker`, 10/12): a `NotasNoNucleo.ligar` chama `conferirRevogacoes` (o caderno e cada nota com
+envelope de aparelho revogado); o Maker, no índice ao ligar e no mundo ao abrir, este depois do `#completar` do dono (a base sai na
+época nova, que o revogado não tem). A `nuvem` vai nos dois `navegador`. Testes "RA-5/S1" em `packages/notas/test/notas.test.ts` e
+`apps/maker/test/nucleo.test.ts` (sem o conserto, nenhuma base; com ele, uma em três aberturas e N lê tudo).
 `apps/biblioteca/src/leitura.ts:80-100` e `:226-246`, `apps/castelo/src/pessoal.ts:90-109` e `:207-227`: nenhum dos dois chama
 `precisaBasePorRevogacao` nem faz base. Os documentos são pequenos, então a base sozinha (a mudança maior que o pedaço) nunca
 acontece. O aparelho novo recusa os envelopes do revogado (`documento.ts:579-581`, `revogado`), e as mudanças dos outros

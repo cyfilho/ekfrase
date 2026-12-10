@@ -8,7 +8,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { apresentarAparelho, chaveDeCaixa, declararCaixa, doBase64url, identidadeDaSemente, novoAparelho, novoKit, publicasParaJson, type Identidade } from '@ekfrase/identidade';
+import { apresentarAparelho, chaveDeCaixa, declararCaixa, doBase64url, identidadeDaSemente, novoAparelho, novoKit, publicasParaJson, revogarAparelho, type Identidade } from '@ekfrase/identidade';
 import { catalogPlugin, DocStore, loadFile, missingPlugins, pluginNeeds, saveFile } from '@ekfrase/maker-doc';
 import { ArmazemMemoria, cabeNoRegistro, codigoDoSegredo, lerEntrada, lerEnvelope, lerRegistro, Memoria, papelNoEspaco, PorteiroSimples } from '@ekfrase/sincronia';
 import { Avisos, ligado, RESUMO_VAZIO, SEM_LIMITE, type Chegada, type Fonte, type Transporte } from '@ekfrase/transporte';
@@ -465,4 +465,101 @@ describe('X6b: compartilhar um mundo entre contas', () => {
     expect(s.entregas.some((e) => e.para === caio.endereco && e.epoca === s.atual)).toBe(true);
     await Promise.all([ma.fechar(), mb.fechar(), mc.fechar()]);
   }, 30_000);
+});
+
+describe('RA-5/S1: depois de revogar um aparelho, o aparelho novo lê tudo', () => {
+  /** Três aparelhos da mesma pessoa (R, que vai ser revogado; A, que fica; N, novo), com um porteiro só e a nuvem. */
+  function trio() {
+    const kit = novoKit('pt');
+    const pessoa = identidadeDaSemente(kit.semente);
+    const geracoes = new Map([[1, chaveDeCaixa(kit.semente, 1).segredo]]);
+    const nuvem = new Nuvem();
+    const porteiro = new PorteiroSimples();
+    porteiro.definirPapel(pessoa.endereco, 'dono');
+    const aparelho = (nome: string) => {
+      const id = novoAparelho().identidade;
+      const certificado = apresentarAparelho(pessoa, id, nome);
+      porteiro.apresentar(certificado);
+      const armazem = new ArmazemMemoria(new Memoria());
+      return {
+        id,
+        armazem,
+        ligar: (extra: { readonly nuvem?: () => Promise<null>; readonly esperaDaNuvem?: number } = {}) =>
+          MakerNoNucleo.ligar({
+            pessoa: pessoa.endereco,
+            publicas: publicasParaJson(pessoa.publicas),
+            identidade: id,
+            certificado,
+            geracoes: () => geracoes,
+            armazem,
+            porteiro,
+            canal: null,
+            caminhos: () => [new LigacaoDaNuvem(nuvem)],
+            lider: () => null,
+            espera: 2000,
+            ...extra,
+          }),
+      };
+    };
+    return { pessoa, porteiro, r: aparelho('R'), a: aparelho('A'), n: aparelho('N') };
+  }
+  const basesDe = async (arm: ArmazemMemoria, doc: string, aparelho: string) => (await arm.registros(doc)).filter((x) => x.tipo === 'base' && x.aparelho === aparelho).length;
+
+  it('R cria o mundo, A muda por cima, R revogado → uma base de A em três aberturas (no índice e no mundo), e N lê tudo', async () => {
+    const { pessoa, porteiro, r, a, n } = trio();
+    const mr = await r.ligar();
+    const dr = await mr.criarMundo();
+    const sr = DocStore.create(NOVO, { doc: dr.y });
+    sr.apply({ type: 'meta.rename', name: 'Terra' });
+    mr.tocar(dr.id, 'Terra');
+    await mr.descarregar();
+    await mr.fechar();
+
+    const ma = await a.ligar();
+    await ate(() => ma.mundos().length === 1);
+    const da = await ma.abrirMundo(dr.id);
+    const sa = DocStore.attach(da.y);
+    sa.apply({ type: 'meta.rename', name: 'Terra Alta' });
+    ma.tocar(da.id, 'Terra Alta');
+    await ma.descarregar();
+    const indice = ma.indice.id;
+    await ma.fechar();
+
+    expect(porteiro.revogar(revogarAparelho(pessoa, r.id.endereco))).toBe(true);
+    for (let vez = 0; vez < 3; vez++) {
+      const x = await a.ligar();
+      await x.abrirMundo(dr.id);
+      await x.conferirRevogacoes();
+      await x.sincronizarAgora();
+      await x.fechar();
+    }
+    expect(await basesDe(a.armazem, indice, a.id.endereco)).toBe(1);
+    expect(await basesDe(a.armazem, dr.id, a.id.endereco)).toBe(1);
+
+    const mn = await n.ligar();
+    await ate(() => mn.mundos()[0]?.nome === 'Terra Alta');
+    const dn = await mn.abrirMundo(dr.id);
+    expect(DocStore.attach(dn.y).getMeta().name).toBe('Terra Alta');
+    await mn.fechar();
+  });
+
+  it('sem ficar em dia com a nuvem, nenhuma base (fica para a próxima vez)', async () => {
+    const { pessoa, porteiro, r, a } = trio();
+    const mr = await r.ligar();
+    const dr = await mr.criarMundo();
+    DocStore.create(NOVO, { doc: dr.y });
+    mr.tocar(dr.id, 'Terra');
+    await mr.descarregar();
+    await mr.fechar();
+    const ma = await a.ligar();
+    await ate(() => ma.mundos().length === 1);
+    const indice = ma.indice.id;
+    await ma.fechar();
+    expect(porteiro.revogar(revogarAparelho(pessoa, r.id.endereco))).toBe(true);
+
+    const calado = await a.ligar({ nuvem: async () => null, esperaDaNuvem: 50 });
+    expect(await calado.conferirRevogacoes()).toBe(0);
+    await calado.fechar();
+    expect(await basesDe(a.armazem, indice, a.id.endereco)).toBe(0);
+  });
 });

@@ -12,7 +12,7 @@
 import { conferirCertificado } from '@ekfrase/identidade';
 import { chaves, ponte } from '@ekfrase/interface';
 import { ArmazemIndexedDB, canalDoNavegador, Lider, nomeDasAbas, PorteiroSimples, type Porteiro } from '@ekfrase/sincronia';
-import { TransportePonte, type Lembranca, type PedirAPonte } from '@ekfrase/transporte';
+import { nuvemDoEspaco, TransportePonte, type Lembranca, type PedirAPonte } from '@ekfrase/transporte';
 import { lerListaDaPonte, MakerNoNucleo, type ConviteDaPonte, type Guardado, type PonteDosMembros } from './nucleo';
 
 const PASSOU = 'ekfrase.maker.nucleo.';
@@ -160,6 +160,7 @@ export async function ligarNoNavegador(): Promise<NucleoNoNavegador | null> {
       ],
       lider: (nome) => new Lider(nome),
       apagarEspaco: ponte.apagarEspacoDoNucleo,
+      nuvem: (e) => nuvemDoEspaco(ponte.pedir as PedirAPonte, e.nome),
       conflitos: () => simples.conflitos(),
       membros,
       guardado,

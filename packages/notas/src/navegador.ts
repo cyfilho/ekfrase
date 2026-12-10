@@ -21,7 +21,7 @@ import { apresentarAparelho, chaveDeCaixa, conferirCertificado, identidadeDaSeme
 import { chaves, ponte } from '@ekfrase/interface';
 import { NotasNoNucleo } from '@ekfrase/notas';
 import { ArmazemIndexedDB, canalDoNavegador, Lider, nomeDasAbas, PorteiroSimples, type Armazem, type Porteiro } from '@ekfrase/sincronia';
-import { TransportePonte, type Lembranca, type PedirAPonte } from '@ekfrase/transporte';
+import { nuvemDoEspaco, TransportePonte, type Lembranca, type PedirAPonte } from '@ekfrase/transporte';
 import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils.js';
 
 /** Onde as notas moram agora: na nuvem (e aqui), só neste aparelho (com conta, sem o `grava`), sem conta. */
@@ -154,6 +154,7 @@ export async function ligarDaConta(o: OpcoesDoNavegador = {}): Promise<NotasLiga
       lider: (nome) => new Lider(nome),
       apagarDoc: ponte.apagarDocDoNucleo,
       conflitos: () => simples.conflitos(),
+      ...(grava ? { nuvem: (e: { readonly nome: string }) => nuvemDoEspaco(ponte.pedir as PedirAPonte, e.nome) } : {}),
     });
     if (grava) gravar(GRAVOU + ap.pessoa, String(Date.now()));
     return { notas, onde: grava ? 'nuvem' : 'aparelho' };
