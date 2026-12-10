@@ -142,6 +142,11 @@ Writer decide abrir a conversa pelo papel nela (`c.<historia>`), não pelo da ca
 **RA-1/B6: `docs/fronteira` e `docs/presenca` sem `LIMIT`.** `Sincronia.php:846` e `:1141`. O `SELECT DISTINCT doc …
 ORDER BY doc` agora lê todos os documentos do espaço a cada página; com centenas de cenas e consulta a cada 2 s, pesa na
 Hostinger. *Conserto:* filtrar pelo prefixo na própria consulta (ou um `LIMIT` maior com o `depois` no último lido).
+**Consertado em 10/12** (ramo `conserto-ra1-b6`, ponte 0.23.3): `Sincronia::filtroDeVisao` é o `podeVerDoc` em SQL (`REGEXP` na
+coluna `doc`, `ascii_bin`; a tag no `SUBSTRING(doc, 3, 16)`); a fronteira pega os nomes por `GROUP BY doc ORDER BY doc LIMIT
+FRONTEIRA_DOCS + 1` em `doc_envelopes` e `doc_bases` (com `UNION`), e a presença usa `LIMIT PRESENCA_LISTA`; o `podeVerDoc` do PHP
+ficou como segunda trava. Teste "RA-1/B6" no `ponte.test.ts` (500 documentos de capítulo fechado antes dos do membro restrito; os
+casos da borda do `escopoDoDoc`, como maiúscula e tag que não é hex; a presença).
 
 **RA-1/B7: o desenho se contradiz.** PLANO §15.1 diz que o escritor "não muda ficha", e a tabela do §15.2 deixa o escritor
 com `*` escrever no `historia`, onde a `ficha` mora; o código segue a tabela (`membros.ts:339-347`). E o esqueleto dos

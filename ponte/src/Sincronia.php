@@ -438,6 +438,62 @@ final class Docs
         return $escopo !== null && self::temAcessoAoEscopo($escopo, $escopos, $fechados);
     }
 
+    /**
+     * RA-1/B6 (ponte 0.23.3): o `podeVerDoc` em SQL, para a consulta já trazer só os documentos que o membro vê:
+     * `[condição, parâmetros]` sobre a coluna `$coluna`, com os nomes terminados em `$x`. Dono ou `escopos === null`:
+     * sem filtro. A capa: o que não começa por `p.`, `k.` ou `c.`, e o `c.` seguido de `[A-Za-z0-9_-]+` sem ponto; o
+     * plano: `p.` e `c.p.` com algo depois; o capítulo: `^[kc]\.<16 hex>\.<resto>`, com a tag nos 16 caracteres
+     * depois do prefixo. A coluna `doc` é `ascii_bin`, então o `REGEXP` diferencia maiúsculas como o `preg_match`. O
+     * `podeVerDoc` do PHP continua como segunda trava.
+     * @return array{0: string, 1: array<string, string>}
+     */
+    public static function filtroDeVisao(?string $papel, ?array $escopos, array $fechados, string $coluna, string $x): array
+    {
+        if ($papel === null) {
+            return ['0 = 1', []];
+        }
+        if ($papel === 'dono' || $escopos === null) {
+            return ['1 = 1', []];
+        }
+        $tudo = in_array('*', $escopos, true);
+        $resto = '[A-Za-z0-9._-]+$';
+        $partes = [];
+        $p = [];
+        if ($tudo || in_array('capa', $escopos, true)) {
+            $partes[] = "($coluna NOT REGEXP '^[pkc][.]' OR $coluna REGEXP '^c[.][A-Za-z0-9_-]+$')";
+        }
+        if ($tudo || in_array('plan', $escopos, true)) {
+            $partes[] = "$coluna REGEXP '^(p|c[.]p)[.].'";
+        }
+        $lista = static function (array $escopos, string $nome) use (&$p, $x): ?string {
+            $tags = [];
+            foreach ($escopos as $s) {
+                if (is_string($s) && preg_match('/^cap:([0-9a-f]{16})$/D', $s, $m) === 1) {
+                    $tags[$m[1]] = true;
+                }
+            }
+            if ($tags === []) {
+                return null;
+            }
+            $nomes = [];
+            foreach (array_keys($tags) as $i => $t) {
+                $nomes[] = ":{$nome}{$x}{$i}";
+                $p["{$nome}{$x}{$i}"] = (string) $t;
+            }
+            return implode(', ', $nomes);
+        };
+        $tag = "SUBSTRING($coluna, 3, 16)";
+        $cap = "$coluna REGEXP '^[kc][.][0-9a-f]{16}[.]$resto'";
+        $listados = $lista($escopos, 'vc');
+        if ($tudo && !in_array('*', $fechados, true)) {
+            $fechadas = $lista($fechados, 'vf');
+            $partes[] = $fechadas === null ? $cap : "($cap AND ($tag NOT IN ($fechadas)" . ($listados === null ? '' : " OR $tag IN ($listados)") . '))';
+        } elseif ($listados !== null) {
+            $partes[] = "($cap AND $tag IN ($listados))";
+        }
+        return [$partes === [] ? '0 = 1' : '(' . implode(' OR ', $partes) . ')', $p];
+    }
+
     public static function podeEscreverDoc(string $doc, ?string $papel, ?array $escopos, array $fechados): bool
     {
         if (!self::podeVerDoc($doc, $papel, $escopos, $fechados)) {
@@ -897,23 +953,27 @@ final class Docs
         }
         self::faxina();
         $e = $esp['id'];
-        // a página: até FRONTEIRA_DOCS documentos visíveis depois de `depois` (um a mais diz se há outra)
-        [$sql, $p] = self::cadeias($e, $depois, null, 'n');
-        $stNomes = Banco::executar('SELECT DISTINCT doc FROM (' . $sql . ') t ORDER BY doc', $p);
+        // a página: até FRONTEIRA_DOCS documentos visíveis depois de `depois` (um a mais diz se há outra). RA-1/B6: o
+        // filtro de quem vê e o LIMIT vão na consulta de cada tabela (o índice `(espaco_id, doc, …)` anda em ordem), em
+        // vez de ler todo documento do espaço a cada página; o `podeVerDoc` fica como segunda trava
+        $n = self::FRONTEIRA_DOCS + 1;
+        [$fe, $pfe] = self::filtroDeVisao($esp['papel'], $esp['escopos'], $esp['fechados'], 'doc', 'e');
+        [$fb, $pfb] = self::filtroDeVisao($esp['papel'], $esp['escopos'], $esp['fechados'], 'b.doc', 'b');
+        $linhasNomes = Banco::linhas(
+            "(SELECT doc FROM doc_envelopes WHERE espaco_id = :ne AND doc > :nde AND $fe GROUP BY doc ORDER BY doc LIMIT $n)
+             UNION (SELECT b.doc FROM doc_bases b WHERE b.espaco_id = :nb AND b.doc > :ndb AND $fb AND " . self::BASE_VIVA . " GROUP BY b.doc ORDER BY b.doc LIMIT $n)
+             ORDER BY doc LIMIT $n",
+            ['ne' => $e, 'nde' => $depois, 'nb' => $e, 'ndb' => $depois] + $pfe + $pfb
+        );
+        $mais = count($linhasNomes) > self::FRONTEIRA_DOCS;
         $nomes = [];
-        $mais = false;
-        while (($row = $stNomes->fetch()) !== false) {
-            $doc = (string) $row['doc'];
-            if (!self::podeVerDoc($doc, $esp['papel'], $esp['escopos'], $esp['fechados'])) {
-                continue;
+        $visto = '';
+        foreach (array_slice($linhasNomes, 0, self::FRONTEIRA_DOCS) as $row) {
+            $visto = (string) $row['doc'];
+            if (self::podeVerDoc($visto, $esp['papel'], $esp['escopos'], $esp['fechados'])) {
+                $nomes[] = $visto;
             }
-            if (count($nomes) >= self::FRONTEIRA_DOCS) {
-                $mais = true;
-                break;
-            }
-            $nomes[] = $doc;
         }
-        $stNomes->closeCursor();
         $docs = [];
         if ($nomes !== []) {
             $visiveis = array_flip($nomes);
@@ -989,7 +1049,8 @@ final class Docs
         Resposta::ok([
             'docs' => $lista,
             'mais' => $mais,
-            'depois' => $lista === [] ? '' : $lista[count($lista) - 1]['doc'],
+            // (se a segunda trava tirasse a página inteira, a seguinte começa depois do último lido, nunca do começo)
+            'depois' => $lista === [] ? ($mais ? $visto : '') : $lista[count($lista) - 1]['doc'],
             'cursor' => (int) Banco::valor('SELECT seq FROM doc_espacos WHERE id = :e', ['e' => $e]),
             'pedaco' => self::pedaco(),
             'envelopes_por_pedido' => self::ENVELOPES_POR_PEDIDO,
@@ -1226,13 +1287,12 @@ final class Docs
         $conta = self::conta();
         $esp = self::espaco($_GET['espaco'] ?? null, $conta);
         $lista = [];
-        foreach (Banco::linhas('SELECT doc, aparelho, bytes FROM doc_presenca WHERE espaco_id = :e AND expira_em >= NOW() ORDER BY doc, aparelho', ['e' => $esp['id']]) as $l) {
-            if (!self::podeVerDoc((string) $l['doc'], $esp['papel'], $esp['escopos'], $esp['fechados'])) {
-                continue;
-            }
-            $lista[] = ['doc' => (string) $l['doc'], 'aparelho' => (string) $l['aparelho'], 'b' => Cripto::paraB64u((string) $l['bytes'])];
-            if (count($lista) >= self::PRESENCA_LISTA) {
-                break;
+        // RA-1/B6: o filtro de quem vê e o LIMIT na consulta; o `podeVerDoc` fica como segunda trava
+        [$f, $pf] = self::filtroDeVisao($esp['papel'], $esp['escopos'], $esp['fechados'], 'doc', 'p');
+        $sql = "SELECT doc, aparelho, bytes FROM doc_presenca WHERE espaco_id = :e AND expira_em >= NOW() AND $f ORDER BY doc, aparelho LIMIT " . self::PRESENCA_LISTA;
+        foreach (Banco::linhas($sql, ['e' => $esp['id']] + $pf) as $l) {
+            if (self::podeVerDoc((string) $l['doc'], $esp['papel'], $esp['escopos'], $esp['fechados'])) {
+                $lista[] = ['doc' => (string) $l['doc'], 'aparelho' => (string) $l['aparelho'], 'b' => Cripto::paraB64u((string) $l['bytes'])];
             }
         }
         Resposta::ok(['presenca' => $lista]);
