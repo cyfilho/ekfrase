@@ -13,7 +13,7 @@
 import { conferirCertificado } from '@ekfrase/identidade';
 import { chaves, ponte } from '@ekfrase/interface';
 import { ArmazemIndexedDB, canalDoNavegador, Lider, nomeDasAbas, PorteiroSimples, type Porteiro } from '@ekfrase/sincronia';
-import { RESUMO_VAZIO, resumoDoServidor, TransportePonte, type Espaco, type Lembranca, type PedirAPonte, type Resumo } from '@ekfrase/transporte';
+import { nuvemDoEspaco, TransportePonte, type Lembranca, type PedirAPonte } from '@ekfrase/transporte';
 import { BibliotecaNoNucleo, migrarComMarca, type ItemDaPonte, type LeituraNoNucleo } from './leitura.ts';
 
 export type Onde = 'nuvem' | 'aparelho';
@@ -54,25 +54,6 @@ const lembranca: Lembranca = { ler: (c) => ler(CURSOR + c), gravar: (c, v) => gr
 function enderecoDoCertificado(c: unknown): string {
   const x = conferirCertificado(c);
   return x.ok ? x.aparelho : '';
-}
-
-type Fronteira = Parameters<typeof resumoDoServidor>[0];
-
-/** O que a nuvem tem do espaço (`docs/fronteira`, em páginas); o espaço que ainda não existe lá = vazio; sem resposta = `null`. */
-async function nuvemDaPonte(espaco: Espaco): Promise<Resumo | null> {
-  const q = encodeURIComponent(espaco.nome);
-  const docs: Array<Fronteira['docs'][number]> = [];
-  let depois = '';
-  for (let pagina = 0; pagina < 1000; pagina++) {
-    const r = await (ponte.pedir as PedirAPonte)('GET', `docs/fronteira?espaco=${q}${depois ? `&depois=${encodeURIComponent(depois)}` : ''}`).catch(() => null);
-    if (!r) return null;
-    if (!r.ok) return r.erro === 'espaco' ? RESUMO_VAZIO : null;
-    if (Array.isArray(r['docs'])) docs.push(...(r['docs'] as Array<Fronteira['docs'][number]>));
-    const proximo = typeof r['depois'] === 'string' ? r['depois'] : '';
-    if (r['mais'] !== true || !proximo || proximo <= depois) break;
-    depois = proximo;
-  }
-  return resumoDoServidor({ docs, pedaco: 0, envelopes_por_pedido: 0, bytes_por_pedido: 0 });
 }
 
 type AparelhoDosDocumentos = NonNullable<ReturnType<typeof chaves.aparelhoParaDocumentos>>;
@@ -172,7 +153,7 @@ async function abrirBiblioteca(ap: AparelhoDosDocumentos): Promise<BibliotecaAbe
       lider: (nome) => new Lider(nome),
       conflitos: () => simples.conflitos(),
       livros: livrosDoInventario(),
-      ...(grava ? { nuvem: nuvemDaPonte } : {}),
+      ...(grava ? { nuvem: (e: { readonly nome: string }) => nuvemDoEspaco(ponte.pedir as PedirAPonte, e.nome) } : {}),
     },
     { fecharSemLivros: true },
   );

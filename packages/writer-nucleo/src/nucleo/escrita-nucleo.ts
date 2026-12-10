@@ -44,6 +44,7 @@ import {
   podeVerDoc,
   precisaNovaEpoca,
   preencherChaveiro,
+  refazerBaseSeRevogado,
   Y,
   type AcaoDeMembros,
   type Armazem as ArmazemDeDocs,
@@ -543,7 +544,7 @@ export class EscritaNoNucleo {
   async #pronta(): Promise<void> {
     await this.#ideiasDoc().catch(() => undefined);
     await this.#limparVelhas().catch(() => undefined);
-    void this.#reassinarSeRevogado(this.estante);
+    void this.#reassinarSeRevogado(this.estante, this.espacoDaEstante.nome);
     const cada = this.#d.passeioACada ?? 10 * MINUTO;
     if (cada > 0 && this.#relogioDoPasseio === null && this.#comRede) {
       this.#relogioDoPasseio = setInterval(() => void this.passear().catch(() => undefined), cada);
@@ -551,11 +552,15 @@ export class EscritaNoNucleo {
     }
   }
 
-  async #reassinarSeRevogado(doc: Documento): Promise<void> {
+  /**
+   * A base depois da revogação (RA-5/S1 e RA-3/M1, o ajudante comum `refazerBaseSeRevogado`): só depois de baixar o
+   * documento (não ao abrir), e uma vez por revogação. Sem ficar em dia, fica para a próxima abertura.
+   */
+  async #reassinarSeRevogado(doc: Documento, espaco: string): Promise<void> {
     if (this.#fechado || !doc.podeFazerBase) return;
-    if (await doc.precisaBasePorRevogacao().catch(() => false)) {
-      await doc.fazerBase().catch(() => undefined);
-    }
+    const esp = espaco === this.espacoDaEstante.nome ? this.espacoDaEstante : [...this.#historias.values()].find((h) => h.espaco.nome === espaco)?.espaco;
+    if (!esp) return;
+    await refazerBaseSeRevogado(doc, { emDia: () => this.#esperarEmDia(esp, () => [doc.id], ['baixar'], 10_000) });
   }
 
   /**
@@ -563,8 +568,8 @@ export class EscritaNoNucleo {
    */
   async conferirRevogacoes(): Promise<void> {
     if (this.#fechado) return;
-    await this.#reassinarSeRevogado(this.estante);
-    for (const a of this.#abertos.values()) await this.#reassinarSeRevogado(a.doc);
+    await this.#reassinarSeRevogado(this.estante, this.espacoDaEstante.nome);
+    for (const a of this.#abertos.values()) await this.#reassinarSeRevogado(a.doc, a.espaco);
   }
 
   /**
@@ -1086,7 +1091,7 @@ export class EscritaNoNucleo {
       this.#abertos.set(doc.id, { doc, espaco: e.espaco.nome, cena: null, usado: Number.MAX_SAFE_INTEGER });
       this.#ligacoes.get(e.espaco.nome)?.vigiados.set(doc.id, this.#ligacoes.get(e.espaco.nome)!.sinc.vigiar(doc));
       this.#observarHistoria(h);
-      void this.#reassinarSeRevogado(doc);
+      void this.#reassinarSeRevogado(doc, e.espaco.nome);
       if (this.#ehV2(h)) await this.#sincronizarSubdocs(h);
       if (h.dono === this.pessoa && h.estado) void this.#completar(h).catch(() => undefined);
       return h;
@@ -1282,7 +1287,7 @@ export class EscritaNoNucleo {
         doc.y.on('update', (_u: Uint8Array, _o: unknown, _y: Y.Doc, tr: Y.Transaction) => this.#avisar({ origem: tr.local ? 'local' : 'servidor', ids: [cena] }));
       }
       aoAbrir?.(doc);
-      void this.#reassinarSeRevogado(doc);
+      void this.#reassinarSeRevogado(doc, espaco);
       this.#podar();
       return doc;
     })().finally(() => this.#abrindo.delete(id));

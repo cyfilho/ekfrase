@@ -172,6 +172,46 @@ export function faltaAqui(meu: ResumoDoDoc | undefined, doOutro: ResumoDoDoc): b
   return false;
 }
 
+/**
+ * Este lado já baixou o que a nuvem tem destes documentos (RA-5/S1)? Só contam os aparelhos que valem: o que é de um
+ * aparelho `revogado` é recusado aqui e nunca vai chegar, então não prende.
+ */
+export function baixouTudo(aqui: Resumo, nuvem: Resumo, docs: readonly string[], revogado: (aparelho: string) => boolean): boolean {
+  for (const d of docs) {
+    const la = nuvem.docs[d];
+    if (!la) continue;
+    const meu = aqui.docs[d];
+    for (const ap of aparelhosDe(la)) if (!revogado(ap) && !cobre(intervalosDe(meu, ap), intervalosDe(la, ap))) return false;
+  }
+  return true;
+}
+
+export interface OpcoesDoBaixar {
+  readonly armazem: Armazem;
+  readonly docs: readonly string[];
+  /** O que a nuvem tem do espaço; `null` = não respondeu. */
+  readonly nuvem: () => Promise<Resumo | null>;
+  readonly revogado: (aparelho: string) => boolean;
+  /** Quanto esperar no máximo (ms; 10 s). */
+  readonly espera?: number;
+  /** De quanto em quanto tempo perguntar de novo (ms; 500). */
+  readonly intervalo?: number;
+  /** Desistir (o app fechou). */
+  readonly parar?: () => boolean;
+}
+
+/** Espera este lado baixar o que a nuvem tem (`baixouTudo`), perguntando de tanto em tanto; `false` = não ficou em dia. */
+export async function esperarBaixar(o: OpcoesDoBaixar): Promise<boolean> {
+  const fim = Date.now() + (o.espera ?? 10_000);
+  for (;;) {
+    if (o.parar?.()) return false;
+    const nuvem = await o.nuvem().catch(() => null);
+    if (nuvem && baixouTudo(await resumoDoArmazem(o.armazem, o.docs), nuvem, o.docs, o.revogado)) return true;
+    if (o.parar?.() || Date.now() >= fim) return false;
+    await new Promise<void>((r) => setTimeout(r, o.intervalo ?? 500));
+  }
+}
+
 // ---------- ler um resumo de fora (nunca lança) ----------
 
 const ENDERECO = /^[0-9a-f]{32}$/;
