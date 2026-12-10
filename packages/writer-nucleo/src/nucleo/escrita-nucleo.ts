@@ -42,9 +42,9 @@ import {
   PAPEIS_QUE_COMENTAM,
   papelNoEspaco,
   podeVerDoc,
-  precisaNovaEpoca,
   preencherChaveiro,
   refazerBaseSeRevogado,
+  rotacoesPendentes,
   Y,
   type AcaoDeMembros,
   type Armazem as ArmazemDeDocs,
@@ -1007,25 +1007,51 @@ export class EscritaNoNucleo {
     return 'ordem';
   }
 
+  /**
+   * Troca as chaves que pedem troca (RA-1/M1): a época global quando chegou geração nova, quando alguém saiu por conta
+   * própria ou quando um membro ainda guarda a chave de agora de um escopo que perdeu; e uma entrada `escopo` com época
+   * nova para cada capítulo fechado que alguém perdeu. Depois de cada troca que tira alguém, as bases. Devolve `'ok'` ou o
+   * primeiro erro; o que não deu fica pendente na lista e o `#completar` tenta de novo na próxima abertura.
+   */
+  async #trocarChaves(h: HistoriaNaMemoria): Promise<string> {
+    if (!h.estado) return 'ok';
+    const ger = this.#d.geracoes();
+    const g = geracaoMaisNova(ger);
+    const precisaGlobal = (s: EstadoDosMembros) => g > (geracaoDaEpoca(s.atual) ?? g) || rotacoesPendentes(s).global;
+    if (precisaGlobal(h.estado) && epocaSeguinte(h.estado.atual, g) !== null) {
+      const tira = rotacoesPendentes(h.estado).global;
+      const res = await this.#escreverLista(h, 'epoca', () => {
+        const s = h.estado;
+        if (!s || !precisaGlobal(s)) return null;
+        const eNova = epocaSeguinte(s.atual, g);
+        if (eNova === null) return null;
+        return { epoca: eNova, chaves: entregasParaEpocaGlobal(s, h.lista?.declaracoes ?? [], ger, eNova) };
+      });
+      if (res !== 'ok') return res;
+      if (tira) await this.#fazerBasesDaHistoria(h);
+    }
+    const seg = ger.get(g);
+    for (const tag of h.estado ? rotacoesPendentes(h.estado).fechados : []) {
+      if (!seg) return 'sem-geracao';
+      const res = await this.#escreverLista(h, 'escopo', () => {
+        const s = h.estado;
+        if (!s || !rotacoesPendentes(s).fechados.includes(tag)) return null;
+        const nova = epocaSeguinte(s.atual, g);
+        if (nova === null) return null;
+        return { escopo: tag, fechado: true, epoca: nova, chaves: entregasParaCapitulo(s, h.lista?.declaracoes ?? [], seg, tag, true, nova) };
+      });
+      if (res !== 'ok') return res;
+      const capId = [...h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()].find(([, esq]) => esq instanceof Y.Map && `cap:${String(esq.get('tag'))}` === tag)?.[0];
+      if (capId) await this.#fazerBasesDaHistoria(h, capId);
+    }
+    return 'ok';
+  }
+
   async #completar(h: HistoriaNaMemoria): Promise<void> {
     if (h.dono !== this.pessoa || !h.estado || !this.#d.membros) return;
     const ger = this.#d.geracoes();
-    const g = geracaoMaisNova(ger);
-    const precisaPorSaida = precisaNovaEpoca(h.estado);
-    if (g > (geracaoDaEpoca(h.estado.atual) ?? g) || precisaPorSaida) {
-      const nova = epocaSeguinte(h.estado.atual, g);
-      if (nova !== null) {
-        const res = await this.#escreverLista(h, 'epoca', () => {
-          const s = h.estado;
-          if (!s) return null;
-          if (g <= (geracaoDaEpoca(s.atual) ?? g) && !precisaNovaEpoca(s)) return null;
-          const eNova = epocaSeguinte(s.atual, g);
-          if (eNova === null) return null;
-          return { epoca: eNova, chaves: entregasParaEpocaGlobal(s, h.lista?.declaracoes ?? [], ger, eNova) };
-        });
-        if (res === 'ok' && precisaPorSaida) await this.#fazerBasesDaHistoria(h);
-      }
-    }
+    await this.#trocarChaves(h);
+    if (!h.estado) return;
     for (const x of membrosSemAChave(h.estado)) {
       await this.#escreverLista(h, 'papel', () => {
         const s = h.estado;
@@ -4072,13 +4098,6 @@ export class EscritaNoNucleo {
     const mAntes = sAntes?.membros.get(pessoa);
     if (!sAntes || !mAntes || !mAntes.escopos) throw new ErroDoNucleo('nao-compartilhada');
 
-    const tinhaAmplo = mAntes.escopos.includes('*');
-    const temAmplo = escopos.includes('*');
-    const perdeuPlan = (tinhaAmplo || mAntes.escopos.includes('plan')) && !temAmplo && !escopos.includes('plan');
-    const perdeuAlgumAberto = (tinhaAmplo && !temAmplo) || perdeuPlan;
-    const fechadosPerdidos = [...sAntes.fechados].filter((f) => mAntes.escopos!.includes(f) && !escopos.includes(f));
-    const abertosPerdidos = mAntes.escopos.filter((x) => x.startsWith('cap:') && !sAntes.fechados.has(x) && !temAmplo && !escopos.includes(x));
-
     const ger = this.#d.geracoes();
     const g = geracaoMaisNova(ger);
     if (g < 1) throw new ErroDoNucleo('sem-geracao');
@@ -4091,31 +4110,10 @@ export class EscritaNoNucleo {
     });
     if (r !== 'ok') throw new ErroDoNucleo(r === 'rede' ? 'sem-rede' : 'recusado');
 
-    if (perdeuAlgumAberto || abertosPerdidos.length > 0) {
-      const re = await this.#escreverLista(h, 'epoca', () => {
-        const s = h.estado;
-        if (!s) return null;
-        const nova = epocaSeguinte(s.atual, g);
-        if (nova === null) return null;
-        return { epoca: nova, chaves: entregasParaEpocaGlobal(s, h.lista?.declaracoes ?? [], ger, nova) };
-      });
-      if (re !== 'ok') throw new ErroDoNucleo(re === 'rede' ? 'sem-rede' : 'recusado');
-      await this.#fazerBasesDaHistoria(h);
-    } else if (fechadosPerdidos.length > 0) {
-      const seg = ger.get(g)!;
-      for (const tag of fechadosPerdidos) {
-        const rs = await this.#escreverLista(h, 'escopo', () => {
-          const s = h.estado;
-          if (!s) return null;
-          const nova = epocaSeguinte(s.atual, g);
-          if (nova === null) return null;
-          return { escopo: tag, fechado: true, epoca: nova, chaves: entregasParaCapitulo(s, h.lista?.declaracoes ?? [], seg, tag, true, nova) };
-        });
-        if (rs !== 'ok') throw new ErroDoNucleo(rs === 'rede' ? 'sem-rede' : 'recusado');
-        const capId = [...h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()].find(([, esq]) => esq instanceof Y.Map && `cap:${String(esq.get('tag'))}` === tag)?.[0];
-        if (capId) await this.#fazerBasesDaHistoria(h, capId);
-      }
-    }
+    // Ao reduzir, troca as chaves que a pessoa não pode mais ter (RA-1/M1). Se falhar, a lista guarda a pendência
+    // (`rotacoesPendentes`) e o `#completar` tenta de novo na próxima abertura.
+    const re = await this.#trocarChaves(h);
+    if (re !== 'ok') throw new ErroDoNucleo(re === 'rede' ? 'sem-rede' : re === 'sem-geracao' ? 'sem-geracao' : 'recusado');
   }
 
   /** Marca/desmarca um capítulo como fechado (rotação isolada da chave daquele capítulo + novas bases). */

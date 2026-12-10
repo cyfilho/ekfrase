@@ -60,6 +60,10 @@ capítulo fechado" passa por uma entrada `escopo`; o caso "perdeu o `*`" não es
 com os que ele já teve e diga o que falta trocar: época global quando perdeu `*`, `capa`, `plan` ou um capítulo aberto;
 entrada `escopo` (`fechado: true`, época nova) quando perdeu um capítulo fechado. O `mudarEscopos` da X9-2 encadeia a troca
 logo depois do `papel`. Testes em `tests/membros.test.ts` e uma linha no README §6.
+**Consertado em 10/12** (ramo `conserto-ra1-m1`): `rotacoesPendentes(estado)` em `membros.ts` (a entrega da época vigente que o membro
+já não poderia receber pede época global ou `escopo` fechada; a saída por `sair` conta como global); no Writer, o `#trocarChaves` é o
+mesmo no `mudarEscopos` e no `#completar`, que refaz a troca que falhou (a nota do RA-2 abaixo). README §6.2; testes "RA-1/M1" em
+`tests/membros.test.ts` e `tests/writer-x9.test.ts`.
 
 **RA-1/M2: depois de um `sair`, fechar um capítulo apaga o aviso de trocar a chave.** `membros.ts:763-769` e `:943-948`.
 O `sair` grava a saída em `atual + 1` e o `precisaNovaEpoca` compara com `estado.atual`, que conta também as épocas das
@@ -68,6 +72,9 @@ entradas `escopo`. Se o dono fechar ou abrir um capítulo antes de algum aparelh
 (a capa, o planejamento e todos os capítulos abertos).
 *Conserto:* `precisaNovaEpoca` pergunta se existe época **global** (`epocasGlobais`) maior ou igual à `epoca` de cada
 saída. Teste: `sair` → `escopo` → `precisaNovaEpoca === true`.
+**Consertado em 10/12** (ramo `conserto-ra1-m2`): o `precisaNovaEpoca` compara a época de cada saída com a última época global
+(`epocasGlobais`), não com o `atual`; o `rotacoesPendentes` e o `#completar` do Writer herdam. README §6.2; teste "RA-1/M2" em
+`tests/membros.test.ts` (`sair` → fechar → reabrir: continua `true`; só a `epoca` atende).
 
 **RA-1/M3: a mudança grande de um escritor ou comentador nunca sobe, sem aviso.** `packages/transporte/src/ponte.ts:473-480`,
 `packages/transporte/src/sincronizador.ts:121-125` e `ponte/src/Sincronia.php:962` (`FAZEM_BASE`). A atualização maior que
