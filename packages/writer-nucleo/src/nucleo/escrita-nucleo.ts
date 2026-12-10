@@ -105,6 +105,7 @@ import {
   docDeConversa,
   docDePlanejamento,
   ehDocDeCapitulo,
+  ehDocDeCena,
   ehDocDePlanejamento,
   entidadeDoItem,
   estadoDeTexto,
@@ -114,6 +115,7 @@ import {
   novaTagDeCapitulo,
   novoItem,
   porVersoes,
+  tagDerivadaDeCapitulo,
   textoDe,
   textoDoEstado,
   TIPO_CAPITULO,
@@ -124,6 +126,7 @@ import {
   TIPO_HISTORIA,
   TIPO_IDEIAS_SOLTAS,
   TIPO_PLANEJAMENTO,
+  uuidDerivado,
   versoesDoItem,
 } from './itens.ts';
 import type { LocalDoAparelho } from './local.ts';
@@ -162,6 +165,16 @@ const ENDERECO = /^[0-9a-f]{32}$/;
 const DA_HISTORIA = ['capitulos', 'cenas', 'personagens'] as const;
 const MAPAS_DA_HISTORIA = ['capitulos', 'cenas', 'personagens', 'ideias'] as const;
 type MapaDaHistoria = (typeof MAPAS_DA_HISTORIA)[number];
+
+/** Os documentos de cena de uma lista guardada num item (`_anterioresVelhos`); o que vier estragado fica de fora. */
+function docsDaLista(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && ehDocDeCena(x)) : [];
+}
+
+/** Cada documento de cena e, no formato 2, o dos comentários dela (o da X8, um UUID, não tinha comentários). */
+function docsComComentarios(docs: readonly string[]): string[] {
+  return docs.flatMap((d) => (ehDocDeCapitulo(d) || ehDocDePlanejamento(d) ? [d, docDeComentarios(d)] : [d]));
+}
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export interface DependenciasDoWriter {
@@ -294,6 +307,8 @@ interface HistoriaNaMemoria {
   buscando: Promise<void> | null;
   vigia: ReturnType<typeof setInterval> | null;
   reconciliando: boolean;
+  /** Pediram a reconciliação enquanto ela rodava: roda mais uma vez no fim. */
+  reconciliarDeNovo: boolean;
 }
 
 interface Aberto {
@@ -1050,6 +1065,7 @@ export class EscritaNoNucleo {
         buscando: null,
         vigia: null,
         reconciliando: false,
+        reconciliarDeNovo: false,
       };
       const guardada = lerListaDaPonte(this.#lerGuardadoLista(e.espaco.nome));
       if (guardada) this.#usarLista(h, guardada);
@@ -1134,7 +1150,7 @@ export class EscritaNoNucleo {
       }
     }
     this.#refazerHistoria(h);
-    if (h.dono === this.pessoa) void this.#reconciliarFormato2(h);
+    void this.#reconciliarFormato2(h);
   }
 
   #observarSubdoc(h: HistoriaNaMemoria, doc: Documento, mapas: readonly string[]): void {
@@ -1154,7 +1170,7 @@ export class EscritaNoNucleo {
           if (!tr.local) this.#tocarResumo(h.id, false);
           if (nome === 'cenas') {
             this.#refazerHistoria(h);
-            if (!tr.local && h.dono === this.pessoa) void this.#reconciliarFormato2(h);
+            if (!tr.local) void this.#reconciliarFormato2(h);
           }
         }
         avisar([...ids], tr);
@@ -1193,6 +1209,8 @@ export class EscritaNoNucleo {
         if (nome === 'capitulos' && !tr.local && this.#ehV2(h)) {
           void this.#sincronizarSubdocs(h).catch(() => undefined);
         }
+        // RA-2/S3: entrada nos mapas da X8 (de um aparelho do dono que ainda não sabia do `formato: 2`)
+        if (nome !== 'capitulos' && !tr.local && this.#ehV2(h) && mapa.size > 0) void this.#reconciliarFormato2(h);
         avisar([...ids], tr);
       });
     }
@@ -1360,7 +1378,7 @@ export class EscritaNoNucleo {
       this.#chaveiroDe(h, doc),
       id,
       (d) => {
-        if (h.dono === this.pessoa && this.#ehV2(h) && typeof m.get('docAnterior') === 'string') {
+        if (this.#ehV2(h) && typeof m.get('docAnterior') === 'string') {
           d.y.on('update', (_u: Uint8Array, _o: unknown, _y: Y.Doc, tr: Y.Transaction) => {
             if (!tr.local) void this.#reconciliarFormato2(h);
           });
@@ -1584,7 +1602,7 @@ export class EscritaNoNucleo {
     await this.#ligarDaHistoria(h);
     const vigiar = this.#d.vigiarLista ?? 60_000;
     if (vigiar > 0 && this.#d.membros && !h.vigia) h.vigia = setInterval(() => void this.#atualizarLista(h), vigiar);
-    if (this.#ehV2(h) && h.dono === this.pessoa) void this.#reconciliarFormato2(h);
+    if (this.#ehV2(h)) void this.#reconciliarFormato2(h);
   }
 
   /** Nenhuma história aberta na tela. */
@@ -1697,17 +1715,24 @@ export class EscritaNoNucleo {
 
   /**
    * Visita o espaço de uma história que não está ligada (liga, espera ficar em dia com a nuvem nos dois sentidos, desliga).
-   * Devolve se ficou em dia.
+   * Devolve se ficou em dia. `quais` restringe a conferência a alguns documentos da história (que têm de estar entre os
+   * que ela recebe, senão não chegam nunca).
    */
-  async #visitarHistoria(id: string, sentidos: ReadonlyArray<'subir' | 'baixar'> = ['subir', 'baixar'], espera?: number, sinal?: AbortSignal): Promise<boolean> {
+  async #visitarHistoria(id: string, sentidos: ReadonlyArray<'subir' | 'baixar'> = ['subir', 'baixar'], espera?: number, sinal?: AbortSignal, quais?: readonly string[]): Promise<boolean> {
     if (sinal?.aborted) return false;
     const h = await this.#historia(id).catch(() => null);
     if (!h || this.#fechado || sinal?.aborted) return false;
+    const docs = () => {
+      const todos = this.#docsDaHistoria(h);
+      if (!quais) return todos;
+      const recebe = new Set(todos);
+      return quais.filter((d) => recebe.has(d));
+    };
     const ja = this.#ligacoes.get(h.espaco.nome);
-    if (ja) return this.#esperarEmDia(h.espaco, () => this.#docsDaHistoria(h), sentidos, espera, sinal);
+    if (ja) return this.#esperarEmDia(h.espaco, docs, sentidos, espera, sinal);
     const l = await this.#ligarDaHistoria(h);
     try {
-      return await this.#esperarEmDia(h.espaco, () => this.#docsDaHistoria(h), sentidos, espera, sinal);
+      return await this.#esperarEmDia(h.espaco, docs, sentidos, espera, sinal);
     } finally {
       if (this.#ligada !== id) await this.#desligar(l);
     }
@@ -2476,6 +2501,13 @@ export class EscritaNoNucleo {
     const ordem = lugar(await this.#grupo(h, onde.capitulo, id), onde);
     if (this.#ehV2(h) && onde.capitulo !== a.e.capitulo) {
       if (!a.doc.podeEscrever) throw new ErroDoNucleo('sem-permissao');
+      const antigoDocCena = docDaCena(id, a.m);
+      const antigoDocCom = docDeComentarios(antigoDocCena);
+      // RA-2/S2: antes de copiar, o texto e os comentários da cena em dia com a nuvem (o que outro membro escreveu e subiu)
+      if (this.#comRede || this.#d.nuvem) {
+        const emDia = await this.#visitarHistoria(h.id, ['baixar'], undefined, undefined, [antigoDocCena, antigoDocCom]).catch(() => false);
+        if (!emDia) throw new ErroDoNucleo('sem-rede');
+      }
       let destDoc: Documento | null = null;
       let novoDocCena = '';
       if (onde.capitulo === null) {
@@ -2491,8 +2523,6 @@ export class EscritaNoNucleo {
         }
       }
       if (!destDoc || !destDoc.podeEscrever) throw new ErroDoNucleo('sem-permissao');
-      const antigoDocCena = docDaCena(id, a.m);
-      const antigoDocCom = docDeComentarios(antigoDocCena);
       const novoDocCom = docDeComentarios(novoDocCena);
       const oldCenaDoc = await this.#docDaCena(h, id, a.m);
       const texto = textoDe(oldCenaDoc);
@@ -2518,47 +2548,27 @@ export class EscritaNoNucleo {
         const fios = lerFios(oldCom.y, id);
         if (fios.length > 0) {
           const newCom = await this.#abrirDocComentarios(h, id, novoDocCena);
-          newCom.mudar(() => {
-            const mapaFios = newCom.y.getMap<Y.Map<unknown>>('fios');
-            for (const f of fios) {
-              const pos = resolverAncora(oldCenaDoc.y, f);
-              const anc = pos ? ancorarTrecho(novoCenaDoc.y, pos.de, pos.ate) : { de: f.de, ate: f.ate, trecho: f.trecho };
-              const fm = new Y.Map<unknown>();
-              fm.set('tipo', f.tipo);
-              fm.set('autor', f.autor);
-              fm.set('criado_em', f.criado_em);
-              fm.set('de', anc.de);
-              fm.set('ate', anc.ate);
-              fm.set('trecho', f.trecho);
-              fm.set('texto', f.texto);
-              fm.set('sugestao', f.sugestao);
-              fm.set('estado', f.estado);
-              fm.set('resolvido_por', f.resolvido_por);
-              fm.set('resolvido_em', f.resolvido_em);
-              fm.set('apagado', false);
-              const rm = new Y.Map<unknown>();
-              for (const r of f.respostas) {
-                const ry = new Y.Map<unknown>();
-                ry.set('autor', r.autor);
-                ry.set('texto', r.texto);
-                ry.set('criado_em', r.criado_em);
-                ry.set('apagado', false);
-                rm.set(r.id, ry);
-              }
-              fm.set('respostas', rm);
-              mapaFios.set(f.id, fm);
-            }
-          });
+          this.#copiarFios(newCom, fios, oldCenaDoc.y, novoCenaDoc.y);
           if (newCom.podeFazerBase) await newCom.fazerBase().catch(() => undefined);
         }
       }
 
+      // RA-2/S2: o item novo guarda o documento antigo (`docAnterior`), para que quem escreveu nele sem internet reconcilie
+      // ao voltar; na nuvem o antigo fica 30 dias (`#limparAnteriores`), salvo se alguém deixa de ver a cena com a mudança
+      // (o destino é mais fechado): aí sai na hora, como o PLANO §15 promete.
+      const estreita = this.#alguemDeixaDeVer(h, antigoDocCena, novoDocCena);
+      const anterior = a.m.get('docAnterior');
+      const velhos = [...docsDaLista(a.m.get('_anterioresVelhos')), ...(typeof anterior === 'string' && ehDocDeCena(anterior) && a.m.get('_anteriorLimpo') !== true ? [anterior] : [])];
       const v = this.#carimbo(a.m);
       this.#mudar(destDoc, h, () => {
         const m = novoItem(destDoc!.y.getMap<Y.Map<unknown>>('cenas'), id);
         copiarItem(a.m, m, camposDoItem('cenas'));
         m.set('doc', novoDocCena);
         m.set('_t', marcaDoTexto(texto));
+        m.set('docAnterior', antigoDocCena);
+        m.set('_tAnterior', marcaDoTexto(texto));
+        m.set('_anteriorEm', estreita ? 0 : this.#agora());
+        if (velhos.length > 0) m.set('_anterioresVelhos', velhos);
         gravarNoItem(m, { historia: this.#historiaCanonica(h), capitulo: onde.capitulo, ordem }, v);
       });
       this.#mudar(a.doc, h, () => a.doc.y.getMap<Y.Map<unknown>>('cenas').delete(id), false);
@@ -2566,13 +2576,14 @@ export class EscritaNoNucleo {
 
       await this.#fecharDoc(antigoDocCena);
       await this.#d.armazem.apagarDocumento(antigoDocCena).catch(() => undefined);
-      await this.#d.apagarDoc?.(h.espaco.nome, antigoDocCena).catch(() => false);
       if (h.comentariosDocs.has(antigoDocCom)) {
         h.comentariosDocs.delete(antigoDocCom);
         await this.#fecharDoc(antigoDocCom);
       }
       await this.#d.armazem.apagarDocumento(antigoDocCom).catch(() => undefined);
-      await this.#d.apagarDoc?.(h.espaco.nome, antigoDocCom).catch(() => false);
+      if (estreita) {
+        for (const d of docsComComentarios([antigoDocCena, ...velhos])) await this.#d.apagarDoc?.(h.espaco.nome, d).catch(() => false);
+      }
       return this.cena(id);
     }
     this.#mudar(a.doc, a.h, () => void gravarNoItem(a.m, { capitulo: onde.capitulo, ordem }, this.#carimbo(a.m)), false);
@@ -3379,7 +3390,9 @@ export class EscritaNoNucleo {
   /**
    * Prepara uma história X8 para colaboração (`formato: 2`) e assina a entrada `dono` `v: 2` na lista de membros:
    * cria `planejamento` (`p.<uuid>`), `capitulo` (`k.<tag>.<uuid>`), `cena` (`k.<tag>.<uuid>` / `p.<uuid>`) com
-   * `docAnterior`, grava bases na época `e1` e apaga os docs antigos da época 0 após subir as bases.
+   * `docAnterior` e grava bases na época `e1`. RA-2/S1: antes de copiar, baixa a história (o que outro aparelho do dono
+   * escreveu e subiu); sem conseguir, `sem-rede` e nada muda. Os docs antigos da época 0 saem deste aparelho, mas na
+   * nuvem só 30 dias depois (`#limparAnteriores`).
    */
   async compartilhar(historiaId: string): Promise<void> {
     this.#pronto();
@@ -3391,6 +3404,11 @@ export class EscritaNoNucleo {
     if (g < 1) throw new ErroDoNucleo('sem-geracao');
     await this.#carregarLista(h).catch(() => undefined);
     if (h.estado && this.#ehV2(h)) return;
+
+    if (!this.#ehV2(h) && (this.#comRede || this.#d.nuvem)) {
+      const emDia = await this.#visitarHistoria(h.id, ['baixar']).catch(() => false);
+      if (!emDia) throw new ErroDoNucleo('sem-rede');
+    }
 
     if (!h.estado) {
       const e1 = epocaSeguinte(0, g);
@@ -3481,6 +3499,7 @@ export class EscritaNoNucleo {
         meta.set('formato', 2);
         meta.set('planejamento', docPlan);
         meta.set('historia', h.id);
+        meta.set('compartilhadaEm', this.#agora());
         const caps = h.doc.y.getMap<Y.Map<unknown>>('capitulos');
         for (const [capId, info] of capTags) {
           const m = caps.get(capId);
@@ -3510,44 +3529,202 @@ export class EscritaNoNucleo {
     if (this.#comRede || this.#d.nuvem) {
       await this.#visitarHistoria(h.id, ['subir']).catch(() => false);
     }
+    // RA-2/S1: daqui sim (o texto já está na cópia); da nuvem, só na limpeza dos 30 dias, para que nenhum aparelho do dono
+    // perca o que mandou para o documento antigo antes de saber do `formato: 2`
     for (const oldDoc of docsAntigos) {
       await this.#fecharDoc(oldDoc);
       await this.#d.armazem.apagarDocumento(oldDoc).catch(() => undefined);
-      await this.#d.apagarDoc?.(h.espaco.nome, oldDoc).catch(() => false);
     }
     this.#tocarResumo(h.id);
     this.#avisarMembros(h.id);
   }
 
-  /** Reconcilia edições feitas offline pelo dono em `docAnterior` (ou em mapas X8) antes de saber que a história virou `formato: 2`. */
+  /**
+   * RA-2/S1 e S2: 30 dias depois do compartilhar (`meta.compartilhadaEm`) ou de mover a cena (`_anteriorEm`), um aparelho do
+   * dono apaga da nuvem o documento antigo da cena (`docAnterior`, os `_anterioresVelhos` e os comentários deles) e marca o
+   * item com `_anteriorLimpo`. O `docAnterior` continua no item: quem volta depois disso ainda reconcilia o que tem no aparelho.
+   */
+  async #limparAnteriores(h: HistoriaNaMemoria): Promise<void> {
+    if (h.dono !== this.pessoa || !this.#d.apagarDoc || !(this.#comRede || this.#d.nuvem)) return;
+    const desde = h.doc.y.getMap<unknown>('meta').get('compartilhadaEm');
+    const agora = this.#agora();
+    for (const contDoc of [h.planDoc, ...h.capDocs.values()]) {
+      if (!contDoc?.podeEscrever) continue;
+      for (const [, m] of [...contDoc.y.getMap<Y.Map<unknown>>('cenas').entries()]) {
+        if (!(m instanceof Y.Map) || m.get('_anteriorLimpo') === true) continue;
+        const old = m.get('docAnterior');
+        if (typeof old !== 'string' || !ehDocDeCena(old)) continue;
+        const marcado = m.get('_anteriorEm');
+        const em = typeof marcado === 'number' ? marcado : desde;
+        if (typeof em !== 'number' || agora - em < 30 * DIA) continue;
+        let todos = true;
+        for (const d of docsComComentarios([old, ...docsDaLista(m.get('_anterioresVelhos'))])) {
+          if (this.#fechado) return;
+          if (!(await this.#d.apagarDoc(h.espaco.nome, d).catch(() => false))) todos = false;
+        }
+        if (todos && !this.#fechado) {
+          this.#mudar(contDoc, h, () => {
+            m.set('_anteriorLimpo', true);
+            m.delete('_anterioresVelhos');
+          }, false);
+        }
+      }
+    }
+  }
+
+  /**
+   * Reconcilia o que este aparelho escreveu no documento antigo de uma cena (`docAnterior`) sem saber que ela mudou de
+   * documento: no compartilhar (a história virou `formato: 2`, RA-2/S1) ou ao mover de capítulo (RA-2/S2). Vale para
+   * qualquer membro que escreve (não só o dono). O texto entra na cena se ninguém mexeu nela depois (senão vira cópia de
+   * conflito); os comentários e as respostas que faltam vão para os comentários novos. O antigo só sai do aparelho
+   * quando tudo isso entrou; sem permissão para escrever, fica.
+   */
   async #reconciliarFormato2(h: HistoriaNaMemoria): Promise<void> {
-    if (h.reconciliando || h.dono !== this.pessoa || !this.#ehV2(h) || this.#fechado) return;
+    if (!this.#ehV2(h) || this.#fechado) return;
+    if (h.reconciliando) {
+      h.reconciliarDeNovo = true;
+      return;
+    }
     h.reconciliando = true;
     try {
-      const docs: Array<{ doc: Documento; capId: string | null }> = [];
-      if (h.planDoc) docs.push({ doc: h.planDoc, capId: null });
-      for (const [capId, capDoc] of h.capDocs) docs.push({ doc: capDoc, capId });
+      do {
+        h.reconciliarDeNovo = false;
+        await this.#levarMapasX8(h).catch(() => undefined);
+        const docs: Array<{ doc: Documento; capId: string | null }> = [];
+        if (h.planDoc) docs.push({ doc: h.planDoc, capId: null });
+        for (const [capId, capDoc] of h.capDocs) docs.push({ doc: capDoc, capId });
+        for (const { doc: contDoc, capId } of docs) {
+          for (const [cenaId, m] of [...contDoc.y.getMap<Y.Map<unknown>>('cenas').entries()]) {
+            if (this.#fechado) return;
+            if (!(m instanceof Y.Map)) continue;
+            const oldDoc = m.get('docAnterior');
+            if (typeof oldDoc !== 'string' || !ehDocDeCena(oldDoc) || oldDoc === docDaCena(cenaId, m)) continue;
+            await this.#reconciliarCena(h, contDoc, capId, cenaId, m, oldDoc).catch(() => undefined);
+          }
+        }
+        await this.#limparAnteriores(h).catch(() => undefined);
+      } while (h.reconciliarDeNovo && !this.#fechado);
+    } finally {
+      h.reconciliando = false;
+    }
+  }
 
-      for (const { doc: contDoc, capId } of docs) {
-        const cenas = contDoc.y.getMap<Y.Map<unknown>>('cenas');
-        for (const [cenaId, m] of [...cenas.entries()]) {
-          if (!(m instanceof Y.Map)) continue;
-          const oldDoc = m.get('docAnterior');
-          if (typeof oldDoc !== 'string' || !UUID.test(oldDoc)) continue;
-          const pedOld = await this.#d.armazem.pedacos(oldDoc);
-          if (pedOld.length === 0) continue;
+  /**
+   * RA-2/S3: um aparelho do dono, sem internet e sem saber que a história virou `formato: 2`, escreve nos mapas da X8 do
+   * `historia`, que ninguém lê mais: cena, personagem, ideia ou capítulo novos. Cada entrada que aparece ali vai para o
+   * planejamento ou para o capítulo certo e sai dali; o capítulo ganha tag e documento, e a cena aponta o documento dela
+   * como `docAnterior` (o texto vem pela reconciliação, no aparelho que o tem). Os ids novos saem do id do item, iguais em
+   * todo aparelho do dono, que podem fazer isto ao mesmo tempo. Limite: a mudança num item que já existia antes do
+   * compartilhar (título, resumo, estado) caiu num mapa apagado, e o Yjs a descarta; o texto dela volta pelo `docAnterior`.
+   */
+  async #levarMapasX8(h: HistoriaNaMemoria): Promise<void> {
+    if (h.dono !== this.pessoa || !h.doc.podeEscrever || this.#fechado) return;
+    const y = h.doc.y;
+    const caps = y.getMap<Y.Map<unknown>>('capitulos');
+    const capsX8 = [...caps.entries()].filter(([, m]) => m instanceof Y.Map && typeof m.get('doc') !== 'string');
+    if (capsX8.length === 0 && (['cenas', 'personagens', 'ideias'] as const).every((c) => y.getMap(c).size === 0)) return;
+    const plan = await this.#abrirPlanDoc(h);
+    if (!plan?.podeEscrever) return;
 
-          const newDocId = docDaCena(cenaId, m);
-          const baseT = typeof m.get('_tAnterior') === 'string' ? (m.get('_tAnterior') as string) : '';
-          const pedNew = await this.#d.armazem.pedacos(newDocId);
-          if (pedNew.length === 0 && baseT !== marcaDoTexto('')) continue;
+    for (const [capId, m] of capsX8) {
+      if (this.#fechado) return;
+      if (m.get('apagado') === true) {
+        this.#mudar(h.doc, h, () => caps.delete(capId), false);
+        continue;
+      }
+      const tag = tagDerivadaDeCapitulo(capId);
+      const docCap = docDeCapitulo(tag, uuidDerivado('capitulo', capId));
+      const capDoc = await this.#abrirCapDoc(h, capId, docCap);
+      if (!capDoc?.podeEscrever) return;
+      this.#mudar(capDoc, h, () => {
+        const ficha = capDoc.y.getMap<unknown>('ficha');
+        copiarItem(m, ficha, ['historia', 'titulo', 'resumo']);
+        if (!ficha.has('historia')) ficha.set('historia', h.id);
+      }, false);
+      this.#mudar(h.doc, h, () => {
+        m.set('tag', tag);
+        m.set('doc', docCap);
+        m.set('fechado', false);
+        m.delete('titulo');
+        m.delete('resumo');
+        m.delete('historia');
+      }, false);
+    }
 
-          const localTexto = bemFormado(textoDoEstado(pedOld.map((p) => p.bytes)) ?? '');
+    const cenas = y.getMap<Y.Map<unknown>>('cenas');
+    for (const [cenaId, m] of [...cenas.entries()]) {
+      if (this.#fechado) return;
+      if (m instanceof Y.Map && m.get('apagado') !== true) {
+        const capId = typeof m.get('capitulo') === 'string' ? (m.get('capitulo') as string) : null;
+        const esq = capId !== null ? caps.get(capId) : undefined;
+        const tag = esq instanceof Y.Map ? esq.get('tag') : null;
+        const docCapId = esq instanceof Y.Map ? esq.get('doc') : null;
+        let dest: Documento = plan;
+        let docCena = docDeCenaSolta(uuidDerivado('cena', cenaId));
+        let noCapitulo = false;
+        if (capId !== null && typeof tag === 'string' && typeof docCapId === 'string') {
+          const capDoc = await this.#abrirCapDoc(h, capId, docCapId);
+          if (!capDoc?.podeEscrever) continue;
+          dest = capDoc;
+          docCena = docDeCenaNoCapitulo(tag, uuidDerivado('cena', cenaId));
+          noCapitulo = true;
+        }
+        const mapa = dest.y.getMap<Y.Map<unknown>>('cenas');
+        if (!mapa.has(cenaId)) {
+          const antigo = docDaCena(cenaId, m);
+          this.#mudar(dest, h, () => {
+            const n = novoItem(mapa, cenaId);
+            copiarItem(m, n, camposDoItem('cenas'));
+            if (!noCapitulo) n.set('capitulo', null);
+            n.set('doc', docCena);
+            n.set('_t', marcaDoTexto(''));
+            n.set('docAnterior', antigo);
+            n.set('_tAnterior', marcaDoTexto(''));
+            n.set('_anteriorEm', this.#agora());
+          }, false);
+        }
+      }
+      this.#mudar(h.doc, h, () => cenas.delete(cenaId), false);
+    }
+
+    for (const col of ['personagens', 'ideias'] as const) {
+      const velho = y.getMap<Y.Map<unknown>>(col);
+      const novo = plan.y.getMap<Y.Map<unknown>>(col);
+      for (const [id, m] of [...velho.entries()]) {
+        if (m instanceof Y.Map && m.get('apagado') !== true && !novo.has(id)) {
+          this.#mudar(plan, h, () => copiarItem(m, novoItem(novo, id), camposDoItem(col)), false);
+        }
+        this.#mudar(h.doc, h, () => velho.delete(id), false);
+      }
+    }
+    this.#refazerHistoria(h);
+  }
+
+  async #reconciliarCena(h: HistoriaNaMemoria, contDoc: Documento, capId: string | null, cenaId: string, m: Y.Map<unknown>, oldDoc: string): Promise<void> {
+    const pedOld = await this.#d.armazem.pedacos(oldDoc);
+    const oldCom = ehDocDeCapitulo(oldDoc) || ehDocDePlanejamento(oldDoc) ? docDeComentarios(oldDoc) : null;
+    const pedOldCom = oldCom ? await this.#d.armazem.pedacos(oldCom) : [];
+    if (pedOld.length === 0 && pedOldCom.length === 0) return;
+    const newDocId = docDaCena(cenaId, m);
+    const baseT = typeof m.get('_tAnterior') === 'string' ? (m.get('_tAnterior') as string) : '';
+    const aberto = this.#abertos.get(newDocId);
+    const chegou = (await this.#d.armazem.pedacos(newDocId)).length > 0 || (aberto !== undefined && textoDe(aberto.doc) !== '');
+    // o documento novo ainda não chegou: espera (a não ser que a cena estivesse vazia)
+    if (!chegou && baseT !== marcaDoTexto('')) return;
+
+    const yOld = new Y.Doc();
+    try {
+      for (const p of pedOld) Y.applyUpdate(yOld, p.bytes);
+      let textoFeito = true;
+      if (pedOld.length > 0) {
+        const localTexto = bemFormado(yOld.getText('texto').toString());
+        if (marcaDoTexto(localTexto) !== baseT) {
           const docNew = await this.#docDaCena(h, cenaId, m);
           const atual = textoDe(docNew);
-
-          if (marcaDoTexto(localTexto) !== baseT && localTexto !== atual) {
-            if (marcaDoTexto(atual) === baseT) {
+          if (localTexto === atual) {
+            // já está lá
+          } else if (marcaDoTexto(atual) === baseT) {
+            if (docNew.podeEscrever && contDoc.podeEscrever) {
               mudarTexto(docNew, localTexto);
               docNew.semVersaoDoQueMudou();
               const palavras = contarPalavras(localTexto);
@@ -3557,29 +3734,145 @@ export class EscritaNoNucleo {
                 m.set('_t', marcaDoTexto(localTexto));
                 porVersoes(m, { texto: v });
               });
-            } else if (localTexto.trim() !== '') {
-              const cena = entidadeDoItem('cenas', cenaId, m, this.dono, localTexto);
-              const ts = versoesDoItem(m)['texto'] ?? this.#carimbo(m);
-              const perdedor: Registro = {
-                id: cenaId,
-                colecao: 'cenas',
-                versao: ts,
-                apagado: false,
-                dados: { ...this.#camposDaCena(cena), capitulo: capId, texto: localTexto, _v: { ...versoesDoItem(m), texto: ts } },
-              };
-              const copia = copiaDeConflito(perdedor);
-              if (!cenas.has(copia.id)) {
-                await this.#gravarCenaNova(h, copia.id, { ...padroes('cenas'), ...copia.dados, capitulo: capId, apagado: false } as Dados, localTexto, copia.versao, versoesDe(copia.dados));
-              }
+            } else textoFeito = false;
+          } else if (localTexto.trim() !== '') {
+            textoFeito = await this.#copiaDoAnterior(h, contDoc, capId, cenaId, m, localTexto);
+          }
+        }
+      }
+
+      let comFeito = true;
+      if (pedOldCom.length > 0) {
+        const yOldCom = new Y.Doc();
+        try {
+          for (const p of pedOldCom) Y.applyUpdate(yOldCom, p.bytes);
+          const fios = lerFios(yOldCom, cenaId);
+          if (fios.length > 0) {
+            const papel = this.#papelEm(h, docDeComentarios(newDocId));
+            if (papel === null || !PAPEIS_QUE_COMENTAM.has(papel)) comFeito = false;
+            else {
+              const docNew = await this.#docDaCena(h, cenaId, m);
+              const newCom = await this.#abrirDocComentarios(h, cenaId, newDocId);
+              if (newCom.podeEscrever) this.#copiarFios(newCom, fios, yOld, docNew.y);
+              else comFeito = this.#faltamFios(newCom, fios).length === 0;
             }
           }
-          await this.#fecharDoc(oldDoc);
-          await this.#d.armazem.apagarDocumento(oldDoc).catch(() => undefined);
+        } finally {
+          yOldCom.destroy();
+        }
+      }
+
+      if (textoFeito && comFeito) {
+        await this.#fecharDoc(oldDoc);
+        await this.#d.armazem.apagarDocumento(oldDoc).catch(() => undefined);
+        if (oldCom) {
+          if (h.comentariosDocs.has(oldCom)) {
+            h.comentariosDocs.delete(oldCom);
+            await this.#fecharDoc(oldCom);
+          }
+          await this.#d.armazem.apagarDocumento(oldCom).catch(() => undefined);
         }
       }
     } finally {
-      h.reconciliando = false;
+      yOld.destroy();
     }
+  }
+
+  /** O texto deste aparelho no documento antigo, quando a cena também mudou depois: vira cópia de conflito (ao lado dela). */
+  async #copiaDoAnterior(h: HistoriaNaMemoria, contDoc: Documento, capId: string | null, cenaId: string, m: Y.Map<unknown>, localTexto: string): Promise<boolean> {
+    const cena = entidadeDoItem('cenas', cenaId, m, this.dono, localTexto);
+    const ts = versoesDoItem(m)['texto'] ?? this.#carimbo(m);
+    const perdedor: Registro = {
+      id: cenaId,
+      colecao: 'cenas',
+      versao: ts,
+      apagado: false,
+      dados: { ...this.#camposDaCena(cena), capitulo: capId, texto: localTexto, _v: { ...versoesDoItem(m), texto: ts } },
+    };
+    const copia = copiaDeConflito(perdedor);
+    if (contDoc.y.getMap<Y.Map<unknown>>('cenas').has(copia.id)) return true;
+    try {
+      await this.#gravarCenaNova(h, copia.id, { ...padroes('cenas'), ...copia.dados, capitulo: capId, apagado: false } as Dados, localTexto, copia.versao, versoesDe(copia.dados));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Os fios (ou as respostas deles) de `fios` que ainda não estão nos comentários `com`. */
+  #faltamFios(com: Documento, fios: readonly FioDeComentario[]): FioDeComentario[] {
+    const mapa = com.y.getMap<Y.Map<unknown>>('fios');
+    return fios.filter((f) => {
+      const ja = mapa.get(f.id);
+      if (!(ja instanceof Y.Map)) return true;
+      const resps = ja.get('respostas');
+      return f.respostas.some((r) => !(resps instanceof Y.Map) || !resps.has(r.id));
+    });
+  }
+
+  /**
+   * Copia para os comentários `destCom` os fios que faltam (as âncoras refeitas de `yAntigo` para `yNovo`, o texto da cena
+   * de antes e o de agora) e, nos fios que já estão lá, as respostas que faltam. Não mexe no que já está lá.
+   */
+  #copiarFios(destCom: Documento, fios: readonly FioDeComentario[], yAntigo: Y.Doc, yNovo: Y.Doc): void {
+    const faltam = this.#faltamFios(destCom, fios);
+    if (faltam.length === 0) return;
+    const resposta = (r: FioDeComentario['respostas'][number]) => {
+      const ry = new Y.Map<unknown>();
+      ry.set('autor', r.autor);
+      ry.set('texto', r.texto);
+      ry.set('criado_em', r.criado_em);
+      ry.set('apagado', false);
+      return ry;
+    };
+    destCom.mudar(() => {
+      const mapaFios = destCom.y.getMap<Y.Map<unknown>>('fios');
+      for (const f of faltam) {
+        const ja = mapaFios.get(f.id);
+        if (ja instanceof Y.Map) {
+          let rm = ja.get('respostas');
+          if (!(rm instanceof Y.Map)) {
+            rm = new Y.Map<unknown>();
+            ja.set('respostas', rm);
+          }
+          for (const r of f.respostas) if (!(rm as Y.Map<unknown>).has(r.id)) (rm as Y.Map<unknown>).set(r.id, resposta(r));
+          continue;
+        }
+        const pos = resolverAncora(yAntigo, f);
+        const anc = pos ? ancorarTrecho(yNovo, pos.de, pos.ate) : { de: f.de, ate: f.ate, trecho: f.trecho };
+        const fm = new Y.Map<unknown>();
+        fm.set('tipo', f.tipo);
+        fm.set('autor', f.autor);
+        fm.set('criado_em', f.criado_em);
+        fm.set('de', anc.de);
+        fm.set('ate', anc.ate);
+        fm.set('trecho', f.trecho);
+        fm.set('texto', f.texto);
+        fm.set('sugestao', f.sugestao);
+        fm.set('estado', f.estado);
+        fm.set('resolvido_por', f.resolvido_por);
+        fm.set('resolvido_em', f.resolvido_em);
+        fm.set('apagado', false);
+        const rm = new Y.Map<unknown>();
+        for (const r of f.respostas) rm.set(r.id, resposta(r));
+        fm.set('respostas', rm);
+        mapaFios.set(f.id, fm);
+      }
+    });
+  }
+
+  /**
+   * RA-2/S2: mover de `de` para `para` tira a cena de alguém? Um membro de hoje que vê um e não o outro, ou quem entrar
+   * com `*` (o destino é um capítulo fechado).
+   */
+  #alguemDeixaDeVer(h: HistoriaNaMemoria, de: string, para: string): boolean {
+    const s = h.estado;
+    if (!s) return false;
+    const perde = (papel: Papel, escopos: readonly string[] | null) => podeVerDoc(de, papel, escopos, s.fechados) && !podeVerDoc(para, papel, escopos, s.fechados);
+    if (perde('editor', ['*'])) return true;
+    for (const [p, mb] of s.membros) if (p !== h.dono && perde(mb.papel, mb.escopos)) return true;
+    for (const c of s.convites.values()) if (!c.cancelado && c.usado === null && perde(c.papel, c.escopos)) return true;
+    return false;
   }
 
   /** Resumo rápido de compartilhamento por história (só lê o índice da estante e listas guardadas, sem abrir histórias). */
