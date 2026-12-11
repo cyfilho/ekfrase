@@ -69,6 +69,26 @@ export function conferirAssinatura(chave: ChavePublica, assinatura: string, blak
   return { ok: true, comentario };
 }
 
+/**
+ * Confere com a primeira das `chaves` (o texto do `.pub`) que confere. Nenhuma: o motivo da que tem o mesmo id da
+ * assinatura, se houver (senão `outra-chave`). As chaves em que um app confia vêm da confiança (`confianca.ts`).
+ */
+export function conferirComAlguma(chaves: readonly string[], assinatura: string, blake2b: Buffer): Conferencia {
+  let r: Conferencia = { ok: false, motivo: 'outra-chave' };
+  for (const c of chaves) {
+    let k: ChavePublica;
+    try {
+      k = lerChavePublica(c);
+    } catch {
+      continue;
+    }
+    const x = conferirAssinatura(k, assinatura, blake2b);
+    if (x.ok) return x;
+    if (x.motivo !== 'outra-chave') r = x;
+  }
+  return r;
+}
+
 export interface Hashes {
   sha256: string;
   blake2b: Buffer;

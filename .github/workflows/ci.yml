@@ -23,6 +23,10 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # o minisign (o jq já vem no Ubuntu): o tests/chaves.test.ts confere também a regra do aviso de chave nova em bash,
+      # a do serviço root do Writer OS (ekfrase-chaves.sh), contra os casos de docs/protocolo/chaves/
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq minisign
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

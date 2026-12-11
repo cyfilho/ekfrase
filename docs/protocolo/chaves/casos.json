@@ -1,0 +1,1126 @@
+{
+  "sobre": "Os casos do aviso de chave nova (docs/protocolo/chaves/README.md). Chaves de TESTE, de sementes fixas. Gerado por tests/chaves.test.ts (EKFRASE_GERAR_CASOS=1).",
+  "chaves": {
+    "A": {
+      "id": "806E1F70E12C3C81",
+      "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO"
+    },
+    "B": {
+      "id": "065ADA1519A511A2",
+      "chave": "RWSiEaUZFdpaBu4U/aKs1DNfC4wBPlD9gBeWIGLWg/nE3/G78gJNy0D5"
+    },
+    "C": {
+      "id": "FC3A71444CC77661",
+      "chave": "RWRhdsdMRHE6/Gg1O3YGd3lfrNvFK63q+GxlZImfWT7k2MrbSVYaFaWY"
+    },
+    "D": {
+      "id": "17D926B0F505B7C1",
+      "chave": "RWTBtwX1sCbZFz4ciqQBoqPrCFyGggE4E9q9kBnxP4bqgmotDvZHkcaI"
+    },
+    "R": {
+      "id": "97D3E81FD8040C67",
+      "chave": "RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2"
+    },
+    "X": {
+      "id": "77483132D196F0B9",
+      "chave": "RWS58JbRMjFId+7EllYN6yiPj27M0zZaZ1sh01E5Twfigty5KxguWzcG"
+    }
+  },
+  "casos": [
+    {
+      "nome": "sem avisos: a gênese",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        []
+      ],
+      "resultado": {
+        "estado": {
+          "n": 0,
+          "ultimo": null,
+          "chaves": [
+            {
+              "id": "806E1F70E12C3C81",
+              "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+              "papeis": [
+                "lancamentos",
+                "avisos"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "nome": "uma chave de lançamentos a mais",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"065ADA1519A511A2\",\n    \"chave\": \"RWSiEaUZFdpaBu4U/aKs1DNfC4wBPlD9gBeWIGLWg/nE3/G78gJNy0D5\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugAyBfhxU7Pn+0ENOmUC8hNry6w0oDkujzqSGOzr1XyOk26y/Ip16yNehQuAf5tefccXwidE409eWAUJjsTfOrwA=\ntrusted comment: Ekfrase aviso de chave 1\nycfI8dpq5md+UPT72tH/z5rQ/qcWT99Sv427QvfQZQYUKKgrwq2EyzS8VAzSr8sfUekqt9s01AIVVw4L/ZK0Bg==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "estado": {
+          "n": 1,
+          "ultimo": "450b1b4b82582e4a96fee296019a5533e09b5c3d371323beb78c6628f235a883",
+          "chaves": [
+            {
+              "id": "806E1F70E12C3C81",
+              "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+              "papeis": [
+                "lancamentos",
+                "avisos"
+              ]
+            },
+            {
+              "id": "065ADA1519A511A2",
+              "chave": "RWSiEaUZFdpaBu4U/aKs1DNfC4wBPlD9gBeWIGLWg/nE3/G78gJNy0D5",
+              "papeis": [
+                "lancamentos"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "nome": "a troca de 2027: a de avisos nova, depois a de lançamentos nova e a antiga aposentada",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugKFzcv120ma3TsxyXInkcNeWig2fmnzTQCGJk/+WwQ0eFGijjk6OwIvF3YkzzWjKCpxJJGpHYPlSSYT/fdKS+QY=\ntrusted comment: Ekfrase aviso de chave 1\n1V23VsrZn4+TDh5UtYc3EYe+yJeUtVPZKwPZ2sS0j5LaKXaye2EkZsiBXHJDYJDU6YMwZ8re0Kg73olZ1NzxBA==\n"
+          },
+          {
+            "n": 2,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 2,\n  \"anterior\": \"16c0dded184be8580e26093b4da909b08a7c579b26a95146814852763e51dcae\",\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"FC3A71444CC77661\",\n    \"chave\": \"RWRhdsdMRHE6/Gg1O3YGd3lfrNvFK63q+GxlZImfWT7k2MrbSVYaFaWY\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": [\n    \"806E1F70E12C3C81\"\n  ]\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 97D3E81FD8040C67\nRURnDATYH+jTl9tXMBOBCkwV4M8NTMiTY/1wse/icg7hGv/xRVHaKaZKWFitHxmuLvlyUBUF5yd1b8LIhhnY6EsP7QCASrZDDgU=\ntrusted comment: Ekfrase aviso de chave 2\nsmWmC5KXTFcES95RBi0G2HDrjHjcRb5uln24oKEcRHUFKoG1grbdqLKXc2RWen07coWgfyGWABHwCLwJDC7cDw==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "estado": {
+          "n": 2,
+          "ultimo": "bd6ca41e4d0b9b64082691a8eaa52bec8c9961a7e215ed93a916afa3a6308ea1",
+          "chaves": [
+            {
+              "id": "97D3E81FD8040C67",
+              "chave": "RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2",
+              "papeis": [
+                "avisos"
+              ]
+            },
+            {
+              "id": "FC3A71444CC77661",
+              "chave": "RWRhdsdMRHE6/Gg1O3YGd3lfrNvFK63q+GxlZImfWT7k2MrbSVYaFaWY",
+              "papeis": [
+                "lancamentos"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "nome": "a mesma troca em duas pastas (a de fábrica e a baixada)",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugKFzcv120ma3TsxyXInkcNeWig2fmnzTQCGJk/+WwQ0eFGijjk6OwIvF3YkzzWjKCpxJJGpHYPlSSYT/fdKS+QY=\ntrusted comment: Ekfrase aviso de chave 1\n1V23VsrZn4+TDh5UtYc3EYe+yJeUtVPZKwPZ2sS0j5LaKXaye2EkZsiBXHJDYJDU6YMwZ8re0Kg73olZ1NzxBA==\n"
+          }
+        ],
+        [
+          {
+            "n": 2,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 2,\n  \"anterior\": \"16c0dded184be8580e26093b4da909b08a7c579b26a95146814852763e51dcae\",\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"FC3A71444CC77661\",\n    \"chave\": \"RWRhdsdMRHE6/Gg1O3YGd3lfrNvFK63q+GxlZImfWT7k2MrbSVYaFaWY\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": [\n    \"806E1F70E12C3C81\"\n  ]\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 97D3E81FD8040C67\nRURnDATYH+jTl9tXMBOBCkwV4M8NTMiTY/1wse/icg7hGv/xRVHaKaZKWFitHxmuLvlyUBUF5yd1b8LIhhnY6EsP7QCASrZDDgU=\ntrusted comment: Ekfrase aviso de chave 2\nsmWmC5KXTFcES95RBi0G2HDrjHjcRb5uln24oKEcRHUFKoG1grbdqLKXc2RWen07coWgfyGWABHwCLwJDC7cDw==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "estado": {
+          "n": 2,
+          "ultimo": "bd6ca41e4d0b9b64082691a8eaa52bec8c9961a7e215ed93a916afa3a6308ea1",
+          "chaves": [
+            {
+              "id": "97D3E81FD8040C67",
+              "chave": "RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2",
+              "papeis": [
+                "avisos"
+              ]
+            },
+            {
+              "id": "FC3A71444CC77661",
+              "chave": "RWRhdsdMRHE6/Gg1O3YGd3lfrNvFK63q+GxlZImfWT7k2MrbSVYaFaWY",
+              "papeis": [
+                "lancamentos"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "nome": "o mesmo aviso em duas pastas",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugKFzcv120ma3TsxyXInkcNeWig2fmnzTQCGJk/+WwQ0eFGijjk6OwIvF3YkzzWjKCpxJJGpHYPlSSYT/fdKS+QY=\ntrusted comment: Ekfrase aviso de chave 1\n1V23VsrZn4+TDh5UtYc3EYe+yJeUtVPZKwPZ2sS0j5LaKXaye2EkZsiBXHJDYJDU6YMwZ8re0Kg73olZ1NzxBA==\n"
+          }
+        ],
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugKFzcv120ma3TsxyXInkcNeWig2fmnzTQCGJk/+WwQ0eFGijjk6OwIvF3YkzzWjKCpxJJGpHYPlSSYT/fdKS+QY=\ntrusted comment: Ekfrase aviso de chave 1\n1V23VsrZn4+TDh5UtYc3EYe+yJeUtVPZKwPZ2sS0j5LaKXaye2EkZsiBXHJDYJDU6YMwZ8re0Kg73olZ1NzxBA==\n"
+          },
+          {
+            "n": 2,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 2,\n  \"anterior\": \"16c0dded184be8580e26093b4da909b08a7c579b26a95146814852763e51dcae\",\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"FC3A71444CC77661\",\n    \"chave\": \"RWRhdsdMRHE6/Gg1O3YGd3lfrNvFK63q+GxlZImfWT7k2MrbSVYaFaWY\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": [\n    \"806E1F70E12C3C81\"\n  ]\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 97D3E81FD8040C67\nRURnDATYH+jTl9tXMBOBCkwV4M8NTMiTY/1wse/icg7hGv/xRVHaKaZKWFitHxmuLvlyUBUF5yd1b8LIhhnY6EsP7QCASrZDDgU=\ntrusted comment: Ekfrase aviso de chave 2\nsmWmC5KXTFcES95RBi0G2HDrjHjcRb5uln24oKEcRHUFKoG1grbdqLKXc2RWen07coWgfyGWABHwCLwJDC7cDw==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "estado": {
+          "n": 2,
+          "ultimo": "bd6ca41e4d0b9b64082691a8eaa52bec8c9961a7e215ed93a916afa3a6308ea1",
+          "chaves": [
+            {
+              "id": "97D3E81FD8040C67",
+              "chave": "RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2",
+              "papeis": [
+                "avisos"
+              ]
+            },
+            {
+              "id": "FC3A71444CC77661",
+              "chave": "RWRhdsdMRHE6/Gg1O3YGd3lfrNvFK63q+GxlZImfWT7k2MrbSVYaFaWY",
+              "papeis": [
+                "lancamentos"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "nome": "papéis fora de ordem viram lancamentos, avisos",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"vazou\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"065ADA1519A511A2\",\n    \"chave\": \"RWSiEaUZFdpaBu4U/aKs1DNfC4wBPlD9gBeWIGLWg/nE3/G78gJNy0D5\",\n    \"papeis\": [\n      \"avisos\",\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": [\n    \"806E1F70E12C3C81\"\n  ]\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugFk0CQOJaYElhj1HpqbuH6PqitxwKlzPjBQSyr2CXM7louNaezxrOwnuhVK/HQ9b5kUj4PSg1uyx9EIe9gsXDgk=\ntrusted comment: Ekfrase aviso de chave 1\nJpBzZQPWBVQGqE+wKYabbiog4tD7vn/5XfUcn0QacpOIfi++dLarn5PnZuKckznQ4Iw+5CnCv20Geffgh0OwDA==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "estado": {
+          "n": 1,
+          "ultimo": "123446f25c01d8cd66679febe6ab8d8b0eb725d6eb3cb3ec326534ac18f399e5",
+          "chaves": [
+            {
+              "id": "065ADA1519A511A2",
+              "chave": "RWSiEaUZFdpaBu4U/aKs1DNfC4wBPlD9gBeWIGLWg/nE3/G78gJNy0D5",
+              "papeis": [
+                "lancamentos",
+                "avisos"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "nome": "sem a assinatura ao lado, o aviso não conta",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": null
+          }
+        ]
+      ],
+      "resultado": {
+        "estado": {
+          "n": 0,
+          "ultimo": null,
+          "chaves": [
+            {
+              "id": "806E1F70E12C3C81",
+              "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+              "papeis": [
+                "lancamentos",
+                "avisos"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "nome": "assinado por uma chave desconhecida",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"065ADA1519A511A2\",\n    \"chave\": \"RWSiEaUZFdpaBu4U/aKs1DNfC4wBPlD9gBeWIGLWg/nE3/G78gJNy0D5\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 77483132D196F0B9\nRUS58JbRMjFId23Kno4rDBDpmvggoLFEMdTpUk1U49qFLTZjupgzlMhBLY1fXUz9gWB0Iu3D6eCXA/r6qdl53CXR3bR5s+2yrQY=\ntrusted comment: Ekfrase aviso de chave 1\nRavSCcVajMfN8oGFr5R+3GpMFOuQi8fs58WEQfdsrXepUQEe5aJSLu2lowQaX9MN+dy4aLuIv+p2GEym8xmfBg==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "lacre",
+        "n": 1
+      }
+    },
+    {
+      "nome": "uma chave só de lançamentos não assina aviso",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"065ADA1519A511A2\",\n    \"chave\": \"RWSiEaUZFdpaBu4U/aKs1DNfC4wBPlD9gBeWIGLWg/nE3/G78gJNy0D5\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugAyBfhxU7Pn+0ENOmUC8hNry6w0oDkujzqSGOzr1XyOk26y/Ip16yNehQuAf5tefccXwidE409eWAUJjsTfOrwA=\ntrusted comment: Ekfrase aviso de chave 1\nycfI8dpq5md+UPT72tH/z5rQ/qcWT99Sv427QvfQZQYUKKgrwq2EyzS8VAzSr8sfUekqt9s01AIVVw4L/ZK0Bg==\n"
+          },
+          {
+            "n": 2,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 2,\n  \"anterior\": \"450b1b4b82582e4a96fee296019a5533e09b5c3d371323beb78c6628f235a883\",\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"17D926B0F505B7C1\",\n    \"chave\": \"RWTBtwX1sCbZFz4ciqQBoqPrCFyGggE4E9q9kBnxP4bqgmotDvZHkcaI\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 065ADA1519A511A2\nRUSiEaUZFdpaBs049QMf+psmwslsFN1MaM+/+Nd8aOhWEixylzSN/eMRMXuzeDhZbFFjHCITrmKy8xb0mlPDIJ2A0U7bkZUKlgA=\ntrusted comment: Ekfrase aviso de chave 2\nAGSrMhjbd1GCTvB+L9GS9kO1f/O7WwMNVeGMmr1EP+dol4Z3Qjt50gn5Gsl9q247Li6b1LywGagEn1gycA4sCg==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "lacre",
+        "n": 2
+      }
+    },
+    {
+      "nome": "a chave aposentada não assina mais",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugKFzcv120ma3TsxyXInkcNeWig2fmnzTQCGJk/+WwQ0eFGijjk6OwIvF3YkzzWjKCpxJJGpHYPlSSYT/fdKS+QY=\ntrusted comment: Ekfrase aviso de chave 1\n1V23VsrZn4+TDh5UtYc3EYe+yJeUtVPZKwPZ2sS0j5LaKXaye2EkZsiBXHJDYJDU6YMwZ8re0Kg73olZ1NzxBA==\n"
+          },
+          {
+            "n": 2,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 2,\n  \"anterior\": \"16c0dded184be8580e26093b4da909b08a7c579b26a95146814852763e51dcae\",\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"FC3A71444CC77661\",\n    \"chave\": \"RWRhdsdMRHE6/Gg1O3YGd3lfrNvFK63q+GxlZImfWT7k2MrbSVYaFaWY\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": [\n    \"806E1F70E12C3C81\"\n  ]\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 97D3E81FD8040C67\nRURnDATYH+jTl9tXMBOBCkwV4M8NTMiTY/1wse/icg7hGv/xRVHaKaZKWFitHxmuLvlyUBUF5yd1b8LIhhnY6EsP7QCASrZDDgU=\ntrusted comment: Ekfrase aviso de chave 2\nsmWmC5KXTFcES95RBi0G2HDrjHjcRb5uln24oKEcRHUFKoG1grbdqLKXc2RWen07coWgfyGWABHwCLwJDC7cDw==\n"
+          },
+          {
+            "n": 3,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 3,\n  \"anterior\": \"bd6ca41e4d0b9b64082691a8eaa52bec8c9961a7e215ed93a916afa3a6308ea1\",\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"77483132D196F0B9\",\n    \"chave\": \"RWS58JbRMjFId+7EllYN6yiPj27M0zZaZ1sh01E5Twfigty5KxguWzcG\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugJ6pyUTsOdJLomXcR1hvuEiMVggGD7LoD8AzifA7jaiGr9ZQFnMo1NUAheCirmPJPel9jaM0ys4zvcnIwTFxfg0=\ntrusted comment: Ekfrase aviso de chave 3\nRyrejG4tl5SR3Ek+W7/4mHTWWXTMp2p6tczIPy/DFSvlJxHgB7q+syHC5gdxr7LfMWneiKdzkfzqjGvo1FbcAg==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "lacre",
+        "n": 3
+      }
+    },
+    {
+      "nome": "o texto mexido depois de assinado",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de teste (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugKFzcv120ma3TsxyXInkcNeWig2fmnzTQCGJk/+WwQ0eFGijjk6OwIvF3YkzzWjKCpxJJGpHYPlSSYT/fdKS+QY=\ntrusted comment: Ekfrase aviso de chave 1\n1V23VsrZn4+TDh5UtYc3EYe+yJeUtVPZKwPZ2sS0j5LaKXaye2EkZsiBXHJDYJDU6YMwZ8re0Kg73olZ1NzxBA==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "lacre",
+        "n": 1
+      }
+    },
+    {
+      "nome": "o comentário de outro número",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugKFzcv120ma3TsxyXInkcNeWig2fmnzTQCGJk/+WwQ0eFGijjk6OwIvF3YkzzWjKCpxJJGpHYPlSSYT/fdKS+QY=\ntrusted comment: Ekfrase aviso de chave 2\n/MxXRKCLTldP9ZsR9kMzx65iNliUxOk/nKr4NsSYIYE0BLTgNuuknRCNgUzDUZy1q4Qk1UVSN3yH0CF1uBl9Cw==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "formato",
+        "n": 1
+      }
+    },
+    {
+      "nome": "o comentário de um manifesto",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugKFzcv120ma3TsxyXInkcNeWig2fmnzTQCGJk/+WwQ0eFGijjk6OwIvF3YkzzWjKCpxJJGpHYPlSSYT/fdKS+QY=\ntrusted comment: Ekfrase Writer OS 1.0.0 atualizacao\n7hhsuQroTPvNz31wnxjff1iiIPsIdMKAK4Ycch732vx4IHrH0L0FUR6yfTEVoYD7+rilBK+u+zCJ7SLlgNILAw==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "formato",
+        "n": 1
+      }
+    },
+    {
+      "nome": "um campo a mais",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": [],\n  \"extra\": true\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugCrxBidOQxfz7apwfu5IklOjXqrRdF06qnXDlh6Gatlxo2wtq5GqaXXtfu8znWemj/2kolZasYAlAdi9WOGzEQY=\ntrusted comment: Ekfrase aviso de chave 1\nyPEJpD1N+ikrb0lKRNmRhfI6t4O6VOaqnKD0osqI9+u2DcJD6bI0T41n1pgv6s3Q/9l3dxBYfukO8fDMhta3AA==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "formato",
+        "n": 1
+      }
+    },
+    {
+      "nome": "o motivo desconhecido",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"pressa\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugHpD7ZP/0oLD/eUz765Gx13NPDDRnHHVN5he6o6zcQzZm/k8OEVeTEpNVX5mgtyRFDi3HRoeoIv2NfdJ2faTUgY=\ntrusted comment: Ekfrase aviso de chave 1\n73HvfCdMqyAPNteOMfam7zI+tGPGpvXXc+fvpUkP439w3s0GMvT7kP5Kgqb0wfphCQe0OUCtIVii3fPTYIllDQ==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "formato",
+        "n": 1
+      }
+    },
+    {
+      "nome": "o papel desconhecido",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"tudo\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugOEWm7tbAZ9GUjPGit/tmzXnRXIjGGLyQ0P2SDAITFN4ugPE1YZ63UaRKXuIPUS0joKgCUpLXr9u8WBxxj3YIQE=\ntrusted comment: Ekfrase aviso de chave 1\nZNufL0Ox9/2TCehgvUEQLnjYmoZ5trZEneFspVnA7GWOwH/oNAY4cbdWcSGcbjhvl6gsbGJTBl2gxSZrBAi2Bg==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "formato",
+        "n": 1
+      }
+    },
+    {
+      "nome": "o papel repetido",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\",\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugOJKk6+oFC4ybIoHYkgemqPzA3EHL95CavPyv4aAY0lcpi72sYRmls+nfp2HqePXOWxxopLBSKZ4rWZYaRXd6Q8=\ntrusted comment: Ekfrase aviso de chave 1\n2nylUC+eCWGxJ0nOOhRt1fi6hwL5Ka3Axdi0CRgZQ6s6fH88bR43/yKw6HTEvybJDicy3VzAzreCViE6guQxCA==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "formato",
+        "n": 1
+      }
+    },
+    {
+      "nome": "a chave nova com o id de outra",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"77483132D196F0B9\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugCcK6Lc2FESRc17gay9W+DVlhIhNywldW+mDLoUV0OfAefGeDYRRi/Rw/NUIVyf/1NTlO4QaHVin3wpw8QgDNgs=\ntrusted comment: Ekfrase aviso de chave 1\nQ8fgf3+bmzKKUy/rlPEXBVzyezd4seBI6WCe1Xau5gNpTlI4lRn16r66zU51fXLglC9QhgBTEa3keEd6SkZLCw==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "formato",
+        "n": 1
+      }
+    },
+    {
+      "nome": "um id com quebra de linha no fim",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"065ADA1519A511A2\",\n    \"chave\": \"RWSiEaUZFdpaBu4U/aKs1DNfC4wBPlD9gBeWIGLWg/nE3/G78gJNy0D5\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": [\n    \"77483132D196F0B9\\n\"\n  ]\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugBK0wT3+XhgB8tD3rbgsCYCbrZ4EHndavrXVxOqfsawGT4iJQNwTJyz0P3HPvkNI74kU5sSx8tPndryPb7X0vgM=\ntrusted comment: Ekfrase aviso de chave 1\nHF2Y3ln3n3q8R+rpNHq1wv5PMocdE+oyn9phqiFx8WBn5vl+ZSJnBO+I16geygxLIUeMguGtqH6uCAJ+YXqaAg==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "formato",
+        "n": 1
+      }
+    },
+    {
+      "nome": "a data com quebra de linha no fim",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\\n\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"065ADA1519A511A2\",\n    \"chave\": \"RWSiEaUZFdpaBu4U/aKs1DNfC4wBPlD9gBeWIGLWg/nE3/G78gJNy0D5\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugAYFfhHJ/TGQ9DVrmwUPTu61TmhK9obAKQs8mCBsHsAj5xb3k66MhR0H2gtDuU5r5FEg9fSEx7d3EgOKvH8WRg4=\ntrusted comment: Ekfrase aviso de chave 1\n/iGdUS1S8b4IPBLp5R0/ZVDvM6hzLiMaKZBmyE/L6RIf93YTLUyOuM84Zk5Ji1HAPy+gFhUuKti9p3XyXIqWDQ==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "formato",
+        "n": 1
+      }
+    },
+    {
+      "nome": "dois objetos JSON no mesmo arquivo",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"x\",\n  \"nova\": {\n    \"id\": \"065ADA1519A511A2\",\n    \"chave\": \"RWSiEaUZFdpaBu4U/aKs1DNfC4wBPlD9gBeWIGLWg/nE3/G78gJNy0D5\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": []\n}\n{}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugJCWfUy1/vcp9wGe4EhnMxJ2NpJshY10mwgXc9loepNVIdXy/CcNUSmrNqng/URLGbrsk5Fu1r1vP/C2vZN7rgs=\ntrusted comment: Ekfrase aviso de chave 1\na06nXXQJoo0dPrkbPQRO5O5C0C9PlviunH/1AAB2+UTgnbRX7bAZUhyKpKTNphYuLr23EtQBdNi6RXUwnZD+CQ==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "formato",
+        "n": 1
+      }
+    },
+    {
+      "nome": "o aviso 2 no arquivo do 1",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 2,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"065ADA1519A511A2\",\n    \"chave\": \"RWSiEaUZFdpaBu4U/aKs1DNfC4wBPlD9gBeWIGLWg/nE3/G78gJNy0D5\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugHVoy0mw6z3s4PLSHNAFODJvfMKziGA7JIRsQ/iOxuEAeNZFZ4gWlRlNfuAkdgts6qkTLLzoMgauqcE+SffKgwQ=\ntrusted comment: Ekfrase aviso de chave 2\nUj2E3K2thkRkD1jdklmLsVsZ6sGRUvzMct+GJwmZS6D1xd3Y5aH5Wb/tNxNSDGiUTQscZrGIvZz6SW2Hv5QmBw==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "fora-de-ordem",
+        "n": 1
+      }
+    },
+    {
+      "nome": "o anterior de outra cadeia",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugKFzcv120ma3TsxyXInkcNeWig2fmnzTQCGJk/+WwQ0eFGijjk6OwIvF3YkzzWjKCpxJJGpHYPlSSYT/fdKS+QY=\ntrusted comment: Ekfrase aviso de chave 1\n1V23VsrZn4+TDh5UtYc3EYe+yJeUtVPZKwPZ2sS0j5LaKXaye2EkZsiBXHJDYJDU6YMwZ8re0Kg73olZ1NzxBA==\n"
+          },
+          {
+            "n": 2,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 2,\n  \"anterior\": \"fd1895db4fa79ec833480ff00e60c6c7e377da0a2bad90fa1fcc8f993f3b06c0\",\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"FC3A71444CC77661\",\n    \"chave\": \"RWRhdsdMRHE6/Gg1O3YGd3lfrNvFK63q+GxlZImfWT7k2MrbSVYaFaWY\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 97D3E81FD8040C67\nRURnDATYH+jTl5oJuF2V2V7acKygkHZssFJ/3CXN6D1wPcxBm/ug3J54e3CKW4LG4XxaWf3lHJ6K7NuT18BH8OY9h+YauY7zxwI=\ntrusted comment: Ekfrase aviso de chave 2\nAI8LIUBDTigXRMz2NdvsBzo9G8R1slSFj7Ou25LNeVIf2LOeHUSA7HEbXBFZNhU2WVtWLrDoiXX7LAfK5Il4CA==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "conflito",
+        "n": 2
+      }
+    },
+    {
+      "nome": "o aviso 1 da cadeia sem o anterior",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugKFzcv120ma3TsxyXInkcNeWig2fmnzTQCGJk/+WwQ0eFGijjk6OwIvF3YkzzWjKCpxJJGpHYPlSSYT/fdKS+QY=\ntrusted comment: Ekfrase aviso de chave 1\n1V23VsrZn4+TDh5UtYc3EYe+yJeUtVPZKwPZ2sS0j5LaKXaye2EkZsiBXHJDYJDU6YMwZ8re0Kg73olZ1NzxBA==\n"
+          },
+          {
+            "n": 2,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 2,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"FC3A71444CC77661\",\n    \"chave\": \"RWRhdsdMRHE6/Gg1O3YGd3lfrNvFK63q+GxlZImfWT7k2MrbSVYaFaWY\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 97D3E81FD8040C67\nRURnDATYH+jTl1/GAbmB1d2XTdd5tlHX7lfpuXZLe7l4OePlGSfZRGpF70SiOfxn4oOu9YIUADwchyJk/HEjcUFjWtRuGl+W7ws=\ntrusted comment: Ekfrase aviso de chave 2\nriCWafJOJsgzzIp+tqmbiCI1yhfcWH6s5Z75lqmWe/J5AfUoqJVnI0CVJ5Hz2qQn3deyGUeZEEko28UGW+0QCA==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "conflito",
+        "n": 2
+      }
+    },
+    {
+      "nome": "duas pastas com avisos 1 diferentes",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugKFzcv120ma3TsxyXInkcNeWig2fmnzTQCGJk/+WwQ0eFGijjk6OwIvF3YkzzWjKCpxJJGpHYPlSSYT/fdKS+QY=\ntrusted comment: Ekfrase aviso de chave 1\n1V23VsrZn4+TDh5UtYc3EYe+yJeUtVPZKwPZ2sS0j5LaKXaye2EkZsiBXHJDYJDU6YMwZ8re0Kg73olZ1NzxBA==\n"
+          }
+        ],
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"77483132D196F0B9\",\n    \"chave\": \"RWS58JbRMjFId+7EllYN6yiPj27M0zZaZ1sh01E5Twfigty5KxguWzcG\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugK2BaS2226rGDkbNR1Sjx1aIBsdFiNoJTeMPUDx+AKIBVgutldyukuPJu6bnWqT1/I6AkYNEZTBmWVDZisdyvA4=\ntrusted comment: Ekfrase aviso de chave 1\n7MTRYDZHpKjf9ryEEXKpdU9QAuHlC/cWvglKASAXhLXYFHBnEt0HGfrCK3exW04G2b37ozUEgZGUDuqpdhpCCA==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "conflito",
+        "n": 1
+      }
+    },
+    {
+      "nome": "a chave nova já é de confiança",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"806E1F70E12C3C81\",\n    \"chave\": \"RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugH0XY6BMyX5rl8n6lrwSkVMcWOQGcKpjp4CV33JPpjmc4K8Fe0zgvAsT51nnp8Z9kY+V947qYZgEwYq/01dQNgY=\ntrusted comment: Ekfrase aviso de chave 1\n5VcUjnAr2bH3YSbWTjJrWXlvvVaC4Ocl2fhp3NULyKBZItsvQOhy1SgDe10M6ozZCAN2smX7eASbgadMCAR7DQ==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "regra",
+        "n": 1
+      }
+    },
+    {
+      "nome": "aposenta uma chave que não é de confiança",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"065ADA1519A511A2\",\n    \"chave\": \"RWSiEaUZFdpaBu4U/aKs1DNfC4wBPlD9gBeWIGLWg/nE3/G78gJNy0D5\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": [\n    \"77483132D196F0B9\"\n  ]\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugNdqTvBCaiAZq6XvH882w3kOZdnpdKKXGiQozGh6bpUNgg7fJ+AqcdatIqiMMtNst1zyRLsdXyn9VwnsGF0agAo=\ntrusted comment: Ekfrase aviso de chave 1\nFy9r+BssetMUmLKOGSye2mJO+TqmYhCeI1AliVag5+p84T+KV3cQAejbBFo2y9UrZEX1IvzNoZ0XyO539ZmkBA==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "regra",
+        "n": 1
+      }
+    },
+    {
+      "nome": "sem chave de avisos depois",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"065ADA1519A511A2\",\n    \"chave\": \"RWSiEaUZFdpaBu4U/aKs1DNfC4wBPlD9gBeWIGLWg/nE3/G78gJNy0D5\",\n    \"papeis\": [\n      \"lancamentos\"\n    ]\n  },\n  \"aposentar\": [\n    \"806E1F70E12C3C81\"\n  ]\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugB0HnoFwV6XWVHeIqn1VY5riNLsy3NKtMtf/2kZ6D8qOAzDXl9T/MkJynWgCmmhwLExV8oxmw5C7uDYdiI8SaAQ=\ntrusted comment: Ekfrase aviso de chave 1\nAofR60yy2neFQDD7kceXtj3iCjYgOs5NdVl+UYZgtFD+tyP+GrTyEAO61uo6a38Z17nJyFxh8PZbiTjouC4IBQ==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "sem-chave",
+        "n": 1
+      }
+    },
+    {
+      "nome": "sem chave de lançamentos depois",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"Aviso de TESTE (chaves sorteadas de sementes fixas).\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": [\n    \"806E1F70E12C3C81\"\n  ]\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugDetOTsh6HDiqtU2jXwIOpGxXqIJbgfnX6jJwomGwqbwEgYB765FhxN/UR3VDajzhd00YcmO5WQaP5g0JdE2bA8=\ntrusted comment: Ekfrase aviso de chave 1\nkDXnbWwuMoyKlTXJ6Hx5Xxg4ZCJjOOyVRcgbu7NVTDHZnunDtb3Wv2mO5EkVKjSr7+BWV93kOy6CCUtYnkzsCQ==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "sem-chave",
+        "n": 1
+      }
+    },
+    {
+      "nome": "grande demais",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "lancamentos",
+              "avisos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        [
+          {
+            "n": 1,
+            "texto": "{\n  \"ekfrase\": \"aviso-de-chave\",\n  \"v\": 1,\n  \"n\": 1,\n  \"anterior\": null,\n  \"data\": \"2027-03-01\",\n  \"motivo\": \"rotina\",\n  \"texto\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"nova\": {\n    \"id\": \"97D3E81FD8040C67\",\n    \"chave\": \"RWRnDATYH+jTl8UpwEnrfequ3gQstgdZ+24WUERfgOndviPVIlSsJuA2\",\n    \"papeis\": [\n      \"avisos\"\n    ]\n  },\n  \"aposentar\": []\n}\n",
+            "minisig": "untrusted comment: signature from minisign secret key 806E1F70E12C3C81\nRUSBPCzhcB9ugKk0EJWWhEyGB2j3ux5KMp7EYoCV1NOUkyYukCu/xgoDIXk0my8SGNgQiDtPRsteLF90GM4OEs4kyWbI7KofDAo=\ntrusted comment: Ekfrase aviso de chave 1\na+mrkTmYeGKhnDSdhmF4zvwr/q/mecvp4jrVwjU6/v7t/PFGpMOLpVGCM/WeApq4hD4VquFzCau7QDVUYnkUCw==\n"
+          }
+        ]
+      ],
+      "resultado": {
+        "erro": "tamanho",
+        "n": 1
+      }
+    },
+    {
+      "nome": "a gênese com os papéis fora de ordem",
+      "genese": {
+        "n": 0,
+        "ultimo": null,
+        "chaves": [
+          {
+            "id": "806E1F70E12C3C81",
+            "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+            "papeis": [
+              "avisos",
+              "lancamentos"
+            ]
+          }
+        ]
+      },
+      "pastas": [
+        []
+      ],
+      "resultado": {
+        "estado": {
+          "n": 0,
+          "ultimo": null,
+          "chaves": [
+            {
+              "id": "806E1F70E12C3C81",
+              "chave": "RWSBPCzhcB9ugO+VkqFWftYBdcNmw6CGXjql8Op9WNy3HQddLpG9DxQO",
+              "papeis": [
+                "lancamentos",
+                "avisos"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

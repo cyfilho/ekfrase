@@ -13,7 +13,7 @@
  *   se houver. Lacre presente e errado, ou SHA-256 diferente = recusa. Sem lacre = aceita, mas só com o
  *   aviso vermelho e a confirmação escrita (quem faz o próprio Writer OS consegue gravar).
  */
-import { API_GITHUB, arquivoDe, baixarArquivo as baixarComRetomada, baixarTexto as baixarTextoComRetomada, CHAVE_EKFRASE, conferirAssinatura, ErroBaixar, hashesDoArquivo, lancamentos, lerChavePublica, lerSha256, type Buscar, type Canal, type OpcoesBaixar } from '@ekfrase/atualizacoes';
+import { API_GITHUB, arquivoDe, baixarArquivo as baixarComRetomada, baixarTexto as baixarTextoComRetomada, conferirComAlguma, ErroAviso, ErroBaixar, GuardaDeChaves, hashesDoArquivo, lancamentos, lerSha256, type ArquivoDoLancamento, type Buscar, type Canal, type OpcoesBaixar } from '@ekfrase/atualizacoes';
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -40,9 +40,16 @@ async function comoOrigem<T>(f: () => Promise<T>): Promise<T> {
     return await f();
   } catch (e) {
     if (e instanceof ErroBaixar) throw new ErroOrigem(e.codigo, e.detalhe);
+    if (e instanceof ErroAviso) throw new ErroOrigem('lacre-invalido', `aviso de chave ${e.n}: ${e.motivo}`);
     throw e;
   }
 }
+
+/**
+ * As chaves com que o lacre da imagem é conferido (docs/ATUALIZACOES.md §7): as de lançamentos da confiança do Gravador
+ * (a gênese e os avisos de chave nova; sem `guarda`, a de fábrica) e, só nos testes, a `chave` a mais.
+ */
+const chavesDoLacre = (o: { guarda?: GuardaDeChaves | undefined; chave?: string | undefined }): string[] => [...(o.guarda ?? new GuardaDeChaves()).chaves(), ...(o.chave ? [o.chave] : [])];
 
 export interface Lancamento {
   tag: string;
@@ -50,6 +57,8 @@ export interface Lancamento {
   imagem: { nome: string; url: string; tamanho: number };
   sha256: string;
   minisig: string;
+  /** Todos os arquivos do Release (os avisos de chave nova estão entre eles). */
+  arquivos: ArquivoDoLancamento[];
 }
 
 /**
@@ -64,7 +73,7 @@ export async function ultimoLancamento(buscar: Buscar, api = API_GITHUB, canal: 
     const img = c.arquivos.find((a) => /^ekfrase-writer-os-[\w.-]+\.img\.xz$/.test(a.nome));
     const sha = img && arquivoDe(c, `${img.nome}.sha256`);
     const sig = img && arquivoDe(c, `${img.nome}.minisig`);
-    if (img && sha && sig) return { tag: c.tag, versao: c.versao, imagem: img, sha256: sha.url, minisig: sig.url };
+    if (img && sha && sig) return { tag: c.tag, versao: c.versao, imagem: img, sha256: sha.url, minisig: sig.url, arquivos: c.arquivos };
   }
   return null;
 }
@@ -109,7 +118,7 @@ async function conferirCabeca(arquivo: string): Promise<void> {
 }
 
 /** O Release: baixa (ou acha no cache) e confere o SHA-256 e o lacre. */
-export async function imagemDoLancamento(buscar: Buscar, l: Lancamento, o: { pasta?: string; aviso?: ((e: Etapa) => void) | undefined; sinal?: AbortSignal | undefined; chave?: string } = {}): Promise<ImagemPronta> {
+export async function imagemDoLancamento(buscar: Buscar, l: Lancamento, o: { pasta?: string; aviso?: ((e: Etapa) => void) | undefined; sinal?: AbortSignal | undefined; chave?: string; guarda?: GuardaDeChaves } = {}): Promise<ImagemPronta> {
   const raiz = o.pasta ?? pastaCache();
   const pasta = join(raiz, l.tag);
   mkdirSync(pasta, { recursive: true });
@@ -126,7 +135,9 @@ export async function imagemDoLancamento(buscar: Buscar, l: Lancamento, o: { pas
     await rm(arquivo, { force: true });
     throw new ErroOrigem('sha-diferente');
   }
-  const r = conferirAssinatura(lerChavePublica(o.chave ?? CHAVE_EKFRASE), minisig, h.blake2b);
+  // os avisos de chave nova do Release entram antes (a imagem pode ser de uma chave que um deles anuncia)
+  if (o.guarda) await comoOrigem(() => o.guarda!.doLancamento(l, buscar, AGENTE));
+  const r = conferirComAlguma(chavesDoLacre(o), minisig, h.blake2b);
   if (!r.ok) {
     await rm(arquivo, { force: true });
     throw new ErroOrigem('lacre-invalido', r.motivo);
@@ -146,7 +157,7 @@ export function apagarDownload(l: Pick<Lancamento, 'tag'>, pasta = pastaCache())
 }
 
 /** "Já tenho a imagem": confere o arquivo e o que estiver ao lado dele. */
-export async function imagemDoArquivo(arquivo: string, o: { aviso?: ((e: Etapa) => void) | undefined; chave?: string } = {}): Promise<ImagemPronta> {
+export async function imagemDoArquivo(arquivo: string, o: { aviso?: ((e: Etapa) => void) | undefined; chave?: string; guarda?: GuardaDeChaves } = {}): Promise<ImagemPronta> {
   if (!/\.img(\.xz)?$/i.test(arquivo)) throw new ErroOrigem('nao-e-writer-os');
   const ler = async (f: string) => (existsSync(f) ? await readFile(f, 'utf8') : null);
   const shaTexto = await ler(`${arquivo}.sha256`);
@@ -156,7 +167,7 @@ export async function imagemDoArquivo(arquivo: string, o: { aviso?: ((e: Etapa) 
   if (shaTexto !== null && lerSha256(shaTexto) !== h.sha256) throw new ErroOrigem('sha-diferente');
   let comentario: string | null = null;
   if (minisig !== null) {
-    const r = conferirAssinatura(lerChavePublica(o.chave ?? CHAVE_EKFRASE), minisig, h.blake2b);
+    const r = conferirComAlguma(chavesDoLacre(o), minisig, h.blake2b);
     if (!r.ok) throw new ErroOrigem('lacre-invalido', r.motivo);
     comentario = r.comentario;
   }

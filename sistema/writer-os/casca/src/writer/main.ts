@@ -20,14 +20,15 @@
  * As atualizações do Writer OS (docs/ATUALIZACOES.md §4): `atualizacoes-os.ts`. Simulado: `EKFRASE_CASCA_ATUALIZACOES_API`
  * (o "GitHub" do teste), `EKFRASE_CASCA_ATUALIZACOES_CHAVE` (um arquivo com mais uma chave pública em que confiar),
  * `EKFRASE_CASCA_ATUALIZACOES_ATRASO` (ms até a primeira busca), `EKFRASE_CASCA_OS_VERSAO`, `EKFRASE_CASCA_OS_CANAL`,
- * `EKFRASE_CASCA_OS_VOLTOU`. Na imagem de TESTE: o endereço vem de `/run/ekfrase/teste/atualizacoes` e a chave de teste
- * de `/usr/share/ekfrase/atualizacao-teste.pub` (as duas só existem nela).
+ * `EKFRASE_CASCA_OS_VOLTOU`. Na imagem de TESTE: o endereço vem de `/run/ekfrase/teste/atualizacoes` e a gênese de
+ * teste de `/usr/share/ekfrase/chaves-teste/genese.json` (as duas só existem nela). As chaves vêm da cadeia (S3b,
+ * `GuardaDeChaves`: a gênese, os avisos de fábrica e os da `/ekfrase-avisos/` da EKFR-BOOT).
  *
  * As do Writer no computador (U2, docs/ATUALIZACOES.md §5): `atualizacoes-pc.ts` (o simulado: as mesmas
  * `EKFRASE_CASCA_ATUALIZACOES_*`, mais `EKFRASE_CASCA_VERSAO` e `EKFRASE_CASCA_ATUALIZACOES_RELATO`).
  */
 import { app, BrowserWindow, dialog, ipcMain, session, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
-import { CHAVE_EKFRASE } from '@ekfrase/atualizacoes';
+import { GuardaDeChaves, lerConfianca } from '@ekfrase/atualizacoes';
 import { baseDoServidor, type Mudanca } from '@ekfrase/writer-nucleo';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -96,14 +97,23 @@ function atualizacoesDoOS(): AtualizacoesOS | null {
   const w = writerOS;
   const teste = sistemaOS.caminhos.teste;
   const api = sistemaOS.simulado ? env('EKFRASE_CASCA_ATUALIZACOES_API') : teste ? lerSeHa(join(teste, 'atualizacoes'))?.trim() || undefined : undefined;
-  const extra = sistemaOS.simulado ? lerSeHa(env('EKFRASE_CASCA_ATUALIZACOES_CHAVE')) : teste ? lerSeHa('/usr/share/ekfrase/atualizacao-teste.pub') : null;
+  const extra = sistemaOS.simulado ? lerSeHa(env('EKFRASE_CASCA_ATUALIZACOES_CHAVE')) : null;
+  // a confiança (docs/ATUALIZACOES.md §7): a de fábrica e os avisos que o serviço root guardou na partição de boot; na
+  // imagem de teste, a gênese de teste (a chave que a montagem sorteou), como o ekfrase-atualizar.sh
+  const geneseTeste = !sistemaOS.simulado && teste ? lerSeHa('/usr/share/ekfrase/chaves-teste/genese.json') : null;
+  const guarda = new GuardaDeChaves({
+    ...(geneseTeste ? { genese: lerConfianca(JSON.parse(geneseTeste)), deFabrica: [] } : {}),
+    pastas: sistemaOS.simulado ? [] : ['/run/live/medium/ekfrase-avisos'],
+    arquivo: null,
+  });
   const atraso = Number(env('EKFRASE_CASCA_ATUALIZACOES_ATRASO') ?? '');
   return new AtualizacoesOS({
     sistema: sistemaOS,
     pasta: () => w.pastaDasAtualizacoes(),
     modo: () => w.modoAtualizacoes(),
     gravarModo: (m) => w.usarModoAtualizacoes(m),
-    chaves: extra ? [CHAVE_EKFRASE, extra] : [CHAVE_EKFRASE],
+    guarda,
+    chaves: extra ? [extra] : [],
     ...(api ? { api } : {}),
     ...(Number.isFinite(atraso) && atraso > 0 ? { atrasoInicial: atraso } : {}),
     naoConfirmar: !!teste && existsSync(join(teste, 'nao-confirmar')),

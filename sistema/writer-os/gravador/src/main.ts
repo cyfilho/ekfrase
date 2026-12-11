@@ -24,7 +24,7 @@ import { promisify } from 'node:util';
 import { criarJanela, registrarEsquema, servirApp, travarApp, travarPermissoes } from '../../casca/src/motor/janela.ts';
 import { gravarElevado } from './elevar.ts';
 import { ambienteSimulado } from './nucleo/ambientes.ts';
-import { Atualizador, CHAVE_EKFRASE, ehVersao, lerModo, limparVelho, trocarNoLugar, type ModoAtualizacoes } from '@ekfrase/atualizacoes';
+import { Atualizador, ehVersao, GuardaDeChaves, lerModo, limparVelho, trocarNoLugar, type ModoAtualizacoes } from '@ekfrase/atualizacoes';
 import { computadorSimulado, criarAtalhoReiniciar, ErroComputador, GB, infoDoComputador, pngParaIco, recusaDoPreparar, TAMANHOS_GB, type InfoComputador, type Removido, type TarefaComputador } from './nucleo/computador.ts';
 import { listarDiscos, resumoDoConteudo, type Disco } from './nucleo/discos.ts';
 declare const __EKFRASE_CANAL__: string;
@@ -56,8 +56,12 @@ function iniciar(): void {
   const API = amb('EKFRASE_GRAVADOR_API') ?? API_GITHUB;
   /** O canal vem da montagem (scripts/montar.ts: EKFRASE_GRAVADOR_CANAL=teste só no Gravador da pré-release de teste). */
   const CANAL: Canal = (amb('EKFRASE_GRAVADOR_CANAL') ?? __EKFRASE_CANAL__) === 'teste' ? 'teste' : 'estavel';
-  const CHAVE = amb('EKFRASE_GRAVADOR_CHAVE') ? readFileSync(amb('EKFRASE_GRAVADOR_CHAVE')!, 'utf8') : CHAVE_EKFRASE;
+  /** Só nos testes: uma chave de lançamentos a mais. */
+  const CHAVE = amb('EKFRASE_GRAVADOR_CHAVE') ? readFileSync(amb('EKFRASE_GRAVADOR_CHAVE')!, 'utf8') : undefined;
   const CACHE = amb('EKFRASE_GRAVADOR_CACHE') ?? pastaCache();
+  /** A confiança (docs/ATUALIZACOES.md §7): a de fábrica e os avisos de chave nova aprendidos, guardados na pasta do Gravador. */
+  const GUARDA = new GuardaDeChaves({ arquivo: join(CACHE, 'confianca.json') });
+  const LACRE = { guarda: GUARDA, ...(CHAVE ? { chave: CHAVE } : {}) };
   /** A versão: a da tag `writer-os-vX.Y.Z[-teste.N]` que o montou (scripts/montar.ts); nos testes, EKFRASE_GRAVADOR_VERSAO. */
   const VERSAO = amb('EKFRASE_GRAVADOR_VERSAO') ?? app.getVersion();
   const DIST = __dirname;
@@ -137,7 +141,8 @@ function iniciar(): void {
           podeAgora: () => !ocupado,
           buscar,
           api: API,
-          chaves: [CHAVE],
+          guarda: GUARDA,
+          chaves: CHAVE ? [CHAVE] : [],
           agente: 'Ekfrase-Gravador',
           ...(Number.isFinite(atrasoAt) && atrasoAt > 0 ? { atrasoInicial: atrasoAt } : {}),
         })
@@ -328,7 +333,7 @@ function iniciar(): void {
         arquivo = r.filePaths[0];
       }
       try {
-        escolhida = await imagemDoArquivo(arquivo, { aviso: etapa, chave: CHAVE });
+        escolhida = await imagemDoArquivo(arquivo, { aviso: etapa, ...LACRE });
         return { ok: true as const, arquivo: escolhida.arquivo, nome: escolhida.nome, lacre: escolhida.lacre, comentario: escolhida.comentario };
       } catch (e) {
         escolhida = null;
@@ -363,11 +368,11 @@ function iniciar(): void {
           const l = await acharLancamento();
           if (!l) return { ok: false, erro: 'sem-release' };
           baixado = l;
-          img = await imagemDoLancamento(buscar, l, { pasta: CACHE, aviso: etapa, sinal: cancelar.signal, chave: CHAVE });
+          img = await imagemDoLancamento(buscar, l, { pasta: CACHE, aviso: etapa, sinal: cancelar.signal, ...LACRE });
         } else {
           if (!escolhida) return { ok: false, erro: 'sem-imagem' };
           // de novo: o arquivo pode ter mudado desde que foi escolhido
-          img = await imagemDoArquivo(escolhida.arquivo, { aviso: etapa, chave: CHAVE });
+          img = await imagemDoArquivo(escolhida.arquivo, { aviso: etapa, ...LACRE });
           if (img.lacre === 'ausente' && !p.semLacreConfirmado) return { ok: false, erro: 'sem-lacre' };
         }
         registro('imagem pronta', img.arquivo, img.lacre);

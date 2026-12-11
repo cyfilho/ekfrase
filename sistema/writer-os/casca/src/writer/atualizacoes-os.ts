@@ -18,11 +18,13 @@ import {
   baixarArquivo,
   baixarArquivoEmProcesso,
   baixarTexto,
-  CHAVE_EKFRASE,
   conferirManifesto,
+  ErroAviso,
   ErroBaixar,
   ErroManifesto,
   ehVersao,
+  gravarPastaDeAvisos,
+  GuardaDeChaves,
   INTERVALO_MS,
   lancamentos,
   maisNova,
@@ -50,7 +52,12 @@ export interface OpcoesAtualizacoesOS {
   gravarModo: (m: ModoAtualizacoes) => void;
   buscar?: Buscar;
   api?: string;
-  /** As chaves em que se confia (a da Ekfrase; nos testes, mais uma). */
+  /**
+   * A confiança (docs/ATUALIZACOES.md §7): a gênese e os avisos de chave nova (os de fábrica e os que o serviço root
+   * guardou na partição de boot). Sem ela, a de fábrica.
+   */
+  guarda?: GuardaDeChaves;
+  /** Chaves de lançamentos a mais (só os testes e o sistema simulado). */
   chaves?: readonly string[];
   /** A primeira busca depois de abrir (padrão 20 s: a rede tem tempo de conectar). */
   atrasoInicial?: number;
@@ -66,6 +73,7 @@ const vazio = (): EstadoAtualizacoes => ({ modo: 'automaticas', versao: '?', can
 
 export class AtualizacoesOS {
   private readonly o: OpcoesAtualizacoesOS;
+  private readonly guarda: GuardaDeChaves;
   private e: EstadoAtualizacoes = vazio();
   private boot: EstadoBoot | null = null;
   private achada: Lancamento | null = null;
@@ -78,6 +86,7 @@ export class AtualizacoesOS {
 
   constructor(o: OpcoesAtualizacoesOS) {
     this.o = o;
+    this.guarda = o.guarda ?? new GuardaDeChaves();
     this.e.modo = o.modo();
     this.e.versao = o.sistema.versao();
     this.e.canal = o.sistema.canal();
@@ -86,6 +95,7 @@ export class AtualizacoesOS {
   /** Lê as duas cópias e marca a primeira busca. */
   async iniciar(): Promise<void> {
     await this.lerBoot();
+    this.relatar(`atualizacao confianca ${this.guarda.agora().n}`);
     this.relatar(`atualizacao boot ${this.boot ? `${this.boot.lado} ${this.boot.versao} atual=${this.boot.atual} novo=${this.boot.novo?.lado ?? '-'} falhou=${this.boot.falhou?.lado ?? '-'}` : 'sem-servico'}`);
     if (this.e.voltou) this.relatar(`atualizacao voltou ${this.e.voltou.de} ${this.e.voltou.para}`);
     this.marcar(this.o.atrasoInicial ?? 20_000);
@@ -255,9 +265,14 @@ export class AtualizacoesOS {
       const nome = nomeDoManifesto(APP_OS, l.versao);
       const texto = await baixarTexto(buscar, arquivoDe(l, nome)!.url, { maximo: 65536 });
       const sig = await baixarTexto(buscar, arquivoDe(l, `${nome}.minisig`)!.url, { maximo: 4096 });
-      m = conferirManifesto(texto, sig, { chaves: this.o.chaves ?? [CHAVE_EKFRASE], app: APP_OS, nome: NOME_OS, versao: l.versao });
+      // os avisos de chave nova do Release entram antes (o manifesto pode ser de uma chave que um deles anuncia)
+      const novas = await this.guarda.doLancamento(l, buscar, 'Ekfrase-Writer-OS');
+      if (novas) this.relatar(`atualizacao chaves ${this.guarda.agora().n}`);
+      m = conferirManifesto(texto, sig, { chaves: [...this.guarda.chaves(), ...(this.o.chaves ?? [])], app: APP_OS, nome: NOME_OS, versao: l.versao });
       writeFileSync(join(pasta, nome), texto);
       writeFileSync(join(pasta, `${nome}.minisig`), sig);
+      // o serviço root confere a cadeia de novo, a partir da gênese dele: os avisos que não vieram com o sistema vão junto
+      gravarPastaDeAvisos(pasta, this.guarda.alemDaFabrica());
       const total = m.arquivos.reduce((s, a) => s + a.tamanho, 0);
       let antes = 0;
       this.mudar({ total });
@@ -327,8 +342,8 @@ export class AtualizacoesOS {
         this.mudar({ feito: antes });
       }
     } catch (e) {
-      this.relatar(`baixar erro ${e instanceof ErroBaixar ? e.codigo : e instanceof ErroManifesto ? e.motivo : ((e as NodeJS.ErrnoException).code ?? '-')} ${String((e as Error).message ?? e).replace(/\s+/g, '_').slice(0, 120)}`);
-      if (e instanceof ErroManifesto) {
+      this.relatar(`baixar erro ${e instanceof ErroBaixar ? e.codigo : e instanceof ErroManifesto || e instanceof ErroAviso ? e.motivo : ((e as NodeJS.ErrnoException).code ?? '-')} ${String((e as Error).message ?? e).replace(/\s+/g, '_').slice(0, 120)}`);
+      if (e instanceof ErroManifesto || e instanceof ErroAviso) {
         rmSync(pasta, { recursive: true, force: true });
         return this.falhar('lacre');
       }

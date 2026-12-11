@@ -101,7 +101,7 @@ jobs:
           { arq squashfs "$N.squashfs"; arq vmlinuz "$N.vmlinuz"; arq initrd "$N.initrd"; arq grub.cfg "$N.grub.cfg"; } | jq -s . > "$RUNNER_TEMP/arquivos.json"
           jq -n --arg v "$VERSAO" --arg c "$CANAL" --slurpfile a "$RUNNER_TEMP/arquivos.json" '{app: "ekfrase-writer-os", versao: $v, canal: $c, arquivos: $a[0]}' > "$N.atualizacao.json"
           # a chave de teste das atualizações nunca vai ao Release
-          rm -f teste-atualizacao.key
+          rm -f teste-atualizacao.key teste-atualizacao.pub
       - uses: actions/upload-artifact@v4
         with:
           name: writer-os-imagem
@@ -223,7 +223,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           path: fonte
-          sparse-checkout: sistema/writer-os/imagem/minisign.pub
+          sparse-checkout: |
+            sistema/writer-os/imagem/minisign.pub
+            packages/atualizacoes/cadeia
           sparse-checkout-cone-mode: false
       # o Gravador se atualiza sozinho (U2, docs/ATUALIZACOES.md §5): o manifesto ekfrase-gravador-<v>.atualizacao.json (o
       # formato de packages/atualizacoes/src/manifesto.ts) com o lacre, e um .minisig de cada Gravador
@@ -251,6 +253,13 @@ jobs:
           for f in Gravador-Writer-OS.exe Gravador-Writer-OS.AppImage "$N.atualizacao.json"; do
             minisign -V -p "$GITHUB_WORKSPACE/fonte/sistema/writer-os/imagem/minisign.pub" -m "$f"
           done
+      # os avisos de chave nova (docs/ATUALIZACOES.md §7) vão em todo Release: o app que ainda não conhece a chave que
+      # assinou esta versão aprende por eles, em cadeia, a partir de uma chave em que já confia
+      - name: Os avisos de chave nova
+        run: |
+          shopt -s nullglob
+          for f in fonte/packages/atualizacoes/cadeia/ekfrase-chave-*.aviso.json fonte/packages/atualizacoes/cadeia/ekfrase-chave-*.aviso.json.minisig; do cp "$f" arquivos/; done
+          ls arquivos | grep -c '^ekfrase-chave-' || true
       - name: Criar o Release (a imagem com o lacre e o Gravador)
         env:
           GH_TOKEN: ${{ github.token }}

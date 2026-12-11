@@ -14,7 +14,9 @@
 #   confirmar           a casca abriu a janela do Writer pela cópia nova: ela passa a ser a que vale
 #
 # O aplicar NÃO confia no que a casca (o usuário writer) baixou: copia o manifesto para cá, confere DE NOVO o lacre com
-# a chave embutida (/usr/share/ekfrase/atualizacao.pub; na imagem de teste, também a chave de teste), a versão (maior
+# as chaves de lançamentos da confiança (docs/ATUALIZACOES.md §7, ekfrase-chaves.sh: a gênese e os avisos de fábrica de
+# /usr/share/ekfrase/chaves/, os guardados em /ekfrase-avisos/ da partição de boot e os que a casca baixou ao lado da
+# atualização; na imagem de teste, a gênese de teste de /usr/share/ekfrase/chaves-teste/), a versão (maior
 # que a de agora; o canal estável só aceita estável) e, DEPOIS de copiar cada arquivo para a partição de boot (onde o
 # writer não grava), o SHA-256 da cópia, lida de volta do disco. A ordem das escritas faz a falta de energia nunca
 # estragar o que liga: a cópia em /<outro>.novo/, a troca de nome, o grub.cfg (pelo .novo + troca de nome, nos três
@@ -33,12 +35,16 @@ umask 077
 T=$'\t'
 MEDIO=/run/live/medium
 ENV=$MEDIO/boot/grub/grubenv
-CHAVE=/usr/share/ekfrase/atualizacao.pub
-CHAVE_TESTE=/usr/share/ekfrase/atualizacao-teste.pub
+CHAVES=/usr/share/ekfrase/chaves
+CHAVES_TESTE=/usr/share/ekfrase/chaves-teste
+GUARDADOS=$MEDIO/ekfrase-avisos
 BAIXADAS='/dados/Ekfrase Writer/.atualizacao'
 APP=ekfrase-writer-os
 NOME_APP='Ekfrase Writer OS'
 CFGS='EFI/BOOT/grub.cfg EFI/debian/grub.cfg boot/grub/grub.cfg'
+
+# shellcheck source=ekfrase-chaves.sh
+. /usr/lib/ekfrase/ekfrase-chaves.sh
 
 dizer() {
   local IFS="$T"
@@ -182,7 +188,7 @@ copiar() {
 }
 
 aplicar() {
-  local v=$1 agora canal dir man sig tmp k comentario papel linha nome tam sha f outro total feito livre falhou hash dados c
+  local v=$1 agora canal dir man sig tmp ch comentario papel linha nome tam sha f outro total feito livre falhou hash dados c genese fabrica usado
   local -A NOME TAM SHA
   travar 1
   medio_ok || erro medio
@@ -202,14 +208,28 @@ aplicar() {
   [ "$(stat -c %s "$man")" -le 65536 ] && [ "$(stat -c %s "$sig")" -le 4096 ] || erro arquivos
   tmp=$(mktemp -d) || erro falhou
   cp "$man" "$tmp/m.json" && cp "$sig" "$tmp/m.json.minisig" || erro arquivos
-  comentario=
-  for k in "$CHAVE" "$CHAVE_TESTE"; do
-    [ -f "$k" ] || continue
-    # a chave de teste só existe na imagem de teste (zz-teste.squashfs) e só vale com o marcador dela
-    [ "$k" = "$CHAVE" ] || [ -e /etc/ekfrase/teste ] || continue
-    if comentario=$(minisign -V -Q -p "$k" -m "$tmp/m.json" -x "$tmp/m.json.minisig" 2>/dev/null); then break; fi
-    comentario=
+  # a confiança: a cadeia de chaves a partir da gênese do sistema (a de teste só existe na imagem de teste, com o
+  # marcador dela), com os avisos de fábrica, os guardados na partição de boot e os que vieram com a atualização
+  genese=$CHAVES/genese.json
+  fabrica=$CHAVES
+  if [ -e /etc/ekfrase/teste ] && [ -f "$CHAVES_TESTE/genese.json" ]; then
+    genese=$CHAVES_TESTE/genese.json
+    fabrica=$CHAVES_TESTE
+  fi
+  mkdir "$tmp/baixados" || erro falhou
+  for f in "$dir"/ekfrase-chave-[0-9][0-9][0-9][0-9].aviso.json "$dir"/ekfrase-chave-[0-9][0-9][0-9][0-9].aviso.json.minisig; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    head -c $((AVISO_MAX + 1)) "$f" >"$tmp/baixados/${f##*/}" || erro arquivos
   done
+  if ! cadeia_de_chaves "$genese" "$tmp/confianca.json" "$tmp/cadeia" "$fabrica" "$GUARDADOS" "$tmp/baixados"; then
+    diario "a cadeia de chaves não fecha: $CADEIA_ERRO no aviso $CADEIA_N"
+    erro lacre
+  fi
+  comentario=
+  while IFS= read -r ch; do
+    if comentario=$(minisign -V -Q -P "$ch" -m "$tmp/m.json" -x "$tmp/m.json.minisig" 2>/dev/null); then break; fi
+    comentario=
+  done < <(chaves_com "$tmp/confianca.json" lancamentos)
   [ "$comentario" = "$NOME_APP $v atualizacao" ] || erro lacre
   jq -e --arg app "$APP" --arg v "$v" '.app == $app and .versao == $v and (.canal == "estavel" or .canal == "teste") and (.arquivos | type == "array")' "$tmp/m.json" >/dev/null 2>&1 || erro lacre
   total=4194304
@@ -232,6 +252,17 @@ aplicar() {
   falhou=$(ler_env ekfrase_falhou)
   diario "aplicando $v na cópia $outro (agora: $LADO, $agora)"
   gravavel || erro medio
+  # os avisos de chave nova que vieram com a atualização ficam guardados na partição de boot (o writer não grava nela):
+  # valem nas próximas, mesmo se esta não ligar e o sistema voltar para a cópia de antes
+  for usado in "${CADEIA_USADOS[@]}"; do
+    [ "${usado%%$T*}" = "$tmp/baixados" ] || continue
+    nome=${usado#*$T}
+    mkdir -p "$GUARDADOS" || erro medio
+    for f in "$nome" "$nome.minisig"; do
+      cp "$tmp/baixados/$f" "$GUARDADOS/$f.novo" && sync && mv -f "$GUARDADOS/$f.novo" "$GUARDADOS/$f" || erro medio
+    done
+    diario "guardado o aviso de chave nova $nome"
+  done
   # uma nova que ainda esperava ligar (aplicada e não reiniciada) sai da fila antes de a cópia dela ser apagada
   escrever_env "ekfrase_atual=$LADO" "ekfrase_falhou=$falhou" || erro grubenv
   rm -rf "${MEDIO:?}/$outro.novo" "${MEDIO:?}/$outro"
