@@ -12,7 +12,7 @@ export const PAGINAS_LEGAIS = ['sobre', 'contato', 'privacidade', 'termos'] as c
 export type PaginaLegal = (typeof PAGINAS_LEGAIS)[number];
 
 /** Quantas seções cada página tem (o teste confere que cada chave existe nos idiomas). */
-export const SECOES: Readonly<Record<PaginaLegal, number>> = { sobre: 5, contato: 6, privacidade: 15, termos: 14 };
+export const SECOES: Readonly<Record<PaginaLegal, number>> = { sobre: 6, contato: 6, privacidade: 15, termos: 14 };
 
 type T = (chave: string, params?: Record<string, string | number>) => string;
 
