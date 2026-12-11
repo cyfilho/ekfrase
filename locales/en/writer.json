@@ -1011,5 +1011,6 @@
   "nuvem.recuperar.confirmar": "This downloads the old texts stored in the cloud (signed by a revoked device) and re-signs them with this device. Continue?",
   "nuvem.recuperar.ok": "Texts recovered successfully.",
   "nuvem.recuperar.erro": "Could not recover the texts from the cloud right now.",
-  "historia.sair-sem-rede": "Leaving the story needs the internet: first, what you wrote goes up to the others in it, and your leaving is recorded. Nothing has changed. Try again when you are back online."
+  "historia.sair-sem-rede": "Leaving the story needs the internet: first, what you wrote goes up to the others in it, and your leaving is recorded. Nothing has changed. Try again when you are back online.",
+  "alteracoes.desconhecido": "Unknown device"
 }

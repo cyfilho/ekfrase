@@ -4769,7 +4769,8 @@ export class EscritaNoNucleo {
       registro: h.lista?.registro ?? [],
       aparelhos: h.lista?.aparelhos ?? [],
       nomes: h.lista?.nomes ?? {},
-      dono: h.dono,
+      eu: this.pessoa,
+      conta: this.#d.porteiro,
     });
   }
 

@@ -82,7 +82,9 @@ export function GavetaAlteracoes({
         ) : (
           <ul class="alteracoes-lista" data-teste="alteracoes-lista">
             {itens.map((a) => {
-              const nome = a.nome || nomesPorPessoa.get(a.pessoa) || t('writer.compartilhar.alguem');
+              const nome = a.desconhecido
+                ? t('writer.alteracoes.desconhecido')
+                : a.nome || nomesPorPessoa.get(a.pessoa) || t('writer.compartilhar.alguem');
               const mesmoMomento = Math.abs(a.fim - a.inicio) < 60_000;
               return (
                 <li key={a.id} class="alteracao-item" data-tipo={a.tipo} data-teste="alteracao-item">

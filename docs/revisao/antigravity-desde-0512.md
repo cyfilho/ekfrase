@@ -283,6 +283,12 @@ sem rede. As três telas (Estante, História, Compartilhar) dizem o porquê (`wr
 **RA-2/B1: Alterações atribuem ao dono o que veio de aparelho fora da lista.** `membros.ts:438` (`?? o.dono`). Um aparelho que
 ainda não está nos `aparelhos` da ponte (o aparelho novo de um membro, aceito pelo porteiro da conta) aparece como o dono.
 *Conserto:* usar também o porteiro da conta para os aparelhos da própria pessoa e, se ainda não souber, "desconhecido".
+**Consertado em 11/12** (ramo `conserto-ra2-b1`): o `agruparAlteracoes` recebe a pessoa do aparelho (`eu`) e o porteiro da conta
+(`conta`) no lugar do `dono`: primeiro os certificados da lista, depois o porteiro da conta, que só vale para um aparelho da própria
+pessoa (um aparelho de outra pessoa que ele conhecesse não conta); o resto sai com `desconhecido: true` e `pessoa` vazia, um grupo
+por aparelho, e a tela mostra "Aparelho desconhecido" (`writer.alteracoes.desconhecido`). Testes "RA-2/B1" no `writer-x9` (a
+função com a lista, o porteiro da conta e aparelhos estranhos, lida pela dona e pelo membro; no núcleo, o aparelho novo do Caio,
+só no porteiro da conta, escreve e o aparelho de antes dele vê como do Caio).
 
 **RA-2/B2: compartilhar interrompido deixa documentos soltos.** `escrita-nucleo.ts:3397-3486`. O planejamento e os capítulos
 recebem ids sorteados, e o `meta.planejamento` só é gravado no fim; se o app cai no meio, a próxima tentativa sorteia outros e

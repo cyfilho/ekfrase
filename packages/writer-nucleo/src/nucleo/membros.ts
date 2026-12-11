@@ -106,8 +106,11 @@ export interface AlteracaoDaHistoria {
   readonly doc: string;
   readonly itemId: string | null;
   readonly titulo: string;
+  /** Quem fez; vazia quando o aparelho que assinou é `desconhecido`. */
   readonly pessoa: string;
   readonly nome: string;
+  /** O aparelho que assinou não está na lista nem (sendo da própria pessoa) no porteiro da conta (RA-2/B1). */
+  readonly desconhecido?: true;
   readonly acao?: string;
   readonly inicio: number;
   readonly fim: number;
@@ -372,13 +375,20 @@ export interface FonteDeAlteracoesDoc {
 /**
  * Agrupa registros assinados do armazém local (apenas documentos visíveis) e entradas da lista de membros em janelas
  * de 30 minutos por pessoa + documento, do mais recente ao mais antigo.
+ *
+ * De quem é cada registro (RA-2/B1): o aparelho que o assinou, pelos certificados da lista e, para os aparelhos da
+ * própria pessoa (`eu`), pelo porteiro da conta, que sabe do aparelho novo antes da lista. Um aparelho que nenhum dos
+ * dois conhece fica como `desconhecido` (com `pessoa` vazia), um grupo por aparelho; nunca vira o dono.
  */
 export function agruparAlteracoes(o: {
   readonly docs: readonly FonteDeAlteracoesDoc[];
   readonly registro: readonly unknown[];
   readonly aparelhos: readonly { readonly certificado: unknown }[];
   readonly nomes: Readonly<Record<string, string>>;
-  readonly dono: string;
+  /** A pessoa deste aparelho. */
+  readonly eu: string;
+  /** O porteiro da conta: os aparelhos da própria pessoa. */
+  readonly conta: Porteiro;
 }): AlteracaoDaHistoria[] {
   const aparelhoParaPessoa = new Map<string, string>();
   const registrarCert = (cert: unknown) => {
@@ -386,6 +396,13 @@ export function agruparAlteracoes(o: {
     if (c.ok) aparelhoParaPessoa.set(c.aparelho, c.pessoa);
   };
   for (const a of o.aparelhos) registrarCert(a.certificado);
+  /** A pessoa do aparelho, ou `null` se nem a lista nem o porteiro da conta o conhecem. */
+  const pessoaDe = (aparelho: string): string | null => {
+    const daLista = aparelhoParaPessoa.get(aparelho);
+    if (daLista) return daLista;
+    const c = o.conta.aparelho(aparelho);
+    return c.ok && c.pessoa === o.eu ? o.eu : null;
+  };
   const eventosMembros: AlteracaoDaHistoria[] = [];
   for (const raw of o.registro) {
     const l = lerEntrada(raw);
@@ -411,7 +428,9 @@ export function agruparAlteracoes(o: {
   for (const d of o.docs) {
     const ordenados = [...d.registros].sort((a, b) => a.recebido - b.recebido || a.seq - b.seq);
     let atual: {
-      pessoa: string;
+      /** A pessoa ou, para o aparelho desconhecido, `?<aparelho>` (um grupo por aparelho). */
+      chave: string;
+      pessoa: string | null;
       inicio: number;
       fim: number;
       envelopes: number;
@@ -421,13 +440,14 @@ export function agruparAlteracoes(o: {
     const fechar = () => {
       if (!atual) return;
       saida.push({
-        id: `${d.doc}:${atual.pessoa}:${atual.inicio}:${atual.seqInicio}`,
+        id: `${d.doc}:${atual.chave}:${atual.inicio}:${atual.seqInicio}`,
         tipo: d.tipo,
         doc: d.doc,
         itemId: d.itemId,
         titulo: d.titulo,
-        pessoa: atual.pessoa,
-        nome: o.nomes[atual.pessoa] ?? '',
+        pessoa: atual.pessoa ?? '',
+        nome: atual.pessoa === null ? '' : (o.nomes[atual.pessoa] ?? ''),
+        ...(atual.pessoa === null ? { desconhecido: true as const } : {}),
         inicio: atual.inicio,
         fim: atual.fim,
         envelopes: atual.envelopes,
@@ -436,14 +456,16 @@ export function agruparAlteracoes(o: {
       atual = null;
     };
     for (const r of ordenados) {
-      const pessoa = aparelhoParaPessoa.get(r.aparelho) ?? o.dono;
-      if (atual && atual.pessoa === pessoa && r.recebido - atual.fim <= JANELA_ALTERACOES_MS) {
+      const pessoa = pessoaDe(r.aparelho);
+      const chave = pessoa ?? `?${r.aparelho}`;
+      if (atual && atual.chave === chave && r.recebido - atual.fim <= JANELA_ALTERACOES_MS) {
         atual.fim = Math.max(atual.fim, r.recebido);
         atual.envelopes += 1;
         atual.bytes += r.bytes.length;
       } else {
         fechar();
         atual = {
+          chave,
           pessoa,
           inicio: r.recebido,
           fim: r.recebido,
