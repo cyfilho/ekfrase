@@ -340,7 +340,7 @@
   "obj.writer.manuscritos.nome": "Estante de manuscritos",
   "obj.writer.manuscritos.texto": "Pilhas de folhas amarradas com fita. Daqui as histórias saem em .docx, .md ou .ekfr, e outras chegam.",
   "obj.writer.manuscritos.abrir": "Exportar e importar",
-  "legal.atualizado": "Última atualização: 10 de dezembro de 2026.",
+  "legal.atualizado": "Última atualização: 11 de dezembro de 2026.",
   "legal.voltar": "Voltar ao início",
   "legal.sobre.titulo": "Sobre o Ekfrase",
   "legal.sobre.intro": "Software livre para escrever, criar mundos, estudar e ler, reunido num castelo que dá para visitar.",
@@ -349,7 +349,7 @@
   "legal.sobre.2.t": "Quem faz",
   "legal.sobre.2.p": "O Ekfrase é um projeto pessoal de Alcy Filho, que o desenvolve, mantém e responde por ele.",
   "legal.sobre.3.t": "Como é feito",
-  "legal.sobre.3.p": "- Software livre: o código dos apps é MPL-2.0 e o do servidor é AGPL-3.0, aberto no GitHub (https://github.com/cyfilho/ekfrase).\n- A arte (castelo, personagens, ícones) é desenhada por código, não é gerada por inteligência artificial.\n- Os livros da Biblioteca são obras em domínio público, traduzidas por Alcy com ajuda de ferramentas de inteligência artificial, e publicadas em CC BY-SA 4.0.\n- Português e inglês em tudo, feito primeiro para celular, com tema claro e escuro. O Writer também funciona só pelo teclado.\n- Seus dados ficam primeiro no seu aparelho, e o que vai para a nuvem sai cifrado de ponta a ponta. A cifra tem revisões nossas, abertas, e aguarda revisão externa. Dá para levar tudo num pendrive, em arquivos .ekfr.\n- O site é conferível: qualquer pessoa pode checar, arquivo por arquivo, que o que está no ar é o código aberto.\n- Sem anúncios, sem rastreadores e sem telemetria de terceiros: as visitas são contadas por nós, sem cookie.",
+  "legal.sobre.3.p": "- Software livre: o código dos apps é MPL-2.0 e o do servidor é AGPL-3.0, aberto no GitHub (https://github.com/cyfilho/ekfrase).\n- O código é escrito com ajuda de inteligência artificial generativa (o Claude, da Anthropic), sob a direção e as decisões de Alcy. Dentro dos apps não há IA. Falta a revisão por pessoas de fora.\n- A arte (castelo, personagens, ícones) é desenhada por código, não é gerada por inteligência artificial.\n- Os livros da Biblioteca são obras em domínio público, traduzidas por Alcy com ajuda de ferramentas de inteligência artificial, e publicadas em CC BY-SA 4.0.\n- Português e inglês em tudo, feito primeiro para celular, com tema claro e escuro. O Writer também funciona só pelo teclado.\n- Seus dados ficam primeiro no seu aparelho, e o que vai para a nuvem sai cifrado de ponta a ponta. A cifra tem revisões nossas, abertas, e aguarda revisão externa. Dá para levar tudo num pendrive, em arquivos .ekfr.\n- O site é conferível: qualquer pessoa pode checar, arquivo por arquivo, que o que está no ar é o código aberto.\n- Sem anúncios, sem rastreadores e sem telemetria de terceiros: as visitas são contadas por nós, sem cookie.",
   "legal.sobre.4.t": "Como se sustenta",
   "legal.sobre.4.p": "O Ekfrase é gratuito, sem anúncios e sem assinatura. Quem quiser ajudar a pagar a hospedagem e o desenvolvimento pode doar por Pix (o QR Code e a chave estão no fim da página inicial, em Apoie). Doar não dá acesso a nada a mais: o software é livre para todos.",
   "legal.sobre.5.t": "Participar",
@@ -664,5 +664,8 @@
   "futuro.diag.pagina.ponte.sub": "Só repassa o acesso sem abrir portas no roteador",
   "futuro.diag.pagina.visita.t": "Visitantes",
   "futuro.diag.pagina.visita.sub": "Abrem o site dentro da Rede Ekfrase enquanto o PC está ligado",
-  "futuro.diag.pagina.controle": "Desligou o computador ou clicou em \"Fechar agora\"? O site sai do ar na mesma hora."
+  "futuro.diag.pagina.controle": "Desligou o computador ou clicou em \"Fechar agora\"? O site sai do ar na mesma hora.",
+  "inicio.ia.t": "Como o código é escrito",
+  "inicio.ia.p": "O código do Ekfrase é escrito com ajuda de inteligência artificial generativa (o Claude, da Anthropic), sob a direção e as decisões de Alcy Filho: os apps, o servidor, os testes e também as revisões de segurança internas. Dizemos isso com todas as letras porque confiança se constrói assim. Dentro dos apps não há IA: nenhum app escreve por você, e o que você escreve não treina nada.",
+  "inicio.ia.p2": "O que ainda falta é a revisão de pessoas de fora, e ela é bem-vinda: leia o código e as revisões, aponte o que estiver errado, proponha mudanças."
 }

@@ -106,6 +106,19 @@ export function SecoesDoInicio({ t, escuro, nome, escolhas }: { t: T; escuro: bo
         </p>
       </Secao>
 
+      <Secao id="ia" titulo={t('castelo.inicio.ia.t')}>
+        <p class="inicio-intro revelar">{t('castelo.inicio.ia.p')}</p>
+        <p class="inicio-intro revelar">{t('castelo.inicio.ia.p2')}</p>
+        <p class="inicio-links revelar">
+          <a href={REPOSITORIO} target="_blank" rel="noopener">
+            {t('castelo.conferir.link.codigo')}
+          </a>
+          <a href={`${REPOSITORIO}/tree/main/docs/revisao`} target="_blank" rel="noopener">
+            {t('castelo.inicio.seguranca.revisoes')}
+          </a>
+        </p>
+      </Secao>
+
       <Secao id="apps" titulo={t('castelo.inicio.apps.t')}>
         <p class="inicio-intro revelar">{t('castelo.inicio.apps.p')}</p>
         <ul class="inicio-apps">
