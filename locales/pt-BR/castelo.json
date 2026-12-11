@@ -139,7 +139,7 @@
   "inicio.parte.5.p": "O fórum fica nas Discussions do GitHub.",
   "inicio.apoiar.t": "Apoie",
   "inicio.apoiar.p": "O Ekfrase é gratuito e vai continuar gratuito. Doar ajuda a pagar a hospedagem do site e dos e-mails, o domínio, o registro da marca e o tempo de trabalho nos apps que estão a caminho. Doar não dá acesso a nada a mais: o software é livre para todos.",
-  "inicio.apoiar.pix": "Por Pix, de qualquer banco: leia o QR Code no app do seu banco ou copie a chave e digite o valor que quiser.",
+  "inicio.apoiar.pix": "Por Pix, de qualquer banco: leia o QR Code no app do seu banco ou copie a chave e digite o valor que quiser. O Pix vai para o MEI do Alcy: no seu banco, confira o nome \"51.851.955 Alcy Pereira Dutra Filho\" (CNPJ 51.851.955/0001-93) antes de confirmar.",
   "inicio.apoiar.qr": "QR Code do Pix do Ekfrase",
   "inicio.apoiar.chave": "Chave Pix",
   "inicio.apoiar.para": "Para o CNPJ {cnpj}",
@@ -669,5 +669,5 @@
   "inicio.ia.p": "O código do Ekfrase é escrito com ajuda de inteligência artificial generativa (o Claude, da Anthropic), sob a direção e as decisões de Alcy Filho: os apps, o servidor, os testes e também as revisões de segurança internas. Dizemos isso com todas as letras porque confiança se constrói assim. Dentro dos apps não há IA: nenhum app escreve por você, e o que você escreve não treina nada.",
   "inicio.ia.p2": "O que ainda falta é a revisão de pessoas de fora, e ela é bem-vinda: leia o código e as revisões, aponte o que estiver errado, proponha mudanças.",
   "legal.sobre.6.t": "Se o Alcy não puder mais cuidar",
-  "legal.sobre.6.p": "O Ekfrase foi pensado para não depender de uma pessoa só.\n\n- Os seus arquivos ficam no seu aparelho, num formato aberto: se o ekfrase.com saísse do ar, eles continuariam com você.\n- O código é livre e as licenças não podem ser retiradas: qualquer pessoa pode pôr o Ekfrase no ar de novo.\n- Há um plano de sucessão escrito. O compromisso é que uma pessoa de confiança receba o necessário para continuar o projeto ou, se for preciso encerrá-lo, para avisar com antecedência, deixar a nuvem aberta para leitura e garantir que todos possam levar os seus dados.\n- O plano é ter uma segunda pessoa na manutenção e, mais adiante, uma associação sem fins lucrativos como dona do nome e das contas."
+  "legal.sobre.6.p": "O Ekfrase foi pensado para não depender de uma pessoa só.\n\n- Os seus arquivos ficam no seu aparelho, num formato aberto: se o ekfrase.com saísse do ar, eles continuariam com você.\n- O código é livre e as licenças não podem ser retiradas: qualquer pessoa pode pôr o Ekfrase no ar de novo.\n- Há um plano de sucessão escrito. O compromisso é que uma pessoa de confiança receba o necessário para continuar o projeto ou, se for preciso encerrá-lo, para avisar com pelo menos 90 dias de antecedência, deixar a nuvem aberta para leitura nesse tempo e garantir que todos possam levar os seus dados.\n- O plano é ter uma segunda pessoa na manutenção e, mais adiante, uma associação sem fins lucrativos como dona do nome e das contas."
 }
