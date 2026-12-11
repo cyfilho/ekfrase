@@ -393,6 +393,72 @@ export function idDeDocumento(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
+/**
+ * RA-2/B2: os ids que o `compartilhar` escolheu, gravados no `meta.preparando` da história antes de nascer qualquer documento
+ * (o planejamento; a tag e o documento de cada capítulo; o documento de cada cena). Some no fim, junto com o `formato: 2`.
+ */
+export interface Preparo {
+  readonly plan: string;
+  readonly caps: Readonly<Record<string, { readonly tag: string; readonly doc: string }>>;
+  readonly cenas: Readonly<Record<string, string>>;
+}
+
+const TAG_DO_PREPARO = /^[0-9a-f]{16}$/;
+
+/** O `meta.preparando` como veio (de outro aparelho do dono, talvez); o que não tem a forma certa fica de fora. */
+export function lerPreparo(v: unknown): Preparo | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.plan !== 'string' || !ehDocDePlanejamento(o.plan)) return null;
+  const caps: Record<string, { tag: string; doc: string }> = {};
+  if (o.caps && typeof o.caps === 'object') {
+    for (const [capId, c] of Object.entries(o.caps as Record<string, unknown>)) {
+      const { tag, doc } = (c ?? {}) as Record<string, unknown>;
+      if (typeof tag !== 'string' || !TAG_DO_PREPARO.test(tag) || typeof doc !== 'string' || !ehDocDeCapitulo(doc) || !doc.startsWith(`k.${tag}.`)) continue;
+      caps[capId] = { tag, doc };
+    }
+  }
+  const cenas: Record<string, string> = {};
+  if (o.cenas && typeof o.cenas === 'object') {
+    for (const [cenaId, d] of Object.entries(o.cenas as Record<string, unknown>)) {
+      if (typeof d === 'string' && (ehDocDeCapitulo(d) || ehDocDePlanejamento(d))) cenas[cenaId] = d;
+    }
+  }
+  return { plan: o.plan, caps, cenas };
+}
+
+/**
+ * Os ids para preparar a história `y` agora: os da vez de antes (`antes`) quando ainda servem (o capítulo existe; a cena
+ * continua no mesmo capítulo, ou solta), e novos, sorteados, para o resto (o que entrou depois, a cena que mudou de lugar).
+ */
+export function montarPreparo(y: Y.Doc, antes: Preparo | null): Preparo {
+  const caps: Record<string, { tag: string; doc: string }> = {};
+  for (const [capId, m] of y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+    if (!(m instanceof Y.Map)) continue;
+    const ja = antes?.caps[capId];
+    if (ja) caps[capId] = ja;
+    else {
+      const tag = novaTagDeCapitulo();
+      caps[capId] = { tag, doc: docDeCapitulo(tag, idDeDocumento()) };
+    }
+  }
+  const cenas: Record<string, string> = {};
+  for (const [cenaId, m] of y.getMap<Y.Map<unknown>>('cenas').entries()) {
+    if (!(m instanceof Y.Map)) continue;
+    const capId = m.get('capitulo');
+    const cap = typeof capId === 'string' ? caps[capId] : undefined;
+    const ja = antes?.cenas[cenaId];
+    const serve = ja !== undefined && (cap ? ja.startsWith(`k.${cap.tag}.`) : ehDocDePlanejamento(ja));
+    cenas[cenaId] = serve ? ja : cap ? docDeCenaNoCapitulo(cap.tag, idDeDocumento()) : docDeCenaSolta(idDeDocumento());
+  }
+  return { plan: antes?.plan ?? docDePlanejamento(idDeDocumento()), caps, cenas };
+}
+
+/** Todos os documentos de um preparo. */
+export function docsDoPreparo(p: Preparo): string[] {
+  return [p.plan, ...Object.values(p.caps).map((c) => c.doc), ...Object.values(p.cenas)];
+}
+
 /** Uma chave entre duas, tolerando vizinhos com ordem repetida ou estragada (como em `dominio.ts`). */
 function ordemNoFim(irmaos: readonly { ordem: string }[]): string {
   return lugar(
@@ -3507,8 +3573,22 @@ export class EscritaNoNucleo {
 
     const docsAntigos: string[] = [];
     const novosDocs: Documento[] = [h.doc];
+    let sobras: string[] = [];
     if (!this.#ehV2(h)) {
-      const docPlan = docDePlanejamento(idDeDocumento());
+      // RA-2/B2: os ids escolhidos ficam no `meta` (`preparando`) ANTES de nascer qualquer documento; se o app cai no meio, a
+      // próxima vez reaproveita os mesmos, e nada fica solto no armazém nem na ponte
+      const antes = lerPreparo(h.doc.y.getMap<unknown>('meta').get('preparando'));
+      const prep = montarPreparo(h.doc.y, antes);
+      h.doc.mudar(() => {
+        h.doc.y.getMap<unknown>('meta').set('preparando', prep);
+      });
+      await h.doc.descarregar();
+      if (antes) {
+        const usados = new Set(docsDoPreparo(prep));
+        sobras = docsDoPreparo(antes).filter((d) => !usados.has(d));
+      }
+
+      const docPlan = prep.plan;
       const planDoc = await this.#abrirDoc(docPlan, TIPO_PLANEJAMENTO, h.espaco.nome, this.#chaveiroDe(h, docPlan), null, (d) => {
         this.#observarSubdoc(h, d, ['cenas', 'personagens', 'ideias']);
       }, h.porteiro);
@@ -3518,8 +3598,7 @@ export class EscritaNoNucleo {
       const capTags = new Map<string, { tag: string; doc: Documento; docId: string }>();
       for (const [capId, m] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
         if (!(m instanceof Y.Map)) continue;
-        const tag = novaTagDeCapitulo();
-        const docCap = docDeCapitulo(tag, idDeDocumento());
+        const { tag, doc: docCap } = prep.caps[capId]!;
         const capDoc = await this.#abrirCapDoc(h, capId, docCap);
         if (!capDoc) throw new ErroDoNucleo('sem-permissao');
         capDoc.mudar(() => {
@@ -3553,7 +3632,7 @@ export class EscritaNoNucleo {
         const capId = typeof m.get('capitulo') === 'string' ? (m.get('capitulo') as string) : null;
         const alvoCap = capId ? capTags.get(capId) : undefined;
         const destDoc = alvoCap ? alvoCap.doc : planDoc;
-        const newDoc = alvoCap ? docDeCenaNoCapitulo(alvoCap.tag, idDeDocumento()) : docDeCenaSolta(idDeDocumento());
+        const newDoc = prep.cenas[cenaId]!;
 
         destDoc.mudar(() => {
           const n = novoItem(destDoc.y.getMap<Y.Map<unknown>>('cenas'), cenaId);
@@ -3570,7 +3649,10 @@ export class EscritaNoNucleo {
           mudarTexto(cenaDoc, texto);
           cenaDoc.semVersaoDoQueMudou();
         }
+        // RA-2/B2: o documento pode vir de uma vez que caiu no meio, já com parte das versões
+        const jaCopiadas = new Set((await cenaDoc.versoes()).map((v) => `${v.motivo}:${v.quando}`));
         for (const vs of versoesLocais) {
+          if (jaCopiadas.has(`${vs.motivo}:${vs.quando}`)) continue;
           const full = await this.#d.armazem.versao(oldDoc, vs.id);
           if (full) await cenaDoc.guardarVersaoDe(full.estado, { motivo: full.motivo, quando: full.quando });
         }
@@ -3583,6 +3665,7 @@ export class EscritaNoNucleo {
         meta.set('planejamento', docPlan);
         meta.set('historia', h.id);
         meta.set('compartilhadaEm', this.#agora());
+        meta.delete('preparando');
         const caps = h.doc.y.getMap<Y.Map<unknown>>('capitulos');
         for (const [capId, info] of capTags) {
           const m = caps.get(capId);
@@ -3617,6 +3700,13 @@ export class EscritaNoNucleo {
     for (const oldDoc of docsAntigos) {
       await this.#fecharDoc(oldDoc);
       await this.#d.armazem.apagarDocumento(oldDoc).catch(() => undefined);
+    }
+    // RA-2/B2: o que a vez de antes escolheu e não serve mais (a cena que mudou de capítulo no meio) sai do aparelho e da nuvem
+    for (const d of sobras) {
+      for (const [capId, cd] of h.capDocs) if (cd.id === d) h.capDocs.delete(capId);
+      await this.#fecharDoc(d);
+      await this.#d.armazem.apagarDocumento(d).catch(() => undefined);
+      if (this.#d.apagarDoc && (this.#comRede || this.#d.nuvem)) await this.#d.apagarDoc(h.espaco.nome, d).catch(() => false);
     }
     this.#tocarResumo(h.id);
     this.#avisarMembros(h.id);
