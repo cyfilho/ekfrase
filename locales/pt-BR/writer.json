@@ -1011,5 +1011,6 @@
   "nuvem.recuperar.confirmar": "Isso baixa os textos antigos que estão na nuvem (assinados por um aparelho revogado) e os assina novamente com este aparelho. Continuar?",
   "nuvem.recuperar.ok": "Textos recuperados com sucesso.",
   "nuvem.recuperar.erro": "Não foi possível recuperar os textos da nuvem agora.",
-  "historia.sair-sem-rede": "Para sair da história é preciso internet: antes, o que você escreveu sobe para quem está nela, e a sua saída fica registrada. Nada mudou. Tente de novo quando a internet voltar."
+  "historia.sair-sem-rede": "Para sair da história é preciso internet: antes, o que você escreveu sobe para quem está nela, e a sua saída fica registrada. Nada mudou. Tente de novo quando a internet voltar.",
+  "alteracoes.desconhecido": "Aparelho desconhecido"
 }
