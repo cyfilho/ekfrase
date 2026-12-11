@@ -11,7 +11,7 @@ import type { ResumoCompartilhamento } from '@ekfrase/writer-nucleo/nucleo';
 import type { TargetedKeyboardEvent } from 'preact';
 import { useState } from 'preact/hooks';
 import { Capa } from './Capa.tsx';
-import { papelTexto } from './Compartilhar.tsx';
+import { erroDeSair, papelTexto } from './Compartilhar.tsx';
 import { useComandos } from './comandos.ts';
 import { noOS } from './computador/casca.ts';
 import { pulsar, useSessao, useVivo } from './estado.ts';
@@ -85,7 +85,7 @@ export function Estante() {
       pulsar();
       avisar(t('writer.historia.saiu'));
     } catch (e) {
-      avisar(textoDoErro((e as { codigo?: string }).codigo), 'erro');
+      avisar(erroDeSair(e), 'erro');
     }
   };
 

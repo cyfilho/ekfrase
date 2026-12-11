@@ -4330,19 +4330,40 @@ export class EscritaNoNucleo {
     return l.doc;
   }
 
-  /** Sai de uma história compartilhada de outra pessoa (`sair` `v: 2` assinado pelo próprio membro + limpeza local). */
+  /**
+   * Sai de uma história compartilhada de outra pessoa (`sair` `v: 2` assinado pelo próprio membro + limpeza local).
+   * RA-2/M2: quem ainda é membro só sai com a nuvem respondendo. Antes, o que esta pessoa escreveu sobe (depois do `sair`
+   * a ponte não aceitaria mais); depois, o `sair` na lista; só então os documentos saem do aparelho. Sem internet, ou se
+   * algo não subiu, `sem-rede` e nada muda (nem a lista, nem o aparelho): a pessoa tenta de novo quando a internet voltar.
+   * Recusar, em vez de guardar o `sair` para depois: a pessoa continuaria membro (recebendo as chaves novas) sem saber, e
+   * apagar antes de subir é justamente o que perde texto. Quem já está `fora` (tirada pelo dono) sai sem rede: nada dela
+   * subiria mais.
+   */
   async sairDaHistoria(historiaId: string): Promise<void> {
     this.#pronto();
     const e = this.#entrada(historiaId);
     if (!e) throw new ErroEscrita('nao-existe');
     if (e.dono === this.pessoa) throw new ErroDoNucleo('so-membro');
     const h = await this.#historia(historiaId);
-    if (h.estado && h.estado.membros.has(this.pessoa) && this.#d.membros && this.#d.publicas && this.#d.certificado) {
+    const comLista = !!(this.#d.membros && this.#d.publicas && this.#d.certificado);
+    if (comLista && !h.fora) await this.#carregarLista(h).catch(() => undefined);
+    const membro = !h.fora && (!h.estado || h.estado.membros.has(this.pessoa));
+    if (membro) {
+      // sem a lista (não carregou), o `sair` não teria como ser escrito: o `#escreverLista` daria `ok` sem gravar nada
+      if (!comLista || !this.#d.nuvem || !h.estado) throw new ErroDoNucleo('sem-rede');
+      // a nuvem nem responde: recusa logo, sem esperar o prazo da subida
+      if (!(await this.#d.nuvem(h.espaco).catch(() => null))) throw new ErroDoNucleo('sem-rede');
+      const papel = h.estado.membros.get(this.pessoa)?.papel ?? e.m.get('papel');
+      if (papel !== 'leitor') {
+        const subiu = await this.#visitarHistoria(h.id, ['subir']).catch(() => false);
+        if (!subiu) throw new ErroDoNucleo('sem-rede');
+      }
       const r = await this.#escreverLista(h, 'sair', () => {
         if (!h.estado?.membros.has(this.pessoa)) return null;
         return { pessoa: this.#d.publicas! };
       });
-      if (r !== 'ok' && r !== 'rede') throw new ErroDoNucleo('recusado');
+      if (r === 'rede') throw new ErroDoNucleo('sem-rede');
+      if (r !== 'ok') throw new ErroDoNucleo('recusado');
     }
 
     const docsParaApagar = new Set<string>([h.doc.id, docDeConversa(h.doc.id)]);

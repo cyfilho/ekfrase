@@ -270,6 +270,13 @@ perde o que escreveu por último) e não grava o `sair`: a pessoa continua na li
 vê como membro.
 *Conserto:* antes de apagar, `#esperarEmDia(..., ['subir'])`; com `rede`, recusar (`sem-rede`) e deixar o app avisar, ou guardar
 o `sair` pendente e gravá-lo na próxima volta da internet. Teste em `writer-x9`.
+**Consertado em 11/12** (ramo `conserto-ra2-m2`): **recusar**, e não guardar o `sair` para depois (com o `sair` pendente a pessoa
+continuaria membro, recebendo as chaves novas, sem saber, e o aparelho teria de guardar a história até lá). Quem ainda é membro
+só sai com a nuvem respondendo: o `sairDaHistoria` carrega a lista, pergunta à nuvem (sem resposta, `sem-rede` na hora), espera
+o que a pessoa escreveu subir (`#visitarHistoria(…, ['subir'])`; o leitor pula, não tem o que subir), grava o `sair` (a `rede`
+agora é `sem-rede`) e só então apaga; em qualquer falha, nada muda, nem a lista nem o aparelho. Quem o dono já tirou (`fora`) sai
+sem rede. As três telas (Estante, História, Compartilhar) dizem o porquê (`writer.historia.sair-sem-rede`). Testes "RA-2/M2" no
+`writer-x9` (sem internet; a nuvem que responde sem o caminho dos envelopes; a lista que cai no `sair`; o `fora` sem rede).
 
 #### Baixos
 

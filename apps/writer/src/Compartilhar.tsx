@@ -38,6 +38,12 @@ export function erroDeCompartilhar(e: unknown): string {
   return textoDoErro((e as { codigo?: string } | null | undefined)?.codigo);
 }
 
+/** O erro de "Sair da história": sem internet, o porquê (RA-2/M2: o que foi escrito sobe antes, e nada mudou). */
+export function erroDeSair(e: unknown): string {
+  if (e instanceof ErroDoNucleo && e.codigo === 'sem-rede') return t('writer.historia.sair-sem-rede');
+  return erroDeCompartilhar(e);
+}
+
 export function origemDoConvite(servidorCasca?: string | null): string {
   if (naCasca) {
     try {
@@ -201,13 +207,19 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
 
   const sairDaHistoria = async () => {
     if (!(await confirmar(t('writer.historia.sair-pergunta'), t('writer.historia.sair'), true))) return;
-    await fazer(async () => {
+    setOcupado(true);
+    setErro('');
+    try {
       await n.sairDaHistoria(historiaId);
       pulsar();
       fechar();
       avisar(t('writer.historia.saiu'));
       ir({ tela: 'estante' });
-    });
+    } catch (e) {
+      setErro(erroDeSair(e));
+    } finally {
+      setOcupado(false);
+    }
   };
 
   const qtdChavesEstimada = modoEscopo === 'escolhidos' ? capsConvite.size + (incluirPlan ? 1 : 0) + 1 : caps.length + 2;

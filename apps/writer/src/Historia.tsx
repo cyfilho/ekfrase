@@ -14,7 +14,7 @@ import { partesHlc, type Arvore, type Capitulo, type Cena, type Historia as THis
 import type { TargetedKeyboardEvent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Capa, capaDe, proximaCapa } from './Capa.tsx';
-import { Compartilhar, corDoIndice, papelTexto } from './Compartilhar.tsx';
+import { Compartilhar, corDoIndice, erroDeSair, papelTexto } from './Compartilhar.tsx';
 import { GavetaAlteracoes } from './Alteracoes.tsx';
 import { GavetaConversa } from './Conversa.tsx';
 import { SeletorStatus } from './SeletorStatus.tsx';
@@ -199,7 +199,7 @@ export function Historia({ id }: { id: string }) {
       avisar(t('writer.historia.saiu'));
       ir({ tela: 'estante' });
     } catch (e) {
-      falhou(e);
+      avisar(erroDeSair(e), 'erro');
     }
   };
 
