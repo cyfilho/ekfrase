@@ -21,8 +21,9 @@ Com o Secure Boot LIGADO (OVMF com as chaves da Microsoft, como o notebook do Al
 Com o Secure Boot DESLIGADO: liga e chega no primeiro uso.
 
 AS ATUALIZAÇÕES (docs/ATUALIZACOES.md §4, U1), com o Secure Boot LIGADO: um "GitHub" local (ServidorAtualizacao) oferece
-uma versão MAIOR (a mesma imagem, com o número da correção + 1), assinada com a chave de TESTE que a montagem sorteou
-(sai/teste-atualizacao.key; só a imagem de teste confia nela). A máquina virtual só alcança esse servidor (rede do QEMU
+uma versão MAIOR (a mesma imagem, com o número da correção + 1), assinada com uma chave NOVA, sorteada aqui, que um aviso
+de chave nova (docs/ATUALIZACOES.md §7) assinado pela chave de TESTE que a montagem sorteou (sai/teste-atualizacao.key;
+só a imagem de teste parte dela) anuncia: a troca de chave de ponta a ponta, na casca e no serviço root. A máquina virtual só alcança esse servidor (rede do QEMU
 com restrict=on e um guestfwd). teste_atualizar: a casca baixa, o serviço grava na cópia B, reinicia, liga pela B, a
 casca confirma; reinicia de novo e continua na B. teste_voltar: a casca NÃO confirma (fw_cfg opt/ekfrase/nao-confirmar):
 duas vezes pela B e, no 3º boot depois da atualização, o GRUB volta sozinho para a A, com ekfrase_falhou. E o
@@ -896,17 +897,36 @@ class ServidorAtualizacao:
         lista = []
         for papel in ('squashfs', 'vmlinuz', 'initrd', 'grub.cfg'):
             origem = os.path.join(pasta, f'ekfrase-writer-os-{self.de}.{papel}')
-            if not os.path.exists(origem) or not os.path.exists(chave):
-                raise RuntimeError(f'faltam os arquivos da atualização em {pasta} ({os.path.basename(origem)}, teste-atualizacao.key): o montar.sh os faz')
+            if not os.path.exists(origem) or not os.path.exists(chave) or not os.path.exists(os.path.join(pasta, 'teste-atualizacao.pub')):
+                raise RuntimeError(f'faltam os arquivos da atualização em {pasta} ({os.path.basename(origem)}, teste-atualizacao.key e .pub): o montar.sh os faz')
             nome = f'ekfrase-writer-os-{self.versao}.{papel}'
             self.arquivos[nome] = origem
             lista.append({'papel': papel, 'nome': nome, 'tamanho': os.path.getsize(origem), 'sha256': sha256_de(origem)})
         manifesto = os.path.join(self.trab, f'ekfrase-writer-os-{self.versao}.atualizacao.json')
         with open(manifesto, 'w', encoding='utf-8') as f:
             json.dump({'app': 'ekfrase-writer-os', 'versao': self.versao, 'canal': 'estavel', 'arquivos': lista}, f)
-        subprocess.run(['minisign', '-S', '-s', chave, '-m', manifesto, '-t', f'Ekfrase Writer OS {self.versao} atualizacao'],
+        # A TROCA DE CHAVE (docs/ATUALIZACOES.md §7): o manifesto é assinado por uma chave NOVA, sorteada aqui, que um aviso
+        # de chave nova assinado pela chave de teste (a gênese de teste da imagem) anuncia, aposentando a de teste. Sem o
+        # aviso, a casca e o serviço root recusariam a atualização; com ele, a cadeia fecha nos dois.
+        nova_pub = os.path.join(self.trab, 'nova.pub')
+        nova_key = os.path.join(self.trab, 'nova.key')
+        subprocess.run(['minisign', '-G', '-W', '-f', '-p', nova_pub, '-s', nova_key], check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        def pub(arquivo):
+            with open(arquivo, encoding='utf-8') as f:
+                l = [x.strip() for x in f if x.strip()]
+            return l[0].split()[-1], l[1]
+        id_teste, _ = pub(os.path.join(pasta, 'teste-atualizacao.pub'))
+        id_nova, chave_nova = pub(nova_pub)
+        aviso = os.path.join(self.trab, 'ekfrase-chave-0001.aviso.json')
+        with open(aviso, 'w', encoding='utf-8', newline='\n') as f:
+            json.dump({'ekfrase': 'aviso-de-chave', 'v': 1, 'n': 1, 'anterior': None, 'data': '2027-03-01', 'motivo': 'rotina',
+                       'texto': 'Aviso de TESTE do qemu.py: a chave sorteada agora substitui a de teste da imagem.',
+                       'nova': {'id': id_nova, 'chave': chave_nova, 'papeis': ['lancamentos', 'avisos']}, 'aposentar': [id_teste]}, f, indent=2)
+            f.write('\n')
+        subprocess.run(['minisign', '-S', '-s', chave, '-m', aviso, '-t', 'Ekfrase aviso de chave 1'], check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        subprocess.run(['minisign', '-S', '-s', nova_key, '-m', manifesto, '-t', f'Ekfrase Writer OS {self.versao} atualizacao'],
                        check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-        for f in (manifesto, manifesto + '.minisig'):
+        for f in (manifesto, manifesto + '.minisig', aviso, aviso + '.minisig'):
             self.arquivos[os.path.basename(f)] = f
         print(f'-- a atualização do teste: {self.de} → {self.versao} ({sum(a["tamanho"] for a in lista) // M} MB)', flush=True)
         servidor = self
@@ -1111,6 +1131,7 @@ def teste_atualizar(imagem, pasta, srv):
         ok(l == f'lado live {srv.de}', f'atualizar: o 1º boot é pela cópia A, a da imagem ({l})')
         if not esperar_pronta(q, srv, b, 'atualizar'):
             return
+        ok(q.esperar('atualizacao chaves 1', b, 10) is not None, 'atualizar: a casca aprendeu a chave nova pelo aviso (a atualização é assinada por ela)')
         q.foto('pronta')
         # ---------- 2º boot: pela B ----------
         q.qmp('system_reset')
@@ -1118,6 +1139,8 @@ def teste_atualizar(imagem, pasta, srv):
         _, l = linha_de(q, re.compile(r'^lado '), b, 60)
         ok(l == f'lado live-b {srv.versao}', f'atualizar: depois de reiniciar, ligou pela cópia B, a nova ({l})')
         ok(q.esperar('secureboot 1', b, 30) is not None, 'atualizar: a cópia B liga com o Secure Boot ligado')
+        _, l = linha_de(q, re.compile(r'^atualizacao confianca '), b, 120)
+        ok(l == 'atualizacao confianca 1', f'atualizar: o serviço root guardou o aviso de chave nova na partição de boot, e a casca o lê de lá ({l})')
         _, l = linha_de(q, re.compile(r'^atualizacao (confirmada|nao-confirmou|sem-confirmar) '), b, 300)
         ok(l == f'atualizacao confirmada live-b {srv.versao}', f'atualizar: a janela abriu e a casca confirmou a cópia nova ({l})')
         if q.tela('os-idioma', b, 120) is not None:

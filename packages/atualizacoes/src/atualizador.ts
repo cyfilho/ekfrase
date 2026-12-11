@@ -18,7 +18,8 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } f
 import { join } from 'node:path';
 import { INTERVALO_MS, proximaBusca, type ModoAtualizacoes } from './ajuste.ts';
 import { baixarArquivo, baixarTexto, ErroBaixar, type Buscar } from './baixar.ts';
-import { CHAVE_EKFRASE } from './chave.ts';
+import { ErroAviso } from './aviso.ts';
+import { GuardaDeChaves } from './confianca.ts';
 import { conferirManifesto, ErroManifesto, nomeDoManifesto, type ArquivoDaAtualizacao } from './manifesto.ts';
 import { sha256DoArquivo } from './minisign.ts';
 import { API_GITHUB, arquivoDe, lancamentos, type Lancamento } from './releases.ts';
@@ -65,7 +66,12 @@ export interface OpcoesAtualizador {
   podeAgora?: () => boolean;
   buscar?: Buscar;
   api?: string;
-  /** As chaves em que se confia (a da Ekfrase; nos testes, mais uma). */
+  /**
+   * As chaves em que se confia (docs/ATUALIZACOES.md §7): a confiança que parte da gênese e anda pelos avisos de chave
+   * nova (o app passa a dele, que guarda os avisos aprendidos; sem ela, uma só na memória, com a de fábrica).
+   */
+  guarda?: GuardaDeChaves;
+  /** Chaves de lançamentos a mais (só os testes). */
   chaves?: readonly string[];
   /** A primeira busca depois de abrir (padrão 20 s). */
   atrasoInicial?: number;
@@ -84,6 +90,7 @@ export interface Pronta {
 
 export class Atualizador {
   private readonly o: OpcoesAtualizador;
+  private readonly guarda: GuardaDeChaves;
   private e: EstadoDoAtualizador;
   private achada: Lancamento | null = null;
   private feita: Pronta | null = null;
@@ -94,6 +101,7 @@ export class Atualizador {
 
   constructor(o: OpcoesAtualizador) {
     this.o = o;
+    this.guarda = o.guarda ?? new GuardaDeChaves();
     this.e = { modo: o.modo(), versao: o.versao, canal: o.canal, situacao: 'parado', nova: null, feito: 0, total: 0, erro: null, ultimaBusca: null, voltou: null };
   }
 
@@ -239,7 +247,9 @@ export class Atualizador {
       const nome = nomeDoManifesto(this.o.app, l.versao);
       const texto = await baixarTexto(buscar, arquivoDe(l, nome)!.url, { maximo: 65536, agente });
       const sig = await baixarTexto(buscar, arquivoDe(l, `${nome}.minisig`)!.url, { maximo: 4096, agente });
-      const m = conferirManifesto(texto, sig, { chaves: this.o.chaves ?? [CHAVE_EKFRASE], app: this.o.app, nome: this.o.nome, versao: l.versao });
+      // os avisos de chave nova que vêm no Release entram antes (o manifesto pode ser de uma chave que um deles anuncia)
+      await this.guarda.doLancamento(l, buscar, agente);
+      const m = conferirManifesto(texto, sig, { chaves: [...this.guarda.chaves(), ...(this.o.chaves ?? [])], app: this.o.app, nome: this.o.nome, versao: l.versao });
       const deste = m.arquivos.find((x) => x.papel === this.o.papel);
       if (!deste) throw new ErroManifesto('formato', `sem o arquivo de ${this.o.papel}`);
       a = deste;
@@ -270,7 +280,7 @@ export class Atualizador {
         }
       }
     } catch (e) {
-      if (e instanceof ErroManifesto) {
+      if (e instanceof ErroManifesto || e instanceof ErroAviso) {
         rmSync(pasta, { recursive: true, force: true });
         return this.falhar('lacre');
       }

@@ -19,10 +19,13 @@ rm -rf "$R/opt/ekfrase-writer"
 cp -a "$CASCA" "$R/opt/ekfrase-writer"
 cp "$LOGO" "$R/usr/share/ekfrase/logo.png"
 echo "$VERSAO" > "$R/etc/ekfrase/versao"
-# as atualizações (docs/ATUALIZACOES.md §3 e §4): o canal (o de teste vê as pré-releases de teste) e a chave pública do
-# lacre da Ekfrase, com que o ekfrase-atualizar.sh (root) confere o manifesto antes de gravar
+# as atualizações (docs/ATUALIZACOES.md §3, §4 e §7): o canal (o de teste vê as pré-releases de teste) e a confiança do
+# lacre da Ekfrase (a gênese e os avisos de chave nova de packages/atualizacoes/cadeia/), com que o
+# ekfrase-atualizar.sh (root) confere o manifesto antes de gravar e a casca, antes de baixar
 echo "$CANAL" > "$R/etc/ekfrase/canal"
-install -m 0644 "$AQUI/minisign.pub" "$R/usr/share/ekfrase/atualizacao.pub"
+install -d -m 0755 "$R/usr/share/ekfrase/chaves"
+install -m 0644 "$AQUI"/../../../packages/atualizacoes/cadeia/* "$R/usr/share/ekfrase/chaves/"
+test -s "$R/usr/share/ekfrase/chaves/genese.json"
 
 # o update-initramfs e o systemctl querem /proc, /sys e /dev (o mmdebstrap costuma deixar montados)
 MONTEI=()

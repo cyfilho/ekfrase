@@ -19,7 +19,7 @@
  *
  * O Writer OS não passa por aqui: ele tem a cópia de reserva do sistema (`atualizacoes-os.ts`).
  */
-import { aindaConfere, Atualizador, canalDaVersao, CHAVE_EKFRASE, ehVersao, rodarInstalador, trocarNoLugar, type ModoAtualizacoes } from '@ekfrase/atualizacoes';
+import { aindaConfere, Atualizador, canalDaVersao, ehVersao, GuardaDeChaves, rodarInstalador, trocarNoLugar, type ModoAtualizacoes } from '@ekfrase/atualizacoes';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { gravarLembrado, lerLembrado } from '../motor/pastas.ts';
@@ -94,7 +94,9 @@ export function atualizacoesDoPC(o: OpcoesPC): AtualizacoesPC | null {
       if (jeito === 'appimage') await trocarNoLugar(arquivo, appimage, { sha256, executavel: true });
       relatar(`pronta ${v} ${arquivo}`);
     },
-    chaves: extra ? [CHAVE_EKFRASE, extra] : [CHAVE_EKFRASE],
+    // a confiança com os avisos de chave nova aprendidos (docs/ATUALIZACOES.md §7), guardada ao lado do casca.json
+    guarda: new GuardaDeChaves({ arquivo: join(o.userData, 'confianca.json') }),
+    chaves: extra ? [extra] : [],
     ...(api ? { api } : {}),
     ...(Number.isFinite(atraso) && atraso > 0 ? { atrasoInicial: atraso } : {}),
     agente: 'Ekfrase-Writer',

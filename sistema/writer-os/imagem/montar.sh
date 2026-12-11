@@ -18,8 +18,8 @@
 #
 # A ATUALIZAÇÃO (docs/ATUALIZACOES.md §4, U1): além das imagens, sai/ recebe os arquivos que o Release leva para os
 # pendrives se atualizarem sozinhos (ekfrase-writer-os-<v>.squashfs, .vmlinuz, .initrd e .grub.cfg, este com o @HASH@
-# no lugar da senha) e a chave de TESTE das atualizações (teste-atualizacao.key, sorteada a cada montagem, sem senha;
-# só a imagem de teste confia nela, e ela nunca vai ao Release).
+# no lugar da senha) e a chave de TESTE das atualizações (teste-atualizacao.key e .pub, sorteada a cada montagem, sem senha;
+# só a imagem de teste confia nela, pela gênese de teste em /usr/share/ekfrase/chaves-teste/, e ela nunca vai ao Release).
 set -euo pipefail
 
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -39,7 +39,7 @@ export AQUI CASCA VERSAO CANAL LOGO
 echo "== ferramentas da montagem"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends mmdebstrap squashfs-tools dosfstools mtools gdisk grub-common minisign ca-certificates gcc libc6-dev linux-libc-dev >/dev/null
+apt-get install -y -qq --no-install-recommends mmdebstrap squashfs-tools dosfstools mtools gdisk grub-common minisign jq ca-certificates gcc libc6-dev linux-libc-dev >/dev/null
 
 rm -rf "$TRAB"
 mkdir -p "$TRAB" "$SAIDA"
@@ -87,7 +87,12 @@ cp -a "$AQUI/teste" "$TESTE"
 # a chave de TESTE das atualizações (o qemu.py assina com ela uma atualização "maior"; a imagem de entrega nunca confia)
 rm -f "$SAIDA/teste-atualizacao.key"
 mkdir -p "$TESTE/usr/share/ekfrase"
-minisign -G -W -f -p "$TESTE/usr/share/ekfrase/atualizacao-teste.pub" -s "$SAIDA/teste-atualizacao.key" >/dev/null
+minisign -G -W -f -p "$SAIDA/teste-atualizacao.pub" -s "$SAIDA/teste-atualizacao.key" >/dev/null
+# a gênese de teste da cadeia de chaves (docs/protocolo/chaves/README.md §2): a chave de teste com os dois papéis; o
+# ekfrase-atualizar.sh e a casca da imagem de teste partem dela (a de entrega nunca a tem)
+mkdir -p "$TESTE/usr/share/ekfrase/chaves-teste"
+jq -n --arg id "$(head -1 "$SAIDA/teste-atualizacao.pub" | sed 's/.* //')" --arg ch "$(sed -n 2p "$SAIDA/teste-atualizacao.pub")" \
+  '{n: 0, ultimo: null, chaves: [{id: $id, chave: $ch, papeis: ["lancamentos", "avisos"]}]}' >"$TESTE/usr/share/ekfrase/chaves-teste/genese.json"
 chmod 0755 "$TESTE"/usr/lib/ekfrase/teste/*.sh
 mkdir -p "$TESTE/etc/systemd/system/multi-user.target.wants"
 ln -s ../ekfrase-teste.service "$TESTE/etc/systemd/system/multi-user.target.wants/ekfrase-teste.service"
