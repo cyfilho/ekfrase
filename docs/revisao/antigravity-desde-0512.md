@@ -294,6 +294,14 @@ só no porteiro da conta, escreve e o aparelho de antes dele vê como do Caio).
 recebem ids sorteados, e o `meta.planejamento` só é gravado no fim; se o app cai no meio, a próxima tentativa sorteia outros e
 os primeiros ficam no armazém e na ponte para sempre. Não perde texto (os mapas da X8 continuam lá). *Conserto:* gravar no
 `meta` uma marca `preparando` com os ids escolhidos e reaproveitá-los.
+**Consertado em 11/12** (ramo `conserto-ra2-b2`): antes de nascer qualquer documento, o `compartilhar` grava no `meta` da história
+o `preparando` (o planejamento; a tag e o documento de cada capítulo; o documento de cada cena) e espera ele chegar ao armazém; a
+próxima vez lê (`lerPreparo`, que deixa de fora o que não tem a forma certa) e reaproveita os ids que ainda servem
+(`montarPreparo`: o capítulo que existe, a cena que continua no mesmo capítulo ou solta; o que entrou depois ganha id novo). As
+versões do histórico já copiadas não se repetem (a mesma data e o mesmo motivo), e o que a vez de antes escolheu e não serve mais
+(a cena que mudou de capítulo no meio) sai do aparelho e da nuvem. O `preparando` some junto com o `formato: 2`. Teste "RA-2/B2"
+no `writer-x9` (a leitura das versões da 2ª cena falha; o app abre de novo, a 1ª cena sai do capítulo e o compartilhar termina:
+uma tag só, só os documentos que a história usa, o histórico do mesmo tamanho; com o código de antes, 3 capítulos soltos).
 
 #### O que o RA-1 pediu para conferir aqui
 
