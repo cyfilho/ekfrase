@@ -143,7 +143,7 @@ export function SecoesDoInicio({ t, escuro, nome, escolhas }: { t: T; escuro: bo
       <Secao id="seguranca" titulo={t('castelo.inicio.seguranca.t')}>
         <p class="inicio-intro revelar">{t('castelo.inicio.seguranca.p')}</p>
         <ul class="inicio-lista">
-          {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
             <li key={n} class="revelar">
               {t(`castelo.inicio.seguranca.${n}`)}
             </li>

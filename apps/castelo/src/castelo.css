@@ -1313,30 +1313,9 @@ ul.livros-conversa {
   overflow-wrap: anywhere;
 }
 
-/* Conferir este site (XP, `conferir.tsx`): o resultado e o comando. */
-.conferir .sucesso {
-  background: var(--frio-claro);
-  color: var(--tinta);
-  border-left: calc(var(--px) * 2) solid var(--frio);
-  padding: 0.6rem 0.75rem;
-  font-weight: 700;
-}
-
-.conferir progress {
-  width: min(16rem, 100%);
-  vertical-align: middle;
-}
-
+/* Conferir este site (XP, `conferir.tsx`): o passo a passo e os comandos. */
 .conferir code {
   overflow-wrap: anywhere;
-}
-
-/* a caixa e o texto na mesma linha (o `label` da base é uma grade, um embaixo do outro) */
-.conferir-livros {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-weight: 400;
 }
 
 /* no celular, o endereço do `git clone` quebra em vez de sumir pela direita */
