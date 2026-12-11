@@ -2,7 +2,7 @@
 
 > 26/11/2026. O pedido do Alcy está na PRIORIDADE AGORA do `COMECAR.md`: base colaborativa em **Yjs em tudo**, mesmo antes
 > de existir servidor; **tudo plugin-based**; **os apps conversando entre si**; **sempre bastante seguro**; seguir ao máximo o
-> `docs/guia_de_arquitetura_resiliente_su_te_ekfrase.md`, **sem IA nos apps** (do §6 do guia, só o nível 2); e o **Assistente
+> `docs/guias/guia_de_arquitetura_resiliente_su_te_ekfrase.md`, **sem IA nos apps** (do §6 do guia, só o nível 2); e o **Assistente
 > de Rede**. **Este documento é só o plano: não tem código.** Ele engloba o C5 (colaboração e plugins) e responde à P8 do
 > `docs/notas/PLANO.md`.
 > Para escrever, li: o `CLAUDE.md`; o guia inteiro; o `07-motor-e-ecossistema.md` e as `DECISOES.md` (DEC-P032, P053, P057,
