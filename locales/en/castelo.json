@@ -667,5 +667,7 @@
   "futuro.diag.pagina.controle": "Turned off the PC or clicked \"Close now\"? The site goes offline immediately.",
   "inicio.ia.t": "How the code is written",
   "inicio.ia.p": "The code of Ekfrase is written with the help of generative artificial intelligence (Claude, by Anthropic), under the direction and decisions of Alcy Filho: the apps, the server, the tests and also the internal security reviews. We say so plainly because trust is built that way. There is no AI inside the apps: no app writes for you, and what you write trains nothing.",
-  "inicio.ia.p2": "What is still missing is review by outside people, and it is welcome: read the code and the reviews, point out what is wrong, suggest changes."
+  "inicio.ia.p2": "What is still missing is review by outside people, and it is welcome: read the code and the reviews, point out what is wrong, suggest changes.",
+  "legal.sobre.6.t": "If Alcy can no longer look after it",
+  "legal.sobre.6.p": "Ekfrase was designed not to depend on a single person.\n\n- Your files stay on your device, in an open format: if ekfrase.com went offline, you would still have them.\n- The code is free software and its licenses cannot be withdrawn: anyone can put Ekfrase online again.\n- There is a written succession plan. The commitment is that a trusted person receives what is needed to carry the project on or, if it has to end, to give advance notice, keep the cloud open for reading and make sure everyone can take their data with them.\n- The plan is to have a second maintainer and, later on, a non-profit association owning the name and the accounts."
 }
