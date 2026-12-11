@@ -1,29 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { useState } from 'preact/hooks';
 import { LINKS } from '@ekfrase/interface';
-import { conferirEsteSite, type Conferencia } from './conferencia';
 
 type T = (chave: string, params?: Record<string, string | number>) => string;
 
 /**
- * A página "Conferir este site" (`/conferir`, XP): explica como confiar no ekfrase.com e confere, no próprio
- * navegador, cada arquivo contra o manifesto assinado (`conferir.ts`). Diz também o limite disso (a página vem do
- * próprio site) e aponta as conferências que não dependem dele: o `npm run conferir-site` e o CI do público.
+ * A página "Conferir este site" (`/conferir`): só o passo a passo de conferir o ekfrase.com pelos repositórios
+ * públicos (clonar, `npm ci`, `npm run conferir-site`). Não confere nada dentro do navegador, de propósito (S1,
+ * 10/12/2026): uma conferência que vem do próprio site depende do próprio site. A ferramenta que confere é
+ * `scripts/conferir-site.ts`; o CI do público (`site.yml`) faz o mesmo todo dia.
  */
-export function ConferirSite({ t, idioma }: { t: T; idioma: string }) {
-  const [livros, setLivros] = useState(false);
-  const [andando, setAndando] = useState<{ feitos: number; total: number } | null>(null);
-  const [resultado, setResultado] = useState<Conferencia | null>(null);
+export function ConferirSite({ t }: { t: T }) {
   const repositorio = LINKS.codigo;
-
-  const conferir = async () => {
-    setResultado(null);
-    setAndando({ feitos: 0, total: 0 });
-    const r = await conferirEsteSite(livros, (feitos, total) => setAndando({ feitos, total }));
-    setAndando(null);
-    setResultado(r);
-  };
 
   return (
     <main class="portal legal conferir">
@@ -39,66 +27,26 @@ export function ConferirSite({ t, idioma }: { t: T; idioma: string }) {
         </ul>
       </section>
 
-      <section aria-live="polite">
-        <h2>{t('castelo.conferir.agora.t')}</h2>
-        <label class="conferir-livros">
-          <input type="checkbox" checked={livros} disabled={andando !== null} onChange={(e) => setLivros((e.target as HTMLInputElement).checked)} />{' '}
-          {t('castelo.conferir.livros')}
-        </label>
-        <p>
-          <button type="button" class="botao principal" disabled={andando !== null} onClick={() => void conferir()}>
-            {t('castelo.conferir.botao')}
-          </button>
-        </p>
-        {andando && andando.total > 0 && (
-          <p>
-            <progress max={andando.total} value={andando.feitos} /> {t('castelo.conferir.andando', { feitos: andando.feitos, total: andando.total })}
-          </p>
-        )}
-        {resultado?.estado === 'erro' && <p class="erro">{t('castelo.conferir.erro', { erro: resultado.erro })}</p>}
-        {resultado?.estado === 'assinatura' && <p class="erro">{t('castelo.conferir.assinatura.falhou')}</p>}
-        {resultado?.estado === 'pronto' && (
-          <>
-            <p>{t('castelo.conferir.assinatura.ok', { id: resultado.id })}</p>
-            <p>
-              {t('castelo.conferir.publicado', {
-                data: new Date(resultado.manifesto.data).toLocaleString(idioma),
-                fonte: resultado.manifesto.fonte.slice(0, 12),
-              })}
-            </p>
-            {resultado.diferentes.length === 0 && resultado.falharam.length === 0 ? (
-              <p class="sucesso">{t('castelo.conferir.ok', { n: resultado.conferidos, pulados: resultado.pulados })}</p>
-            ) : (
-              <>
-                <p class="erro">{t('castelo.conferir.problema')}</p>
-                {resultado.diferentes.length > 0 && (
-                  <>
-                    <p>{t('castelo.conferir.diferentes')}</p>
-                    <ul>
-                      {resultado.diferentes.map((k) => (
-                        <li key={k}>
-                          <code>{k}</code>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-                {resultado.falharam.length > 0 && (
-                  <>
-                    <p>{t('castelo.conferir.falharam')}</p>
-                    <ul>
-                      {resultado.falharam.map((k) => (
-                        <li key={k}>
-                          <code>{k}</code>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-              </>
-            )}
-          </>
-        )}
+      <section>
+        <h2>{t('castelo.conferir.passos.t')}</h2>
+        <ol>
+          <li>{t('castelo.conferir.passo.1')}</li>
+          <li>
+            {t('castelo.conferir.passo.2')}
+            <pre>
+              <code>{`git clone ${repositorio}\ncd ekfrase\nnpm ci`}</code>
+            </pre>
+          </li>
+          <li>
+            {t('castelo.conferir.passo.3')}
+            <pre>
+              <code>npm run conferir-site</code>
+            </pre>
+          </li>
+        </ol>
+        <h3>{t('castelo.conferir.resultado.t')}</h3>
+        <p>{t('castelo.conferir.resultado.p')}</p>
+        <p>{t('castelo.conferir.montagem')}</p>
       </section>
 
       <section>
@@ -121,10 +69,6 @@ export function ConferirSite({ t, idioma }: { t: T; idioma: string }) {
             </a>
           </li>
         </ul>
-        <p>{t('castelo.conferir.comando')}</p>
-        <pre>
-          <code>{'git clone ' + repositorio + '\ncd ekfrase\nnpm ci\nnpm run conferir-site'}</code>
-        </pre>
         <p>{t('castelo.conferir.baixado')}</p>
       </section>
 

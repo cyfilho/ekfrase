@@ -426,7 +426,7 @@ function App() {
         </main>
       )}
       {rota.tipo === 'legal' && <PaginaLegal t={t} pagina={rota.pagina} />}
-      {rota.tipo === 'conferir' && <ConferirSite t={t} idioma={tr.idioma()} />}
+      {rota.tipo === 'conferir' && <ConferirSite t={t} />}
       {rota.tipo === 'futuro' && <ParaOndeVamos t={t} />}
       {rota.tipo !== 'passeio' && <RodapeEkfrase t={t} familia={false} completo />}
     </div>
