@@ -19,6 +19,7 @@ import { IconeAviso, IconeLampada, IconeMais } from './icones.tsx';
 import { pedir, recuperarNuvemAgora, useFaltaramNaRecuperacao } from './pedidos.ts';
 import { ir } from './rotas.ts';
 import { diaEHora, haQuanto, palavras, t, textoDaRecuperacao, textoDoErro } from './textos.ts';
+import { ConfirmacaoDaRecuperacao } from './Nuvem.tsx';
 import { MenuAcoes, avisar, confirmar } from './ui.tsx';
 
 interface DadosEstante {
@@ -154,13 +155,11 @@ export function Estante() {
         )}
         {s.conta && (s.motivoEspera === 'aparelho-revogado' || faltaram > 0) && (
           <div class="aviso-caixa" role="alert" data-teste="aviso-recuperar-nuvem">
-            <p>
-              {confirmandoRecuperar
-                ? t('writer.nuvem.recuperar.confirmar')
-                : faltaram > 0
-                  ? textoDaRecuperacao({ ok: false, faltaram })
-                  : t('writer.nuvem.esperando.revogado')}
-            </p>
+            {confirmandoRecuperar ? (
+              <ConfirmacaoDaRecuperacao />
+            ) : (
+              <p>{faltaram > 0 ? textoDaRecuperacao({ ok: false, faltaram }) : t('writer.nuvem.esperando.revogado')}</p>
+            )}
             <div class="aviso-recuperar-acoes">
               {faltaram > 0 && !confirmandoRecuperar ? (
                 // RA-3/B3: a pessoa já confirmou; tentar de novo só refaz o que faltou

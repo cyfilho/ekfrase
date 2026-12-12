@@ -576,6 +576,12 @@ aceitou antes da revogação; mas se o aparelho foi revogado porque foi roubado,
 volta assinado por este aparelho, e o texto de confirmação (`writer.nuvem.recuperar.confirmar`) não fala disso. *Conserto:* dizer
 na confirmação qual aparelho e desde quando (a data da revogação), e que o que ele escreveu até ali volta; o Alcy decide se basta o
 aviso.
+**Respondido pelo Alcy em 12/12/2026: basta o aviso.** **Consertado em 12/12/2026** (ramo `conserto-ra3-b4`): a pergunta antes de
+recuperar (`ConfirmacaoDaRecuperacao` em `Nuvem.tsx`, na Estante e no balão da Nuvem) diz que volta também tudo o que os aparelhos
+revogados escreveram até a revogação, lista cada um com o nome do certificado e a data (`revogadosDaPessoa` e `aparelhosRevogados` em
+`apps/writer/src/nucleo.ts`: só a revogação válida da própria pessoa, a primeira de cada aparelho) e pede para conferir os textos depois
+se algum foi perdido ou roubado (`writer.nuvem.recuperar.confirmar`, `.revogado`, `.sem-nome`, `.roubado`). Teste "RA-3/B4" no
+`writer-x8-navegador`.
 
 **RA-3/B5: a recuperação faz base até de documento que não chegou.** `escrita-nucleo.ts:578-584`. Se o `#visitarHistoria(['baixar'],
 15 s)` não ficou em dia, o laço segue e abre (`#paraReceberNaHistoria`) e faz base de cada documento da lista, inclusive os vazios
@@ -1097,4 +1103,4 @@ vai achar que algo falhou. *Conserto:* "0.22.0" (ou "a versão atual").
 5) a **RA-1** (M1 a M3, B1 a B6); 6) o resto da **RA-2** (M1, M2, B1 a B5) e da **RA-3** (M3, B1 a B5); 7) a **RA-4** (M1, M3, B4, B1, B5, B2;
 **M2 e B3 pedem o Alcy antes**); 8) o resto da **RA-5** (M3, B1 a B4); 9) o resto da **RA-6** (M3, M1 e M2, M4, B1 a B6); 10) a **RA-7**, num PR só
 de textos (M1, M2, B1) e outro da `/futuro` (M3), por último porque mexe em `locales/` e o Alcy edita ali. Perguntas ao Alcy: RA-1/B7, RA-4/M2 e B3,
-RA-3/B4 (o RA-3/M3 respondido em 12/12: nunca), RA-7/M4 (a P7) e RA-7/B4 (a editora).
+RA-3/B4 (respondido em 12/12: basta o aviso; o RA-3/M3 também: nunca), RA-7/M4 (a P7) e RA-7/B4 (a editora).
