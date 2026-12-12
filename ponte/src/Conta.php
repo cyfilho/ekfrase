@@ -767,7 +767,11 @@ final class Conta
         if ($pacote !== null) {
             Sessao::ligarAparelho((string) $aparelho);
         }
-        $lembrar = (Entrada::json()['lembrar'] ?? true) !== false;
+        // RA-3/B2: "não lembrar" é qualquer falso que um cliente mande (false, 0, "0", "false", "off", "no", "", null);
+        // sem o campo, ou com o que não é sim nem não, lembra (o padrão de sempre).
+        $corpo = Entrada::json();
+        $lembrar = !array_key_exists('lembrar', $corpo)
+            || (filter_var($corpo['lembrar'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? true);
         if ($lembrar) {
             Sessao::lembrar($id);
         } else {
