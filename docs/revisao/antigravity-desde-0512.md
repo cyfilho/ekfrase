@@ -428,6 +428,9 @@ depois do `await`, como o Electron.
 
 **RA-3/B2: a ponte só aceita `false` booleano para não lembrar.** `Conta.php:770`: `"false"`, `0` ou `null` lembram. A tela manda
 booleano, então não afeta o app; outro cliente que mande `0` fica lembrado sem querer. *Conserto:* `filter_var(..., FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE)` com padrão `true`, e o caso no `tests/ponte.test.ts`.
+**Consertado em 12/12/2026** (ramo `conserto-ra3-b2`, ponte 0.23.4): o `conta/entrar` lê o `lembrar` pelo `filter_var` com
+`FILTER_NULL_ON_FAILURE`: `false`, `0`, `"0"`, `"false"`, `"off"`, `"no"`, `""` e `null` não lembram; sem o campo, ou com o que não é
+sim nem não, lembra. Teste "RA-3/B2" no `ponte.test.ts`, valor por valor.
 
 ### RA-3, parte 2 (09/12/2026): a recuperação do revogado, o `#emDia`, o sair local-first, o transporte e o RTC
 
