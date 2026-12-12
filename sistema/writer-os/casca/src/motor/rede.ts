@@ -11,7 +11,7 @@
  * pessoa confere um endereço novo, para ele). Todo o resto é cancelado.
  */
 import type { Session } from 'electron';
-import { cookiesParaOrigem, filtrarCookiesPersistentes, type CookiePersistido } from './cookies.ts';
+import { FilaDosCookies, type CookiePersistido } from './cookies.ts';
 import { destinoDaApi } from './destino.ts';
 
 /** Os cabeçalhos que vão da página ao servidor (o resto fica). */
@@ -48,11 +48,13 @@ export class Rede {
   private readonly conferindo = new Set<string>();
   private readonly aoBloquear: (url: string, onde: 'pagina' | 'rede') => void;
   private readonly aoMudarCookie: () => void;
-  private restaurandoCookies = false;
+  /** Os cookies da sessão da rede, uma mexida por vez (RA-3/B1; `cookies.ts`). */
+  private readonly cookies: FilaDosCookies;
 
   constructor(o: OpcoesRede) {
     this.base = o.base;
     this.sessao = o.sessao;
+    this.cookies = new FilaDosCookies(o.sessao, () => origemDe(this.base));
     this.aoBloquear = o.aoBloquear ?? (() => undefined);
     this.aoMudarCookie = o.aoMudarCookie ?? (() => undefined);
     // a sessão da rede: só a origem do servidor escolhido (e a que está sendo conferida)
@@ -63,10 +65,9 @@ export class Rede {
       responder({ cancel: !pode });
     });
     this.sessao.setPermissionRequestHandler((_w, _p, responder) => responder(false));
-    // Fetch esconde Set-Cookie de r.headers: ouvimos direto nos cookies da sessão (fora da restauração).
-    this.sessao.cookies.on('changed', () => {
-      if (!this.restaurandoCookies) this.aoMudarCookie();
-    });
+    // Fetch esconde Set-Cookie de r.headers: ouvimos direto nos cookies da sessão (também os que a casca mesma mexeu:
+    // ver `FilaDosCookies`).
+    this.sessao.cookies.on('changed', () => this.aoMudarCookie());
   }
 
   /** A base da API em uso. */
@@ -123,53 +124,26 @@ export class Rede {
     }
   }
 
-  /** Exporta os cookies persistentes do servidor atual (ex.: `ekfrase_lembrar`) para guardar no cofre. */
-  async exportarCookies(agoraSeg = Date.now() / 1000): Promise<CookiePersistido[]> {
-    const origem = origemDe(this.base);
-    if (!origem) return [];
-    const lista = await this.sessao.cookies.get({ url: origem });
-    return filtrarCookiesPersistentes(lista, agoraSeg);
+  /**
+   * Exporta os cookies persistentes do servidor atual (ex.: `ekfrase_lembrar`) para guardar no cofre. Espera as
+   * mexidas da fila: nunca lê a sessão no meio de um `trocarCookies` (vazia, e salvar apagaria o cofre).
+   */
+  exportarCookies(agoraSeg = Date.now() / 1000): Promise<CookiePersistido[]> {
+    return this.cookies.exportar(agoraSeg);
   }
 
   /** Restaura na sessão de rede os cookies persistentes guardados no cofre para o servidor atual. */
-  async restaurarCookies(json: string | null, agoraSeg = Date.now() / 1000): Promise<number> {
-    const origem = origemDe(this.base);
-    if (!origem) return 0;
-    const lista = cookiesParaOrigem(json, origem, agoraSeg);
-    if (!lista.length) return 0;
-    this.restaurandoCookies = true;
-    let restaurados = 0;
-    try {
-      for (const c of lista) {
-        try {
-          await this.sessao.cookies.set({
-            url: origem,
-            name: c.name,
-            value: c.value,
-            path: c.path,
-            secure: c.secure,
-            httpOnly: c.httpOnly,
-            ...(c.sameSite ? { sameSite: c.sameSite } : {}),
-            expirationDate: c.expirationDate,
-          });
-          restaurados++;
-        } catch {
-          // um cookie inválido não impede os demais
-        }
-      }
-      return restaurados;
-    } finally {
-      this.restaurandoCookies = false;
-    }
+  restaurarCookies(json: string | null, agoraSeg = Date.now() / 1000): Promise<number> {
+    return this.cookies.restaurar(json, agoraSeg);
   }
 
-  /** Limpa todos os cookies em memória desta sessão de rede (ao trancar ou trocar de servidor). */
-  async limparCookies(): Promise<void> {
-    this.restaurandoCookies = true;
-    try {
-      await this.sessao.clearStorageData({ storages: ['cookies'] });
-    } finally {
-      this.restaurandoCookies = false;
-    }
+  /** Limpa todos os cookies em memória desta sessão de rede (ao trancar). */
+  limparCookies(): Promise<void> {
+    return this.cookies.limpar();
+  }
+
+  /** Limpa e restaura numa vez só da fila (ao abrir o cofre e ao trocar de servidor): ninguém exporta no meio. */
+  trocarCookies(json: string | null, agoraSeg = Date.now() / 1000): Promise<number> {
+    return this.cookies.trocar(json, agoraSeg);
   }
 }

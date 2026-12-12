@@ -35,7 +35,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { anotar, criarJanela, ehDoApp, registrarEsquema, servirApp, travarApp, travarPermissoes, travas } from '../motor/janela.ts';
 import { lerLembrado } from '../motor/pastas.ts';
-import { mesclarCookiesDoCofre } from '../motor/cookies.ts';
+import { cookiesParaGuardar } from '../motor/cookies.ts';
 import type { Cofre } from '../motor/cofre.ts';
 import { abrirPortal } from '../motor/portal.ts';
 import { origemDe, Rede } from '../motor/rede.ts';
@@ -204,14 +204,16 @@ void app.whenReady().then(async () => {
     const lista = await rede.exportarCookies().catch(() => null);
     if (!lista) return;
     try {
-      cofre.porSegredo('cookies', mesclarCookiesDoCofre(cofre.segredo('cookies'), origem, lista));
+      // os avisos do limpar e do restaurar também chegam (RA-3/B1): só grava se a lista mudou
+      const novo = cookiesParaGuardar(cofre.segredo('cookies'), origem, lista);
+      if (novo !== null) cofre.porSegredo('cookies', novo);
     } catch {
       // cofre fechando no meio
     }
   };
-  const restaurarCookiesDoCofre = async (cofre: Cofre | null) => {
-    if (!cofre?.aberto) return;
-    await rede.restaurarCookies(cofre.segredo('cookies')).catch(() => 0);
+  /** Limpa a sessão da rede e põe os cookies do cofre, numa vez só da fila (ninguém salva a sessão vazia no meio). */
+  const trocarCookiesPeloCofre = async (cofre: Cofre | null) => {
+    await rede.trocarCookies(cofre?.aberto ? cofre.segredo('cookies') : null).catch(() => 0);
   };
   rede.travarPagina(sessaoPagina);
   travarPermissoes(sessaoPagina);
@@ -227,8 +229,7 @@ void app.whenReady().then(async () => {
     atrasoDoEspelho: Number(env('EKFRASE_CASCA_ESPELHO_MS') ?? 5000),
     ...(writerOS ? { os: () => ({ destino: writerOS.destino }) } : {}),
     aoAbrirCofre: async (cofre) => {
-      await rede.limparCookies().catch(() => undefined);
-      await restaurarCookiesDoCofre(cofre);
+      await trocarCookiesPeloCofre(cofre);
     },
     antesDeTrancarCofre: async (cofre) => {
       await salvarCookiesNoCofre(cofre);
@@ -293,8 +294,7 @@ void app.whenReady().then(async () => {
       return r.canceled ? null : (r.filePaths[0] ?? null);
     },
     depoisDeTrocarServidor: async () => {
-      await rede.limparCookies();
-      await restaurarCookiesDoCofre(dados.cofreAberto);
+      await trocarCookiesPeloCofre(dados.cofreAberto);
       setTimeout(() => janela?.webContents.reload(), 50);
     },
     podeFechar: () => void fecharDeVez(),

@@ -15,7 +15,7 @@ import { Cofre } from '../sistema/writer-os/casca/src/motor/cofre.ts';
 import { caminhoSeguro, EspelhoDePasta, LISTA } from '../sistema/writer-os/casca/src/motor/espelho.ts';
 import { lerMarcador, pastaDoApp } from '../sistema/writer-os/casca/src/motor/pastas.ts';
 import { destinoDaApi } from '../sistema/writer-os/casca/src/motor/destino.ts';
-import { cookiesParaOrigem, filtrarCookiesPersistentes, mesclarCookiesDoCofre } from '../sistema/writer-os/casca/src/motor/cookies.ts';
+import { cookiesParaGuardar, cookiesParaOrigem, FilaDosCookies, filtrarCookiesPersistentes, mesclarCookiesDoCofre } from '../sistema/writer-os/casca/src/motor/cookies.ts';
 import { escolherLuz, estadoDoCabo, lerConsulta, lerLinhaInstalar, SistemaSimulado } from '../sistema/writer-os/casca/src/motor/sistema.ts';
 import { teclaProibida } from '../sistema/writer-os/casca/src/motor/teclas.ts';
 import { lerEfi } from '../sistema/writer-os/casca/src/writer/agente-teste.ts';
@@ -1355,6 +1355,64 @@ describe('cookies persistentes e ciclo de vida do cofre (FB-0056, FB-0059)', { t
     const json3 = mesclarCookiesDoCofre(json2, 'https://ekfrase.com', [], agora);
     expect(cookiesParaOrigem(json3, 'https://ekfrase.com', agora)).toEqual([]);
     expect(cookiesParaOrigem(json3, 'https://outro.exemplo', agora)).toHaveLength(1);
+  });
+
+  it('RA-3/B1: os avisos do limpar e do restaurar chegam, e quem salva nunca lê a sessão vazia no meio nem regrava o mesmo', async () => {
+    const agora = Date.now() / 1000;
+    const origem = 'https://ekfrase.com';
+    // a sessão de rede como a do Electron: o `changed` chega DEPOIS de o `set`/`clearStorageData` terminar
+    type C = { name: string; value: string; path: string; secure: boolean; httpOnly: boolean; expirationDate?: number };
+    const guardados = new Map<string, C>();
+    const ouvintes: (() => void)[] = [];
+    const avisarDepois = () => setTimeout(() => ouvintes.forEach((f) => f()), 5);
+    const devagar = () => new Promise((r) => setTimeout(r, 15));
+    let avisos = 0;
+    ouvintes.push(() => avisos++); // o `cookies.on('changed')` que a `Rede` ouve
+    const sessao = {
+      cookies: {
+        get: async () => [...guardados.values()].reverse(),
+        set: async (c: C & { url: string }) => {
+          await devagar();
+          guardados.set(`${c.name}|${c.path}`, { name: c.name, value: c.value, path: c.path, secure: c.secure, httpOnly: c.httpOnly, expirationDate: c.expirationDate! });
+          avisarDepois();
+        },
+      },
+      clearStorageData: async () => {
+        await devagar();
+        guardados.clear();
+        avisarDepois();
+      },
+    };
+    const rede = new FilaDosCookies(sessao, () => origem);
+    const noCofre = mesclarCookiesDoCofre(
+      null,
+      origem,
+      [
+        { name: 'ekfrase_lembrar', value: 'sel:val', path: '/', secure: true, httpOnly: true, expirationDate: agora + 3600 },
+        { name: 'outro', value: 'x', path: '/api', secure: true, httpOnly: true, expirationDate: agora + 3600 },
+      ],
+      agora,
+    );
+    guardados.set('velho|/', { name: 'velho', value: 'de-antes', path: '/', secure: true, httpOnly: true, expirationDate: agora + 3600 });
+
+    // abrir o cofre: limpar e restaurar; um salvamento (o aviso de 300 ms) que cai no meio espera a troca inteira
+    const troca = rede.trocar(noCofre, agora);
+    await new Promise((r) => setTimeout(r, 20)); // a sessão já está vazia, e o restaurar ainda não acabou
+    expect(guardados.size).toBe(0);
+    const lidoNoMeio = await rede.exportar(agora);
+    expect(await troca).toBe(2);
+    expect(lidoNoMeio.map((c) => c.name)).toEqual(['ekfrase_lembrar', 'outro']);
+    // a lista que voltou do cofre não se regrava (a ordem da sessão é outra, e não conta)
+    expect(cookiesParaGuardar(noCofre, origem, lidoNoMeio, agora)).toBeNull();
+
+    // os avisos das mexidas da própria casca chegam depois do `await` (por isso a trava de antes não segurava nada)
+    await new Promise((r) => setTimeout(r, 30));
+    expect(avisos).toBeGreaterThan(0);
+
+    // o que muda de verdade se grava; sair (a lista vazia) tira só esta origem
+    expect(cookiesParaGuardar(noCofre, origem, [{ ...lidoNoMeio[0]!, value: 'sel:novo' }], agora)).not.toBeNull();
+    expect(cookiesParaOrigem(cookiesParaGuardar(noCofre, origem, [], agora), origem, agora)).toEqual([]);
+    expect(cookiesParaGuardar(null, origem, [], agora)).toBeNull();
   });
 
   it('DadosDoWriter chama aoAbrirCofre, antesDeTrancarCofre e depoisDeTrancarCofre na ordem exata', async () => {
