@@ -420,6 +420,11 @@ Electron chega depois do `await` de `cookies.set` e de `clearStorageData`, quand
 restaurar disparam o `aoMudarCookie` e um salvamento 300 ms depois. Hoje não faz mal (salva o que acabou de restaurar, e o cofre
 trancado não salva nada), mas a trava dá uma garantia que não existe. *Conserto:* tirar a trava e deixar o salvamento conferir
 se a lista mudou, ou ignorar os avisos até um `setImmediate` depois do fim.
+**Consertado em 12/12/2026** (ramo `conserto-ra3-b1`): sem a trava; os avisos passam todos, e as mexidas nos cookies (limpar,
+restaurar, exportar) andam numa fila da `Rede`, com o "limpar e restaurar" numa vez só (`trocarCookies`, ao abrir o cofre e ao trocar
+de servidor): o salvamento nunca lê a sessão vazia no meio (o que apagaria os cookies do cofre). E só grava se a lista mudou
+(`cookiesParaGuardar` em `cookies.ts`; a lista sempre na mesma ordem). Teste "RA-3/B1" no `casca.test.ts`, com uma sessão que avisa
+depois do `await`, como o Electron.
 
 **RA-3/B2: a ponte só aceita `false` booleano para não lembrar.** `Conta.php:770`: `"false"`, `0` ou `null` lembram. A tela manda
 booleano, então não afeta o app; outro cliente que mande `0` fica lembrado sem querer. *Conserto:* `filter_var(..., FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE)` com padrão `true`, e o caso no `tests/ponte.test.ts`.
