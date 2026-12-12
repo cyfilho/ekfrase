@@ -351,6 +351,14 @@ pasta. A pessoa já tinha lido aquilo, então não é vazamento novo; mas o app 
 capítulo "escondido". *Conserto:* ao perder a vista de um capítulo, apagar do aparelho (só do armazém, nunca na ponte) o documento
 dele, as cenas e os `c.*`; e o `lerNucleo` recebe a lista assinada (ou o `podeVerDoc`) e pula o que a pessoa não vê. Teste:
 fechar um capítulo com a leitora dentro → nada dele no armazém nem no `.md`.
+**Consertado em 12/12** (ramo `conserto-ra2-b3`): o `#sincronizarSubdocs` chama o `#esquecerSemVista`, que, para quem está na
+lista com restrição (nunca o dono, quem está fora ou antes de a lista chegar), apaga do armazém do aparelho cada capítulo que a
+pessoa não vê mais: o documento do capítulo primeiro, depois todo documento com a tag dele (as cenas e os `c.*`, achados pelo
+`escopoDoDoc` no `armazem.documentos()`, então vale também para o capítulo que esta sessão nunca abriu); nada sai da ponte, e a
+vista que volta baixa de novo. O `lerNucleo` não recebe a lista (o processo principal da casca não a tem): ele já pula o capítulo cujo
+documento não está no armazém, e com o documento do capítulo saindo primeiro o espelho acompanha o app. Teste "RA-2/B3" no `writer-x9`
+(o escritor com `*` com o app fechado quando o dono fecha o capítulo; a comentadora que perde o escopo com o app aberto; a que tem o
+capítulo pelo nome não perde nada; a nuvem e o dono continuam com tudo; a vista devolvida baixa de novo).
 
 **RA-2/B4: o editor restaura pela metade uma história que só o dono pode apagar.** `escrita-nucleo.ts:2063` e `:2085-2097`. O
 `apagarHistoria` é só do dono (2196), mas o `restaurar` aceita o editor com `*` (`#exigirEscritaFicha`). O editor fora de um
