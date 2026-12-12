@@ -20,6 +20,13 @@ export function textoDoErro(codigo: string | null | undefined, grupo: 'erro' | '
   return tr.padrao(chave, 'pt-BR') !== undefined ? t(chave) : t(grupo === 'erro' ? 'writer.erro.servidor' : 'writer.importar.erro.conteudo-invalido');
 }
 
+/** O recado de "Recuperar textos da nuvem" (RA-3/B3): recuperado, quantas histórias faltaram, ou não deu. */
+export function textoDaRecuperacao(r: { readonly ok: boolean; readonly faltaram: number }): string {
+  if (r.ok) return t('writer.nuvem.recuperar.ok');
+  if (r.faltaram > 0) return t('writer.nuvem.recuperar.faltaram', { count: r.faltaram, n: r.faltaram });
+  return t('writer.nuvem.recuperar.erro');
+}
+
 /** "há 3 dias", "agora há pouco": quando foi, em relação a agora. */
 export function haQuanto(ms: number, agora: number = Date.now()): string {
   const f = new Intl.RelativeTimeFormat(tr.idioma(), { numeric: 'auto' });

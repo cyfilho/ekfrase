@@ -16,7 +16,7 @@ import { noOS } from './computador/casca.ts';
 import { useSessao, useSinc } from './estado.ts';
 import { IconeAviso, IconeSobe } from './icones.tsx';
 import { pedir, recuperarNuvemAgora, tentarNuvemAgora } from './pedidos.ts';
-import { t, textoDoErro } from './textos.ts';
+import { t, textoDaRecuperacao, textoDoErro } from './textos.ts';
 import { avisar } from './ui.tsx';
 
 export function textoDaNuvem(e: EstadoSinc, soMemoria: boolean): string {
@@ -108,14 +108,13 @@ export function Nuvem() {
   const recuperar = async () => {
     setRecuperando(true);
     try {
-      const ok = await recuperarNuvemAgora();
-      if (ok) {
+      const r = await recuperarNuvemAgora();
+      // faltou alguma história (RA-3/B3): a Estante fica com o "Tentar de novo"
+      if (r.ok || r.faltaram > 0) {
         setAberto(false);
         setConfirmarRecuperar(false);
-        avisar(t('writer.nuvem.recuperar.ok'), 'ok');
-      } else {
-        avisar(t('writer.nuvem.recuperar.erro'), 'erro');
       }
+      avisar(textoDaRecuperacao(r), r.ok ? 'ok' : 'erro');
     } finally {
       setRecuperando(false);
     }

@@ -510,15 +510,27 @@ export async function ligarDaConta(dono: string, local: LocalDoAparelho): Promis
 }
 
 /**
+ * O que a recuperação conseguiu (RA-3/B3): `ok` só com a estante e todas as histórias da pessoa em dia com a nuvem;
+ * `faltaram` = as histórias que não ficaram (a tela diz quantas e oferece tentar de novo).
+ */
+export interface ResultadoDaRecuperacao {
+  readonly ok: boolean;
+  readonly estante: boolean;
+  readonly faltaram: number;
+}
+
+const NAO_RECUPEROU: ResultadoDaRecuperacao = { ok: false, estante: false, faltaram: 0 };
+
+/**
  * Recuperação explícita pelo dono (FB-0058): quando toda a estante na nuvem veio só de aparelhos já revogados,
  * baixa os envelopes históricos ainda assinados e cifrados pela própria pessoa (sem relaxar assinatura nem chave),
  * marca os aparelhos revogados como sem cobertura e grava bases novas assinadas por este aparelho ativo.
  */
-export async function recuperarContaDeRevogado(dono: string, local: LocalDoAparelho): Promise<boolean> {
+export async function recuperarContaDeRevogado(dono: string, local: LocalDoAparelho): Promise<ResultadoDaRecuperacao> {
   const ap = chaves.aparelhoParaDocumentos();
-  if (!ap) return false;
+  if (!ap) return NAO_RECUPEROU;
   const estado = await arbitroDaPonte().ver().catch(() => null);
-  if (estado?.estado !== 'nucleo') return false;
+  if (estado?.estado !== 'nucleo') return NAO_RECUPEROU;
   const publicas = chaves.estadoDasChaves()?.pessoa;
   const conta = await chaves.aparelhosDaConta(ap.pessoa);
   const armazem: ArmazemDeDocs = await armazens.abrir(ap.pessoa);
@@ -567,14 +579,15 @@ export async function recuperarContaDeRevogado(dono: string, local: LocalDoApare
   });
   try {
     await w.sincronizarTudo({ sentidos: ['baixar'], espera: 20_000, soEstante: true });
-    if (!(await w.definirTentativa(estado.tentativa))) return false;
+    if (!(await w.definirTentativa(estado.tentativa))) return NAO_RECUPEROU;
     for (const r of conta.revogacoes) {
       const rv = conferirRevogacao(r);
       if (rv && rv.pessoa === ap.pessoa) await armazem.tirarCobertura(rv.aparelho, 'revogado');
     }
-    await w.reassinarTudoParaAparelhoAtual();
-    marcarQuePassou(ap.pessoa);
-    return true;
+    const r = await w.reassinarTudoParaAparelhoAtual();
+    // a estante em dia é o que deixa este aparelho abrir; as histórias que faltaram a tela oferece de novo
+    if (r.estante) marcarQuePassou(ap.pessoa);
+    return { ok: r.estante && r.historias.length === 0, estante: r.estante, faltaram: r.historias.length };
   } finally {
     await w.fechar().catch(() => undefined);
   }

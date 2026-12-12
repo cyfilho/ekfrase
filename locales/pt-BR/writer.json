@@ -1012,5 +1012,8 @@
   "nuvem.recuperar.ok": "Textos recuperados com sucesso.",
   "nuvem.recuperar.erro": "Não foi possível recuperar os textos da nuvem agora.",
   "historia.sair-sem-rede": "Para sair da história é preciso internet: antes, o que você escreveu sobe para quem está nela, e a sua saída fica registrada. Nada mudou. Tente de novo quando a internet voltar.",
-  "alteracoes.desconhecido": "Aparelho desconhecido"
+  "alteracoes.desconhecido": "Aparelho desconhecido",
+  "nuvem.recuperar.faltaram.one": "A estante voltou, mas {n} história não ficou em dia com a nuvem (a internet caiu no meio?). Os seus outros aparelhos ainda não a leem. Tente de novo.",
+  "nuvem.recuperar.faltaram.other": "A estante voltou, mas {n} histórias não ficaram em dia com a nuvem (a internet caiu no meio?). Os seus outros aparelhos ainda não as leem. Tente de novo.",
+  "nuvem.recuperar.de-novo": "Tentar de novo"
 }

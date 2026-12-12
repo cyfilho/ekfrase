@@ -563,6 +563,12 @@ resultado de `#visitarHistoria(..., ['subir'])` é ignorado; a função devolve 
 `definirTentativa` deu certo. Com a internet caindo no meio, a tela diz que recuperou e os outros aparelhos continuam sem as bases.
 *Conserto:* devolver se a estante e cada história ficaram em dia no `subir` (como o `sincronizarTudo`), e a tela dizer quantas
 histórias faltaram e oferecer tentar de novo.
+**Consertado em 12/12/2026, junto com o B5** (ramo `conserto-ra3-b3`): o `reassinarTudoParaAparelhoAtual` devolve, como o
+`sincronizarTudo`, `{ estante, historias }` (a estante e as ideias em dia nos dois sentidos, e as histórias da pessoa que não ficaram:
+não baixou, alguma base falhou ou não subiu); o `recuperarContaDeRevogado` devolve `{ ok, estante, faltaram }` e só marca que passou
+com a estante em dia. A tela diz quantas faltaram (`writer.nuvem.recuperar.faltaram`) e a Estante fica com "Tentar de novo"
+(`useFaltaramNaRecuperacao` em `pedidos.ts`; a recuperação fica ligada à conta também depois que a sessão abre no núcleo). Teste
+"RA-3/B3 e B5" no `writer-x8`.
 
 **RA-3/B4: a recuperação traz também o que o aparelho revogado escreveu antes de ser revogado, sem dizer.** `nucleo.ts`
 (`simplesRec` apresenta todos os certificados da conta e não aplica as revogações). É o desenho do FB-0058 e só vale o que a ponte
@@ -575,6 +581,9 @@ aviso.
 15 s)` não ficou em dia, o laço segue e abre (`#paraReceberNaHistoria`) e faz base de cada documento da lista, inclusive os vazios
 no aparelho: sobem bases vazias, que não cobrem nada e ocupam a vaga de base deste aparelho naquele documento. Não perde nada.
 *Conserto:* pular a história que não ficou em dia (e contá-la no B3) e não fazer base de documento sem pedaços.
+**Consertado em 12/12/2026, com o B3** (ramo `conserto-ra3-b3`): a estante só ganha base baixada em dia; a história que não baixou em
+dia é pulada inteira e contada nas que faltaram; o documento sem nenhum envelope no aparelho não ganha base. O teste "RA-3/B3 e B5"
+confere que nenhuma base de B sobe nas histórias que não baixaram.
 
 #### O que os testes não cobrem
 
