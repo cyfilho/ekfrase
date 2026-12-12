@@ -2284,12 +2284,15 @@ export class EscritaNoNucleo {
     throw new ErroDoNucleo('sem-permissao');
   }
 
-  /** Traz de volta um item apagado. Uma história volta com tudo o que foi apagado junto com ela. */
+  /**
+   * Traz de volta um item apagado. Uma história volta com tudo o que foi apagado junto com ela, e só pelo dono, como o
+   * `apagarHistoria` (RA-2/B4: o editor fora de um capítulo fechado traria o esqueleto sem aquele capítulo).
+   */
   async restaurar(colecao: Colecao, id: string): Promise<void> {
     this.#pronto();
     if (colecao === 'historias') {
       const h = await this.#historia(id);
-      this.#exigirEscritaFicha(h);
+      if (h.dono !== this.pessoa) throw new ErroDoNucleo('so-dono');
       const ficha = this.#ficha(h);
       if (ficha.get('apagado') !== true) return;
       const quando = versoesDoItem(ficha)['apagado'];

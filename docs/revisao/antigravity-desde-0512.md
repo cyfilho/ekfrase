@@ -364,6 +364,10 @@ capítulo pelo nome não perde nada; a nuvem e o dono continuam com tudo; a vist
 `apagarHistoria` é só do dono (2196), mas o `restaurar` aceita o editor com `*` (`#exigirEscritaFicha`). O editor fora de um
 capítulo fechado não abre o documento dele, então a ficha e as cenas desse capítulo continuam apagadas enquanto o esqueleto volta:
 a história volta sem aquele capítulo, e o dono não sabe por quê. *Conserto:* restaurar história só pelo dono, como apagar.
+**Consertado em 12/12** (ramo `conserto-ra2-b4`): o `restaurar('historias', …)` recusa quem não é o dono com o mesmo `so-dono` do
+`apagarHistoria`, antes de mudar qualquer coisa (o capítulo e os outros itens seguem com o `#exigirEscritaFicha`). Teste "RA-2/B4"
+no `writer-x9` (o editor com `*`, fora de um capítulo fechado, é recusado e nada volta; a dona restaura os dois capítulos e as cenas;
+com o código de antes, o editor restaurava).
 
 **RA-2/B5: sair de uma cena apaga a presença da árvore.** `apps/writer/src/Escrever.tsx:219` e `escrita-nucleo.ts:4413-4419`. A folha
 e a árvore anunciam no mesmo `h.doc.presenca`; ao fechar a folha, o `anunciarPresenca(…, null)` limpa também a da árvore, e a pessoa
