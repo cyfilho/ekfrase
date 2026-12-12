@@ -16,7 +16,8 @@ import { noOS } from './computador/casca.ts';
 import { useSessao, useSinc } from './estado.ts';
 import { IconeAviso, IconeSobe } from './icones.tsx';
 import { pedir, recuperarNuvemAgora, tentarNuvemAgora } from './pedidos.ts';
-import { t, textoDaRecuperacao, textoDoErro } from './textos.ts';
+import { aparelhosRevogados, type AparelhoRevogado } from './nucleo.ts';
+import { diaEHora, t, textoDaRecuperacao, textoDoErro } from './textos.ts';
 import { avisar } from './ui.tsx';
 
 export function textoDaNuvem(e: EstadoSinc, soMemoria: boolean): string {
@@ -24,6 +25,36 @@ export function textoDaNuvem(e: EstadoSinc, soMemoria: boolean): string {
   if (e.situacao === 'erro') return t('writer.nuvem.erro', { erro: textoDoErro(e.erro) });
   if (e.situacao === 'enviando' && e.pendentes > 0) return t('writer.nuvem.pendentes', { count: e.pendentes, n: e.pendentes });
   return t(`writer.nuvem.${e.situacao}`);
+}
+
+/**
+ * A pergunta antes de "Recuperar textos da nuvem" (RA-3/B4, o Alcy decidiu em 12/12 que basta o aviso): a recuperação traz
+ * também o que cada aparelho revogado escreveu até ser revogado; a pergunta diz quais e desde quando.
+ */
+export function ConfirmacaoDaRecuperacao({ classe }: { readonly classe?: string }) {
+  const [revogados, setRevogados] = useState<readonly AparelhoRevogado[]>([]);
+  useEffect(() => {
+    let vivo = true;
+    void aparelhosRevogados()
+      .catch(() => [])
+      .then((l) => vivo && setRevogados(l));
+    return () => {
+      vivo = false;
+    };
+  }, []);
+  return (
+    <div class={classe} data-teste="recuperar-confirmacao">
+      <p>{t('writer.nuvem.recuperar.confirmar')}</p>
+      {revogados.length > 0 && (
+        <ul class="recuperar-revogados" data-teste="recuperar-revogados">
+          {revogados.map((r) => (
+            <li key={r.aparelho}>{t('writer.nuvem.recuperar.revogado', { nome: r.nome || t('writer.nuvem.recuperar.sem-nome'), data: diaEHora(r.quando) })}</li>
+          ))}
+        </ul>
+      )}
+      <p>{t('writer.nuvem.recuperar.roubado')}</p>
+    </div>
+  );
 }
 
 /** Duas frases juntas, sem ponto dobrado ("…enviar.. Apertar"). */
@@ -149,7 +180,7 @@ export function Nuvem() {
         <div class="nuvem-popover" role="dialog" aria-label={t('writer.nuvem.esperando.curto')} data-teste="nuvem-esperando">
           <p>{revogado ? t('writer.nuvem.esperando.revogado') : t('writer.nuvem.esperando')}</p>
           {revogado && confirmarRecuperar && (
-            <p class="nuvem-alerta">{t('writer.nuvem.recuperar.confirmar')}</p>
+            <ConfirmacaoDaRecuperacao classe="nuvem-alerta" />
           )}
           <div class="acoes-linha">
             <button

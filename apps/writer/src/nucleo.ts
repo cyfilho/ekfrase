@@ -509,6 +509,46 @@ export async function ligarDaConta(dono: string, local: LocalDoAparelho): Promis
   return w;
 }
 
+/** Um aparelho revogado da pessoa: o nome e quando foi revogado (RA-3/B4). */
+export interface AparelhoRevogado {
+  readonly aparelho: string;
+  readonly nome: string;
+  readonly quando: number;
+}
+
+/**
+ * Os aparelhos revogados da pessoa, do mais antigo ao mais novo (RA-3/B4): é o que a recuperação traz de volta, até a data
+ * da revogação, e o que a confirmação mostra. Só a revogação válida, assinada pela própria pessoa; o nome é o do
+ * certificado (assinado), ou o da ponte se o certificado não veio. Duas revogações do mesmo aparelho: vale a primeira.
+ */
+export function revogadosDaPessoa(
+  pessoa: string,
+  conta: { readonly certificados: readonly unknown[]; readonly revogacoes: readonly unknown[]; readonly nomes?: Readonly<Record<string, string>> },
+): AparelhoRevogado[] {
+  const nomes = new Map<string, string>();
+  for (const c of conta.certificados) {
+    const x = conferirCertificado(c);
+    if (x.ok && x.pessoa === pessoa) nomes.set(x.aparelho, x.nome);
+  }
+  const saida = new Map<string, AparelhoRevogado>();
+  for (const r of conta.revogacoes) {
+    const rv = conferirRevogacao(r);
+    if (!rv || rv.pessoa !== pessoa) continue;
+    const antes = saida.get(rv.aparelho);
+    if (antes && antes.quando <= rv.quando) continue;
+    saida.set(rv.aparelho, { aparelho: rv.aparelho, nome: nomes.get(rv.aparelho) ?? conta.nomes?.[rv.aparelho] ?? '', quando: rv.quando });
+  }
+  return [...saida.values()].sort((a, b) => a.quando - b.quando);
+}
+
+/** Os aparelhos revogados da conta deste aparelho, para a confirmação de "Recuperar textos da nuvem" (RA-3/B4). */
+export async function aparelhosRevogados(): Promise<AparelhoRevogado[]> {
+  const ap = chaves.aparelhoParaDocumentos();
+  if (!ap) return [];
+  const conta = await chaves.aparelhosDaConta(ap.pessoa).catch(() => null);
+  return conta ? revogadosDaPessoa(ap.pessoa, conta) : [];
+}
+
 /**
  * O que a recuperação conseguiu (RA-3/B3): `ok` só com a estante e todas as histórias da pessoa em dia com a nuvem;
  * `faltaram` = as histórias que não ficaram (a tela diz quantas e oferece tentar de novo).

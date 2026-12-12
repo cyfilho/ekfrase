@@ -312,6 +312,17 @@ textarea {
   margin-top: 0.4rem;
 }
 
+/* RA-3/B4: os aparelhos revogados na pergunta de "Recuperar textos da nuvem" */
+[data-teste='recuperar-confirmacao'] p {
+  margin: 0.3rem 0;
+}
+
+.recuperar-revogados {
+  margin: 0.3rem 0;
+  padding-left: 1.2rem;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- janelas e gavetas ---------- */
 .camada-fundo {
   position: fixed;
