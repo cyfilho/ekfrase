@@ -537,6 +537,15 @@ ficam só no armazém da conta, que está na mesma pasta cifrada e volta ao entr
 a conta" só a oferece sem perguntar à mesma conta; **o Alcy decide** se outra conta pode receber (com uma pergunta clara) ou nunca.
 Teste em `writer-x8` (ou `writer-x9`): a leitora sai da conta → a história da dona não está no `DONO_LOCAL`; entra de novo → nada
 falha e nenhuma história nova aparece.
+**Respondido pelo Alcy em 12/12/2026: nunca.** Outra conta na mesma pasta não recebe as cópias de outra; o que foi escrito sem conta
+(sem origem) continua indo para qualquer conta.
+**Consertado em 12/12/2026** (ramo `conserto-ra3-m3`): o `lerTudo({ soDaPessoa })` (só as histórias de que a pessoa é dona, e as
+ideias soltas) no `copiarNucleoParaV1` e no `levarParaAConta`; cada história e ideia solta copiada lembra a conta no cantinho de sem
+conta (`packages/writer-nucleo/src/nucleo/origem.ts`, chave `origens`); o `textosLocais(dono)` e o `levarLocais` deixam de fora as
+de outra conta (`naoVaoPara`) e, se alguma ficar, nada sai de sem conta e o que foi levado fica marcado `levado`; e o
+`levarParaAConta` não mexe em história que a conta tem como de outra pessoa (`historiaDeOutraPessoa`: uma cópia feita antes do
+conserto não falha no meio nem vira história da leitora). Teste "RA-3/M3" no `writer-x9` (sem o filtro, a cópia levava a história da
+dona; sem a guarda, o levar da cópia antiga falhava no meio).
 
 #### Baixos
 
@@ -1071,4 +1080,4 @@ vai achar que algo falhou. *Conserto:* "0.22.0" (ou "a versão atual").
 5) a **RA-1** (M1 a M3, B1 a B6); 6) o resto da **RA-2** (M1, M2, B1 a B5) e da **RA-3** (M3, B1 a B5); 7) a **RA-4** (M1, M3, B4, B1, B5, B2;
 **M2 e B3 pedem o Alcy antes**); 8) o resto da **RA-5** (M3, B1 a B4); 9) o resto da **RA-6** (M3, M1 e M2, M4, B1 a B6); 10) a **RA-7**, num PR só
 de textos (M1, M2, B1) e outro da `/futuro` (M3), por último porque mexe em `locales/` e o Alcy edita ali. Perguntas ao Alcy: RA-1/B7, RA-4/M2 e B3,
-RA-3/M3 e B4, RA-7/M4 (a P7) e RA-7/B4 (a editora).
+RA-3/B4 (o RA-3/M3 respondido em 12/12: nunca), RA-7/M4 (a P7) e RA-7/B4 (a editora).
