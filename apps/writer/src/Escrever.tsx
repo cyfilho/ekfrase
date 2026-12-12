@@ -208,6 +208,8 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
   }, [fios, fioAtivo, podeComentar]);
 
   // anuncia presença nesta cena quando a história é compartilhada (sem vazar capítulo fechado)
+  const membrosAgora = useRef(membros);
+  membrosAgora.current = membros;
   useEffect(() => {
     const n = s.nucleo;
     if (!n || !membros?.compartilhada || membros.fora) return;
@@ -216,7 +218,11 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
     const timer = setInterval(anunciar, 15_000);
     return () => {
       clearInterval(timer);
-      void n.anunciarPresenca(cena.historia, null).catch(() => undefined);
+      // RA-2/B5: fechar a folha não tira a pessoa da história (a árvore e a folha anunciam no mesmo documento); sair da
+      // história é o `soltarHistoria` do núcleo, quando a tela nova não é dela; quem saiu ou foi tirado some de vez
+      const m = membrosAgora.current;
+      const naArvore = m?.compartilhada && !m.fora ? { onde: 'arvore', cena: null } : null;
+      void n.anunciarPresenca(cena.historia, naArvore).catch(() => undefined);
     };
   }, [s.nucleo, cena.historia, id, membros?.compartilhada, membros?.fora]);
 

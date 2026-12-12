@@ -364,11 +364,21 @@ capítulo pelo nome não perde nada; a nuvem e o dono continuam com tudo; a vist
 `apagarHistoria` é só do dono (2196), mas o `restaurar` aceita o editor com `*` (`#exigirEscritaFicha`). O editor fora de um
 capítulo fechado não abre o documento dele, então a ficha e as cenas desse capítulo continuam apagadas enquanto o esqueleto volta:
 a história volta sem aquele capítulo, e o dono não sabe por quê. *Conserto:* restaurar história só pelo dono, como apagar.
+**Consertado em 12/12** (ramo `conserto-ra2-b4`): o `restaurar('historias', …)` recusa quem não é o dono com o mesmo `so-dono` do
+`apagarHistoria`, antes de mudar qualquer coisa (o capítulo e os outros itens seguem com o `#exigirEscritaFicha`). Teste "RA-2/B4"
+no `writer-x9` (o editor com `*`, fora de um capítulo fechado, é recusado e nada volta; a dona restaura os dois capítulos e as cenas;
+com o código de antes, o editor restaurava).
 
 **RA-2/B5: sair de uma cena apaga a presença da árvore.** `apps/writer/src/Escrever.tsx:219` e `escrita-nucleo.ts:4413-4419`. A folha
 e a árvore anunciam no mesmo `h.doc.presenca`; ao fechar a folha, o `anunciarPresenca(…, null)` limpa também a da árvore, e a pessoa
 some para os outros até a próxima volta de 15 s da árvore. *Conserto:* ao fechar a folha, anunciar de novo `{ onde: 'arvore' }` (ou o
 núcleo guardar quem anunciou e só limpar o que é da folha).
+**Consertado em 12/12** (ramo `conserto-ra2-b5`): ao fechar, a folha anuncia `{ onde: 'arvore' }` (quem saiu ou foi tirado, `null`);
+sair da história continua com o `soltarHistoria`/`ligarHistoria` do núcleo, que limpam tudo quando a tela nova não é dela. Achado
+junto: o anúncio da cena que ainda procurava o documento do capítulo (`#ondeEsta`) quando a folha fechou punha a pessoa de volta na
+cena; agora o `anunciarPresenca` conta as vezes (`anuncioVez`) e o atrasado não vale. Teste "RA-2/B5" no `writer-x9` (Ana fecha a
+folha e o Caio a vê na árvore, fora da cena, sem a volta de 15 s; o anúncio atrasado não a traz de volta; o `soltarHistoria` a tira;
+sem a guarda, o teste falha).
 
 #### Notas para outros blocos
 
