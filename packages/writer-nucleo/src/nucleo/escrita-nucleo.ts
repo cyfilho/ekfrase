@@ -313,6 +313,8 @@ interface HistoriaNaMemoria {
   planDoc: Documento | null;
   conversaDoc: Documento | null;
   anuncioDoc: Documento | null;
+  /** Conta os anúncios de presença: o que ainda procurava a cena não vale depois de um mais novo (RA-2/B5). */
+  anuncioVez: number;
   lista: ListaDaPonte | null;
   estado: EstadoDosMembros | null;
   fora: boolean;
@@ -1198,6 +1200,7 @@ export class EscritaNoNucleo {
         planDoc: null,
         conversaDoc: null,
         anuncioDoc: null,
+        anuncioVez: 0,
         lista: null,
         estado: null,
         fora: false,
@@ -2284,12 +2287,15 @@ export class EscritaNoNucleo {
     throw new ErroDoNucleo('sem-permissao');
   }
 
-  /** Traz de volta um item apagado. Uma história volta com tudo o que foi apagado junto com ela. */
+  /**
+   * Traz de volta um item apagado. Uma história volta com tudo o que foi apagado junto com ela, e só pelo dono, como o
+   * `apagarHistoria` (RA-2/B4: o editor fora de um capítulo fechado traria o esqueleto sem aquele capítulo).
+   */
   async restaurar(colecao: Colecao, id: string): Promise<void> {
     this.#pronto();
     if (colecao === 'historias') {
       const h = await this.#historia(id);
-      this.#exigirEscritaFicha(h);
+      if (h.dono !== this.pessoa) throw new ErroDoNucleo('so-dono');
       const ficha = this.#ficha(h);
       if (ficha.get('apagado') !== true) return;
       const quando = versoesDoItem(ficha)['apagado'];
@@ -4917,10 +4923,16 @@ export class EscritaNoNucleo {
     return false;
   }
 
-  /** Anuncia onde esta pessoa está na história (`historia.presenca` + `capitulo.presenca` sem vazar capítulo restrito). */
+  /**
+   * Anuncia onde esta pessoa está na história (`historia.presenca` + `capitulo.presenca` sem vazar capítulo restrito).
+   * Ao fechar a folha, o app anuncia `{ onde: 'arvore' }` (não `null`): a pessoa continua na história para os outros; sair
+   * dela é o `soltarHistoria` (ou o `ligarHistoria` de outra), que limpa tudo (RA-2/B5). Um anúncio que ainda procurava o
+   * documento da cena não vale depois de um mais novo: senão a pessoa voltava à cena que já deixou.
+   */
   async anunciarPresenca(historiaId: string, estado: { readonly onde: string; readonly cena?: string | null } | null): Promise<void> {
     const h = this.#historias.get(historiaId);
     if (!h || this.#fechado) return;
+    const vez = ++h.anuncioVez;
     if (!estado) {
       h.doc.presenca.definir(null);
       if (h.anuncioDoc) {
@@ -4939,6 +4951,7 @@ export class EscritaNoNucleo {
     let alvoDoc: Documento | null = null;
     if (cenaId && this.#ehV2(h)) {
       const onde = await this.#ondeEsta('cenas', cenaId).catch(() => null);
+      if (vez !== h.anuncioVez || this.#fechado) return;
       if (onde && onde.doc !== h.doc) alvoDoc = onde.doc;
     }
     if (h.anuncioDoc && h.anuncioDoc !== alvoDoc) {
