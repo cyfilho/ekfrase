@@ -662,30 +662,56 @@ export class EscritaNoNucleo {
   /**
    * Recuperação explícita pelo dono (FB-0058): depois de baixar a estante e marcar os aparelhos revogados como sem
    * cobertura, gera uma base limpa assinada por este aparelho ativo na estante, nas ideias e nas histórias da pessoa.
+   * Devolve, como o `sincronizarTudo`, se a estante (com as ideias) ficou em dia e as histórias da pessoa que NÃO ficaram
+   * (RA-3/B3): quem chama diz quantas faltaram e oferece tentar de novo. Só faz base do que baixou em dia e do documento que
+   * tem algo no aparelho (RA-3/B5): a base de um documento que não chegou não cobre nada e ocupa a vaga deste aparelho.
    */
-  async reassinarTudoParaAparelhoAtual(): Promise<void> {
+  async reassinarTudoParaAparelhoAtual(): Promise<{ readonly estante: boolean; readonly historias: string[] }> {
     this.#vivo();
     await this.descarregar();
-    if (this.estante.podeFazerBase) await this.estante.fazerBase().catch(() => undefined);
-    const ideias = await this.#ideiasDoc().catch(() => null);
-    if (ideias) {
-      await this.#esperarEmDia(this.espacoDaEstante, () => this.#docsDoIndice(), ['baixar'], 10_000).catch(() => false);
-      if (ideias.podeFazerBase) await ideias.fazerBase().catch(() => undefined);
+    // as esperas da recuperação, com a `esperaDaNuvem` como teto quando dada (os testes)
+    const ate = (ms: number) => Math.min(ms, this.#d.esperaDaNuvem ?? ms);
+    const baseSeTem = async (doc: Documento | null): Promise<boolean> => {
+      if (!doc || !doc.podeFazerBase) return true;
+      if (!(await doc.envelopes().catch(() => [])).length) return true;
+      return doc.fazerBase().then(
+        () => true,
+        () => false,
+      );
+    };
+    // a estante e as ideias soltas moram no mesmo espaço: só com ele baixado em dia
+    let estante = await this.#esperarEmDia(this.espacoDaEstante, () => this.#docsDoIndice(), ['baixar'], ate(10_000)).catch(() => false);
+    if (estante) {
+      if (!(await baseSeTem(this.estante))) estante = false;
+      if (!(await baseSeTem(await this.#ideiasDoc().catch(() => null)))) estante = false;
+      const subiu = await this.sincronizarTudo({ sentidos: ['subir'], espera: ate(20_000), soEstante: true }).catch(() => null);
+      if (!subiu?.estante) estante = false;
     }
-    await this.sincronizarTudo({ sentidos: ['subir'], espera: 20_000, soEstante: true }).catch(() => undefined);
+    const faltam: string[] = [];
     for (const e of this.#entradas()) {
-      if (this.#fechado) return;
       if (e.dono !== this.pessoa) continue;
-      await this.#visitarHistoria(e.id, ['baixar'], 15_000).catch(() => false);
+      if (this.#fechado) {
+        faltam.push(e.id);
+        continue;
+      }
+      if (!(await this.#visitarHistoria(e.id, ['baixar'], ate(15_000)).catch(() => false))) {
+        faltam.push(e.id);
+        continue;
+      }
       const h = await this.#historia(e.id).catch(() => null);
-      if (!h) continue;
+      if (!h) {
+        faltam.push(e.id);
+        continue;
+      }
+      let todas = true;
       for (const docId of this.#docsDaHistoria(h)) {
         const doc = docId === h.doc.id ? h.doc : await this.#paraReceberNaHistoria(h, docId).catch(() => null);
-        if (doc && doc.podeFazerBase) await doc.fazerBase().catch(() => undefined);
+        if (!(await baseSeTem(doc))) todas = false;
       }
-      await this.#visitarHistoria(e.id, ['subir'], 20_000).catch(() => false);
+      if (!(await this.#visitarHistoria(e.id, ['subir'], ate(20_000)).catch(() => false)) || !todas) faltam.push(e.id);
     }
-    await this.descarregar();
+    if (!this.#fechado) await this.descarregar();
+    return { estante, historias: faltam };
   }
 
   /** PARA A MIGRAÇÃO (`migracao.ts`): começa a montar a tentativa `t` (a estante a registra; ainda não vale). */

@@ -49,6 +49,7 @@ import {
   quandoPassou,
   recuperarContaDeRevogado,
   usarNaCasca,
+  type ResultadoDaRecuperacao,
 } from './nucleo.ts';
 import { historiaDeAgora, ligarAHistoriaDeAgora } from './pedidos.ts';
 import { mudarPrefs } from './prefs.ts';
@@ -513,8 +514,8 @@ function nuvemDoNucleo(w: EscritaNoNucleo, comConta: boolean): NuvemDaSessao {
 }
 
 /** Recuperação explícita pelo dono quando a estante na nuvem veio de aparelhos revogados (FB-0058). */
-export async function recuperarDeRevogado(conta: Conta): Promise<boolean> {
-  if (!nucleoPossivel) return false;
+export async function recuperarDeRevogado(conta: Conta): Promise<ResultadoDaRecuperacao> {
+  if (!nucleoPossivel) return { ok: false, estante: false, faltaram: 0 };
   return recuperarContaDeRevogado(String(conta.id), new LocalNoNavegador(String(conta.id)));
 }
 

@@ -30,7 +30,7 @@ import { IdeiaRapida, Ideias } from './Ideias.tsx';
 import logo from './img/logo-writer.png';
 import { Nuvem } from './Nuvem.tsx';
 import { Atalhos, Paleta } from './Paleta.tsx';
-import { aoPedido, definirRecuperarNuvem, definirTentarAgora, pedir, pedirNotaNova, type Pedido } from './pedidos.ts';
+import { aoPedido, definirRecuperarNuvem, definirTentarAgora, pedir, pedirNotaNova, tentarNuvemAgora, type Pedido } from './pedidos.ts';
 import { Personagens } from './Personagens.tsx';
 import { mudarPrefs, usePrefs } from './prefs.ts';
 import { ir, lerRota, useRota, type Rota } from './rotas.ts';
@@ -156,6 +156,22 @@ function AppDoWriter() {
     };
   }, [dono]);
 
+  // "Recuperar textos da nuvem" (FB-0058) vale enquanto houver conta, também depois que a sessão já abriu no núcleo: as
+  // histórias que a recuperação deixou fora de dia a Estante oferece de novo (RA-3/B3). Com a estante em dia, o aparelho já
+  // abre: a sessão que esperava tenta na hora (sem ela, ninguém ouve o pedido).
+  const contaRef = useRef(conta);
+  contaRef.current = conta;
+  useEffect(() => {
+    if (dono === null || dono === DONO_LOCAL) return;
+    definirRecuperarNuvem(async () => {
+      const c = contaRef.current;
+      const r = c ? await recuperarDeRevogado(c).catch(() => null) : null;
+      if (r?.estante) tentarNuvemAgora();
+      return r ?? { ok: false, estante: false, faltaram: 0 };
+    });
+    return () => definirRecuperarNuvem(null);
+  }, [dono]);
+
   // troca pela sessão nova preparada por trás assim que a pessoa sair da folha de escrever
   useEffect(() => {
     if (!temSessaoPronta || rotaAgora.tela === 'escrever') return;
@@ -228,11 +244,6 @@ function AppDoWriter() {
     };
 
     definirTentarAgora(() => void tentar());
-    definirRecuperarNuvem(async () => {
-      const ok = await recuperarDeRevogado(conta).catch(() => false);
-      if (ok) void tentar();
-      return ok;
-    });
     agendar();
     const voltou = () => void tentar();
     addEventListener('online', voltou);
@@ -248,7 +259,6 @@ function AppDoWriter() {
     return () => {
       vivo = false;
       definirTentarAgora(null);
-      definirRecuperarNuvem(null);
       if (relogio !== null) clearTimeout(relogio);
       ctrl?.abort();
       removeEventListener('online', voltou);

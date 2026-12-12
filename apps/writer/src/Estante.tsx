@@ -16,9 +16,9 @@ import { useComandos } from './comandos.ts';
 import { noOS } from './computador/casca.ts';
 import { pulsar, useSessao, useVivo } from './estado.ts';
 import { IconeAviso, IconeLampada, IconeMais } from './icones.tsx';
-import { pedir, recuperarNuvemAgora } from './pedidos.ts';
+import { pedir, recuperarNuvemAgora, useFaltaramNaRecuperacao } from './pedidos.ts';
 import { ir } from './rotas.ts';
-import { diaEHora, haQuanto, palavras, t, textoDoErro } from './textos.ts';
+import { diaEHora, haQuanto, palavras, t, textoDaRecuperacao, textoDoErro } from './textos.ts';
 import { MenuAcoes, avisar, confirmar } from './ui.tsx';
 
 interface DadosEstante {
@@ -66,6 +66,17 @@ export function Estante() {
   const [filtro, setFiltro] = useState<FiltroEstante>('todas');
   const [confirmandoRecuperar, setConfirmandoRecuperar] = useState(false);
   const [recuperandoNuvem, setRecuperandoNuvem] = useState(false);
+  const faltaram = useFaltaramNaRecuperacao();
+
+  const recuperar = () => {
+    setRecuperandoNuvem(true);
+    void recuperarNuvemAgora()
+      .then((r) => {
+        avisar(textoDaRecuperacao(r), r.ok ? 'ok' : 'erro');
+        if (r.ok || r.faltaram > 0) setConfirmandoRecuperar(false);
+      })
+      .finally(() => setRecuperandoNuvem(false));
+  };
 
   useComandos(() => [{ id: 'aba-ideias', rotulo: t('writer.cmd.aba-ideias'), fazer: () => setAba('ideias') }]);
 
@@ -141,27 +152,24 @@ export function Estante() {
             {t(noOS ? 'writer.estante.sem-conta.os' : 'writer.estante.sem-conta')}
           </p>
         )}
-        {s.conta && s.motivoEspera === 'aparelho-revogado' && (
+        {s.conta && (s.motivoEspera === 'aparelho-revogado' || faltaram > 0) && (
           <div class="aviso-caixa" role="alert" data-teste="aviso-recuperar-nuvem">
-            <p>{confirmandoRecuperar ? t('writer.nuvem.recuperar.confirmar') : t('writer.nuvem.esperando.revogado')}</p>
+            <p>
+              {confirmandoRecuperar
+                ? t('writer.nuvem.recuperar.confirmar')
+                : faltaram > 0
+                  ? textoDaRecuperacao({ ok: false, faltaram })
+                  : t('writer.nuvem.esperando.revogado')}
+            </p>
             <div class="aviso-recuperar-acoes">
-              {confirmandoRecuperar ? (
+              {faltaram > 0 && !confirmandoRecuperar ? (
+                // RA-3/B3: a pessoa já confirmou; tentar de novo só refaz o que faltou
+                <button type="button" class="botao principal" disabled={recuperandoNuvem} data-teste="estante-recuperar-de-novo" onClick={recuperar}>
+                  {t(recuperandoNuvem ? 'writer.nuvem.recuperando' : 'writer.nuvem.recuperar.de-novo')}
+                </button>
+              ) : confirmandoRecuperar ? (
                 <>
-                  <button
-                    type="button"
-                    class="botao principal"
-                    disabled={recuperandoNuvem}
-                    data-teste="estante-recuperar-confirmar"
-                    onClick={() => {
-                      setRecuperandoNuvem(true);
-                      void recuperarNuvemAgora()
-                        .then((ok) => {
-                          avisar(t(ok ? 'writer.nuvem.recuperar.ok' : 'writer.nuvem.recuperar.erro'), ok ? 'ok' : 'erro');
-                          if (ok) setConfirmandoRecuperar(false);
-                        })
-                        .finally(() => setRecuperandoNuvem(false));
-                    }}
-                  >
+                  <button type="button" class="botao principal" disabled={recuperandoNuvem} data-teste="estante-recuperar-confirmar" onClick={recuperar}>
                     {t(recuperandoNuvem ? 'writer.nuvem.recuperando' : 'writer.nuvem.recuperar')}
                   </button>
                   <button type="button" class="botao" disabled={recuperandoNuvem} onClick={() => setConfirmandoRecuperar(false)}>

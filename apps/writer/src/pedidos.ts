@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { useEffect } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import type { ResultadoDaRecuperacao } from './nucleo.ts';
 
 /**
  * Os PEDIDOS às janelas gerais do app (a paleta, a lista de atalhos, os ajustes, a ideia rápida):
@@ -131,12 +132,31 @@ export function tentarNuvemAgora(): void {
   tentarAgoraFn?.();
 }
 
-let recuperarNuvemFn: (() => Promise<boolean>) | null = null;
+let recuperarNuvemFn: (() => Promise<ResultadoDaRecuperacao>) | null = null;
+/** As histórias que a última recuperação deixou fora de dia (RA-3/B3): a Estante oferece tentar de novo enquanto houver. */
+let faltaramNaRecuperacao = 0;
+const ouvintesDaRecuperacao = new Set<(n: number) => void>();
 
-export function definirRecuperarNuvem(f: (() => Promise<boolean>) | null): void {
+export function definirRecuperarNuvem(f: (() => Promise<ResultadoDaRecuperacao>) | null): void {
   recuperarNuvemFn = f;
 }
 
-export function recuperarNuvemAgora(): Promise<boolean> {
-  return recuperarNuvemFn ? recuperarNuvemFn() : Promise.resolve(false);
+export async function recuperarNuvemAgora(): Promise<ResultadoDaRecuperacao> {
+  const r = recuperarNuvemFn ? await recuperarNuvemFn() : { ok: false, estante: false, faltaram: 0 };
+  const antes = faltaramNaRecuperacao;
+  if (r.ok) faltaramNaRecuperacao = 0;
+  else if (r.faltaram > 0) faltaramNaRecuperacao = r.faltaram;
+  if (antes !== faltaramNaRecuperacao) for (const f of [...ouvintesDaRecuperacao]) f(faltaramNaRecuperacao);
+  return r;
+}
+
+/** Quantas histórias a última recuperação deixou fora de dia (0 = nenhuma). */
+export function useFaltaramNaRecuperacao(): number {
+  const [n, setN] = useState(faltaramNaRecuperacao);
+  useEffect(() => {
+    setN(faltaramNaRecuperacao);
+    ouvintesDaRecuperacao.add(setN);
+    return () => void ouvintesDaRecuperacao.delete(setN);
+  }, []);
+  return n;
 }

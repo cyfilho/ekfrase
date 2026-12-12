@@ -1012,5 +1012,8 @@
   "nuvem.recuperar.ok": "Texts recovered successfully.",
   "nuvem.recuperar.erro": "Could not recover the texts from the cloud right now.",
   "historia.sair-sem-rede": "Leaving the story needs the internet: first, what you wrote goes up to the others in it, and your leaving is recorded. Nothing has changed. Try again when you are back online.",
-  "alteracoes.desconhecido": "Unknown device"
+  "alteracoes.desconhecido": "Unknown device",
+  "nuvem.recuperar.faltaram.one": "The shelf is back, but {n} story did not catch up with the cloud (did the internet drop?). Your other devices cannot read it yet. Try again.",
+  "nuvem.recuperar.faltaram.other": "The shelf is back, but {n} stories did not catch up with the cloud (did the internet drop?). Your other devices cannot read them yet. Try again.",
+  "nuvem.recuperar.de-novo": "Try again"
 }
