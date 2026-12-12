@@ -29,6 +29,7 @@ import {
   codigoDoSegredo,
   Documento,
   entregarEscopoParaMim,
+  escopoDoDoc,
   escoposFaltando,
   escreverLinkV2,
   lerEntrada,
@@ -321,6 +322,8 @@ interface HistoriaNaMemoria {
   reconciliando: boolean;
   /** Pediram a reconciliação enquanto ela rodava: roda mais uma vez no fim. */
   reconciliarDeNovo: boolean;
+  /** RA-2/B3: os capítulos (`cap:<tag>`) que esta pessoa perdeu e que já saíram do aparelho nesta sessão. */
+  readonly esquecidos: Set<string>;
 }
 
 interface Aberto {
@@ -1203,6 +1206,7 @@ export class EscritaNoNucleo {
         vigia: null,
         reconciliando: false,
         reconciliarDeNovo: false,
+        esquecidos: new Set(),
       };
       const guardada = lerListaDaPonte(this.#lerGuardadoLista(e.espaco.nome));
       if (guardada) this.#usarLista(h, guardada);
@@ -1286,8 +1290,47 @@ export class EscritaNoNucleo {
         await this.#fecharDoc(antigo.id);
       }
     }
+    await this.#esquecerSemVista(h).catch(() => undefined);
     this.#refazerHistoria(h);
     void this.#reconciliarFormato2(h);
+  }
+
+  /**
+   * RA-2/B3: quem perdeu a vista de um capítulo (o dono o fechou ou tirou o escopo) não guarda mais nada dele no aparelho:
+   * o documento do capítulo, as cenas e os `c.*` com a tag dele saem do armazém, NUNCA da ponte (lá continuam para quem vê;
+   * se a vista voltar, baixam de novo). O do capítulo sai primeiro: sem ele, o `lerNucleo` (o espelho `.md`) já pula o
+   * capítulo e as cenas, mesmo que o resto fique para a próxima vez. Só para quem está na lista com restrição: o dono, quem
+   * está fora (o `sairDaHistoria` cuida) e a lista que ainda não chegou não apagam nada.
+   */
+  async #esquecerSemVista(h: HistoriaNaMemoria): Promise<void> {
+    const s = h.estado;
+    if (h.dono === this.pessoa || h.fora || this.#fechado || !s || s.versao !== 2 || !s.membros.has(this.pessoa)) return;
+    const perdidos = new Map<string, string>(); // `cap:<tag>` → o documento do capítulo
+    for (const esq of h.doc.y.getMap<Y.Map<unknown>>('capitulos').values()) {
+      if (!(esq instanceof Y.Map)) continue;
+      const docId = esq.get('doc');
+      if (typeof docId !== 'string' || !ehDocDeCapitulo(docId)) continue;
+      const escopo = escopoDoDoc(docId);
+      if (!escopo?.startsWith('cap:')) continue;
+      if (this.#podeVer(h, docId)) h.esquecidos.delete(escopo);
+      else if (!h.esquecidos.has(escopo)) perdidos.set(escopo, docId);
+    }
+    if (perdidos.size === 0) return;
+    const noAparelho = (await this.#d.armazem.documentos()).map((i) => i.id);
+    for (const [escopo, docDoCapitulo] of perdidos) {
+      const docs = [docDoCapitulo, ...noAparelho.filter((id) => id !== docDoCapitulo && escopoDoDoc(id) === escopo)];
+      let tudo = true;
+      for (const id of docs) {
+        await this.#fecharDoc(id);
+        h.comentariosDocs.delete(id);
+        for (const [capId, d] of h.capDocs) if (d.id === id) h.capDocs.delete(capId);
+        await this.#d.armazem.apagarDocumento(id).catch(() => {
+          tudo = false;
+        });
+      }
+      if (tudo) h.esquecidos.add(escopo);
+    }
+    this.#avisar({ origem: 'servidor', ids: [h.id] });
   }
 
   #observarSubdoc(h: HistoriaNaMemoria, doc: Documento, mapas: readonly string[]): void {
