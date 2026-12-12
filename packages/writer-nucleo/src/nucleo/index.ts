@@ -106,3 +106,4 @@ export {
   type ResultadoDaMigracao,
   type ResultadoDoPorCima,
 } from './migracao.ts';
+export { CHAVE_ORIGENS, lerOrigens, marcarOrigens, naoVaoPara, semOQueFica, topoDe, topoDosRegistros, type Origem, type Origens } from './origem.ts';

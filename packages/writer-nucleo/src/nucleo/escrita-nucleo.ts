@@ -3460,8 +3460,12 @@ export class EscritaNoNucleo {
     r.mudaram.push(id);
   }
 
-  /** PARA A CONFERÊNCIA: tudo o que a tentativa que se lê tem (também o apagado), com o texto de cada cena. */
-  async lerTudo(): Promise<Map<string, Lido>> {
+  /**
+   * PARA A CONFERÊNCIA: tudo o que a tentativa que se lê tem (também o apagado), com o texto de cada cena. `soDaPessoa`
+   * (RA-3/M3): só as histórias de que a pessoa é dona (e as ideias soltas), para as cópias que saem da conta; as
+   * compartilhadas por outras pessoas ficam só no armazém da conta.
+   */
+  async lerTudo(o?: { readonly soDaPessoa?: boolean }): Promise<Map<string, Lido>> {
     this.#pronto();
     const saida = new Map<string, Lido>();
     const por = (colecao: Colecao, entidade: Entidade<Colecao>, m: Y.Map<unknown>) => {
@@ -3469,6 +3473,7 @@ export class EscritaNoNucleo {
       saida.set(entidade.id, { colecao, entidade, versoes: versoesDoItem(m) });
     };
     for (const e of this.#entradas()) {
+      if (o?.soDaPessoa && e.dono !== this.pessoa) continue;
       const h = await this.#historia(e.id);
       por('historias', entidadeDoItem('historias', e.id, this.#ficha(h), this.dono), this.#ficha(h));
       for (const c of MAPAS_DA_HISTORIA) {
@@ -3481,6 +3486,12 @@ export class EscritaNoNucleo {
     const soltas = await this.#ideiasDoc();
     for (const [id, m] of soltas.y.getMap<Y.Map<unknown>>('ideias').entries()) if (m instanceof Y.Map) por('ideias', entidadeDoItem('ideias', id, m, this.dono), m);
     return saida;
+  }
+
+  /** A história está na estante e é de outra pessoa (compartilhada com esta)? (RA-3/M3: o "levar para a conta" não mexe nela.) */
+  historiaDeOutraPessoa(id: string): boolean {
+    const e = this.#entrada(id);
+    return !!e && e.dono !== this.pessoa;
   }
 
   /** PARA A CONFERÊNCIA: as versões `antiga` de uma cena (o texto e a data). */

@@ -19,7 +19,7 @@ export function Ajustes({ fechar }: { fechar: () => void }) {
   const meta = useVivo((x) => x.escrita.metaDoDia(), []);
   const [locais, setLocais] = useState<{ historias: number; ideias: number } | null>(null);
   useEffect(() => {
-    if (s.conta) void textosLocais().then(setLocais);
+    if (s.conta) void textosLocais(s.dono).then(setLocais);
   }, [s.conta?.id]);
 
   return (

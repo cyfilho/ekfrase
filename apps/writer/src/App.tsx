@@ -488,7 +488,7 @@ function Casca() {
   useEffect(() => {
     if (!s.conta) return;
     let vivo = true;
-    void textosLocais().then((n) => {
+    void textosLocais(s.dono).then((n) => {
       if (!vivo || (!n.historias && !n.ideias)) return;
       try {
         if (sessionStorage.getItem('ekfrase.writer.levar') === s.dono) return;
@@ -587,7 +587,7 @@ function Levar({ fechar }: { fechar: () => void }) {
   const s = useSessao();
   const [n, setN] = useState<{ historias: number; ideias: number } | null>(null);
   const [levando, setLevando] = useState(false);
-  useEffect(() => void textosLocais().then(setN), []);
+  useEffect(() => void textosLocais(s.dono).then(setN), []);
   const lembrar = () => {
     try {
       sessionStorage.setItem('ekfrase.writer.levar', s.dono);

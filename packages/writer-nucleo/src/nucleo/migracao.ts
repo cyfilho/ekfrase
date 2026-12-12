@@ -20,6 +20,7 @@ import type { Sincronizador } from '../sincronizador.ts';
 import type { EscritaNoNucleo, ResultadoDeAplicar } from './escrita-nucleo.ts';
 import { comTipo } from './itens.ts';
 import { levarMetaEDias, type LocalDoAparelho } from './local.ts';
+import { semOQueFica, topoDosRegistros } from './origem.ts';
 
 const MINUTO = 60_000;
 
@@ -363,12 +364,18 @@ async function todasAsVersoes(a: Armazem): Promise<VersaoCena[]> {
  * Leva os textos de "sem conta" para a conta, que já está no núcleo (`para.pronta`): o que veio do formato de antes (um
  * `Armazem`) ou do núcleo de sem conta (uma `EscritaNoNucleo`). Tudo entra com os mesmos ids, como no "por cima" (o que a
  * conta já tem é juntado pela versão; nada duplica). As versões das cenas vêm como `antiga`.
+ *
+ * RA-3/M3: do núcleo, só o que é da pessoa de `de` (`lerTudo({ soDaPessoa })`: ao sair da conta, as histórias
+ * compartilhadas por outras pessoas ficam só no armazém da conta); `o.deixar` (histórias e ideias soltas, `origem.ts`)
+ * fica fora; e nenhuma história que `para` tem como de outra pessoa é mexida (uma cópia antiga ao conserto não vira dela).
+ * `o.aoLevar` recebe as histórias e ideias soltas que foram.
  */
 export async function levarParaAConta(
   de: Armazem | EscritaNoNucleo,
   para: EscritaNoNucleo,
   local?: { readonly de: LocalDoAparelho | Armazem; readonly para: LocalDoAparelho },
   espera?: number,
+  o?: { readonly deixar?: ReadonlySet<string>; readonly aoLevar?: (topo: readonly string[]) => void | Promise<void> },
 ): Promise<ResultadoDoPorCima> {
   if (!para.pronta) throw new Error('sem-migracao');
   if (!(await baixarTudo(para, espera))) return { feito: false, motivo: 'sem-rede' };
@@ -381,14 +388,20 @@ export async function levarParaAConta(
   } else {
     registros = [];
     versoes = [];
-    for (const [id, l] of await de.lerTudo()) {
+    for (const [id, l] of await de.lerTudo({ soDaPessoa: true })) {
       registros.push(registroDoLido(id, l.colecao, l.entidade as unknown as Record<string, unknown>, l.versoes));
       if (l.colecao === 'cenas') {
         for (const h of await de.historicoDaCena(id)) versoes.push({ ...h, id: `${id}:${h.criado_em}` });
       }
     }
   }
+  const deixar = new Set(o?.deixar ?? []);
+  for (const t of topoDosRegistros(registros)) if (para.historiaDeOutraPessoa(t)) deixar.add(t);
+  registros = semOQueFica(registros, deixar);
+  const vao = new Set(registros.map((r) => r.id));
+  versoes = versoes.filter((v) => vao.has(v.cena));
   const aplicado = await para.aplicarRegistros(registros, { modo: 'porCima', versoes });
+  await o?.aoLevar?.(topoDosRegistros(registros));
   if (local) {
     if ('despejar' in local.de) await levarMetaEDias(local.de, local.para);
     else {
@@ -403,16 +416,19 @@ export async function levarParaAConta(
 
 /**
  * Copia os textos vivos do núcleo (`de`) para um armazém v1 (`destino`), preservando os mesmos ids e o histórico.
- * Usado na casca / Writer OS ao sair da conta (FB-0062) para manter uma cópia local no computador/pendrive.
+ * Usado na casca / Writer OS ao sair da conta (FB-0062) para manter uma cópia local no computador/pendrive. Só o que é
+ * da pessoa (RA-3/M3): as histórias compartilhadas por outras pessoas ficam só no armazém da conta. `aoCopiar` recebe as
+ * histórias e ideias soltas copiadas (para marcar a origem, `origem.ts`).
  */
 export async function copiarNucleoParaV1(
   de: EscritaNoNucleo,
   destino: Armazem,
   local?: LocalDoAparelho,
+  aoCopiar?: (topo: readonly string[]) => void | Promise<void>,
 ): Promise<number> {
   const registros: Registro[] = [];
   const versoes: VersaoCena[] = [];
-  for (const [id, l] of await de.lerTudo()) {
+  for (const [id, l] of await de.lerTudo({ soDaPessoa: true })) {
     if (l.entidade.apagado) continue;
     registros.push(registroDoLido(id, l.colecao, l.entidade as unknown as Record<string, unknown>, l.versoes));
     if (l.colecao === 'cenas') {
@@ -423,6 +439,7 @@ export async function copiarNucleoParaV1(
   const meta = local ? await local.lerConfig('meta_dia') : undefined;
   const config: Record<string, unknown> = typeof meta === 'number' && meta > 0 ? { meta_dia: meta } : {};
   await destino.receber({ registros, versoes, dias, config });
+  await aoCopiar?.(topoDosRegistros(registros));
   return registros.length;
 }
 
