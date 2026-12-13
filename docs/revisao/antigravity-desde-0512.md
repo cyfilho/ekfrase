@@ -714,6 +714,8 @@ ação termina: o mesmo botão (abrir e fechar capítulo, o papel), o link (cria
 
 **RA-4/B5: a lista de títulos junta com vírgula no código.** `Compartilhar.tsx:65` (`titulos.join(', ')`). Em inglês sai certo, mas
 é texto de interface fora dos idiomas. *Conserto:* `Intl.ListFormat` com o idioma do app.
+**Consertado em 12/12** (ramo `conserto-ra4-b5`): `listaDeNomes` (`apps/writer/src/textos.ts`, `Intl.ListFormat` com o idioma do
+app); teste "RA-4/B5" no `writer-x9`.
 
 #### Notas para outros blocos
 

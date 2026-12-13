@@ -50,3 +50,7 @@ export function haQuanto(ms: number, agora: number = Date.now()): string {
 
 /** Dia e hora, curtos ("12/11/2026 14:05"). */
 export const diaEHora = (ms: number): string => new Date(ms).toLocaleString(tr.idioma(), { dateStyle: 'short', timeStyle: 'short' });
+
+/** "A, B e C" / "A, B, and C": uma lista no idioma da pessoa (RA-4/B5; nada de vírgula montada no código). */
+export const listaDeNomes = (itens: readonly string[], idioma: string = tr.idioma()): string =>
+  new Intl.ListFormat(idioma, { style: 'long', type: 'conjunction' }).format(itens);
