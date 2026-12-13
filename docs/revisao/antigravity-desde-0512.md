@@ -874,7 +874,11 @@ cadeia cresce sem fim na ponte e todo aparelho novo baixa tudo. *Conserto:* o `o
 alguns minutos e ao sair (`pagehide`, trocar de cena, fechar o livro), e o ajudante do S1 refaz a base quando a cadeia passa de N
 envelopes.
 
-**RA-5/B3: duas aberturas ao mesmo tempo deixam uma solta.** `Leitor.tsx:133-193`. O `ler()` do começo e o do
+**RA-5/B3: duas aberturas ao mesmo tempo deixam uma solta.** **Consertado em 13/12** (ramo `conserto-ra5-b3`): o efeito do
+`Leitor` abre por um `UmaAbertura` (`leitura.ts`): quem chama enquanto abre espera a mesma promessa; o `fecharLigada` sobe a
+geração, e a abertura que termina numa geração velha fecha o que abriu e devolve `undefined` (quem chamou não faz nada). A
+segunda chamada que correu junto só confere com o item que viu (migrar o que ficou, `conferirDesde`). Testes "RA-5/B3" em
+`tests/x10-biblioteca-castelo.test.ts`. `Leitor.tsx:133-193`. O `ler()` do começo e o do
 `aoMudarInventario` podem rodar juntos; os dois veem `ligada` vazia e abrem um `LeituraNoNucleo` cada, e um nunca fecha (o líder
 preso na aba e a ponte consultada a cada 20 s). *Conserto:* guardar a promessa da abertura (`abrindo`) e reaproveitá-la.
 

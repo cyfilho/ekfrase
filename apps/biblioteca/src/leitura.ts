@@ -197,6 +197,48 @@ async function migrar(leitura: LeituraNoNucleo, item: ItemDaPonte | undefined, o
   return { migrou, marca };
 }
 
+/**
+ * UMA ABERTURA SÓ (RA-5/B3): o `Leitor` abre o livro no começo e de novo quando o inventário muda, e as duas podiam correr
+ * juntas, cada uma com o seu `LeituraNoNucleo`, e uma nunca fechava (o líder preso na aba, a ponte consultada a cada
+ * 20 s). Aqui quem chama enquanto abre espera a mesma promessa; `fechar` sobe a geração, e a abertura que termina numa
+ * geração velha fecha o que abriu e devolve `undefined` (quem chamou não faz nada). `null` = não abriu (pode tentar de novo).
+ */
+export class UmaAbertura<T extends { fechar(): Promise<void> }> {
+  #geracao = 0;
+  #abrindo: Promise<T | null | undefined> | null = null;
+  #aberto: T | null = null;
+
+  /** O que está aberto (nesta geração). */
+  get aberto(): T | null {
+    return this.#aberto;
+  }
+
+  abrir(f: () => Promise<T | null>): Promise<T | null | undefined> {
+    if (this.#aberto) return Promise.resolve(this.#aberto);
+    const g = this.#geracao;
+    this.#abrindo ??= (async () => {
+      const r = await f().catch(() => null);
+      if (g !== this.#geracao) {
+        if (r) void r.fechar().catch(() => undefined);
+        return undefined;
+      }
+      this.#abrindo = null;
+      this.#aberto = r;
+      return r;
+    })();
+    return this.#abrindo;
+  }
+
+  /** Fecha o que está aberto; o que ainda abre fecha sozinho ao terminar. */
+  fechar(): void {
+    this.#geracao++;
+    this.#abrindo = null;
+    const a = this.#aberto;
+    this.#aberto = null;
+    if (a) void a.fechar().catch(() => undefined);
+  }
+}
+
 /** O documento na nuvem (`naNuvem`). */
 export type NaNuvem = 'sem-nuvem' | 'sem-resposta' | { readonly tem: boolean; readonly emDia: boolean };
 
