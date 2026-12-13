@@ -22,7 +22,7 @@ import { useContaDoWriter } from './conta.ts';
 import { comandosDeAgora, emCampo, teclaDe, useComandos } from './comandos.ts';
 import { registrarDiagnostico } from './diagnostico.ts';
 import { Estante, novaHistoria } from './Estante.tsx';
-import { ProvedorDeSessao, abrirSessao, fecharSessao, levarLocais, perguntaDoSair, prepararNoNucleoPorTras, proximaEsperaPorTras, recuperarDeRevogado, textosLocais, useSessao, type Sessao } from './estado.ts';
+import { ProvedorDeSessao, abrirSessao, fecharSessao, levarLocais, perguntaDoSair, prepararNoNucleoPorTras, proximaEsperaPorTras, recuperarDeRevogado, textosLocais, trocarSessao, useSessao, type Sessao } from './estado.ts';
 import { Historia } from './Historia.tsx';
 import { Historico } from './Historico.tsx';
 import { IconeEngrenagem, IconeLampada, IconeLupa, IconePena, IconeTeclado } from './icones.tsx';
@@ -172,16 +172,36 @@ function AppDoWriter() {
     return () => definirRecuperarNuvem(null);
   }, [dono]);
 
-  // troca pela sessão nova preparada por trás assim que a pessoa sair da folha de escrever
+  // RA-6/S1: a troca pela sessão nova preparada por trás. A antiga fecha (a folha grava), a nova põe por cima o que a antiga
+  // escreveu desde a passagem, e só então aparece. Trocou de conta no meio: a nova fecha sem aparecer.
+  const donoRef = useRef(dono);
+  donoRef.current = dono;
+  const trocandoRef = useRef(false);
+  const prepararAoSairDaFolha = useRef(false);
+  const trocar = useCallback((nova: Sessao) => {
+    const antiga = sessaoRef.current;
+    const doDono = nova.dono;
+    trocandoRef.current = true;
+    void trocarSessao(antiga, nova, (s) => {
+      trocandoRef.current = false;
+      if (donoRef.current !== doDono) return void fecharSessao(s);
+      setSessao(s);
+    });
+  }, []);
+
+  // troca pela sessão nova preparada por trás assim que a pessoa sair da folha de escrever; e a preparação que esperava a
+  // pessoa sair da folha começa (RA-6/S1: não preparar enquanto a folha está aberta)
   useEffect(() => {
-    if (!temSessaoPronta || rotaAgora.tela === 'escrever') return;
+    if (rotaAgora.tela === 'escrever') return;
+    if (prepararAoSairDaFolha.current) {
+      prepararAoSairDaFolha.current = false;
+      tentarNuvemAgora();
+    }
+    if (!temSessaoPronta) return;
     const nova = sessaoProntaRef.current;
     sessaoProntaRef.current = null;
     setTemSessaoPronta(false);
-    if (!nova) return;
-    const antiga = sessaoRef.current;
-    setSessao(nova);
-    if (antiga) void fecharSessao(antiga);
+    if (nova) trocar(nova);
   }, [temSessaoPronta, rotaAgora.tela]);
 
   // um único "tentar por trás" com espera crescente (30 s → 2 min → 5 min → 15 min): nunca desmonta a sessão nem volta à tela de carregar
@@ -205,10 +225,16 @@ function AppDoWriter() {
     };
 
     const tentar = async () => {
-      if (!vivo || emCurso || sessaoProntaRef.current) return;
+      if (!vivo || emCurso || sessaoProntaRef.current || trocandoRef.current) return;
       if (relogio !== null) {
         clearTimeout(relogio);
         relogio = null;
+      }
+      // RA-6/S1: com a folha aberta, a passagem espera a pessoa sair dela (a folha escreve no formato de antes)
+      if (lerRota().tela === 'escrever') {
+        registrarDiagnostico({ passo: 'porTras', resultado: 'esperando-sair-da-folha' });
+        prepararAoSairDaFolha.current = true;
+        return;
       }
       emCurso = true;
       const meu = new AbortController();
@@ -222,9 +248,7 @@ function AppDoWriter() {
         if (r.sessao) {
           if (lerRota().tela !== 'escrever') {
             registrarDiagnostico({ passo: 'trocarPorTras', resultado: 'trocou-na-hora' });
-            const antiga = sessaoRef.current;
-            setSessao(r.sessao);
-            if (antiga) void fecharSessao(antiga);
+            trocar(r.sessao);
           } else {
             registrarDiagnostico({ passo: 'trocarPorTras', resultado: 'esperando-sair-da-folha' });
             sessaoProntaRef.current = r.sessao;

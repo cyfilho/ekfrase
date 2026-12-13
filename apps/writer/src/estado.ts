@@ -11,6 +11,7 @@ import {
   lerOrigens,
   levarMetaEDias,
   levarParaAConta,
+  marcarLevados,
   marcarOrigens,
   migrar,
   naoVaoPara,
@@ -125,6 +126,11 @@ export interface Sessao {
   fechando: boolean;
   /** Desliga o aviso entre abas (e o que mais a sessão ligou). */
   pararAbas: () => void;
+  /**
+   * RA-6/S1: a sessão do núcleo preparada por trás só começa o "por cima" quando entra no lugar da antiga (`trocarSessao`),
+   * depois de a antiga fechar: o que a antiga escreveu até o fim entra antes de a pessoa mexer na nova.
+   */
+  ativar?: () => Promise<void>;
 }
 
 /** Como a sessão avisa a tela enquanto abre (a passagem ao núcleo). */
@@ -326,7 +332,7 @@ async function abrirNoNucleo(conta: Conta | null, dono: string, o: AoAbrir, porT
   o.aoAndamento?.(0.9);
   if (conta) marcarQuePassou(w.pessoa);
   else marcarQuePassouSemConta();
-  return { sessao: await sessaoDoNucleo(w, conta, dono, local) };
+  return { sessao: await sessaoDoNucleo(w, conta, dono, local, porTras) };
 }
 
 /** Uma coisa por vez entre as abas deste navegador (as duas abas do mesmo aparelho nunca passam juntas). */
@@ -391,8 +397,12 @@ const MINUTO = 60_000;
  * O "POR CIMA" (§14.6, a regra 4): o que este aparelho tem do formato de antes e não subiu (a fila, as versões das cenas,
  * a meta e os dias) entra no núcleo, uma vez por aparelho, SÓ DEPOIS de baixar tudo. Roda por trás (a tela já abriu): a
  * cena mexida aqui e lá vira cópia de conflito; nada se perde. Sem rede, tenta de novo a cada 5 minutos.
+ *
+ * RA-6/S1: roda também quando este aparelho já pôs por cima (a segunda passada do `porCima`, sem rede): o que o Writer de
+ * antes escreveu depois (a sessão antiga, outra aba) entra a cada vez que a sessão do núcleo abre, até a limpeza dos 30
+ * dias. `primeira` = a primeira tentativa acabou (o `ativar` espera por ela quando é só a segunda passada).
  */
-function porCimaPorTras(w: EscritaNoNucleo, dono: string, local: LocalDoAparelho, comConta: boolean): () => void {
+function porCimaPorTras(w: EscritaNoNucleo, dono: string, local: LocalDoAparelho, comConta: boolean): { parar: () => void; primeira: Promise<void> } {
   let vivo = true;
   let relogio: ReturnType<typeof setTimeout> | null = null;
   const limpar = () => {
@@ -400,16 +410,16 @@ function porCimaPorTras(w: EscritaNoNucleo, dono: string, local: LocalDoAparelho
   };
   const tentar = async () => {
     relogio = null;
-    if (!vivo) return;
-    if (w.pos) return limpar();
+    if (!vivo || formatoDeAntesLimpo(dono)) return;
     let armazem: Armazem | null = null;
     let feito = false;
     try {
       armazem = (await abrirArmazem(dono)).armazem;
       // um navegador que nunca usou o formato de antes não tem o que pôr: só marca
-      const nada = (await armazem.pendentesComBase()).length === 0 && (await armazem.listar('cenas', { apagados: true })).length === 0;
+      const nada = !w.pos && (await armazem.pendentesComBase()).length === 0 && (await armazem.listar('cenas', { apagados: true })).length === 0;
       if (nada) {
         await levarMetaEDias(armazem, local);
+        await marcarLevados(local, []);
         w.marcarPorCima();
         feito = true;
       } else {
@@ -424,10 +434,13 @@ function porCimaPorTras(w: EscritaNoNucleo, dono: string, local: LocalDoAparelho
     if (feito) return limpar();
     if (vivo) relogio = setTimeout(() => void tentar(), 5 * MINUTO);
   };
-  void tentar();
-  return () => {
-    vivo = false;
-    if (relogio) clearTimeout(relogio);
+  const primeira = tentar();
+  return {
+    parar: () => {
+      vivo = false;
+      if (relogio) clearTimeout(relogio);
+    },
+    primeira,
   };
 }
 
@@ -520,7 +533,7 @@ export async function recuperarDeRevogado(conta: Conta): Promise<ResultadoDaRecu
 }
 
 /** Os rascunhos guardados antes de a aba recarregar no núcleo entram aqui, como no formato de antes. */
-async function sessaoDoNucleo(w: EscritaNoNucleo, conta: Conta | null, dono: string, local: LocalDoAparelho): Promise<Sessao> {
+async function sessaoDoNucleo(w: EscritaNoNucleo, conta: Conta | null, dono: string, local: LocalDoAparelho, porTras = false): Promise<Sessao> {
   const s: Sessao = {
     ...base(dono, conta),
     modo: 'nucleo',
@@ -535,7 +548,19 @@ async function sessaoDoNucleo(w: EscritaNoNucleo, conta: Conta | null, dono: str
     motivoEspera: null,
   };
   const pararAbas = ligarAbas(dono, null, () => recarregar(s));
-  const pararPorCima = porCimaPorTras(w, dono, local, conta !== null);
+  // preparada por trás: o "por cima" espera a troca (`trocarSessao`), com a sessão antiga já fechada
+  let pararPorCima = (): void => undefined;
+  let ativada = false;
+  const ativar = async (): Promise<void> => {
+    if (ativada || s.fechando) return;
+    ativada = true;
+    const p = porCimaPorTras(w, dono, local, conta !== null);
+    pararPorCima = p.parar;
+    // a segunda passada é só no aparelho (rápida): a nova sessão aparece já com o que a antiga escreveu
+    if (w.pos) await p.primeira;
+  };
+  if (porTras) s.ativar = ativar;
+  else void ativar();
   const pararHistoria = ligarAHistoriaDeAgora(w);
   // ao voltar para a aba/janela com uma história aberta, renova a lista assinada de membros e escopos
   const aoVisivel = () => {
@@ -651,6 +676,21 @@ export async function fecharSessao(s: Sessao): Promise<void> {
   await Promise.allSettled([...[...s.antesDeFechar].map((f) => f()), ...s.emCurso]);
   s.armazem?.fechar();
   await s.nucleo?.fechar().catch(() => undefined);
+}
+
+/**
+ * RA-6/S1: a sessão do núcleo preparada por trás entra no lugar da antiga (do formato de antes). Primeiro a antiga fecha (a
+ * folha e o que estava gravando terminam), depois a nova faz o "por cima" do que a antiga escreveu desde a passagem, e só
+ * então `mostrar` a põe na tela. A espera tem teto (10 s): o "por cima" segue por trás se demorar.
+ */
+export async function trocarSessao(antiga: Sessao | null, nova: Sessao, mostrar: (s: Sessao) => void): Promise<void> {
+  if (antiga) await fecharSessao(antiga).catch(() => undefined);
+  if (nova.ativar) {
+    let relogio: ReturnType<typeof setTimeout> | null = null;
+    await Promise.race([nova.ativar().catch(() => undefined), new Promise<void>((r) => (relogio = setTimeout(r, 10_000)))]);
+    if (relogio) clearTimeout(relogio);
+  }
+  mostrar(nova);
 }
 
 // ---------- os textos escritos sem conta ----------

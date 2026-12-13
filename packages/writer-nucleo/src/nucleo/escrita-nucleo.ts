@@ -3541,6 +3541,12 @@ export class EscritaNoNucleo {
     return typeof this.estante.y.getMap('porCima').get(this.eu) === 'number';
   }
 
+  /** Quando este aparelho pôs por cima (`null` = ainda não). */
+  quandoPorCima(): number | null {
+    const v = this.estante.y.getMap('porCima').get(this.eu);
+    return typeof v === 'number' ? v : null;
+  }
+
   // ---------- colaboração X9-2: compartilhar, membros, comentários, conversa, alterações e presença ----------
 
   #avisarMembros(historia: string): void {
