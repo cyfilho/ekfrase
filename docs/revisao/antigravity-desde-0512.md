@@ -882,7 +882,12 @@ segunda chamada que correu junto só confere com o item que viu (migrar o que fi
 `aoMudarInventario` podem rodar juntos; os dois veem `ligada` vazia e abrem um `LeituraNoNucleo` cada, e um nunca fecha (o líder
 preso na aba e a ponte consultada a cada 20 s). *Conserto:* guardar a promessa da abertura (`abrindo`) e reaproveitá-la.
 
-**RA-5/B4: o "conferido" confere a memória, e ninguém olha o resultado.** `leitura.ts:185-192` compara o `Y.Map` logo depois de
+**RA-5/B4: o "conferido" confere a memória, e ninguém olha o resultado.** **Consertado em 13/12** (ramo `conserto-ra5-b4`):
+depois do `descarregar`, o `migrarComMarca` lê de volta do armazém (`BibliotecaNoNucleo.lerDoArmazem`: os pedaços num `Y.Doc`
+novo) e confere o `migrado`, as anotações e a posição (`conferirNoArmazem`); o documento já migrado e ainda sem a marca confere só
+o `migrado` lido de volta. Sem conferir, `conferido: false`, nenhuma marca na ponte e uma linha no diagnóstico novo da Biblioteca
+(`apps/biblioteca/src/diagnostico.ts`, que vai junto no feedback). Testes "RA-5/B4" em `tests/x10-biblioteca-castelo.test.ts`.
+`leitura.ts:185-192` compara o `Y.Map` logo depois de
 escrever nele (não lê de volta do armazém, como pede a §12.1, regra 1), e o `nucleo.ts:130-131` ignora `conferido: false`.
 *Conserto:* ler de volta reabrindo o documento do armazém depois do `descarregar`; com `conferido: false`, não gravar a marca na
 ponte (S2) e deixar no diagnóstico.

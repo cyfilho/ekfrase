@@ -14,6 +14,7 @@ import { conferirCertificado } from '@ekfrase/identidade';
 import { chaves, ponte } from '@ekfrase/interface';
 import { ArmazemIndexedDB, canalDoNavegador, Lider, nomeDasAbas, PorteiroSimples, type Porteiro } from '@ekfrase/sincronia';
 import { nuvemDoEspaco, TransportePonte, type Lembranca, type PedirAPonte } from '@ekfrase/transporte';
+import { registrarDiagnostico } from './diagnostico.ts';
 import { BibliotecaNoNucleo, migrarComMarca, type ItemDaPonte, type LeituraNoNucleo } from './leitura.ts';
 
 export type Onde = 'nuvem' | 'aparelho';
@@ -222,5 +223,7 @@ export async function migrarNoNavegador(leitura: LeituraNoNucleo, item: ItemDaPo
     gravarMarca: async (m) => (await ponte.gravarDadosDoItem('livros', leitura.livroId, m)).ok,
   }).catch(() => null);
   void r?.marca.catch(() => false);
+  // a migração que não se confirmou lida de volta do armazém fica sem a marca, e o feedback leva a linha (RA-5/B4)
+  if (r && !r.conferido) registrarDiagnostico('leitura.migrar', 'nao-conferido');
   return r?.migrou ?? false;
 }
