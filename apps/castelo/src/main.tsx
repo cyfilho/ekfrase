@@ -287,8 +287,11 @@ function App() {
     const pararJogo = aoMudarPreferenciaDoJogo((d) => {
       if (!aplicandoRemoto.current) mudouAqui(d);
     });
+    // o `onde` que espera (RA-5/B2) vai ao sair e com a aba escondida (no celular, o `pagehide` pode não vir)
     const aoSairPagina = () => void pessoalRef.current?.descarregar();
+    const aoEsconder = () => document.visibilityState === 'hidden' && aoSairPagina();
     addEventListener('pagehide', aoSairPagina);
+    document.addEventListener('visibilitychange', aoEsconder);
 
     let pararPessoal: (() => void) | null = null;
     void ligarPessoalNoNavegador(String(conta.id)).then((res) => {
@@ -311,6 +314,7 @@ function App() {
       obsTema.disconnect();
       pararJogo();
       removeEventListener('pagehide', aoSairPagina);
+      document.removeEventListener('visibilitychange', aoEsconder);
       pararPessoal?.();
       if (pessoalRef.current === ligada) pessoalRef.current = null;
       if (ligada) void ligada.descarregar().then(() => ligada?.fechar());

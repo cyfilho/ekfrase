@@ -14,7 +14,7 @@
  * cursor do espaço na ponte só anda sobre o que ficou guardado. O `LeituraNoNucleo` é só o documento de um livro.
  */
 import { chaveiroDaPessoa, indiceDaPessoa, type Identidade } from '@ekfrase/identidade';
-import { Documento, nomeDasAbas, refazerBaseSeRevogado, temAparelhoRevogado, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
+import { contarForaDaBase, Documento, MAX_SEM_BASE, nomeDasAbas, refazerBaseSeLonga, refazerBaseSeRevogado, temAparelhoRevogado, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
 import { esperarBaixar, faltaAqui, nomeDoEspaco, resumoDoArmazem, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Resumo, type Transporte } from '@ekfrase/transporte';
 import { lerDados, type Anotacao, type DadosLivro } from './anotacoes.ts';
 
@@ -42,6 +42,13 @@ export interface DependenciasDaLeitura {
   readonly nuvem?: (espaco: Espaco) => Promise<Resumo | null>;
   /** Quanto esperar a nuvem antes da base depois da revogação (ms; 10 s). Sem ficar em dia, a base fica para depois (RA-5/S1). */
   readonly esperaDaNuvem?: number;
+  /**
+   * Quanto a fração rolada no mesmo capítulo espera para ir ao documento (ms; 3 min, RA-5/B2): cada rolagem viraria um
+   * envelope para sempre. O capítulo novo, o `descarregar` e o `fechar` levam na hora.
+   */
+  readonly esperaDaPosicao?: number;
+  /** Quantos envelopes sem base um livro aguenta antes de ganhar uma ao abrir a biblioteca (200, RA-5/B2). */
+  readonly maxSemBase?: number;
 }
 
 /**
@@ -228,9 +235,14 @@ export class LeituraNoNucleo {
   /** O `adicionado_em` do item visto por último (RA-5/M3), para conferir de novo o que chega dos outros aparelhos. */
   #adicionadoEm: number | null = null;
   #fechado = false;
+  readonly #espera: number;
+  /** A posição no mesmo capítulo que ainda não foi ao documento (RA-5/B2), e o relógio que a leva. */
+  #posicaoGuardada: { readonly capitulo: number; readonly fracao: number } | null = null;
+  #relogio: ReturnType<typeof setTimeout> | null = null;
 
   /** Só a `BibliotecaNoNucleo` cria (`biblioteca.livro(id)`). */
-  constructor(livroId: string, biblioteca: BibliotecaNoNucleo, doc: Documento, agora: () => number, soltar: () => Promise<void>) {
+  constructor(livroId: string, biblioteca: BibliotecaNoNucleo, doc: Documento, agora: () => number, soltar: () => Promise<void>, espera = 180_000) {
+    this.#espera = espera;
     this.livroId = livroId;
     this.biblioteca = biblioteca;
     this.pessoa = biblioteca.pessoa;
@@ -279,9 +291,11 @@ export class LeituraNoNucleo {
   /** Os dados atuais da leitura (posição e anotações validadas; nada do que é de antes de o livro voltar). */
   ler(): DadosLivro {
     const posicaoVelha = this.#posicaoVelha();
+    // a posição que ainda espera é a deste aparelho agora (o documento só não a tem ainda)
+    const g = this.#posicaoGuardada;
     return lerDados({
-      capitulo: posicaoVelha ? 1 : this.#estado.get('capitulo'),
-      fracao: posicaoVelha ? 0 : this.#estado.get('fracao'),
+      capitulo: g ? g.capitulo : posicaoVelha ? 1 : this.#estado.get('capitulo'),
+      fracao: g ? g.fracao : posicaoVelha ? 0 : this.#estado.get('fracao'),
       anotacoes: [...this.#anotacoes.entries()].filter(([id]) => !this.#anotacaoVelha(id)).map(([, a]) => a),
     });
   }
@@ -409,12 +423,31 @@ export class LeituraNoNucleo {
     if (this.#fechado || !this.doc.podeEscrever) return;
     const cap = Number.isInteger(capitulo) && capitulo > 0 ? capitulo : 1;
     const f = typeof fracao === 'number' && Number.isFinite(fracao) ? Math.min(1, Math.max(0, fracao)) : 0;
-    const atualCap = this.#estado.get('capitulo');
-    const atualFrac = this.#estado.get('fracao');
-    if (atualCap === cap && typeof atualFrac === 'number' && Math.abs(atualFrac - f) <= 0.0005) return;
+    const atual = this.ler();
+    if (atual.capitulo === cap && Math.abs(atual.fracao - f) <= 0.0005) return;
+    // RA-5/B2: no mesmo capítulo do documento, a fração espera (o capítulo novo vai na hora)
+    if (!this.#posicaoVelha() && this.#estado.get('capitulo') === cap) {
+      this.#posicaoGuardada = { capitulo: cap, fracao: f };
+      this.#relogio ??= setTimeout(() => {
+        this.#relogio = null;
+        this.#levarPosicao();
+      }, this.#espera);
+      return;
+    }
+    this.#posicaoGuardada = { capitulo: cap, fracao: f };
+    this.#levarPosicao();
+  }
+
+  /** Leva ao documento a posição que espera (o capítulo novo, o relógio, o `descarregar`, o `fechar`). */
+  #levarPosicao(): void {
+    const g = this.#posicaoGuardada;
+    if (this.#relogio) clearTimeout(this.#relogio);
+    this.#relogio = null;
+    this.#posicaoGuardada = null;
+    if (!g || this.#fechado || !this.doc.podeEscrever) return;
     this.doc.mudar(() => {
-      this.#estado.set('capitulo', cap);
-      this.#estado.set('fracao', f);
+      this.#estado.set('capitulo', g.capitulo);
+      this.#estado.set('fracao', g.fracao);
       this.#marcarPosicao();
       this.#estado.set('atualizado', this.#agora());
     });
@@ -512,12 +545,14 @@ export class LeituraNoNucleo {
   }
 
   async descarregar(): Promise<void> {
+    this.#levarPosicao();
     await this.doc.descarregar().catch(() => undefined);
   }
 
   /** A tela largou o livro: grava o que falta e solta o documento (que a biblioteca fecha quando quiser). */
   async fechar(): Promise<void> {
     if (this.#fechado) return;
+    this.#levarPosicao();
     this.#fechado = true;
     this.doc.y.off('update', this.#aoAtualizar);
     this.#ouvintes.clear();
@@ -606,7 +641,7 @@ export class BibliotecaNoNucleo {
       a.presas = Math.max(0, a.presas - 1);
       if (this.#fecharSemLivros && ![...this.#abertos.values()].some((x) => x.presas > 0)) await this.fechar();
       else this.#podar();
-    });
+    }, this.#d.esperaDaPosicao);
   }
 
   aoMudarRede(f: (e: EstadoDaRede) => void): () => void {
@@ -630,7 +665,9 @@ export class BibliotecaNoNucleo {
   /**
    * A base depois da revogação (RA-5/S1): cada livro com envelopes de um aparelho revogado, depois de baixar o que a nuvem
    * tem dele, ganha uma base deste aparelho, uma vez por revogação (`refazerBaseSeRevogado`); sem ela, o aparelho novo
-   * recusa o que o revogado escreveu e não lê nada do que veio depois. Roda ao abrir; devolve quantas bases fez.
+   * recusa o que o revogado escreveu e não lê nada do que veio depois. E a da cadeia longa (RA-5/B2): o livro com mais de
+   * `maxSemBase` envelopes sem base (200) ganha uma, também depois de baixar (`refazerBaseSeLonga`). Roda ao abrir;
+   * devolve quantas bases fez.
    */
   conferirRevogacoes(): Promise<number> {
     this.#conferindo ??= this.#conferir().finally(() => (this.#conferindo = null));
@@ -666,9 +703,14 @@ export class BibliotecaNoNucleo {
     let feitas = 0;
     for (const i of await armazem.documentos().catch(() => [])) {
       if (this.#fechado) break;
-      if (i.tipo !== TIPO_LEITURA || !(await temAparelhoRevogado(armazem, porteiro, i.id).catch(() => false))) continue;
+      if (i.tipo !== TIPO_LEITURA) continue;
+      const max = this.#d.maxSemBase ?? MAX_SEM_BASE;
+      const revogado = await temAparelhoRevogado(armazem, porteiro, i.id).catch(() => false);
+      if (!revogado && (await contarForaDaBase(armazem, porteiro, i.id).catch(() => 0)) <= max) continue;
       const a = await this.#doc(i.id).catch(() => null);
-      if (a && (await refazerBaseSeRevogado(a.doc, { emDia: () => this.#baixou(i.id) }))) feitas++;
+      if (!a) continue;
+      const emDia = () => this.#baixou(i.id);
+      if ((revogado && (await refazerBaseSeRevogado(a.doc, { emDia }))) || (await refazerBaseSeLonga(a.doc, { max, emDia }))) feitas++;
     }
     return feitas;
   }

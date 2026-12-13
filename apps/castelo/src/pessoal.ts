@@ -11,7 +11,7 @@
  * nuvem respondeu e não tem o documento (sem nuvem, semeia), para a semente nunca passar por cima da conta.
  */
 import { chaveiroDaPessoa, indiceDaPessoa, type Identidade } from '@ekfrase/identidade';
-import { Documento, nomeDasAbas, refazerBaseSeRevogado, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
+import { Documento, nomeDasAbas, refazerBaseSeLonga, refazerBaseSeRevogado, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
 import { esperarBaixar, nomeDoEspaco, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Resumo, type Transporte } from '@ekfrase/transporte';
 
 export const TIPO_PESSOAL = 'pessoal';
@@ -45,6 +45,11 @@ export interface DependenciasDoPessoal {
   readonly nuvem?: (espaco: Espaco) => Promise<Resumo | null>;
   /** Quanto esperar a nuvem antes da base depois da revogação (ms; 10 s). Sem ficar em dia, a base fica para depois (RA-5/S1). */
   readonly esperaDaNuvem?: number;
+  /**
+   * Quanto o `onde` na mesma cena espera para ir ao documento (ms; 3 min, RA-5/B2): cada parada no castelo viraria um
+   * envelope para sempre. A troca de cena, o `descarregar` e o `fechar` levam na hora.
+   */
+  readonly esperaDoOnde?: number;
 }
 
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -135,6 +140,9 @@ export class PessoalNoNucleo {
   readonly #ouvintes = new Set<(p: PreferenciasPessoais) => void>();
   readonly #ouvintesDaRede = new Set<(e: EstadoDaRede) => void>();
   #fechado = false;
+  /** O `onde` na mesma cena que ainda não foi ao documento (RA-5/B2), e o relógio que o leva. */
+  #ondeGuardado: OndeNoCastelo | null = null;
+  #relogioDoOnde: ReturnType<typeof setTimeout> | null = null;
 
   private constructor(d: DependenciasDoPessoal, doc: Documento, espaco: Espaco) {
     this.#d = d;
@@ -167,8 +175,9 @@ export class PessoalNoNucleo {
     });
     const p = new PessoalNoNucleo(d, doc, { nome, sal });
     await p.#ligarRede();
-    // o porteiro aprende as revogações ao abrir: a base depois delas corre à parte (espera baixar)
-    void p.conferirRevogacoes();
+    // o porteiro aprende as revogações ao abrir: a base depois delas corre à parte (espera baixar); depois, a da cadeia
+    // longa (RA-5/B2)
+    void p.conferirRevogacoes().then((fez) => (fez ? false : p.conferirCadeia()));
     return p;
   }
 
@@ -197,6 +206,30 @@ export class PessoalNoNucleo {
     return refazerBaseSeRevogado(this.doc, emDia ? { emDia } : {});
   }
 
+  /**
+   * A base da cadeia longa (RA-5/B2): passando de `max` envelopes sem base (200), depois de baixar, uma base deste
+   * aparelho; sem ela, todo aparelho novo baixa a cadeia inteira. Devolve se fez.
+   */
+  conferirCadeia(max?: number): Promise<boolean> {
+    const nuvem = this.#d.nuvem;
+    if (this.#fechado) return Promise.resolve(false);
+    const emDia = nuvem
+      ? () =>
+          esperarBaixar({
+            armazem: this.#d.armazem,
+            docs: [this.doc.id],
+            nuvem: () => nuvem(this.espaco),
+            revogado: (ap) => {
+              const x = this.#d.porteiro.aparelho(ap);
+              return !x.ok && x.erro === 'revogado';
+            },
+            espera: this.#d.esperaDaNuvem ?? 10_000,
+            parar: () => this.#fechado,
+          })
+      : undefined;
+    return refazerBaseSeLonga(this.doc, { ...(emDia ? { emDia } : {}), ...(max !== undefined ? { max } : {}) });
+  }
+
   get #prefs(): Y.Map<unknown> {
     return this.doc.y.getMap('preferencias');
   }
@@ -209,7 +242,9 @@ export class PessoalNoNucleo {
   /** Lê e valida as preferências privadas do documento. */
   ler(): PreferenciasPessoais {
     const m = this.#prefs;
-    return limpar((k) => m.get(k));
+    const lido = limpar((k) => m.get(k));
+    // o `onde` que ainda espera é o deste aparelho agora (o documento só não o tem ainda)
+    return this.#ondeGuardado ? { ...lido, onde: this.#ondeGuardado } : lido;
   }
 
   /** Atualiza apenas as preferências que mudaram (cada chave independente no CRDT). */
@@ -226,12 +261,44 @@ export class PessoalNoNucleo {
       mudancas.push(['zoom', parcial.zoom]);
     if (parcial.onde !== undefined && !mesmoOnde(parcial.onde, atual.onde)) {
       const limpo = lerOnde(parcial.onde);
+      const noDoc = lerOnde(this.#prefs.get('onde'));
+      // RA-5/B2: na mesma cena do documento, só o `onde` espera (vai junto com a próxima mudança, ou depois)
+      if (limpo && noDoc && limpo.cena === noDoc.cena && mudancas.length === 0) {
+        this.#guardarOnde(limpo);
+        return;
+      }
       if (limpo !== undefined) mudancas.push(['onde', limpo]);
+    } else if (this.#ondeGuardado && mudancas.length > 0) {
+      mudancas.push(['onde', this.#ondeGuardado]);
     }
     if (mudancas.length === 0) return;
+    this.#soltarOnde();
     this.doc.mudar(() => {
       for (const [k, v] of mudancas) this.#prefs.set(k, v);
     });
+  }
+
+  /** Guarda o `onde` na mesma cena; o relógio leva ao documento depois de `esperaDoOnde`. */
+  #guardarOnde(onde: OndeNoCastelo): void {
+    this.#ondeGuardado = onde;
+    this.#relogioDoOnde ??= setTimeout(() => {
+      this.#relogioDoOnde = null;
+      this.#levarOnde();
+    }, this.#d.esperaDoOnde ?? 180_000);
+  }
+
+  #soltarOnde(): void {
+    if (this.#relogioDoOnde) clearTimeout(this.#relogioDoOnde);
+    this.#relogioDoOnde = null;
+    this.#ondeGuardado = null;
+  }
+
+  /** Leva ao documento o `onde` que espera (o relógio, o `descarregar`, o `fechar`). */
+  #levarOnde(): void {
+    const onde = this.#ondeGuardado;
+    this.#soltarOnde();
+    if (!onde || this.#fechado || !this.doc.podeEscrever || mesmoOnde(onde, lerOnde(this.#prefs.get('onde')))) return;
+    this.doc.mudar(() => this.#prefs.set('onde', onde));
   }
 
   /** Semeia de forma leve apenas se o documento ainda estiver vazio (sem sobrescrever dados já sincronizados). */
@@ -275,11 +342,13 @@ export class PessoalNoNucleo {
   }
 
   async descarregar(): Promise<void> {
+    this.#levarOnde();
     await this.doc.descarregar().catch(() => undefined);
   }
 
   async fechar(): Promise<void> {
     if (this.#fechado) return;
+    this.#levarOnde();
     this.#fechado = true;
     await this.doc.fechar().catch(() => undefined);
     for (const f of this.#parar) f();

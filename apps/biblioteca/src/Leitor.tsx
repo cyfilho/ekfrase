@@ -289,10 +289,14 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
     rolou();
     addEventListener('scroll', rolou, { passive: true });
     const sair = () => dadosRef.current && gravarPosicao(dadosRef.current, true);
+    // a posição que espera (RA-5/B2) vai também com a aba escondida (no celular, o `pagehide` pode não vir)
+    const esconder = () => document.visibilityState === 'hidden' && sair();
     addEventListener('pagehide', sair);
+    document.addEventListener('visibilitychange', esconder);
     return () => {
       removeEventListener('scroll', rolou);
       removeEventListener('pagehide', sair);
+      document.removeEventListener('visibilitychange', esconder);
       cancelAnimationFrame(pedido);
     };
   }, [cap, dados !== null]);
