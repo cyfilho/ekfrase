@@ -58,20 +58,33 @@ export interface MarcaDaPonte {
 export interface ItemDaPonte {
   readonly marca: MarcaDaPonte | null;
   readonly dados: DadosLivro | null;
+  /** Quando o livro entrou no inventário (o `adicionado_em` da ponte): mais novo que o `desde` do documento = saiu e voltou (RA-5/M3). */
+  readonly adicionadoEm?: string;
 }
 
 export const DIAS_DO_ANTES = 30;
 const DIA = 24 * 60 * 60 * 1000;
 
-/** Lê os `dados` do `inventario/item` (com a marca ou do jeito de antes). */
-export function lerItemDaPonte(dados: unknown): ItemDaPonte {
-  if (!dados || typeof dados !== 'object') return { marca: null, dados: null };
+/** Lê os `dados` do `inventario/item` (com a marca ou do jeito de antes) e, se veio, o `adicionado_em` do item. */
+export function lerItemDaPonte(dados: unknown, adicionadoEm?: unknown): ItemDaPonte {
+  const quando = typeof adicionadoEm === 'string' && instanteDaPonte(adicionadoEm) !== null ? { adicionadoEm } : {};
+  if (!dados || typeof dados !== 'object') return { marca: null, dados: null, ...quando };
   const d = dados as Record<string, unknown>;
   if (typeof d['migrado'] === 'string' && Number.isFinite(Date.parse(d['migrado']))) {
     const antes = d['antes'] && typeof d['antes'] === 'object' ? lerDados(d['antes']) : null;
-    return { marca: { migrado: d['migrado'], antes }, dados: antes };
+    return { marca: { migrado: d['migrado'], antes }, dados: antes, ...quando };
   }
-  return { marca: null, dados: lerDados(dados) };
+  return { marca: null, dados: lerDados(dados), ...quando };
+}
+
+/**
+ * O instante de uma data da ponte (o `DATETIME` do MySQL, `AAAA-MM-DD HH:MM:SS`, ou ISO), em ms. O `DATETIME` vem sem
+ * fuso: é lido como UTC, o que basta, porque só é comparado com outro da mesma coluna (RA-5/M3).
+ */
+export function instanteDaPonte(s: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?$/.exec(s.trim());
+  const t = m ? Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!) : Date.parse(s);
+  return Number.isFinite(t) ? t : null;
 }
 
 /** O que o leitor mostra e grava sem o núcleo ligado (o cofre trancado ou a falha ao ligar). */
@@ -128,8 +141,17 @@ export interface ResultadoDaMarca {
  * - sem a marca, migra só se a nuvem respondeu e não tem o documento (outro aparelho já migrou e ainda não marcou: espera
  *   descer), ou se não há nuvem (só no aparelho). Depois, com o documento na nuvem, grava a marca. O aparelho que migrou
  *   antes deste conserto (o documento já marcado, a ponte sem a marca) também grava.
+ *
+ * Depois, o `desde` (RA-5/M3): se o livro saiu do inventário e voltou, as anotações e a posição de antes saem.
  */
 export async function migrarComMarca(leitura: LeituraNoNucleo, item: ItemDaPonte | undefined, o: OpcoesDaMarca): Promise<ResultadoDaMarca> {
+  if (item) leitura.lembrarItem(item.adicionadoEm);
+  const r = await migrar(leitura, item, o);
+  if (item) leitura.conferirDesde(item.adicionadoEm);
+  return r;
+}
+
+async function migrar(leitura: LeituraNoNucleo, item: ItemDaPonte | undefined, o: OpcoesDaMarca): Promise<ResultadoDaMarca> {
   const agora = o.agora ?? Date.now;
   const nada: ResultadoDaMarca = { migrou: false, marca: Promise.resolve(false) };
   if (item === undefined) return nada;
@@ -203,6 +225,8 @@ export class LeituraNoNucleo {
   readonly #soltar: () => Promise<void>;
   readonly #aoAtualizar: () => void;
   readonly #ouvintes = new Set<(d: DadosLivro) => void>();
+  /** O `adicionado_em` do item visto por último (RA-5/M3), para conferir de novo o que chega dos outros aparelhos. */
+  #adicionadoEm: number | null = null;
   #fechado = false;
 
   /** Só a `BibliotecaNoNucleo` cria (`biblioteca.livro(id)`). */
@@ -216,6 +240,9 @@ export class LeituraNoNucleo {
     this.#soltar = soltar;
     this.#aoAtualizar = () => {
       if (this.#fechado) return;
+      // o documento de antes de o livro sair pode descer depois de aberto: confere fora do evento do Yjs (só limpa; o
+      // documento chega em pedaços, então a falta do `desde` aqui não quer dizer documento de antes do conserto)
+      if (this.#voltou() || this.#temVelho()) queueMicrotask(() => (this.#voltou() ? this.#limpar() : this.#tirarVelho()));
       const atual = this.ler();
       for (const f of this.#ouvintes) f(atual);
     };
@@ -244,18 +271,137 @@ export class LeituraNoNucleo {
     return this.doc.y.getMap('anotacoes');
   }
 
-  /** Os dados atuais da leitura (posição e anotações validadas). */
+  /** O período (o `desde`) em que cada anotação foi escrita, pelo `id` (RA-5/M3). */
+  get #periodos(): Y.Map<unknown> {
+    return this.doc.y.getMap('periodos');
+  }
+
+  /** Os dados atuais da leitura (posição e anotações validadas; nada do que é de antes de o livro voltar). */
   ler(): DadosLivro {
+    const posicaoVelha = this.#posicaoVelha();
     return lerDados({
-      capitulo: this.#estado.get('capitulo'),
-      fracao: this.#estado.get('fracao'),
-      anotacoes: [...this.#anotacoes.values()],
+      capitulo: posicaoVelha ? 1 : this.#estado.get('capitulo'),
+      fracao: posicaoVelha ? 0 : this.#estado.get('fracao'),
+      anotacoes: [...this.#anotacoes.entries()].filter(([id]) => !this.#anotacaoVelha(id)).map(([, a]) => a),
     });
   }
 
   /** A migração silenciosa a partir do `inventario/item` da ponte já foi feita/conferida? */
   jaMigrado(): boolean {
     return this.#estado.get('migrado') === true;
+  }
+
+  /**
+   * O livro saiu do inventário e voltou? (RA-5/M3) "Tirar do inventário" apaga só os dados da ponte; o documento fica
+   * no aparelho e na nuvem. Por isso o documento guarda `desde` (o `adicionado_em` do item quando ele foi visto): um
+   * item mais novo que o `desde` é o livro posto de novo, e a leitura de antes (anotações e posição) sai; fica o
+   * `migrado`. Vale de qualquer app e aparelho que tire o livro, sem pendência guardada.
+   *
+   * O `desde` entra junto com o `migrado` (`migrarDaPonte`, na mesma mudança): quem recebe o documento em pedaços
+   * nunca vê um sem o outro. Só o documento migrado conta (o vazio de um aparelho que ainda não baixou não ganha
+   * `desde`); o documento de antes, quando descer, é conferido de novo (`aoAtualizar`). O documento de antes deste
+   * conserto (migrado, sem `desde`) ganha o do item ao abrir, sem limpar. Devolve se limpou.
+   *
+   * No Yjs, apagar só apaga o que o aparelho já tem: a anotação de antes que chega depois da limpeza (de um aparelho que
+   * ainda não tinha mandado) sobreviveria. Por isso cada anotação e a posição guardam o período em que foram escritas
+   * (o `desde` de então), e a limpeza grava `limpo`: o que é de um período anterior não aparece (`ler`) e sai quando
+   * chega (`aoAtualizar`).
+   */
+  conferirDesde(adicionadoEm: string | undefined): boolean {
+    this.lembrarItem(adicionadoEm);
+    if (this.#fechado || !this.doc.podeEscrever || this.#adicionadoEm === null || !this.jaMigrado()) return false;
+    if (typeof this.#estado.get('desde') !== 'number') {
+      const t = this.#adicionadoEm;
+      this.doc.mudar(() => this.#estado.set('desde', t));
+      return false;
+    }
+    return this.#voltou() && this.#limpar();
+  }
+
+  /** Guarda o `adicionado_em` do item (o mais novo visto), sem mudar o documento: a migração o grava como `desde`. */
+  lembrarItem(adicionadoEm: string | undefined): void {
+    const t = adicionadoEm === undefined ? null : instanteDaPonte(adicionadoEm);
+    if (t !== null && (this.#adicionadoEm === null || t > this.#adicionadoEm)) this.#adicionadoEm = t;
+  }
+
+  /** O item é mais novo que o `desde` do documento migrado? */
+  #voltou(): boolean {
+    const desde = this.#estado.get('desde');
+    return this.#adicionadoEm !== null && this.jaMigrado() && typeof desde === 'number' && this.#adicionadoEm > desde;
+  }
+
+  /** O período de agora (o `desde`), para marcar o que se escreve. */
+  #periodo(): number | undefined {
+    const d = this.#estado.get('desde');
+    return typeof d === 'number' ? d : undefined;
+  }
+
+  #limpo(): number | undefined {
+    const l = this.#estado.get('limpo');
+    return typeof l === 'number' ? l : undefined;
+  }
+
+  #anotacaoVelha(id: string): boolean {
+    const limpo = this.#limpo();
+    if (limpo === undefined) return false;
+    const p = this.#periodos.get(id);
+    return typeof p !== 'number' || p < limpo;
+  }
+
+  #posicaoVelha(): boolean {
+    const limpo = this.#limpo();
+    if (limpo === undefined || !this.#estado.has('capitulo')) return false;
+    const p = this.#estado.get('posicaoDesde');
+    return typeof p !== 'number' || p < limpo;
+  }
+
+  /** Há algo de antes da última limpeza (chegou depois dela)? */
+  #temVelho(): boolean {
+    return this.#limpo() !== undefined && (this.#posicaoVelha() || [...this.#anotacoes.keys()].some((id) => this.#anotacaoVelha(id)));
+  }
+
+  /** O livro voltou: tudo sai, e o período novo começa (`desde` e `limpo` = o item). */
+  #limpar(): boolean {
+    if (this.#fechado || !this.doc.podeEscrever) return false;
+    const t = this.#adicionadoEm!;
+    this.doc.mudar(() => {
+      for (const id of [...this.#anotacoes.keys()]) this.#anotacoes.delete(id);
+      for (const id of [...this.#periodos.keys()]) this.#periodos.delete(id);
+      this.#estado.delete('capitulo');
+      this.#estado.delete('fracao');
+      this.#estado.delete('posicaoDesde');
+      this.#estado.set('atualizado', this.#agora());
+      this.#estado.set('desde', t);
+      this.#estado.set('limpo', t);
+    });
+    return true;
+  }
+
+  /** Tira o que é de antes da limpeza e chegou depois dela. */
+  #tirarVelho(): void {
+    if (this.#fechado || !this.doc.podeEscrever || !this.#temVelho()) return;
+    this.doc.mudar(() => {
+      for (const id of [...this.#anotacoes.keys()]) {
+        if (!this.#anotacaoVelha(id)) continue;
+        this.#anotacoes.delete(id);
+        this.#periodos.delete(id);
+      }
+      if (this.#posicaoVelha()) {
+        this.#estado.delete('capitulo');
+        this.#estado.delete('fracao');
+        this.#estado.delete('posicaoDesde');
+      }
+    });
+  }
+
+  #marcarPosicao(): void {
+    const p = this.#periodo();
+    if (p !== undefined) this.#estado.set('posicaoDesde', p);
+  }
+
+  #marcarAnotacao(id: string): void {
+    const p = this.#periodo();
+    if (p !== undefined) this.#periodos.set(id, p);
   }
 
   /** Atualiza onde a pessoa parou no livro. */
@@ -269,6 +415,7 @@ export class LeituraNoNucleo {
     this.doc.mudar(() => {
       this.#estado.set('capitulo', cap);
       this.#estado.set('fracao', f);
+      this.#marcarPosicao();
       this.#estado.set('atualizado', this.#agora());
     });
   }
@@ -278,6 +425,7 @@ export class LeituraNoNucleo {
     if (this.#fechado || !this.doc.podeEscrever) return;
     this.doc.mudar(() => {
       this.#anotacoes.set(a.id, { ...a });
+      this.#marcarAnotacao(a.id);
       this.#estado.set('atualizado', this.#agora());
     });
   }
@@ -288,6 +436,7 @@ export class LeituraNoNucleo {
     if (!this.#anotacoes.has(id)) return;
     this.doc.mudar(() => {
       this.#anotacoes.delete(id);
+      this.#periodos.delete(id);
       this.#estado.set('atualizado', this.#agora());
     });
   }
@@ -309,18 +458,23 @@ export class LeituraNoNucleo {
     if (vazio) {
       this.doc.mudar(() => {
         this.#estado.set('migrado', true);
+        this.#marcarDesde();
       });
       return { migrou: false, conferido: true };
     }
     const tinhaCapitulo = this.#estado.has('capitulo');
     this.doc.mudar(() => {
+      this.#marcarDesde();
       if (!tinhaCapitulo) {
         this.#estado.set('capitulo', antigo.capitulo);
         this.#estado.set('fracao', antigo.fracao);
+        this.#marcarPosicao();
         this.#estado.set('atualizado', this.#agora());
       }
       for (const a of antigo.anotacoes) {
-        if (!this.#anotacoes.has(a.id)) this.#anotacoes.set(a.id, { ...a });
+        if (this.#anotacoes.has(a.id)) continue;
+        this.#anotacoes.set(a.id, { ...a });
+        this.#marcarAnotacao(a.id);
       }
       this.#estado.set('migrado', true);
     });
@@ -332,6 +486,11 @@ export class LeituraNoNucleo {
     });
     const posOk = tinhaCapitulo || (lido.capitulo === antigo.capitulo && Math.abs(lido.fracao - antigo.fracao) < 1e-6);
     return { migrou: true, conferido: notasOk && posOk && this.jaMigrado() };
+  }
+
+  /** O `desde` junto com o `migrado` (RA-5/M3), se o item já foi visto. */
+  #marcarDesde(): void {
+    if (this.#adicionadoEm !== null && typeof this.#estado.get('desde') !== 'number') this.#estado.set('desde', this.#adicionadoEm);
   }
 
   aoMudar(f: (d: DadosLivro) => void): () => void {

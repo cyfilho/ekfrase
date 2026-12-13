@@ -666,6 +666,9 @@ O mesmo vale para o `EditorDeEscopos` (desmarcar o planejamento de quem tinha `*
 desmarcar o planejamento de editor ou escritor avisa que ele passa a só os capítulos escolhidos; ao criar capítulo numa história com
 membros restritos, a árvore oferece ao dono liberar o capítulo novo para eles (uma entrada `papel` com os escopos novos). **O Alcy
 decide** se quer um escopo "todos os capítulos, sem planejamento" (muda o protocolo: `membros.ts`, `Membros.php` e os casos v2).
+**Resposta do Alcy (13/12): "o que for mais viável".** Agora, os textos e o aviso ao criar capítulo (sem mudar o protocolo); o acesso
+"todos os capítulos, também os que vierem" entra no planejamento do RA-1/B7, que já muda a lista de membros (o administrador é "a
+história inteira").
 
 **RA-4/M3: trocar o papel de alguém pelo teclado assina a cada seta.** `Compartilhar.tsx:243-255`. O `<select>` do papel grava no
 `onChange`; no Chrome e no Edge do Windows a seta num `<select>` fechado já dispara o `change`. Quem desce de "Leitor" até "Editor"
@@ -688,6 +691,8 @@ presença dela diz, sem assinatura de ninguém: um membro aparece com o nome que
 **Consertado em 12/12** (ramo `conserto-ra4-b1`): os cursores saem do `cursoresDosOutros` (`apps/writer/src/cursores.ts`), que nem
 recebe o nome anunciado: o da lista ou "Alguém"; o `presencaDaHistoria` do núcleo (os crachás da árvore) também deixou o `tela.nome`.
 Teste "RA-4/B1" no `writer-x9`. *Nota:* o Maker ainda mostra o nome anunciado nos cursores (`apps/maker/src/casca.tsx`, `presencaDe`).
+**O Alcy decidiu (13/12):** os cursores mostram o nome de usuário quando a conexão é por uma nuvem com conta (o da lista assinada) e só
+o nome do aparelho numa conexão local, sem nuvem.
 
 **RA-4/B2: quem não é dono vê o papel e o acesso de todos (a nota do RA-2).** `Compartilhar.tsx:229-239` e `resumoEscopos` (52-70).
 A lista mostra a qualquer membro o papel e o resumo dos escopos dos outros, inclusive "todos e N capítulos fechados" e "N
@@ -701,6 +706,7 @@ Mozilla da pessoa). Quem abrir esse histórico antes de o convite ser usado entr
 único, vence em 1 ou 7 dias e o dono vê quem entrou. *Conserto:* a dica do link (`writer.compartilhar.link-dica`) diz para abrir e
 aceitar logo e sugere 1 dia; e a tela do convite aceito avisa o dono se quem entrou não é quem ele esperava (o nome aparece na
 lista). **O Alcy decide** se quer também a opção "código para colar" sem link (o `EntrarComConvite` já aceita o fragmento).
+**Resposta do Alcy (13/12): quer.** Além do link, o convite pode sair como um código para colar.
 
 **RA-4/B4: o foco se perde depois das ações do Compartilhar.** `Compartilhar.tsx:121-131` (`fazer` com `disabled={ocupado}` em todos
 os botões), `:188-200`, `:396-404`. Ao fechar ou abrir um capítulo, cancelar um convite ou tirar alguém, o botão apertado fica
@@ -828,7 +834,13 @@ anotações). *Conserto:* um `BibliotecaNoNucleo` por pessoa (um `Sincronizador`
 chega, como o caderno do Notas; o `LeituraNoNucleo` passa a ser só o documento. Teste: B anota no livro 2 enquanto A está no
 livro 1; A abre o livro 2 pela primeira vez → a anotação já está lá.
 
-**RA-5/M3: "Tirar do inventário" diz que apaga as anotações, e elas voltam.** `apps/biblioteca/src/App.tsx:261`,
+**RA-5/M3: "Tirar do inventário" diz que apaga as anotações, e elas voltam.** **Consertado em 13/12** (ramo `conserto-ra5-m3`):
+o documento guarda `desde` (o `adicionado_em` do item), gravado junto com o `migrado`; ao abrir (`migrarComMarca`, e no `Leitor`
+quando o inventário muda), um item mais novo limpa as anotações e a posição e grava `limpo`. Como no Yjs apagar só apaga o que o
+aparelho já tem, cada anotação (`periodos`) e a posição (`posicaoDesde`) guardam o período em que foram escritas: o que é de antes
+do `limpo` não aparece e sai quando chega (o documento que desce em pedaços depois de aberto). O documento de antes do conserto,
+sem `desde`, ganha o do item sem limpar. Testes "RA-5/M3" em `tests/x10-biblioteca-castelo.test.ts`. Limite: tirar e pôr de novo
+no mesmo segundo não se vê (o `DATETIME` é em segundos). `apps/biblioteca/src/App.tsx:261`,
 `apps/castelo/src/conta.tsx:239`, o texto `biblioteca.inventario.tirar.confirmar` ("As suas anotações e o ponto onde parou serão
 apagados"). O `inventario/tirar` apaga os `dados` na ponte, mas o documento `leitura` fica no aparelho e na nuvem; ao pôr o livro
 de novo, tudo volta. *Conserto:* o documento guarda `desde` (o `adicionado_em` do item, que a ponte já devolve no
