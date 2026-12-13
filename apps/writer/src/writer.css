@@ -2480,6 +2480,13 @@ kbd {
   font-size: 0.85rem;
 }
 
+/* RA-4/B3: o código para colar, inteiro à vista (quebra em qualquer letra, no celular também) */
+.codigo-convite {
+  resize: none;
+  word-break: break-all;
+  margin-top: 0.4rem;
+}
+
 .tela-convite,
 .convite-confirmacao {
   display: grid;

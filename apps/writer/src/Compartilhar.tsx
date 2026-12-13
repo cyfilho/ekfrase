@@ -238,10 +238,13 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
       setLink(`${origemDoConvite(estadoCasca?.servidor)}${noApp('writer', 'convite')}#${frag}`);
     }, ['[data-teste="convite-link"]', '[data-teste="convite-criar"]'], ['[data-teste="convite-criar"]']);
 
-  const copiar = async () => {
+  // RA-4/B3: o código para colar é o fragmento do link (o "Entrar com convite" aceita os dois); não passa pelo navegador
+  const codigo = link.slice(link.indexOf('#') + 1);
+
+  const copiar = async (texto: string, aviso: string) => {
     try {
-      await navigator.clipboard.writeText(link);
-      avisar(t('writer.compartilhar.copiado'));
+      await navigator.clipboard.writeText(texto);
+      avisar(t(aviso));
     } catch {
       // sem permissão na área de transferência: o campo readOnly fica selecionado
     }
@@ -474,11 +477,29 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
                 <div class="convite-gerado">
                   <input class="link-convite" readOnly value={link} aria-label={t('writer.compartilhar.link')} onFocus={(e) => e.currentTarget.select()} data-teste="convite-link" />
                   <div class="acoes-linha esquerda">
-                    <button type="button" class="botao" onClick={() => void copiar()} data-teste="convite-copiar">
+                    <button type="button" class="botao" onClick={() => void copiar(link, 'writer.compartilhar.copiado')} data-teste="convite-copiar">
                       {t('writer.compartilhar.copiar')}
                     </button>
                   </div>
                   <p class="dica">{t('writer.compartilhar.link-dica')}</p>
+                  <label for="convite-codigo">{t('writer.compartilhar.codigo')}</label>
+                  <textarea
+                    id="convite-codigo"
+                    class="link-convite codigo-convite"
+                    readOnly
+                    rows={3}
+                    value={codigo}
+                    spellcheck={false}
+                    onFocus={(e) => e.currentTarget.select()}
+                    data-teste="convite-codigo"
+                  />
+                  <div class="acoes-linha esquerda">
+                    <button type="button" class="botao" onClick={() => void copiar(codigo, 'writer.compartilhar.codigo-copiado')} data-teste="convite-copiar-codigo">
+                      {t('writer.compartilhar.copiar-codigo')}
+                    </button>
+                  </div>
+                  <p class="dica">{t('writer.compartilhar.codigo-dica')}</p>
+                  <p class="dica">{t('writer.compartilhar.conferir-quem-entrou')}</p>
                 </div>
               )}
             </section>

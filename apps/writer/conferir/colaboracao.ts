@@ -96,12 +96,13 @@ async function entrar(ctx: BrowserContext, email: string): Promise<Page> {
   return p;
 }
 
-async function prints(p: Page, nome: string): Promise<void> {
+async function prints(p: Page, nome: string, antes?: () => Promise<void>): Promise<void> {
   for (const [rotulo, w, h] of [['celular', 360, 780], ['pc', 1280, 860]] as const) {
     for (const tema of ['light', 'dark'] as const) {
       await p.setViewportSize({ width: w, height: h });
       await p.emulateMedia({ colorScheme: tema });
       await p.waitForTimeout(450);
+      await antes?.();
       const lateral = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (lateral > 0) erros.push(`${nome} ${rotulo} ${tema}: rolagem lateral de ${lateral}px`);
       await p.screenshot({ path: `${saida}/${nome}-${rotulo}-${tema === 'light' ? 'claro' : 'escuro'}.png` });
@@ -248,6 +249,8 @@ try {
   const linkConvite1 = await a.inputValue('[data-teste="convite-link"]');
   conferir(linkConvite1.includes('/writer/app/convite#2~'), 'A gerou o link de convite v2 com #');
   await prints(a, 'compartilhar');
+  // RA-4/B3: o código para colar, à vista (no fim da janela)
+  await prints(a, 'convite-codigo', () => a.locator('[data-teste="convite-copiar-codigo"]').scrollIntoViewIfNeeded());
   await a.click('[data-teste="compartilhar"] [data-teste="fechar"]');
 
   // ---------- 2. B abre /writer/app/convite#... e aceita ----------
@@ -577,18 +580,21 @@ try {
   await a.click('[data-teste="convite-criar"]');
   await a.waitForSelector('[data-teste="convite-link"]', { timeout: 30_000 });
   const linkConvite2 = await a.inputValue('[data-teste="convite-link"]');
+  // RA-4/B3: o código para colar é o fragmento do link; B cola o código (quebrado em linhas, como chega numa mensagem)
+  const codigoConvite2 = await a.inputValue('[data-teste="convite-codigo"]');
+  conferir(codigoConvite2 === linkConvite2.slice(linkConvite2.indexOf('#') + 1), 'o código do convite é o que vem depois do # do link');
   await a.click('[data-teste="compartilhar"] [data-teste="fechar"]');
 
   await b.goto(`${BASE}app`, { waitUntil: 'load' });
   await b.waitForSelector('[data-teste="entrar-convite-estante"]', { timeout: 30_000 });
   await b.click('[data-teste="entrar-convite-estante"]');
   await b.waitForSelector('[data-teste="convite-campo"]', { timeout: 10_000 });
-  await b.fill('[data-teste="convite-campo"]', linkConvite2);
+  await b.fill('[data-teste="convite-campo"]', `${codigoConvite2.slice(0, 30)} ${codigoConvite2.slice(30, 70)}  ${codigoConvite2.slice(70)}`);
   await b.click('[data-teste="convite-continuar"]');
   await b.waitForSelector('[data-teste="convite-aceitar"]', { timeout: 30_000 });
   await b.click('[data-teste="convite-aceitar"]');
   await b.waitForSelector('[data-teste="tela-historia"]', { timeout: 60_000 });
-  conferir(true, '"Entrar com convite" na Estante colou o link, confirmou e abriu a 2ª história');
+  conferir(true, '"Entrar com convite" na Estante colou o código, confirmou e abriu a 2ª história');
 
   // A tira B da 1ª história -> B vê "Acesso encerrado" e usa "Sair da história"
   await a.goto(urlHistoriaA, { waitUntil: 'load' });
