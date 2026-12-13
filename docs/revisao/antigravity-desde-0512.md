@@ -674,6 +674,10 @@ pede troca de chave, RA-1/M1). Depois do primeiro, o `fazer` desliga o `<select>
 pessoa do teclado se perde no meio da janela.
 *Conserto:* o `<select>` só muda o estado da tela, e um botão "Salvar" (como no `EditorDeEscopos`) grava; o foco volta ao `<select>`
 depois. Caso no `tests/teclado.spec.ts`: mudar o papel só com o teclado → uma entrada `papel` só.
+**Consertado em 12/12** (ramo `conserto-ra4-m3`): o `<select>` só guarda a escolha (`papelEscolhido`); "Salvar papel"
+(`membro-papel-salvar`) aparece quando ela difere do papel e assina; o `fazer` devolve o foco ao `<select>` (`focoDepois`). O caso é o
+`percorrerPapelPeloTeclado` do `tests/teclado.spec.ts` (precisa da ponte: roda no `apps/writer/conferir/colaboracao.ts`, de editor a
+comentador com duas setas: nenhum `docs/membros` nas setas, um só no Salvar, o foco de volta).
 
 #### Baixos
 

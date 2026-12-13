@@ -1018,5 +1018,7 @@
   "alteracoes.desconhecido": "Unknown device",
   "nuvem.recuperar.faltaram.one": "The shelf is back, but {n} story did not catch up with the cloud (did the internet drop?). Your other devices cannot read it yet. Try again.",
   "nuvem.recuperar.faltaram.other": "The shelf is back, but {n} stories did not catch up with the cloud (did the internet drop?). Your other devices cannot read them yet. Try again.",
-  "nuvem.recuperar.de-novo": "Try again"
+  "nuvem.recuperar.de-novo": "Try again",
+  "compartilhar.salvar-papel": "Save role",
+  "compartilhar.salvar-papel-de": "Save the role for {nome}"
 }

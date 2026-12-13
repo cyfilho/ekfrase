@@ -8,7 +8,8 @@
  * 3. B abre `/writer/app/convite#...`: verifica `#` limpo da URL e salvo só na `sessionStorage`, aceita.
  * 4. Confere ocultação total de Cap 2 e contagem de palavras só dos capítulos visíveis na História e Estante.
  * 5. A e B na Cena 1: texto ao vivo, presença na árvore e cursores remotos R2e B4 (zero atributo `style`).
- * 6. A rebaixa B para `comentador`: B usa seleção por teclado (`Shift+ArrowRight`), confere `.menu-selecao`
+ * 6. A rebaixa B para `comentador` só pelo teclado (`percorrerPapelPeloTeclado` do `tests/teclado.spec.ts`: as setas não
+ *    assinam, "Salvar papel" assina uma entrada só, o foco volta ao papel; RA-4/M3): B usa seleção por teclado (`Shift+ArrowRight`), confere `.menu-selecao`
  *    só com Comentar/Sugerir, cria comentário (`Alt+C`) e sugestão (`Alt+S`); A insere parágrafo no topo e
  *    confere que as âncoras `Y.RelativePosition` acompanharam; A responde e resolve o comentário, aceita a
  *    sugestão (conferindo versão no Histórico), confirma sugestão com trecho alterado e vê aviso quando o
@@ -25,6 +26,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { chromium, type BrowserContext, type Page } from 'playwright';
+import { percorrerPapelPeloTeclado } from '../../../tests/teclado.spec.ts';
 
 const BASE = 'http://127.0.0.1:5350/writer/';
 const saida = process.argv[2] ?? 'prints-x9-4';
@@ -335,8 +337,9 @@ try {
   await a.waitForSelector('[data-teste="abrir-compartilhar"]', { timeout: 30_000 });
   await a.click('[data-teste="abrir-compartilhar"]');
   await a.waitForSelector('[data-teste="membro-papel"]', { timeout: 15_000 });
-  await a.selectOption('[data-teste="membro-papel"]', 'comentador');
-  await a.waitForTimeout(1000);
+  // RA-4/M3: de editor a comentador só pelo teclado (duas setas), uma entrada `papel` só, o foco de volta no papel
+  const papelPeloTeclado = await percorrerPapelPeloTeclado(a, 'comentador', (l) => console.log(`  ${l}`));
+  conferir(papelPeloTeclado.falhas.length === 0, `Papel pelo teclado (RA-4/M3): ${papelPeloTeclado.passos} passos, ${papelPeloTeclado.falhas.length} falhas`);
   await a.click('[data-teste="compartilhar"] [data-teste="fechar"]');
 
   await b.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -523,7 +526,8 @@ try {
   await a.click('[data-teste="abrir-compartilhar"]');
   await a.waitForSelector('[data-teste="membro-papel"]', { timeout: 15_000 });
   await a.selectOption('[data-teste="membro-papel"]', 'leitor');
-  await a.waitForTimeout(1000);
+  await a.click('[data-teste="membro-papel-salvar"]');
+  await a.waitForSelector('[data-teste="membro-papel-salvar"]', { state: 'detached', timeout: 20_000 });
   await a.click('[data-teste="compartilhar"] [data-teste="fechar"]');
 
   await b.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));

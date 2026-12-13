@@ -154,6 +154,54 @@ export class Roteiro {
   }
 }
 
+const ORDEM_DOS_PAPEIS = ['leitor', 'comentador', 'escritor', 'editor'];
+
+/**
+ * RA-4/M3: mudar o papel de alguém na janela Compartilhar só com o teclado assina UMA entrada `papel`, e só no
+ * "Salvar papel"; o foco volta ao <select> depois. Precisa da ponte (a janela só abre com conta e com membros): quem
+ * chama é o roteiro de dois navegadores (`apps/writer/conferir/colaboracao.ts`), com a janela Compartilhar já aberta
+ * pelo dono e o papel atual do membro pelo menos dois passos longe de `alvo` (o caso das setas que passavam por outro papel).
+ */
+export async function percorrerPapelPeloTeclado(p: Page, alvo: string, falar: (linha: string) => void = console.log): Promise<Resultado> {
+  const r = new Roteiro(p, falar);
+  let assinou = 0;
+  const contar = (q: { method(): string; url(): string }) => {
+    if (q.method() === 'POST' && /\/api\/v1\/docs\/membros(\?|$)/.test(q.url())) assinou++;
+  };
+  p.on('request', contar);
+  try {
+    if (!(await r.tabAte('membro-papel'))) return r;
+    await r.passo('compartilhar: o papel do membro focado', 'compartilhar');
+    const antes = await p.$eval('[data-teste="membro-papel"]', (el) => (el as HTMLSelectElement).value);
+    const passos = ORDEM_DOS_PAPEIS.indexOf(alvo) - ORDEM_DOS_PAPEIS.indexOf(antes);
+    r.ok(Math.abs(passos) >= 2, `compartilhar: de "${antes}" a "${alvo}" passa por outro papel (${passos} setas)`);
+    await r.tecla(passos < 0 ? 'ArrowUp' : 'ArrowDown', Math.abs(passos));
+    await p.waitForTimeout(600);
+    const escolhido = await p.$eval('[data-teste="membro-papel"]', (el) => (el as HTMLSelectElement).value);
+    r.ok(escolhido === alvo, `compartilhar: as setas escolhem "${alvo}" (está "${escolhido}")`);
+    r.ok(assinou === 0, `compartilhar: as setas não assinam nada (${assinou} entradas)`);
+    await r.passo('compartilhar: o foco fica no papel depois das setas', 'compartilhar');
+    r.ok(await r.esperar('membro-papel-salvar', 2000), 'compartilhar: aparece "Salvar papel"');
+    await r.tecla('Tab');
+    r.ok(await r.focoChega('membro-papel-salvar'), 'compartilhar: Tab leva a "Salvar papel"');
+    await r.passo('compartilhar: "Salvar papel" focado', 'compartilhar');
+    await r.tecla('Enter');
+    const sumiu = await p.waitForSelector('[data-teste="membro-papel-salvar"]', { state: 'detached', timeout: 20_000 }).then(
+      () => true,
+      () => false,
+    );
+    r.ok(sumiu, 'compartilhar: "Salvar papel" some quando o papel novo vale');
+    r.ok(await r.focoChega('membro-papel'), 'compartilhar: o foco volta ao papel depois de salvar');
+    await r.passo('compartilhar: o foco no papel depois de salvar', 'compartilhar');
+    const depois = await p.$eval('[data-teste="membro-papel"]', (el) => (el as HTMLSelectElement).value);
+    r.ok(depois === alvo, `compartilhar: o papel salvo é "${alvo}" (está "${depois}")`);
+    r.ok(assinou === 1, `compartilhar: uma entrada "papel" só (${assinou})`);
+  } finally {
+    p.off('request', contar);
+  }
+  return r;
+}
+
 export async function percorrer(nav: Browser, base: string, falar: (linha: string) => void = console.log): Promise<Resultado> {
   const ctx = await nav.newContext({ viewport: { width: 1280, height: 820 }, locale: 'pt-BR', acceptDownloads: true });
   // a página conta todo evento de mouse de verdade (o roteiro não pode emitir nenhum)

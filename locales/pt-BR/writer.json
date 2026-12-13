@@ -1018,5 +1018,7 @@
   "alteracoes.desconhecido": "Aparelho desconhecido",
   "nuvem.recuperar.faltaram.one": "A estante voltou, mas {n} história não ficou em dia com a nuvem (a internet caiu no meio?). Os seus outros aparelhos ainda não a leem. Tente de novo.",
   "nuvem.recuperar.faltaram.other": "A estante voltou, mas {n} histórias não ficaram em dia com a nuvem (a internet caiu no meio?). Os seus outros aparelhos ainda não as leem. Tente de novo.",
-  "nuvem.recuperar.de-novo": "Tentar de novo"
+  "nuvem.recuperar.de-novo": "Tentar de novo",
+  "compartilhar.salvar-papel": "Salvar papel",
+  "compartilhar.salvar-papel-de": "Salvar o papel de {nome}"
 }
