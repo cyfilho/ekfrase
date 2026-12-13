@@ -701,6 +701,12 @@ recebe o nome anunciado: o da lista ou "Alguém"; o `presencaDaHistoria` do núc
 Teste "RA-4/B1" no `writer-x9`. *Nota:* o Maker ainda mostra o nome anunciado nos cursores (`apps/maker/src/casca.tsx`, `presencaDe`).
 **O Alcy decidiu (13/12):** os cursores mostram o nome de usuário quando a conexão é por uma nuvem com conta (o da lista assinada) e só
 o nome do aparelho numa conexão local, sem nuvem.
+**Feito no Maker em 13/12** (ramo `conserto-maker-cursores`): `apps/maker/src/cursores.ts` (`cursoresDoMapa`, sem tela): com a ponte
+entre os caminhos do mundo aberto (`modoDosCursores()` do `nucleo.ts` = `nuvem`), o nome e a cor saem da lista assinada
+(`identidadeDoAparelho`: o porteiro do mundo e os `nomes` da lista; os outros aparelhos da própria pessoa com o nome da conta; sem
+nome, "Alguém"; aparelho desconhecido, sem cursor); só com caminhos locais (`local`), o nome que o aparelho anuncia (ou "Aparelho"),
+e cada aparelho anuncia o nome dele, não o da conta. Testes no `apps/maker/test/nucleo.test.ts`; o `conferir/dois-aparelhos.ts` confere
+o nome do cursor (`data-cursores-nomes`).
 
 **RA-4/B2: quem não é dono vê o papel e o acesso de todos (a nota do RA-2).** `Compartilhar.tsx:229-239` e `resumoEscopos` (52-70).
 A lista mostra a qualquer membro o papel e o resumo dos escopos dos outros, inclusive "todos e N capítulos fechados" e "N

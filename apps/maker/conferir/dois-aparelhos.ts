@@ -6,7 +6,10 @@
  * primeira vê), é tirada, entra de novo como leitora (vê e não escreve), e o cursor de uma aparece na outra.
  *
  *   node scripts/abrir.ts maker --sem-abrir        (em outra janela: o banco, a ponte e o Maker)
- *   node apps/maker/conferir/dois-aparelhos.ts <pasta-dos-prints> [--conta=professora@exemplo.local] [--outra=aluno@exemplo.local]
+ *   node apps/maker/conferir/dois-aparelhos.ts <pasta-dos-prints> [--conta=perfil@exemplo.local] [--outra=outra@exemplo.local]
+ *
+ * Cada rodada põe um aparelho novo em cada conta (um navegador novo); a ponte aceita até 30 por conta
+ * (`APARELHOS_MAXIMO`). Cheia, o núcleo não liga (`#doc-nucleo` não aparece): use outras contas de exemplo.
  *
  * Sai com 0 se tudo isso aconteceu; 1 senão.
  */
@@ -16,8 +19,8 @@ import { chromium, type Page } from 'playwright';
 
 const BASE = 'http://127.0.0.1:5173/maker/';
 const saida = process.argv[2] ?? 'prints-x6';
-const conta = process.argv.find((a) => a.startsWith('--conta='))?.slice(8) ?? 'professora@exemplo.local';
-const outra = process.argv.find((a) => a.startsWith('--outra='))?.slice(8) ?? 'aluno@exemplo.local';
+const conta = process.argv.find((a) => a.startsWith('--conta='))?.slice(8) ?? 'perfil@exemplo.local';
+const outra = process.argv.find((a) => a.startsWith('--outra='))?.slice(8) ?? 'outra@exemplo.local';
 mkdirSync(saida, { recursive: true });
 
 const nav = await chromium.launch();
@@ -157,6 +160,13 @@ try {
 }
 console.log(`${cursor ? '✓' : '✗'} o cursor da dona aparece na outra conta`);
 ok &&= cursor;
+// o nome do cursor (a nota do RA-4/B1; Alcy, 13/12): na nuvem com conta, o da dona na lista assinada
+const nomeDoCursor = (await c.getAttribute('#map', 'data-cursores-nomes')) ?? '';
+// a linha "Mundo de <dona> · você é …" do painel também sai da lista
+const linhaDoPapel = (await c.textContent('#doc-papel')) ?? '';
+const nomeCerto = nomeDoCursor !== '' && !nomeDoCursor.includes('|') && linhaDoPapel.includes(nomeDoCursor);
+console.log(`${nomeCerto ? '✓' : '✗'} o cursor diz o nome da dona pela lista ("${nomeDoCursor}"; "${linhaDoPapel}")`);
+ok &&= nomeCerto;
 await c.screenshot({ path: join(saida, 'c-2-cursor.png') });
 
 // tirar a editora; convidar de novo como leitora

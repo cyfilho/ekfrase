@@ -28,6 +28,7 @@ import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import logoMaker from './img/logo-maker.png';
 import { correioDoMaker } from './correio';
+import { cursoresDoMapa, nomeAnunciado } from './cursores';
 import { blankWorld } from './document';
 import { formatNumber, getLocale, isLocale, onLocaleChange, setLocale, t } from './i18n';
 import { migrar } from './migracao';
@@ -458,20 +459,29 @@ function corDaPessoa(pessoa: string): string | null {
   return /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null;
 }
 
-const ehPonto = (c: unknown): c is { x: number; y: number } =>
-  typeof c === 'object' && c !== null && Number.isFinite((c as { x: unknown }).x) && Number.isFinite((c as { y: unknown }).y);
-
-/** A presença do mundo aberto para o editor: o nome da conta, a cor e o cursor; os outros pela regra `paraATela`. */
-function presencaDe(doc: DocDoNucleo, pessoa: string): PresencaDoMapa {
-  const c = ponte.contaAtual();
-  const nome = (!c.carregando && c.conta ? c.conta.nome : '').slice(0, 60);
-  const cor = corDaPessoa(pessoa);
+/**
+ * A presença do mundo aberto para o editor (a nota do RA-4/B1; decisão do Alcy, 13/12): o cursor e a cor; o nome dos
+ * outros pela `cursoresDoMapa` (numa nuvem com conta, o da lista assinada; numa conexão local, só o nome do aparelho).
+ */
+function presencaDe(doc: DocDoNucleo, nn: NucleoNoNavegador): PresencaDoMapa {
+  const n = nn.nucleo;
+  const contaNome = () => {
+    const c = ponte.contaAtual();
+    return (!c.carregando && c.conta ? c.conta.nome : '').slice(0, 60);
+  };
+  const cor = corDaPessoa(n.pessoa);
   return {
-    definir: (cursor) => doc.presenca.definir({ nome, ...(cor ? { cor } : {}), cursor: cursor ? { x: cursor.x, y: cursor.y } : null }),
+    definir: (cursor) => {
+      const nome = nomeAnunciado(n.modoDosCursores(), contaNome(), nn.nomes[n.eu] ?? '');
+      doc.presenca.definir({ ...(nome ? { nome } : {}), ...(cor ? { cor } : {}), cursor: cursor ? { x: cursor.x, y: cursor.y } : null });
+    },
     outros: () =>
-      doc.presenca.outros().flatMap((p) => {
-        const cur = p.estado['cursor'];
-        return ehPonto(cur) ? [{ x: cur.x, y: cur.y, nome: p.tela.nome ?? '', cor: p.tela.cor }] : [];
+      cursoresDoMapa(doc.presenca.outros(), {
+        modo: n.modoDosCursores(),
+        identidade: (aparelho) => n.identidadeDoAparelho(aparelho),
+        eu: { pessoa: n.pessoa, nome: contaNome() },
+        cor: corDaPessoa,
+        textos: { alguem: t('share.someone'), aparelho: t('share.device') },
       }),
     aoMudar: (f) => doc.presenca.aoMudar(f),
   };
@@ -505,7 +515,7 @@ function ligarAoEditor(doc: DocDoNucleo): void {
     mostrarPapel(m);
   };
   ver();
-  e.presenca(presencaDe(doc, n.pessoa));
+  e.presenca(presencaDe(doc, nucleo!));
   pararMundo = [
     n.aoMudarMembros(ver),
     doc.aoRecusarLocal(() => {

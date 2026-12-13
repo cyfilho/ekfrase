@@ -13,6 +13,7 @@ import { catalogPlugin, DocStore, loadFile, missingPlugins, pluginNeeds, saveFil
 import { ArmazemMemoria, cabeNoRegistro, codigoDoSegredo, lerEntrada, lerEnvelope, lerRegistro, Memoria, papelNoEspaco, PorteiroSimples } from '@ekfrase/sincronia';
 import { Avisos, ligado, RESUMO_VAZIO, SEM_LIMITE, type Chegada, type Fonte, type Transporte } from '@ekfrase/transporte';
 import { describe, expect, it } from 'vitest';
+import { cursoresDoMapa, nomeAnunciado, type ComoNomear } from '../src/cursores';
 import { migrar, type FonteAntiga } from '../src/migracao';
 import { MakerNoNucleo, type Guardado, type PonteDosMembros } from '../src/nucleo';
 
@@ -80,8 +81,8 @@ async function ate(f: () => boolean, ms = 3000): Promise<void> {
   }
 }
 
-/** Uma pessoa com dois aparelhos (A e B), as gerações e a nuvem. */
-function cena() {
+/** Uma pessoa com dois aparelhos (A e B), as gerações e a nuvem (o `caminho`: a ponte, ou outro caminho até ela). */
+function cena(caminho: (n: Nuvem) => Transporte = (n) => new LigacaoDaNuvem(n)) {
   const kit = novoKit('pt');
   const pessoa = identidadeDaSemente(kit.semente);
   const geracoes = new Map([[1, chaveDeCaixa(kit.semente, 1).segredo]]);
@@ -107,14 +108,14 @@ function cena() {
           armazem: new ArmazemMemoria(new Memoria()),
           porteiro,
           canal: null,
-          caminhos: () => [new LigacaoDaNuvem(nuvem)],
+          caminhos: () => [caminho(nuvem)],
           lider: () => null,
           apagarEspaco: async (e) => (apagados.push(e), nuvem.espacos.delete(e)),
           espera: 2000,
         }),
     };
   };
-  return { kit, pessoa, geracoes, nuvem, a: aparelho(a), b: aparelho(b) };
+  return { kit, pessoa, geracoes, nuvem, a: aparelho(a), b: aparelho(b), enderecoDeB: b.endereco };
 }
 
 const NOVO = { name: 'Sem título', createdWith: 'teste', seed: 'abcd', extentKm: { ns: 100, ew: 100 } };
@@ -320,6 +321,7 @@ function conta(nome: string, nuvem: Nuvem, ponte: PonteDeMembros) {
   const guardado: Guardado = { ler: (c) => coisas.get(c) ?? null, gravar: (c, v) => (v === null ? coisas.delete(c) : coisas.set(c, v)) };
   return {
     endereco: pessoa.endereco,
+    aparelho: ap.endereco,
     guardado: coisas,
     ligar: () =>
       MakerNoNucleo.ligar({
@@ -385,6 +387,11 @@ describe('X6b: compartilhar um mundo entre contas', () => {
     sb.apply(PINTAR);
     await mb.descarregar();
     await ate(() => sa.editCount() === 1, 5000);
+    // os cursores (a nota do RA-4/B1; Alcy, 13/12): pela ponte é a nuvem com conta, e quem é cada aparelho sai da lista
+    expect(ma.modoDosCursores()).toBe('nuvem');
+    expect(ma.identidadeDoAparelho(bia.aparelho)).toEqual({ pessoa: bia.endereco, nome: 'Bia' });
+    expect(mb.identidadeDoAparelho(ana.aparelho)).toEqual({ pessoa: ana.endereco, nome: 'Ana' });
+    expect(ma.identidadeDoAparelho(caio.aparelho)).toBeNull();
     // a Ana escreve; a Bia vê
     sa.apply({ type: 'entity.add', id: 'vila', entity: { type: 'label', posKm: { x: 1, y: 2 }, components: { name: 'Vila' } } });
     await ma.descarregar();
@@ -562,4 +569,53 @@ describe('RA-5/S1: depois de revogar um aparelho, o aparelho novo lê tudo', () 
     await calado.fechar();
     expect(await basesDe(a.armazem, indice, a.id.endereco)).toBe(0);
   });
+});
+
+describe('os cursores do Maker (a nota do RA-4/B1; decisão do Alcy, 13/12)', () => {
+  const COMO: ComoNomear = {
+    modo: 'nuvem',
+    identidade: (ap) => ({ apA: { pessoa: 'ana', nome: 'Ana' }, apEu: { pessoa: 'eu', nome: '' }, apSemNome: { pessoa: 'bia', nome: '' } })[ap] ?? null,
+    eu: { pessoa: 'eu', nome: 'Eu Mesma' },
+    cor: (p) => (p === 'ana' ? '#112233' : null),
+    textos: { alguem: 'Alguém', aparelho: 'Aparelho' },
+  };
+  const em = (aparelho: string, nome: string | null, cursor: unknown = { x: 1, y: 2 }) => ({ aparelho, estado: { cursor }, tela: { nome, cor: '#ffffff' } });
+
+  it('na nuvem com conta: o nome e a cor só da lista (o anunciado não entra); o aparelho desconhecido não desenha', () => {
+    expect(
+      cursoresDoMapa([em('apA', 'Rainha da Inglaterra'), em('apEu', 'Outro nome'), em('apSemNome', 'Bia de mentira'), em('apX', 'Intruso'), em('apA', 'Ana', null)], COMO),
+    ).toEqual([
+      { x: 1, y: 2, nome: 'Ana', cor: '#112233' },
+      { x: 1, y: 2, nome: 'Eu Mesma', cor: null },
+      { x: 1, y: 2, nome: 'Alguém', cor: null },
+    ]);
+  });
+
+  it('numa conexão local, sem nuvem: só o nome do aparelho (o anunciado), sem pessoa; sem nome, "Aparelho"', () => {
+    expect(cursoresDoMapa([em('apX', 'Notebook da sala'), em('apA', null)], { ...COMO, modo: 'local' })).toEqual([
+      { x: 1, y: 2, nome: 'Notebook da sala', cor: '#ffffff' },
+      { x: 1, y: 2, nome: 'Aparelho', cor: '#ffffff' },
+    ]);
+    expect(nomeAnunciado('nuvem', 'Ana', 'PC da Ana')).toBe('Ana');
+    expect(nomeAnunciado('local', 'Ana', 'PC da Ana')).toBe('PC da Ana');
+  });
+
+  it('o núcleo: pela ponte é a nuvem e o outro aparelho da pessoa é dela; só por um caminho local, é local', async () => {
+    const pela = cena();
+    const a = await pela.a.ligar();
+    await a.criarMundo();
+    expect(a.modoDosCursores()).toBe('nuvem');
+    expect(a.identidadeDoAparelho(pela.enderecoDeB)).toEqual({ pessoa: pela.pessoa.endereco, nome: '' });
+    await a.fechar();
+
+    const local = cena((n) => {
+      const t = new LigacaoDaNuvem(n);
+      Object.defineProperty(t, 'id', { value: 'par:sala' });
+      return t;
+    });
+    const l = await local.a.ligar();
+    await l.criarMundo();
+    expect(l.modoDosCursores()).toBe('local');
+    await l.fechar();
+  }, 15_000);
 });

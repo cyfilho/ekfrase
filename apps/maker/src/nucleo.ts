@@ -209,6 +209,8 @@ export class ErroDoMaker extends Error {
 
 interface Ligacao {
   readonly sinc: Sincronizador;
+  /** Os caminhos de fora deste sincronizador (os cursores: pela ponte, a nuvem com conta). */
+  readonly transportes: readonly Transporte[];
   readonly lider: Lider | null;
   readonly parar: Array<() => void>;
 }
@@ -573,6 +575,25 @@ export class MakerNoNucleo {
     if (s) for (const x of [...s.membros.values()].sort((a, b) => a.n - b.n)) membros.push({ endereco: x.endereco, nome: nomes[x.endereco] ?? '', papel: x.papel });
     const convites = s ? [...s.convites.values()].filter((c) => !c.usado && !c.cancelado && c.ate >= agora).map((c) => ({ n: c.n, papel: c.papel, ate: c.ate })) : [];
     return { id: m.id, dono: m.dono, souDono: m.dono === this.pessoa, papel: m.doc?.papel ?? null, compartilhado: !!s, fora: m.fora, membros, convites };
+  }
+
+  /**
+   * Por onde o mundo aberto anda, para os cursores (a nota do RA-4/B1): `nuvem` se um dos caminhos é a ponte (a nuvem com
+   * conta, onde a lista assinada diz o nome de cada um); `local` se só há caminhos sem nuvem (a rede local, o par), onde
+   * só o nome do aparelho aparece. Sem mundo aberto, `nuvem`.
+   */
+  modoDosCursores(): 'nuvem' | 'local' {
+    const t = this.#mundo?.ligacao?.transportes;
+    return !t || t.some((x) => x.id === 'ponte') ? 'nuvem' : 'local';
+  }
+
+  /** De quem é um aparelho no mundo aberto (o porteiro dele) e o nome dessa pessoa na lista (`''` se a lista não tem). */
+  identidadeDoAparelho(aparelho: string): { readonly pessoa: string; readonly nome: string } | null {
+    const m = this.#mundo;
+    if (!m) return null;
+    const ap = m.porteiro.aparelho(aparelho);
+    if (!ap.ok) return null;
+    return { pessoa: ap.pessoa, nome: m.lista?.nomes[ap.pessoa] ?? '' };
   }
 
   aoMudarMembros(f: () => void): () => void {
@@ -943,10 +964,11 @@ export class MakerNoNucleo {
    */
   async #sincronizar(nome: string, espaco: Espaco, doc: Documento): Promise<Ligacao> {
     const lider = this.#d.lider(`${nomeDasAbas(this.pessoa)}:maker:${nome}`);
+    const transportes = this.#d.caminhos();
     const sinc = new Sincronizador({
       armazem: this.#d.armazem,
       abrir: async (id, esp) => (id === doc.id && esp === espaco.nome ? doc : null),
-      transportes: this.#d.caminhos(),
+      transportes,
       aparelho: new TransporteAparelho(this.#d.canal),
       lider,
       ...(this.#d.conflitos ? { conflitos: this.#d.conflitos } : {}),
@@ -954,7 +976,7 @@ export class MakerNoNucleo {
     const parar = [sinc.vigiar(doc), sinc.aoMudar(() => this.#avisarRede())];
     if (lider && !lider.ehLider) await Promise.race([lider.quandoLider(), dormir(1500)]);
     await sinc.abrirEspaco(espaco.nome, async () => [doc.id], espaco.sal);
-    return { sinc, lider, parar };
+    return { sinc, transportes, lider, parar };
   }
 
   /** A base depois da revogação de um documento (o porteiro dele diz quem foi revogado). */
