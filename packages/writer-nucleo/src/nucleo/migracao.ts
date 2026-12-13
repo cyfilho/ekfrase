@@ -213,7 +213,9 @@ export async function migrar(o: OpcoesDaMigracao): Promise<ResultadoDaMigracao> 
 
     await passo(6);
     vivo();
-    const nuvem = await w.sincronizarTudo({ sentidos: ['subir'], ...(o.esperaDaNuvem !== undefined ? { espera: o.esperaDaNuvem } : {}) });
+    // RA-6/M2: o Cancelar para também a subida (antes, só depois da espera da nuvem, até 60 s)
+    const nuvem = await w.sincronizarTudo({ sentidos: ['subir'], ...(o.esperaDaNuvem !== undefined ? { espera: o.esperaDaNuvem } : {}), ...(o.sinal ? { sinal: o.sinal } : {}) });
+    if (o.sinal?.aborted) throw new Caiu('cancelado');
     if (!nuvem.estante || nuvem.historias.length) throw new Caiu('nuvem');
 
     await passo(7);
