@@ -850,7 +850,11 @@ de novo, tudo volta. *Conserto:* o documento guarda `desde` (o `adicionado_em` d
 
 #### Baixos
 
-**RA-5/B1: o `pessoal` semeia do navegador, não da conta.** `apps/castelo/src/nucleo-pessoal.ts:50-72` e `:149-151`. O
+**RA-5/B1: o `pessoal` semeia do navegador, não da conta.** **Consertado em 13/12** (ramo `conserto-ra5-b1`): a semente é
+`ekfrase.pessoal.semente.<conta>` (o `main.tsx` grava ali o que este aparelho muda com a conta, também com o cofre trancado;
+`gravarNaSemente`/`lerSemente` em `pessoal.ts`), e o `semearSeNaoHaNaNuvem` semeia em segundo plano só se a nuvem respondeu
+e não tem o documento (sem resposta, não; sem nuvem, sim). Testes "RA-5/B1" em `tests/x10-biblioteca-castelo.test.ts`.
+`apps/castelo/src/nucleo-pessoal.ts:50-72` e `:149-151`. O
 `lerPreferenciasLocais` lê as chaves de todo o navegador (`ekfrase.tema`, `ekfrase.idioma`, `ekfrase.jogo.onde`…): **outra conta
 no mesmo navegador herda** o tema, o idioma, o zoom e o lugar no castelo de quem entrou antes. E no aparelho novo sem internet
 (ou antes de baixar) o documento parece vazio, semeia, e as preferências deste aparelho podem trocar as da conta em todos (a
