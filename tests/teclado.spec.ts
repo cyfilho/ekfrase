@@ -202,6 +202,92 @@ export async function percorrerPapelPeloTeclado(p: Page, alvo: string, falar: (l
   return r;
 }
 
+/** Tab até o foco cair num elemento que case com o seletor CSS (quando há vários com o mesmo `data-teste`). */
+async function tabAteSeletor(r: Roteiro, seletor: string, max = 60): Promise<boolean> {
+  for (let i = 0; i < max; i++) {
+    if (await r.p.evaluate((s) => document.activeElement?.matches(s) === true, seletor)) return true;
+    await r.tecla('Tab');
+  }
+  r.ok(false, `Tab não chegou em "${seletor}"`);
+  return false;
+}
+
+/** O foco chega num elemento que case com o seletor CSS (até `ms`)? */
+async function focoChegaEm(r: Roteiro, seletor: string, ms = 20_000): Promise<boolean> {
+  return r.p
+    .waitForFunction((s) => document.activeElement?.matches(s) === true, seletor, { timeout: ms, polling: 100 })
+    .then(
+      () => true,
+      () => false,
+    );
+}
+
+/**
+ * RA-4/B4: depois de cada ação da janela Compartilhar, o foco fica no mesmo botão (se a linha fica) ou vai ao título da seção (se
+ * a linha some), nunca no <body>. Precisa da ponte (quem chama é o `apps/writer/conferir/colaboracao.ts`), com a janela aberta
+ * pelo dono, um membro só além dele, um capítulo aberto e um fechado (o segundo da lista). Termina TIRANDO o membro.
+ */
+export async function percorrerAcoesDoCompartilhar(p: Page, falar: (linha: string) => void = console.log): Promise<Resultado> {
+  const r = new Roteiro(p, falar);
+  const dentro = 'compartilhar';
+
+  // 1. "Acesso" abre o editor; Cancelar fecha e o foco volta ao "Acesso"
+  if (!(await r.tabAte('membro-escopos'))) return r;
+  await r.tecla('Enter');
+  r.ok(await r.esperar('editor-escopos', 5000), 'compartilhar: "Acesso" abre o editor do acesso');
+  if (!(await r.tabAte('membro-escopos-cancelar'))) return r;
+  await r.tecla('Enter');
+  r.ok(await r.focoChega('membro-escopos'), 'compartilhar: Cancelar no editor do acesso devolve o foco ao "Acesso"');
+  await r.passo('compartilhar: o foco no "Acesso" depois de cancelar', dentro);
+
+  // 2. abrir e fechar de novo o capítulo fechado: o foco fica no mesmo botão (a linha fica)
+  const botaoCap = '[data-teste="compartilhar-capitulos"] li:nth-child(2) [data-teste="capitulo-fechar"]';
+  const fechadoAntes = await p.$eval('[data-teste="compartilhar-capitulos"] li:nth-child(2)', (el) => el.textContent ?? '');
+  if (!(await tabAteSeletor(r, botaoCap))) return r;
+  await r.tecla('Enter');
+  await p.waitForFunction((t) => (document.querySelector('[data-teste="compartilhar-capitulos"] li:nth-child(2)')?.textContent ?? '') !== t, fechadoAntes, { timeout: 30_000 }).catch(() => undefined);
+  r.ok(await focoChegaEm(r, botaoCap), 'compartilhar: abrir o capítulo deixa o foco no mesmo botão');
+  await r.passo('compartilhar: o foco no botão do capítulo depois de abrir', dentro);
+  await r.tecla('Enter');
+  if (await r.esperar('confirmar-sim', 5000)) {
+    await r.passo('compartilhar: a pergunta antes de fechar o capítulo');
+    await r.tecla('Enter');
+  }
+  await p.waitForFunction((t) => (document.querySelector('[data-teste="compartilhar-capitulos"] li:nth-child(2)')?.textContent ?? '') === t, fechadoAntes, { timeout: 60_000 }).catch(() => undefined);
+  r.ok(await focoChegaEm(r, botaoCap), 'compartilhar: fechar o capítulo (depois da pergunta) deixa o foco no mesmo botão');
+  await r.passo('compartilhar: o foco no botão do capítulo depois de fechar', dentro);
+
+  // 3. criar um convite: o foco vai ao link; cancelar o convite: a linha some e o foco vai ao título que fica
+  if (!(await r.tabAte('convite-criar'))) return r;
+  await r.tecla('Enter');
+  r.ok(await r.focoChega('convite-link').then((x) => x || focoChegaEm(r, '[data-teste="convite-link"]')), 'compartilhar: criar o convite leva o foco ao link');
+  await r.passo('compartilhar: o foco no link do convite', dentro);
+  if (!(await r.esperar('convite-cancelar-aberto', 15_000))) {
+    r.ok(false, 'compartilhar: o convite novo aparece nos convites abertos');
+    return r;
+  }
+  const abertos = await p.$$eval('[data-teste="convite-cancelar-aberto"]', (l) => l.length);
+  if (!(await r.tabAte('convite-cancelar-aberto'))) return r;
+  await r.tecla('Enter');
+  const titulo = abertos > 1 ? '[data-teste="titulo-convites"]' : '[data-teste="titulo-convidar"]';
+  r.ok(await focoChegaEm(r, titulo), `compartilhar: cancelar o convite leva o foco ao título (${titulo})`);
+  await p.waitForFunction((n) => document.querySelectorAll('[data-teste="convite-cancelar-aberto"]').length === n - 1, abertos, { timeout: 30_000 }).catch(() => undefined);
+  await r.passo('compartilhar: o foco no título depois de cancelar o convite', dentro);
+
+  // 4. tirar o membro (com a pergunta): a linha some e o foco vai ao título "Membros"
+  if (!(await r.tabAte('membro-tirar'))) return r;
+  await r.tecla('Enter');
+  if (!(await r.esperar('confirmar-sim', 5000))) {
+    r.ok(false, 'compartilhar: "Tirar" pergunta antes');
+    return r;
+  }
+  await r.tecla('Enter');
+  r.ok(await focoChegaEm(r, '[data-teste="titulo-membros"]', 30_000), 'compartilhar: tirar o membro leva o foco ao título "Membros"');
+  await p.waitForFunction(() => document.querySelectorAll('[data-teste="membro-tirar"]').length === 0, undefined, { timeout: 30_000 }).catch(() => undefined);
+  await r.passo('compartilhar: o foco no título "Membros" depois de tirar', dentro);
+  return r;
+}
+
 export async function percorrer(nav: Browser, base: string, falar: (linha: string) => void = console.log): Promise<Resultado> {
   const ctx = await nav.newContext({ viewport: { width: 1280, height: 820 }, locale: 'pt-BR', acceptDownloads: true });
   // a página conta todo evento de mouse de verdade (o roteiro não pode emitir nenhum)

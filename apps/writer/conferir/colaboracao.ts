@@ -18,7 +18,8 @@
  *    Alterações (30 min, sem vazar Cap 2).
  * 8. A rebaixa B para `leitor`: B vê apenas texto limpo (zero destaques, zero botões/gavetas de comentários
  *    e conversa, zero contadores na árvore, `aria-readonly="true"` navegável por teclado).
- * 9. A cria 2ª história, B usa "Entrar com convite", A tira B (`Tirar`) e B usa "Sair da história".
+ * 9. A cria 2ª história, B usa "Entrar com convite", A tira B (`Tirar`, só pelo teclado com as outras ações do Compartilhar:
+ *    `percorrerAcoesDoCompartilhar`, o foco depois de cada uma, RA-4/B4) e B usa "Sair da história".
  *
  *   node scripts/abrir.ts writer --sem-abrir
  *   node apps/writer/conferir/colaboracao.ts <pasta-dos-prints>
@@ -26,7 +27,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { chromium, type BrowserContext, type Page } from 'playwright';
-import { percorrerPapelPeloTeclado } from '../../../tests/teclado.spec.ts';
+import { percorrerAcoesDoCompartilhar, percorrerPapelPeloTeclado } from '../../../tests/teclado.spec.ts';
 
 const BASE = 'http://127.0.0.1:5350/writer/';
 const saida = process.argv[2] ?? 'prints-x9-4';
@@ -594,9 +595,10 @@ try {
   await a.waitForSelector('[data-teste="abrir-compartilhar"]', { timeout: 30_000 });
   await a.click('[data-teste="abrir-compartilhar"]');
   await a.waitForSelector('[data-teste="membro-tirar"]', { timeout: 15_000 });
-  await a.click('[data-teste="membro-tirar"]');
-  await a.waitForSelector('[data-teste="confirmar-sim"]', { timeout: 10_000 });
-  await a.click('[data-teste="confirmar-sim"]');
+  // RA-4/B4: as ações do Compartilhar só pelo teclado (Acesso/Cancelar, abrir e fechar o capítulo, criar e cancelar um
+  // convite, tirar B), com o foco no mesmo botão ou no título da seção depois de cada uma
+  const acoesPeloTeclado = await percorrerAcoesDoCompartilhar(a, (l) => console.log(`  ${l}`));
+  conferir(acoesPeloTeclado.falhas.length === 0, `Foco depois das ações do Compartilhar (RA-4/B4): ${acoesPeloTeclado.passos} passos, ${acoesPeloTeclado.falhas.length} falhas`);
   await a.waitForTimeout(1000);
 
   await b.goto(urlHistoriaB, { waitUntil: 'load' });
