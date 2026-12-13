@@ -960,6 +960,7 @@ limpeza. O teste "RA-6/S1" agora prova o conserto.
 achou diferença (`desfazer`): sem mudança nada muda na próxima, e a cada 15 min o aparelho refaz a montagem inteira, grava e
 desfaz o núcleo e pede `comecar` à ponte (uma tentativa nova a cada vez). *Conserto:* parar o laço com `conferencia` (e dizer no
 diagnóstico), voltando a tentar só quando alguém muda alguma coisa (as chaves, o `online`, o `migrou`).
+**Consertado em 13/12** (ramo `conserto-ra6-m1`): o `tentar` do `App.tsx` não agenda outra com `conferencia` e registra `parou`.
 
 **RA-6/M2: o `Cancelar` não cancela de verdade a subida do passo 6.** `migracao.ts:~215`: `w.sincronizarTudo({ sentidos: ['subir'], ... })`
 não recebe o `o.sinal` (só os passos do `passo()` conferem o sinal), então o cancelamento só vale depois de até 60 s de espera da

@@ -264,6 +264,12 @@ function AppDoWriter() {
         if (r.motivo && sessaoRef.current && sessaoRef.current.motivoEspera !== r.motivo) {
           setSessao((atual) => (atual ? { ...atual, motivoEspera: r.motivo } : atual));
         }
+        // RA-6/M1: a conferência achou diferença: sem mudança, a próxima dá o mesmo (e refaria a montagem inteira). O relógio
+        // para; voltam a tentar só o que muda alguma coisa: a internet que volta, as chaves, o `migrou` da ponte, "Tentar agora".
+        if (r.motivo === 'conferencia') {
+          registrarDiagnostico({ passo: 'porTras', resultado: 'parou', motivo: 'conferencia' });
+          return;
+        }
         tentativa++;
         agendar();
       } finally {
