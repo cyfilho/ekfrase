@@ -12,7 +12,7 @@
 import { noApp } from '@ekfrase/interface';
 import type { Papel } from '@ekfrase/sincronia';
 import { DIAS_DO_CONVITE, ErroDoNucleo, type CapituloComEscopo, type MembroDaHistoria, type PapelDeConvite, type PreviaDoConvite } from '@ekfrase/writer-nucleo/nucleo';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { naCasca, noOS, useEstadoCasca } from './computador/casca.ts';
 import { pulsar, useMembros, useSessao } from './estado.ts';
 import { lerConviteGuardado, limparConviteGuardado } from './nucleo.ts';
@@ -90,6 +90,11 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
   const [link, setLink] = useState('');
   const [erro, setErro] = useState('');
   const [ocupado, setOcupado] = useState(false);
+  // RA-4/M3: o papel escolhido no <select> (por pessoa) só vale depois do "Salvar papel"; a seta não assina nada
+  const [papelEscolhido, setPapelEscolhido] = useState<Record<string, PapelDeConvite>>({});
+  // para onde o foco volta quando a ação termina (o botão apertado fica desligado durante ela)
+  const [focoDepois, setFocoDepois] = useState<string | null>(null);
+  const raiz = useRef<HTMLDivElement>(null);
 
   const carregarCaps = () => {
     if (!n) return;
@@ -110,6 +115,24 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
     };
   }, [n, historiaId]);
 
+  // a escolha que já virou o papel da pessoa (ou que a pessoa nem tem mais) sai da lista de escolhas
+  useEffect(() => {
+    if (!m) return;
+    setPapelEscolhido((prev) => {
+      const fica = Object.entries(prev).filter(([end, p]) => m.membros.some((x) => x.endereco === end && x.papel !== p));
+      return fica.length === Object.keys(prev).length ? prev : Object.fromEntries(fica);
+    });
+  }, [m]);
+
+  // devolve o foco depois da ação, se ele se perdeu (no <body>) ou ficou dentro da janela
+  useEffect(() => {
+    if (ocupado || !focoDepois) return;
+    setFocoDepois(null);
+    const ativo = document.activeElement;
+    if (ativo && ativo !== document.body && !raiz.current?.contains(ativo)) return;
+    raiz.current?.querySelector<HTMLElement>(focoDepois)?.focus();
+  }, [ocupado, focoDepois]);
+
   const mudarPapelConvite = (novo: PapelDeConvite) => {
     setPapelConvite(novo);
     // DEC-P089 #4: editor e escritor recebem planejamento por padrão; comentador e leitor não
@@ -124,7 +147,8 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
     );
   }
 
-  const fazer = async (f: () => Promise<void>) => {
+  /** `foco`: o seletor (dentro da janela) que recebe o foco quando a ação termina. */
+  const fazer = async (f: () => Promise<void>, foco?: string) => {
     setOcupado(true);
     setErro('');
     try {
@@ -132,9 +156,15 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
     } catch (e) {
       setErro(erroDeCompartilhar(e));
     } finally {
+      if (foco) setFocoDepois(foco);
       setOcupado(false);
     }
   };
+
+  const doMembro = (endereco: string, teste: string) => `[data-membro="${CSS.escape(endereco)}"] [data-teste="${teste}"]`;
+
+  const salvarPapel = (x: MembroDaHistoria, papel: PapelDeConvite) =>
+    fazer(() => n.mudarPapel(historiaId, x.endereco, papel), doMembro(x.endereco, 'membro-papel'));
 
   const toggleCapConvite = (id: string) => {
     setCapsConvite((prev) => {
@@ -229,7 +259,7 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
       {!m ? (
         <p class="carregando">{t('writer.carregando')}</p>
       ) : (
-        <div class="compartilhar">
+        <div class="compartilhar" ref={raiz}>
           {m.fora && (
             <p class="aviso-caixa" role="status" data-teste="compartilhar-fora">
               {t('writer.compartilhar.fora')}
@@ -241,6 +271,8 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
             {m.membros.map((x) => {
               const nome = x.nome || t('writer.compartilhar.alguem');
               const rotulo = x.endereco === n.pessoa ? t('writer.compartilhar.voce', { nome }) : nome;
+              const escolhido = papelEscolhido[x.endereco];
+              const papelPendente = escolhido !== undefined && escolhido !== x.papel ? escolhido : null;
               return (
                 <li key={x.endereco} class="membro-item" data-membro={x.endereco}>
                   <div class="membro-linha">
@@ -254,9 +286,12 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
                       <div class="membro-acoes">
                         <select
                           aria-label={t('writer.compartilhar.papel-de', { nome })}
-                          value={x.papel}
+                          value={papelPendente ?? x.papel}
                           disabled={ocupado}
-                          onChange={(e) => void fazer(() => n.mudarPapel(historiaId, x.endereco, e.currentTarget.value as PapelDeConvite))}
+                          onChange={(e) => {
+                            const novo = e.currentTarget.value as PapelDeConvite;
+                            setPapelEscolhido((prev) => ({ ...prev, [x.endereco]: novo }));
+                          }}
                           data-teste="membro-papel"
                         >
                           {PAPEIS_CONVITE.map((p) => (
@@ -265,6 +300,18 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
                             </option>
                           ))}
                         </select>
+                        {papelPendente && (
+                          <button
+                            type="button"
+                            class="botao pequeno principal"
+                            disabled={ocupado}
+                            aria-label={t('writer.compartilhar.salvar-papel-de', { nome })}
+                            onClick={() => void salvarPapel(x, papelPendente)}
+                            data-teste="membro-papel-salvar"
+                          >
+                            {t('writer.compartilhar.salvar-papel')}
+                          </button>
+                        )}
                         <button
                           type="button"
                           class="botao pequeno"
