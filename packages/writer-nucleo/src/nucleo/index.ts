@@ -95,6 +95,7 @@ export {
   levarParaAConta,
   migrar,
   passosDoV1,
+  marcarLevados,
   porCima,
   proximaEsperaPorTras,
   type Arbitro,

@@ -16,6 +16,7 @@
  */
 import { registroBemFormado, type Armazem, type Despejo } from '../armazem.ts';
 import { bemFormado, iguais, padroes, versoesDe, type Colecao, type Registro, type VersaoCena, type VersoesDeCampo } from '../modelo.ts';
+import { ehHlc, partesHlc } from '../hlc.ts';
 import type { Sincronizador } from '../sincronizador.ts';
 import type { EscritaNoNucleo, ResultadoDeAplicar } from './escrita-nucleo.ts';
 import { comTipo } from './itens.ts';
@@ -336,21 +337,71 @@ async function baixarTudo(w: EscritaNoNucleo, espera?: number): Promise<boolean>
 }
 
 /**
+ * O que o "por cima" já levou deste aparelho (no `LocalDoAparelho`, por dono): o id de cada registro do formato de antes e
+ * a versão com que foi. A segunda passada (RA-6/S1) leva só o que mudou desde então.
+ */
+const CHAVE_LEVADOS = 'por-cima-levou';
+
+async function lerLevados(local: LocalDoAparelho): Promise<Map<string, string> | null> {
+  const v = await local.lerConfig(CHAVE_LEVADOS);
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const m = new Map<string, string>();
+  for (const [id, versao] of Object.entries(v as Record<string, unknown>)) if (typeof versao === 'string') m.set(id, versao);
+  return m;
+}
+
+/** Guarda o que o "por cima" levou (o `estado.ts` também chama, quando o formato de antes não tinha nada para levar). */
+export async function marcarLevados(local: LocalDoAparelho, registros: readonly Pick<Registro, 'id' | 'versao'>[], antes?: ReadonlyMap<string, string> | null): Promise<void> {
+  const o: Record<string, string> = Object.fromEntries(antes ?? []);
+  for (const r of registros) o[r.id] = r.versao;
+  await local.gravarConfig(CHAVE_LEVADOS, o);
+}
+
+/**
  * A REGRA 4 (§14.6): põe por cima, no núcleo, o que este aparelho tem do formato de antes e o servidor não (a fila e os
- * recusados), com as versões antigas das cenas e a meta e os dias. Uma vez por aparelho (`porCima` na estante).
+ * recusados), com as versões antigas das cenas e a meta e os dias. Uma vez por aparelho (`porCima` na estante), só depois
+ * de baixar tudo.
+ *
+ * RA-6/S1, a SEGUNDA PASSADA: depois disso, o Writer de antes ainda pode escrever (a folha aberta na sessão antiga enquanto a
+ * nova esperava, outra aba). Chamado de novo, o "por cima" leva só os registros que mudaram desde a vez anterior (a versão
+ * difere da que foi levada; ou, num aparelho que passou antes deste conserto, os escritos depois da marca), sem pedir a rede:
+ * o núcleo já tinha tudo na primeira. `ja` = nada de novo.
  */
 export async function porCima(o: { readonly escrita: EscritaNoNucleo; readonly v1: Armazem; readonly local: LocalDoAparelho; readonly espera?: number }): Promise<ResultadoDoPorCima> {
   const w = o.escrita;
   if (!w.pronta) throw new Error('sem-migracao');
-  if (w.pos) return { feito: false, motivo: 'ja' };
+  if (w.pos) {
+    const todos = (await o.v1.pendentesComBase()).filter(registroBemFormado);
+    const levados = await lerLevados(o.local);
+    const desde = w.quandoPorCima();
+    const novos = todos.filter((r) => (levados ? levados.get(r.id) !== r.versao : desde !== null && depoisDe(r, desde)));
+    if (!novos.length) {
+      // o aparelho que passou antes deste conserto ganha aqui a lista do que já foi
+      if (!levados) await marcarLevados(o.local, todos);
+      return { feito: false, motivo: 'ja' };
+    }
+    const ids = new Set(novos.filter((r) => r.colecao === 'cenas').map((r) => r.id));
+    const versoes = (await todasAsVersoes(o.v1)).filter((v) => ids.has(v.cena));
+    const aplicado = await w.aplicarRegistros(novos, { modo: 'porCima', versoes });
+    await w.descarregar();
+    await marcarLevados(o.local, todos, levados);
+    return { feito: true, aplicado };
+  }
   if (!(await baixarTudo(w, o.espera))) return { feito: false, motivo: 'sem-rede' };
   const pendentes = (await o.v1.pendentesComBase()).filter(registroBemFormado);
   const versoes = await todasAsVersoes(o.v1);
   const aplicado = await w.aplicarRegistros(pendentes, { modo: 'porCima', versoes });
   await levarMetaEDias(o.v1, o.local);
   await w.descarregar();
+  await marcarLevados(o.local, pendentes);
   w.marcarPorCima();
   return { feito: true, aplicado };
+}
+
+/** Algum campo do registro foi gravado depois de `desde` (o relógio do registro nunca fica atrás do relógio do aparelho). */
+function depoisDe(r: Registro, desde: number): boolean {
+  const vs = [r.versao, ...Object.values(versoesDe(r.dados))];
+  return vs.some((v) => typeof v === 'string' && ehHlc(v) && partesHlc(v).tempo >= desde);
 }
 
 /** As versões de cena que este aparelho guarda (as de todas as cenas, também as apagadas). */

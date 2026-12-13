@@ -947,6 +947,10 @@ meio; o "por trás" criou a janela. A mesma janela existe fora da folha, bem men
 `prepararNoNucleoPorTras`); e (2) na troca, depois de `fecharSessao(antiga)` (a folha grava), rodar de novo o `porCima` do que o v1
 tem de novo (um `porCima` "de novo", que aceite a segunda passada, ou `w.pos` zerado de propósito), antes de mostrar a sessão
 nova. Teste em `tests/writer-x8.test.ts`: migrar por trás, gravar no v1 depois do `migrar`, trocar → o texto está na sessão nova.
+**Consertado em 13/12** (ramo `conserto-ra6-s1`, junto com o B1): o `porCima` tem a segunda passada (só o que mudou no v1 desde a
+anterior, guardado no `LocalDoAparelho`; sem rede); a passagem por trás espera sair da folha; a sessão preparada por trás só põe por
+cima na troca (`trocarSessao`: a antiga fecha, a nova põe por cima, depois aparece); e o `porCimaPorTras` roda a cada sessão até a
+limpeza. O teste "RA-6/S1" agora prova o conserto.
 
 **Médios**
 
@@ -968,7 +972,8 @@ ponte. *Conserto:* passar `sinal` ao `sincronizarTudo` do passo 6.
 `abas.ts` + `estado.ts` (`passar`: `if (!porTras) avisarQuePassa(dono)` e, por trás, só no fim): enquanto a migração por trás roda
 (minutos), outras abas do mesmo dono no formato de antes continuam escrevendo no v1 sem saber; elas recebem o aviso no fim e
 recarregam (o `porCima` do fim pega o que já estava no v1; o que elas escreverem depois do `porCima` e antes de o aviso chegar
-cai na mesma janela do S1, mas é bem menor). Resolve com o conserto do S1 (rodar o `porCima` na troca).
+cai na mesma janela do S1, mas é bem menor). Resolve com o conserto do S1 (rodar o `porCima` na troca). **Consertado em 13/12 com o
+S1:** a aba que recarrega abre no núcleo e a segunda passada do "por cima" leva o que ela escreveu até o aviso.
 
 **RA-6/B2: `decodeURIComponent` na `janela.ts:73` lança com `%` malformado.** `servirApp` (a página só pede o que o app monta, então
 não é ataque, mas um `%E0%A4%A` no caminho derruba o pedido sem resposta; já era assim). *Conserto:* `try/catch` com `404`.
