@@ -703,6 +703,11 @@ lista). **O Alcy decide** se quer também a opção "código para colar" sem lin
 os botões), `:188-200`, `:396-404`. Ao fechar ou abrir um capítulo, cancelar um convite ou tirar alguém, o botão apertado fica
 desligado (o foco vai ao `body`) ou some da lista. *Conserto:* guardar onde estava e devolver o foco ao mesmo botão (ou ao `h3` da
 seção, se a linha sumiu); caso no `teclado.spec.ts`.
+**Consertado em 12/12** (ramo `conserto-ra4-b4`): o `fazer(f, foco, focoNoErro)` leva o foco ao primeiro seletor que existir quando a
+ação termina: o mesmo botão (abrir e fechar capítulo, o papel), o link (criar convite), o título da seção, focável (`titulo-membros`,
+`titulo-convites`, `titulo-convidar`), quando a linha some (tirar, cancelar convite); salvar o acesso com erro não fecha mais o editor
+(fica no Salvar); Cancelar no editor volta ao "Acesso". Caso: `percorrerAcoesDoCompartilhar` do `tests/teclado.spec.ts`, rodado pelo
+`colaboracao.ts` (14 passos).
 
 **RA-4/B5: a lista de títulos junta com vírgula no código.** `Compartilhar.tsx:65` (`titulos.join(', ')`). Em inglês sai certo, mas
 é texto de interface fora dos idiomas. *Conserto:* `Intl.ListFormat` com o idioma do app.

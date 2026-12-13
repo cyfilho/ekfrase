@@ -23,6 +23,11 @@ import { Camada, avisar, confirmar } from './ui.tsx';
 
 const PAPEIS_CONVITE: readonly PapelDeConvite[] = ['leitor', 'comentador', 'escritor', 'editor'];
 
+// os títulos das seções do Compartilhar, que recebem o foco quando a linha da ação some (RA-4/B4)
+const TITULO_MEMBROS = '[data-teste="titulo-membros"]';
+const TITULO_CONVITES = '[data-teste="titulo-convites"]';
+const TITULO_CONVIDAR = '[data-teste="titulo-convidar"]';
+
 /** Índice de cor 0..5 determinístico pelo endereço da pessoa (para tokens `--cursor-0..5` e crachás). */
 export function corDoIndice(pessoa: string): number {
   const n = parseInt(pessoa.slice(0, 2), 16);
@@ -92,8 +97,9 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
   const [ocupado, setOcupado] = useState(false);
   // RA-4/M3: o papel escolhido no <select> (por pessoa) só vale depois do "Salvar papel"; a seta não assina nada
   const [papelEscolhido, setPapelEscolhido] = useState<Record<string, PapelDeConvite>>({});
-  // para onde o foco volta quando a ação termina (o botão apertado fica desligado durante ela)
-  const [focoDepois, setFocoDepois] = useState<string | null>(null);
+  // para onde o foco volta quando a ação termina (o botão apertado fica desligado durante ela; RA-4/M3 e B4):
+  // seletores dentro da janela, o primeiro que existir
+  const [focoDepois, setFocoDepois] = useState<readonly string[] | null>(null);
   const raiz = useRef<HTMLDivElement>(null);
 
   const carregarCaps = () => {
@@ -130,7 +136,13 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
     setFocoDepois(null);
     const ativo = document.activeElement;
     if (ativo && ativo !== document.body && !raiz.current?.contains(ativo)) return;
-    raiz.current?.querySelector<HTMLElement>(focoDepois)?.focus();
+    for (const sel of focoDepois) {
+      const alvo = raiz.current?.querySelector<HTMLElement>(sel);
+      if (alvo) {
+        alvo.focus();
+        return;
+      }
+    }
   }, [ocupado, focoDepois]);
 
   const mudarPapelConvite = (novo: PapelDeConvite) => {
@@ -147,24 +159,32 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
     );
   }
 
-  /** `foco`: o seletor (dentro da janela) que recebe o foco quando a ação termina. */
-  const fazer = async (f: () => Promise<void>, foco?: string) => {
+  /**
+   * `foco`: para onde vai o foco quando a ação termina (seletores dentro da janela, o primeiro que existir); `focoNoErro`, se
+   * ela falhar (o padrão é o mesmo). Devolve se deu certo.
+   */
+  const fazer = async (f: () => Promise<void>, foco?: readonly string[], focoNoErro: readonly string[] | undefined = foco): Promise<boolean> => {
     setOcupado(true);
     setErro('');
+    let deu = false;
     try {
       await f();
+      deu = true;
     } catch (e) {
       setErro(erroDeCompartilhar(e));
     } finally {
-      if (foco) setFocoDepois(foco);
+      const alvo = deu ? foco : focoNoErro;
+      if (alvo) setFocoDepois(alvo);
       setOcupado(false);
     }
+    return deu;
   };
 
   const doMembro = (endereco: string, teste: string) => `[data-membro="${CSS.escape(endereco)}"] [data-teste="${teste}"]`;
+  const doCapitulo = (id: string) => `[data-cap-escopo="${CSS.escape(id)}"] [data-teste="capitulo-fechar"]`;
+  const doConvite = (nConvite: number) => `[data-convite="${nConvite}"] [data-teste="convite-cancelar-aberto"]`;
 
-  const salvarPapel = (x: MembroDaHistoria, papel: PapelDeConvite) =>
-    fazer(() => n.mudarPapel(historiaId, x.endereco, papel), doMembro(x.endereco, 'membro-papel'));
+  const salvarPapel = (x: MembroDaHistoria, papel: PapelDeConvite) => fazer(() => n.mudarPapel(historiaId, x.endereco, papel), [doMembro(x.endereco, 'membro-papel')]);
 
   const toggleCapConvite = (id: string) => {
     setCapsConvite((prev) => {
@@ -210,7 +230,7 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
         });
       }
       setLink(`${origemDoConvite(estadoCasca?.servidor)}${noApp('writer', 'convite')}#${frag}`);
-    });
+    }, ['[data-teste="convite-link"]', '[data-teste="convite-criar"]'], ['[data-teste="convite-criar"]']);
 
   const copiar = async () => {
     try {
@@ -224,7 +244,14 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
   const tirar = async (x: MembroDaHistoria) => {
     const nome = x.nome || t('writer.compartilhar.alguem');
     if (!(await confirmar(t('writer.compartilhar.confirmar-tirar', { nome }), t('writer.compartilhar.tirar'), true))) return;
-    await fazer(() => n.tirar(historiaId, x.endereco));
+    // a linha some: o foco vai ao título da lista (B4)
+    await fazer(() => n.tirar(historiaId, x.endereco), [TITULO_MEMBROS], [doMembro(x.endereco, 'membro-tirar'), TITULO_MEMBROS]);
+  };
+
+  const cancelarConvite = (nConvite: number) => {
+    // a linha some (e a seção inteira, se era o último convite): o foco vai ao título que fica (B4)
+    const ultimo = (m?.convites.length ?? 0) <= 1;
+    return fazer(() => n.cancelarConvite(historiaId, nConvite), ultimo ? [TITULO_CONVIDAR, TITULO_MEMBROS] : [TITULO_CONVITES, TITULO_CONVIDAR], [doConvite(nConvite), TITULO_CONVITES]);
   };
 
   const alternarFechado = async (c: CapituloComEscopo) => {
@@ -232,7 +259,7 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
     if (!c.fechado && (m?.membros.length ?? 0) > 1) {
       if (!(await confirmar(t('writer.compartilhar.confirmar-fechar', { titulo }), t('writer.compartilhar.fechar-cap'), true))) return;
     }
-    await fazer(() => n.fecharCapitulo(historiaId, c.id, !c.fechado));
+    await fazer(() => n.fecharCapitulo(historiaId, c.id, !c.fechado), [doCapitulo(c.id)]);
   };
 
   const sairDaHistoria = async () => {
@@ -247,6 +274,7 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
       ir({ tela: 'estante' });
     } catch (e) {
       setErro(erroDeSair(e));
+      setFocoDepois(['[data-teste="compartilhar-sair"]']);
     } finally {
       setOcupado(false);
     }
@@ -266,7 +294,9 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
             </p>
           )}
 
-          <h3>{t('writer.compartilhar.membros')}</h3>
+          <h3 tabIndex={-1} data-teste="titulo-membros">
+            {t('writer.compartilhar.membros')}
+          </h3>
           <ul class="lista-compartilhar" data-teste="compartilhar-membros">
             {m.membros.map((x) => {
               const nome = x.nome || t('writer.compartilhar.alguem');
@@ -334,10 +364,16 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
                       caps={caps}
                       ocupado={ocupado}
                       salvar={async (novos) => {
-                        await fazer(() => n.mudarEscopos(historiaId, x.endereco, novos));
-                        setEditandoMembro(null);
+                        // deu certo: o editor fecha e o foco volta ao "Acesso" dele; falhou: fica aberto, no Salvar (B4)
+                        const acesso = doMembro(x.endereco, 'membro-escopos');
+                        if (await fazer(() => n.mudarEscopos(historiaId, x.endereco, novos), [acesso], [doMembro(x.endereco, 'membro-escopos-salvar'), acesso])) {
+                          setEditandoMembro(null);
+                        }
                       }}
-                      cancelar={() => setEditandoMembro(null)}
+                      cancelar={() => {
+                        setEditandoMembro(null);
+                        setFocoDepois([doMembro(x.endereco, 'membro-escopos')]);
+                      }}
                     />
                   )}
                 </li>
@@ -367,7 +403,9 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
 
           {m.souDono && (
             <section class="compartilhar-secao" data-teste="compartilhar-convidar">
-              <h3>{t('writer.compartilhar.convidar')}</h3>
+              <h3 tabIndex={-1} data-teste="titulo-convidar">
+                {t('writer.compartilhar.convidar')}
+              </h3>
               <div class="campo">
                 <label for="convite-papel">{t('writer.compartilhar.papel')}</label>
                 <select id="convite-papel" value={papelConvite} onChange={(e) => mudarPapelConvite(e.currentTarget.value as PapelDeConvite)} data-teste="convite-papel">
@@ -441,10 +479,12 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
 
           {m.souDono && m.convites.length > 0 && (
             <section class="compartilhar-secao" data-teste="compartilhar-convites">
-              <h3>{t('writer.compartilhar.convites-abertos')}</h3>
+              <h3 tabIndex={-1} data-teste="titulo-convites">
+                {t('writer.compartilhar.convites-abertos')}
+              </h3>
               <ul class="lista-compartilhar">
                 {m.convites.map((c) => (
-                  <li key={c.n} class="membro-linha">
+                  <li key={c.n} class="membro-linha" data-convite={c.n}>
                     <div>
                       <strong>{papelTexto(c.papel)}</strong>
                       <small class="dica">
@@ -456,7 +496,7 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
                       type="button"
                       class="botao pequeno"
                       disabled={ocupado}
-                      onClick={() => void fazer(() => n.cancelarConvite(historiaId, c.n))}
+                      onClick={() => void cancelarConvite(c.n)}
                       data-teste="convite-cancelar-aberto"
                     >
                       {t('writer.cancelar')}
@@ -558,7 +598,7 @@ function EditorDeEscopos({
           );
         })}
       <div class="acoes-linha esquerda">
-        <button type="button" class="botao pequeno" onClick={cancelar}>
+        <button type="button" class="botao pequeno" onClick={cancelar} data-teste="membro-escopos-cancelar">
           {t('writer.cancelar')}
         </button>
         <button type="button" class="botao pequeno principal" disabled={ocupado} onClick={confirmarEscopos} data-teste="membro-escopos-salvar">
