@@ -966,6 +966,7 @@ diagnóstico), voltando a tentar só quando alguém muda alguma coisa (as chaves
 não recebe o `o.sinal` (só os passos do `passo()` conferem o sinal), então o cancelamento só vale depois de até 60 s de espera da
 nuvem (`esperaDaNuvem`). Não perde dado (a tentativa é desfeita), mas a tela diz "cancelado" e o aparelho segue falando com a
 ponte. *Conserto:* passar `sinal` ao `sincronizarTudo` do passo 6.
+**Consertado em 13/12** (ramo `conserto-ra6-m2`): o passo 6 recebe o `sinal`; cancelado nele, `caiu` / `cancelado`. Teste "RA-6/M2".
 
 **Baixos**
 
