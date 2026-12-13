@@ -30,7 +30,7 @@ import { IdeiaRapida, Ideias } from './Ideias.tsx';
 import logo from './img/logo-writer.png';
 import { Nuvem } from './Nuvem.tsx';
 import { Atalhos, Paleta } from './Paleta.tsx';
-import { aoPedido, definirRecuperarNuvem, definirTentarAgora, pedir, pedirNotaNova, tentarNuvemAgora, type Pedido } from './pedidos.ts';
+import { aoPedido, definirRecuperarNuvem, definirTentarAgora, esperarTentativaEmCurso, marcarTentativaEmCurso, pedir, pedirNotaNova, recuperandoNuvem, tentarNuvemAgora, type Pedido } from './pedidos.ts';
 import { Personagens } from './Personagens.tsx';
 import { mudarPrefs, usePrefs } from './prefs.ts';
 import { ir, lerRota, useRota, type Rota } from './rotas.ts';
@@ -164,9 +164,10 @@ function AppDoWriter() {
   useEffect(() => {
     if (dono === null || dono === DONO_LOCAL) return;
     definirRecuperarNuvem(async () => {
+      // RA-6/M3: espera a tentativa por trás que já roda (as duas mexeriam no mesmo armazém); o `pedidos.ts` tenta de novo no fim
+      await esperarTentativaEmCurso();
       const c = contaRef.current;
       const r = c ? await recuperarDeRevogado(c).catch(() => null) : null;
-      if (r?.estante) tentarNuvemAgora();
       return r ?? { ok: false, estante: false, faltaram: 0 };
     });
     return () => definirRecuperarNuvem(null);
@@ -225,7 +226,8 @@ function AppDoWriter() {
     };
 
     const tentar = async () => {
-      if (!vivo || emCurso || sessaoProntaRef.current || trocandoRef.current) return;
+      // RA-6/M3: com a recuperação rodando, pula; ela chama esta de novo quando acaba
+      if (!vivo || emCurso || sessaoProntaRef.current || trocandoRef.current || recuperandoNuvem()) return;
       if (relogio !== null) {
         clearTimeout(relogio);
         relogio = null;
@@ -239,6 +241,9 @@ function AppDoWriter() {
       emCurso = true;
       const meu = new AbortController();
       ctrl = meu;
+      let acabou = (): void => undefined;
+      const marca = new Promise<void>((r) => (acabou = r));
+      marcarTentativaEmCurso(marca);
       try {
         const r = await prepararNoNucleoPorTras(conta, meu.signal);
         if (!vivo || meu.signal.aborted) {
@@ -264,6 +269,8 @@ function AppDoWriter() {
       } finally {
         if (ctrl === meu) ctrl = null;
         emCurso = false;
+        marcarTentativaEmCurso(null);
+        acabou();
       }
     };
 

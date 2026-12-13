@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { ponte, type Conta } from '@ekfrase/interface';
+import { chaves, ponte, type Conta } from '@ekfrase/interface';
 import type { EstadoDaRede } from '@ekfrase/transporte';
 import { ArmazemIndexedDB, ArmazemMemoria, DONO_LOCAL, Escrita, Sincronizador, TransporteHttp, adotar, type Armazem, type EstadoSinc, type Mudanca } from '@ekfrase/writer-nucleo';
 import {
@@ -529,7 +529,10 @@ function nuvemDoNucleo(w: EscritaNoNucleo, comConta: boolean): NuvemDaSessao {
 /** Recuperação explícita pelo dono quando a estante na nuvem veio de aparelhos revogados (FB-0058). */
 export async function recuperarDeRevogado(conta: Conta): Promise<ResultadoDaRecuperacao> {
   if (!nucleoPossivel) return { ok: false, estante: false, faltaram: 0 };
-  return recuperarContaDeRevogado(String(conta.id), new LocalNoNavegador(String(conta.id)));
+  // RA-6/M3: a mesma trava da passagem, pela pessoa: nenhuma outra aba passa nem recupera ao mesmo tempo
+  const pessoa = chaves.aparelhoParaDocumentos()?.pessoa;
+  const rodar = () => recuperarContaDeRevogado(String(conta.id), new LocalNoNavegador(String(conta.id)));
+  return pessoa ? comTrava(`ekfrase-writer-passagem:${pessoa}`, rodar) : rodar();
 }
 
 /** Os rascunhos guardados antes de a aba recarregar no núcleo entram aqui, como no formato de antes. */

@@ -141,13 +141,70 @@ export function definirRecuperarNuvem(f: (() => Promise<ResultadoDaRecuperacao>)
   recuperarNuvemFn = f;
 }
 
-export async function recuperarNuvemAgora(): Promise<ResultadoDaRecuperacao> {
-  const r = recuperarNuvemFn ? await recuperarNuvemFn() : { ok: false, estante: false, faltaram: 0 };
-  const antes = faltaramNaRecuperacao;
-  if (r.ok) faltaramNaRecuperacao = 0;
-  else if (r.faltaram > 0) faltaramNaRecuperacao = r.faltaram;
-  if (antes !== faltaramNaRecuperacao) for (const f of [...ouvintesDaRecuperacao]) f(faltaramNaRecuperacao);
-  return r;
+/**
+ * RA-6/M3: UMA recuperação por vez nesta página. Os dois botões (a Nuvem e a Estante) chamam aqui; a segunda chamada no meio
+ * recebe a mesma promessa (`useRecuperando` desliga os dois). Enquanto ela roda, a tentativa por trás do `App.tsx` pula
+ * (`recuperandoNuvem`); no fim, a tentativa roda de novo (`tentarNuvemAgora`), já sem a recuperação.
+ */
+let recuperacao: Promise<ResultadoDaRecuperacao> | null = null;
+const ouvintesDoRecuperando = new Set<(v: boolean) => void>();
+const NAO_RECUPEROU: ResultadoDaRecuperacao = { ok: false, estante: false, faltaram: 0 };
+
+function avisarRecuperando(): void {
+  for (const f of [...ouvintesDoRecuperando]) f(recuperacao !== null);
+}
+
+/** A recuperação está rodando agora? */
+export function recuperandoNuvem(): boolean {
+  return recuperacao !== null;
+}
+
+export function recuperarNuvemAgora(): Promise<ResultadoDaRecuperacao> {
+  if (recuperacao) return recuperacao;
+  const fn = recuperarNuvemFn;
+  recuperacao = (async () => {
+    let r = NAO_RECUPEROU;
+    try {
+      if (fn) r = await fn();
+    } catch {
+      r = NAO_RECUPEROU;
+    }
+    const antes = faltaramNaRecuperacao;
+    if (r.ok) faltaramNaRecuperacao = 0;
+    else if (r.faltaram > 0) faltaramNaRecuperacao = r.faltaram;
+    if (antes !== faltaramNaRecuperacao) for (const f of [...ouvintesDaRecuperacao]) f(faltaramNaRecuperacao);
+    recuperacao = null;
+    avisarRecuperando();
+    // a sessão que esperava tenta abrir na hora (a tentativa que caiu no meio da recuperação pulou; esta é a dela)
+    tentarNuvemAgora();
+    return r;
+  })();
+  avisarRecuperando();
+  return recuperacao;
+}
+
+/** A recuperação está rodando (para os botões se desligarem). */
+export function useRecuperando(): boolean {
+  const [v, setV] = useState(recuperacao !== null);
+  useEffect(() => {
+    setV(recuperacao !== null);
+    ouvintesDoRecuperando.add(setV);
+    return () => void ouvintesDoRecuperando.delete(setV);
+  }, []);
+  return v;
+}
+
+/** A tentativa por trás que está rodando agora (o `App.tsx` marca): a recuperação espera ela acabar antes de começar. */
+let tentativaEmCurso: Promise<void> | null = null;
+export function marcarTentativaEmCurso(p: Promise<void> | null): void {
+  tentativaEmCurso = p;
+}
+export async function esperarTentativaEmCurso(): Promise<void> {
+  let p: Promise<void> | null;
+  while ((p = tentativaEmCurso)) {
+    await p.catch(() => undefined);
+    if (tentativaEmCurso === p) break;
+  }
 }
 
 /** Quantas histórias a última recuperação deixou fora de dia (0 = nenhuma). */

@@ -1024,6 +1024,9 @@ próxima tentativa só daqui a até 15 min, com a tela dizendo que recuperou). N
 *Conserto:* uma só `recuperando` no módulo `pedidos.ts` (os dois botões a leem e se desligam), `comTrava` pela pessoa dentro de
 `recuperarDeRevogado`, o `tentar` espera ou pula enquanto ela roda e, ao fim, `tentar()` de verdade (aguardando o `emCurso`). Teste: duas
 chamadas ao mesmo tempo devolvem uma só execução.
+**Consertado em 13/12** (ramo `conserto-ra6-m3`): uma recuperação por página em `pedidos.ts` (`useRecuperando` nos dois botões), a
+trava da passagem pela pessoa no `recuperarDeRevogado`, a recuperação espera a tentativa em curso e a tentativa pula enquanto ela roda
+(no fim, roda de novo). Não ganhou cancelar: sair da conta no meio ainda deixa ela terminar (não perde nada; fica como estava).
 
 **RA-6/M4: o diagnóstico da abertura vai em TODO feedback do Writer sem a pessoa saber.** `main.tsx` (`definirDetalhesDoFeedback`) e
 `Feedback.tsx:127-133` anexam os últimos 30 registros ao fim da mensagem; a janela do feedback não diz isso e a Privacidade
