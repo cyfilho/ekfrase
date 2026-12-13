@@ -4714,12 +4714,26 @@ export class EscritaNoNucleo {
     }
 
     await docCena.marcarVersao('manual');
+    // RA-4/M1: durante o `await`, o Yjs pode ter aplicado uma mudança de outro aparelho; as posições absolutas de antes
+    // já não valem. A âncora se resolve de novo (pelas posições relativas) na mesma transação que troca o texto.
     const antes = textoDe(docCena);
+    let recusa = null as ResultadoAceitarSugestao | null;
     docCena.mudar(() => {
+      const agoraPos = resolverAncora(docCena.y, fio);
+      if (!agoraPos) {
+        recusa = { ok: false, motivo: 'apagado', original: fio.trecho, atual: '', sugerido: fio.sugestao!, de: 0, ate: 0 };
+        return;
+      }
+      if (!opcoes.forcar && (agoraPos.apagado || !agoraPos.igual)) {
+        const motivo = agoraPos.apagado ? 'apagado' : 'mudou';
+        recusa = { ok: false, motivo, original: fio.trecho, atual: agoraPos.textoAtual, sugerido: fio.sugestao!, de: agoraPos.de, ate: agoraPos.ate };
+        return;
+      }
       const t = docCena.y.getText('texto');
-      if (pos.ate > pos.de) t.delete(pos.de, pos.ate - pos.de);
-      if (fio.sugestao!.length > 0) t.insert(pos.de, fio.sugestao!);
+      if (agoraPos.ate > agoraPos.de) t.delete(agoraPos.de, agoraPos.ate - agoraPos.de);
+      if (fio.sugestao!.length > 0) t.insert(agoraPos.de, fio.sugestao!);
     });
+    if (recusa) return recusa;
     const depois = textoDe(docCena);
     const palavras = contarPalavras(depois);
     this.#mudar(a.doc, h, () => {

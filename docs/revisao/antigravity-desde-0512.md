@@ -650,6 +650,8 @@ a sugestão entra no lugar errado, sem aviso. A versão salva permite voltar, ma
 *Conserto:* depois do `await`, resolver a âncora de novo (`resolverAncora`, pelas posições relativas) dentro do mesmo `mudar` e, se
 o trecho deixou de ser igual (sem `forcar`), devolver `mudou` como hoje. Teste em `writer-x9`: aceitar com uma mudança de outro
 aparelho aplicada no meio (um `marcarVersao` que espera) → o texto certo trocado.
+**Consertado em 12/12** (ramo `conserto-ra4-m1`): a âncora se resolve de novo dentro do `mudar` que troca o texto; trecho mudado ou
+sumido → `mudou`/`apagado`, nada muda. Teste "RA-4/M1" no `writer-x9` (falhava antes: "sombriaa noite escura").
 
 **RA-4/M2: "Todos os capítulos" no convite nem sempre é todos, e a tela não diz.** `apps/writer/src/Compartilhar.tsx:142-177`,
 `packages/writer-nucleo/src/nucleo/membros.ts:227-230` (`escoposPadrao`). Pelo desenho (§15.2), `*` inclui o planejamento; quem não
