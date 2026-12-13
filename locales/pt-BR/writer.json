@@ -1020,5 +1020,17 @@
   "nuvem.recuperar.faltaram.other": "A estante voltou, mas {n} histórias não ficaram em dia com a nuvem (a internet caiu no meio?). Os seus outros aparelhos ainda não as leem. Tente de novo.",
   "nuvem.recuperar.de-novo": "Tentar de novo",
   "compartilhar.salvar-papel": "Salvar papel",
-  "compartilhar.salvar-papel-de": "Salvar o papel de {nome}"
+  "compartilhar.salvar-papel-de": "Salvar o papel de {nome}",
+  "compartilhar.escopo.de-agora": "Os capítulos abertos de agora",
+  "compartilhar.escopo.de-agora-e-fechados.one": "Os abertos de agora + {n} fechado",
+  "compartilhar.escopo.de-agora-e-fechados.other": "Os abertos de agora + {n} fechados",
+  "compartilhar.escopo.todos-dica": "Inclui também os capítulos que você criar depois.",
+  "compartilhar.escopo.de-agora-dica": "Os capítulos que você criar depois não entram sozinhos: ao criar um, o Writer pergunta se você quer liberá-lo; ou libere depois, em Capítulos.",
+  "compartilhar.restrito.editor": "Assim, o editor fica só com estes capítulos: não cria capítulo nem muda a ficha da história.",
+  "compartilhar.restrito.escritor": "Assim, o escritor fica só com estes capítulos.",
+  "compartilhar.liberar-novo.one": "{nomes} tem os capítulos abertos de agora, e este capítulo novo não entra sozinho. Liberar para essa pessoa também?",
+  "compartilhar.liberar-novo.other": "{nomes} têm os capítulos abertos de agora, e este capítulo novo não entra sozinho. Liberar para essas pessoas também?",
+  "compartilhar.liberar": "Liberar",
+  "compartilhar.liberado.one": "Capítulo liberado.",
+  "compartilhar.liberado.other": "Capítulo liberado para {n} pessoas."
 }

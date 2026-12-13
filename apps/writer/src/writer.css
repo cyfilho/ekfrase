@@ -2438,6 +2438,12 @@ kbd {
   border: var(--px) solid var(--borda);
 }
 
+/* RA-4/M2: o editor ou o escritor sem a história inteira (a marca âmbar; o texto na cor de sempre) */
+.aviso-escopo {
+  border-left: calc(var(--px) * 3) solid var(--aviso);
+  padding-left: 0.5rem;
+}
+
 .grupo-escopo legend {
   font-weight: 700;
   padding: 0 0.3rem;
