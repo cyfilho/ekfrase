@@ -861,7 +861,14 @@ no mesmo navegador herda** o tema, o idioma, o zoom e o lugar no castelo de quem
 mudança que vence é pelo `clientID`). Pouco (são preferências). *Conserto:* semear só depois de baixar (como no S2) e só do que
 este aparelho mudou com esta conta (as chaves do navegador marcadas com a pessoa), nunca de outra conta.
 
-**RA-5/B2: cada parada no castelo e cada rolagem no leitor viram um envelope para sempre.** `apps/castelo/src/jogo.ts:116-119`
+**RA-5/B2: cada parada no castelo e cada rolagem no leitor viram um envelope para sempre.** **Consertado em 13/12** (ramo
+`conserto-ra5-b2`): no `PessoalNoNucleo.atualizar`, o `onde` na mesma cena espera (até 3 min, `esperaDoOnde`) e vai com a próxima
+mudança, na troca de cena, no `descarregar` e no `fechar`; no `LeituraNoNucleo.definirPosicao`, a fração no mesmo capítulo espera do
+mesmo jeito (`esperaDaPosicao`; o capítulo novo vai na hora); o `ler` dos dois já mostra o que espera; o castelo e o `Leitor`
+descarregam também com a aba escondida. E `refazerBaseSeLonga` no `packages/sincronia` (mais de 200 envelopes sem base, depois
+de baixar, uma base; `contarForaDaBase`), chamado ao abrir pelo `pessoal` (`conferirCadeia`) e pela Biblioteca (no
+`conferirRevogacoes`). Testes "RA-5/B2" em `tests/sincronia.test.ts` e `tests/x10-biblioteca-castelo.test.ts`.
+`apps/castelo/src/jogo.ts:116-119`
 (o `guardar` roda a cada parada, ao sentar e ao levantar) e `Leitor.tsx:225-236` (1,5 s depois de rolar). Sem base nunca (S1), a
 cadeia cresce sem fim na ponte e todo aparelho novo baixa tudo. *Conserto:* o `onde` e a posição vão ao núcleo no máximo a cada
 alguns minutos e ao sair (`pagehide`, trocar de cena, fechar o livro), e o ajudante do S1 refaz a base quando a cadeia passa de N

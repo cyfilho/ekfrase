@@ -20,6 +20,7 @@ import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 import { paraBase64url, type Chaveiro, type Identidade } from '@ekfrase/identidade';
 import * as Y from 'yjs';
 import type { CanalDeAbas } from './abas.ts';
+import { contarForaDaBase } from './base-por-revogacao.ts';
 import type { Armazem, Lacuna, MotivoDaVersao, Registro, Versao } from './armazem.ts';
 import {
   abrirConteudo,
@@ -369,6 +370,15 @@ export class Documento {
         return updatesRevogados.every((u) => b.cobre.some((c) => c.aparelho === u.aparelho && c.seq >= u.seq));
       });
       return !temBaseAtivaLimpa;
+    });
+  }
+
+  /** Quantos envelopes deste documento nenhuma base que vale cobre (RA-5/B2; `refazerBaseSeLonga`). */
+  async envelopesForaDaBase(): Promise<number> {
+    if (this.#fechado) return 0;
+    return this.#naVez(async () => {
+      await this.#conferirRevogados();
+      return contarForaDaBase(this.#o.armazem, this.#o.porteiro, this.id);
     });
   }
 

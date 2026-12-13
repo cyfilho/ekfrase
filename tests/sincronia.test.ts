@@ -37,6 +37,8 @@ import {
   paraATela,
   PAPEIS_QUE_COMENTAM,
   PorteiroSimples,
+  contarForaDaBase,
+  refazerBaseSeLonga,
   refazerBaseSeRevogado,
   temAparelhoRevogado,
   Y,
@@ -755,5 +757,47 @@ describe('os consertos da R2e (X4c-3)', () => {
       conteudo: montarConteudoDeMudanca([], new Uint8Array([0, 0])),
     });
     expect(motivos(await cenaAna.receber([cenaForjada.bytes]))).toEqual(['sem-permissao']);
+  });
+});
+
+describe('RA-5/B2: a cadeia longa ganha uma base', () => {
+  it('passando do máximo, espera baixar e faz uma base; o que ela cobre não conta mais, e o aparelho novo lê tudo por ela', async () => {
+    const doc = novoDoc();
+    const p = porteiro();
+    const arm = new ArmazemMemoria();
+    const pc = await abrir(doc, AP.anaPC, { porteiro: p, armazem: arm });
+    for (let i = 0; i < 6; i++) await escrever(pc, 999, `${i}`);
+    expect(await contarForaDaBase(arm, p, doc.id)).toBe(6);
+    expect(await pc.envelopesForaDaBase()).toBe(6);
+    // abaixo do máximo, nada
+    expect(await refazerBaseSeLonga(pc, { max: 6 })).toBe(false);
+    await escrever(pc, 999, '6');
+    // acima, mas sem ficar em dia com a nuvem: nada agora
+    expect(await refazerBaseSeLonga(pc, { max: 6, emDia: async () => false })).toBe(false);
+    expect((await arm.registros(doc.id)).some((x) => x.tipo === 'base')).toBe(false);
+    // em dia: duas chamadas juntas, uma base
+    let perguntas = 0;
+    const emDia = async () => {
+      perguntas++;
+      return true;
+    };
+    expect(await Promise.all([refazerBaseSeLonga(pc, { max: 6, emDia }), refazerBaseSeLonga(pc, { max: 6, emDia })])).toEqual([true, false]);
+    expect(perguntas).toBe(1);
+    expect(await contarForaDaBase(arm, p, doc.id)).toBe(0);
+    // o que vem depois conta de novo, a partir da base
+    await escrever(pc, 999, '7');
+    expect(await pc.envelopesForaDaBase()).toBe(1);
+    // a base de um aparelho revogado não vale: tudo volta a contar
+    const p2 = porteiro();
+    expect(p2.revogar(revogarAparelho(ana, AP.anaPC.endereco))).toBe(true);
+    expect(await contarForaDaBase(arm, p2, doc.id)).toBe(8);
+    // o aparelho novo lê tudo pela base e pelo que veio depois
+    const cel = await abrir(doc, AP.anaCel, { porteiro: p });
+    const base = (await arm.registros(doc.id)).find((x) => x.tipo === 'base')!;
+    await cel.receber([base.bytes, ...(await pc.envelopes(base.cobre))]);
+    expect(texto(cel)).toBe('01234567');
+    // o leitor não faz base
+    const leitor = await abrir(doc, AP.caio, { porteiro: p, armazem: arm });
+    expect(await refazerBaseSeLonga(leitor, { max: 0 })).toBe(false);
   });
 });
