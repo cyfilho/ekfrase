@@ -366,7 +366,7 @@ export const listarInventario = () => pedir<{ itens: ItemInventario[] }>('GET', 
 export const porNoInventario = (secao: string, item: string) => pedir('POST', 'inventario', { secao, item }).then(avisarInventario);
 export const tirarDoInventario = (secao: string, item: string) => pedir('POST', 'inventario/tirar', { secao, item }).then(avisarInventario);
 export const dadosDoItem = <D>(secao: string, item: string) =>
-  pedir<{ item: { dados: D | null } }>('GET', `inventario/item?secao=${encodeURIComponent(secao)}&item=${encodeURIComponent(item)}`);
+  pedir<{ item: { dados: D | null; adicionado_em?: string } }>('GET', `inventario/item?secao=${encodeURIComponent(secao)}&item=${encodeURIComponent(item)}`);
 export const gravarDadosDoItem = (secao: string, item: string, dados: object) => pedir('POST', 'inventario/item', { secao, item, dados });
 export const contagemInventario = (secao: string) =>
   pedir<{ contagem: Record<string, number> }>('GET', `inventario/contagem?secao=${encodeURIComponent(secao)}`);

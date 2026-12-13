@@ -159,8 +159,8 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
       }
 
       // `undefined` = a ponte não respondeu (sem internet): o núcleo não marca "migrado" sem migrar (RA-5/S3); com a marca
-      // da migração no item, nada migra (RA-5/S2)
-      const item = r.ok ? lerItemDaPonte(r.item.dados) : undefined;
+      // da migração no item, nada migra (RA-5/S2); o `adicionado_em` diz se o livro saiu e voltou (RA-5/M3)
+      const item = r.ok ? lerItemDaPonte(r.item.dados, r.item.adicionado_em) : undefined;
       if (!ligada) {
         const res = await ligarLeituraNoNavegador(id, async () => item);
         if (!ativo) {
@@ -187,6 +187,7 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
         // aberto sem internet e a ponte agora respondeu: migra o que ficou para trás (RA-5/S3)
         if (item !== undefined && !item.marca && !ligada.jaMigrado()) await migrarNoNavegador(ligada, item);
         if (!ativo) return;
+        if (item !== undefined) ligada.conferirDesde(item.adicionadoEm);
         const atual = ligada.ler();
         dadosRef.current = atual;
         setDados(atual);
