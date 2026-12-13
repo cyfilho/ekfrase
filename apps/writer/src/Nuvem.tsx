@@ -15,7 +15,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { noOS } from './computador/casca.ts';
 import { useSessao, useSinc } from './estado.ts';
 import { IconeAviso, IconeSobe } from './icones.tsx';
-import { pedir, recuperarNuvemAgora, tentarNuvemAgora } from './pedidos.ts';
+import { pedir, recuperarNuvemAgora, tentarNuvemAgora, useRecuperando } from './pedidos.ts';
 import { aparelhosRevogados, type AparelhoRevogado } from './nucleo.ts';
 import { diaEHora, t, textoDaRecuperacao, textoDoErro } from './textos.ts';
 import { avisar } from './ui.tsx';
@@ -73,7 +73,7 @@ export function Nuvem() {
   const e = useSinc();
   const [aberto, setAberto] = useState(false);
   const [confirmarRecuperar, setConfirmarRecuperar] = useState(false);
-  const [recuperando, setRecuperando] = useState(false);
+  const recuperando = useRecuperando();
   const caixa = useRef<HTMLDivElement>(null);
   const botao = useRef<HTMLButtonElement>(null);
   const esperando = !s.soMemoria && s.modo === 'v1' && s.conta !== null && (s.contaNoNucleo || s.passagemPendente);
@@ -137,18 +137,13 @@ export function Nuvem() {
   const ultima = pr?.ultimaVez ?? e.ultimaVez;
 
   const recuperar = async () => {
-    setRecuperando(true);
-    try {
-      const r = await recuperarNuvemAgora();
-      // faltou alguma história (RA-3/B3): a Estante fica com o "Tentar de novo"
-      if (r.ok || r.faltaram > 0) {
-        setAberto(false);
-        setConfirmarRecuperar(false);
-      }
-      avisar(textoDaRecuperacao(r), r.ok ? 'ok' : 'erro');
-    } finally {
-      setRecuperando(false);
+    const r = await recuperarNuvemAgora();
+    // faltou alguma história (RA-3/B3): a Estante fica com o "Tentar de novo"
+    if (r.ok || r.faltaram > 0) {
+      setAberto(false);
+      setConfirmarRecuperar(false);
     }
+    avisar(textoDaRecuperacao(r), r.ok ? 'ok' : 'erro');
   };
 
   return (

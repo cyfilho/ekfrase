@@ -16,7 +16,7 @@ import { useComandos } from './comandos.ts';
 import { noOS } from './computador/casca.ts';
 import { pulsar, useSessao, useVivo } from './estado.ts';
 import { IconeAviso, IconeLampada, IconeMais } from './icones.tsx';
-import { pedir, recuperarNuvemAgora, useFaltaramNaRecuperacao } from './pedidos.ts';
+import { pedir, recuperarNuvemAgora, useFaltaramNaRecuperacao, useRecuperando } from './pedidos.ts';
 import { ir } from './rotas.ts';
 import { diaEHora, haQuanto, palavras, t, textoDaRecuperacao, textoDoErro } from './textos.ts';
 import { ConfirmacaoDaRecuperacao } from './Nuvem.tsx';
@@ -66,17 +66,14 @@ export function Estante() {
   const [aba, setAba] = useState<'historias' | 'ideias'>('historias');
   const [filtro, setFiltro] = useState<FiltroEstante>('todas');
   const [confirmandoRecuperar, setConfirmandoRecuperar] = useState(false);
-  const [recuperandoNuvem, setRecuperandoNuvem] = useState(false);
+  const recuperandoNuvem = useRecuperando();
   const faltaram = useFaltaramNaRecuperacao();
 
   const recuperar = () => {
-    setRecuperandoNuvem(true);
-    void recuperarNuvemAgora()
-      .then((r) => {
-        avisar(textoDaRecuperacao(r), r.ok ? 'ok' : 'erro');
-        if (r.ok || r.faltaram > 0) setConfirmandoRecuperar(false);
-      })
-      .finally(() => setRecuperandoNuvem(false));
+    void recuperarNuvemAgora().then((r) => {
+      avisar(textoDaRecuperacao(r), r.ok ? 'ok' : 'erro');
+      if (r.ok || r.faltaram > 0) setConfirmandoRecuperar(false);
+    });
   };
 
   useComandos(() => [{ id: 'aba-ideias', rotulo: t('writer.cmd.aba-ideias'), fazer: () => setAba('ideias') }]);
