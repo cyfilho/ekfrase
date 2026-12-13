@@ -8,6 +8,8 @@
  *                                   estiver instalado: `npm ci` em sistema/writer-os/casca)
  *   npm run teclado -- --sem-build  (usa o apps/writer/dist que já existe)
  *   npm run teclado -- --so-casca   (só a casca: tests/casca.spec.ts; no Linux sem tela, com xvfb-run)
+ *   npm run teclado -- --so-writer  (só o Writer no Chromium sem tela: a casca e o Writer OS simulado abrem janelas de
+ *                                   verdade na tela; tarefa que não mexe na casca roda assim)
  *
  * O navegador: o Chromium do Playwright (`npx playwright install chromium`). Se o download não
  * der certo neste computador, PLAYWRIGHT_DIR=<pasta com node_modules/playwright> usa outro (como o
@@ -73,6 +75,11 @@ if (!soCasca) {
   } finally {
     await servidor.close();
   }
+}
+
+if (args.includes('--so-writer') && !soCasca) {
+  console.log('\n(A casca e o Writer OS simulado ficaram de fora: --so-writer.)');
+  process.exit(falhas ? 1 : 0);
 }
 
 // ---- a casca do computador (Electron): só se o Electron dela estiver instalado (ou com --so-casca)
