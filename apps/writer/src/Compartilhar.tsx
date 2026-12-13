@@ -14,6 +14,7 @@ import type { Papel } from '@ekfrase/sincronia';
 import { DIAS_DO_CONVITE, ErroDoNucleo, type CapituloComEscopo, type MembroDaHistoria, type PapelDeConvite, type PreviaDoConvite } from '@ekfrase/writer-nucleo/nucleo';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { naCasca, noOS, useEstadoCasca } from './computador/casca.ts';
+import { conviteComTudo, perdeSemTudo, temOsDeAgora } from './escopos.ts';
 import { pulsar, useMembros, useSessao } from './estado.ts';
 import { lerConviteGuardado, limparConviteGuardado } from './nucleo.ts';
 import { pedir } from './pedidos.ts';
@@ -71,8 +72,13 @@ function resumoEscopos(escopos: readonly string[] | null, caps: readonly Capitul
   const titulos = caps
     .filter((c) => c.tag && escopos.includes(`cap:${c.tag}`))
     .map((c) => c.titulo || t('writer.capitulo.sem-titulo'));
-  const base =
-    titulos.length > 0 && titulos.length <= 2
+  // RA-4/M2: uma lista com todos os abertos não é "todos": os capítulos novos não entram sozinhos
+  const fechadosNaLista = caps.filter((c) => c.fechado && c.tag && escopos.includes(`cap:${c.tag}`)).length;
+  const base = temOsDeAgora(escopos, caps)
+    ? fechadosNaLista > 0
+      ? t('writer.compartilhar.escopo.de-agora-e-fechados', { count: fechadosNaLista, n: fechadosNaLista })
+      : t('writer.compartilhar.escopo.de-agora')
+    : titulos.length > 0 && titulos.length <= 2
       ? listaDeNomes(titulos)
       : nCaps === 0
         ? t('writer.compartilhar.escopo.so-capa')
@@ -431,7 +437,7 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
                 <legend>{t('writer.compartilhar.quais-capitulos')}</legend>
                 <label class="opcao-linha">
                   <input type="radio" name="convite-escopo" checked={modoEscopo === 'todos'} onChange={() => setModoEscopo('todos')} data-teste="convite-escopo-todos" />
-                  <span>{t('writer.compartilhar.escopo.todos')}</span>
+                  <span>{t(conviteComTudo(papelConvite, 'todos', incluirPlan) ? 'writer.compartilhar.escopo.todos' : 'writer.compartilhar.escopo.de-agora')}</span>
                 </label>
                 <label class="opcao-linha">
                   <input type="radio" name="convite-escopo" checked={modoEscopo === 'escolhidos'} onChange={() => setModoEscopo('escolhidos')} data-teste="convite-escopo-escolhidos" />
@@ -456,6 +462,7 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
                       ))}
                   </div>
                 )}
+                <AvisoDoEscopo papel={papelConvite} comTudo={conviteComTudo(papelConvite, modoEscopo, incluirPlan)} teste="convite-escopo-aviso" />
               </fieldset>
               {qtdChavesEstimada > 62 && <p class="dica">{t('writer.compartilhar.aviso-muitas-chaves')}</p>}
               <div class="acoes-linha esquerda">
@@ -530,6 +537,20 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
   );
 }
 
+/**
+ * O que o acesso escolhido quer dizer (RA-4/M2): com `*`, também os capítulos novos; com uma lista, só os de agora (o dono libera
+ * os novos), e o editor e o escritor deixam de fazer o que dependia da história inteira.
+ */
+function AvisoDoEscopo({ papel, comTudo, teste }: { papel: string; comTudo: boolean; teste: string }) {
+  if (comTudo) return <small class="dica" data-teste={teste}>{t('writer.compartilhar.escopo.todos-dica')}</small>;
+  return (
+    <small class={perdeSemTudo(papel) ? 'dica aviso-escopo' : 'dica'} data-teste={teste} data-restrito={perdeSemTudo(papel) ? papel : undefined}>
+      {perdeSemTudo(papel) ? `${t(`writer.compartilhar.restrito.${papel}`)} ` : ''}
+      {t('writer.compartilhar.escopo.de-agora-dica')}
+    </small>
+  );
+}
+
 function EditorDeEscopos({
   membro,
   caps,
@@ -597,6 +618,7 @@ function EditorDeEscopos({
             </label>
           );
         })}
+      <AvisoDoEscopo papel={membro.papel} comTudo={amplo} teste="membro-escopo-aviso" />
       <div class="acoes-linha esquerda">
         <button type="button" class="botao pequeno" onClick={cancelar} data-teste="membro-escopos-cancelar">
           {t('writer.cancelar')}

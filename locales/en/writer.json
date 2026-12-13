@@ -1020,5 +1020,17 @@
   "nuvem.recuperar.faltaram.other": "The shelf is back, but {n} stories did not catch up with the cloud (did the internet drop?). Your other devices cannot read them yet. Try again.",
   "nuvem.recuperar.de-novo": "Try again",
   "compartilhar.salvar-papel": "Save role",
-  "compartilhar.salvar-papel-de": "Save the role for {nome}"
+  "compartilhar.salvar-papel-de": "Save the role for {nome}",
+  "compartilhar.escopo.de-agora": "The open chapters as of now",
+  "compartilhar.escopo.de-agora-e-fechados.one": "The open ones as of now + {n} closed",
+  "compartilhar.escopo.de-agora-e-fechados.other": "The open ones as of now + {n} closed",
+  "compartilhar.escopo.todos-dica": "Also includes the chapters you create later.",
+  "compartilhar.escopo.de-agora-dica": "Chapters you create later aren't added on their own: when you create one, the Writer asks whether to share it; or share it later under Chapters.",
+  "compartilhar.restrito.editor": "This way, the editor only gets these chapters: they can't create chapters or change the story sheet.",
+  "compartilhar.restrito.escritor": "This way, the writer only gets these chapters.",
+  "compartilhar.liberar-novo.one": "{nomes} has the open chapters as of now, and this new chapter isn't added on its own. Share it with them too?",
+  "compartilhar.liberar-novo.other": "{nomes} have the open chapters as of now, and this new chapter isn't added on its own. Share it with them too?",
+  "compartilhar.liberar": "Share",
+  "compartilhar.liberado.one": "Chapter shared.",
+  "compartilhar.liberado.other": "Chapter shared with {n} people."
 }

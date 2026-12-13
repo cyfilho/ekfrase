@@ -669,6 +669,14 @@ decide** se quer um escopo "todos os capítulos, sem planejamento" (muda o proto
 **Resposta do Alcy (13/12): "o que for mais viável".** Agora, os textos e o aviso ao criar capítulo (sem mudar o protocolo); o acesso
 "todos os capítulos, também os que vierem" entra no planejamento do RA-1/B7, que já muda a lista de membros (o administrador é "a
 história inteira").
+**Consertado em 13/12** (ramo `conserto-ra4-m2`; o protocolo não muda): `apps/writer/src/escopos.ts` (`conviteComTudo`,
+`temOsDeAgora`, `quemTinhaOsDeAgora`, `comOCapitulo`). No convite, a opção só diz "Todos os capítulos abertos" quando sai `*` (editor
+ou escritor com o planejamento); senão, "Os capítulos abertos de agora", com a dica de que os novos não entram sozinhos; o editor e o
+escritor sem a história inteira ganham o aviso do que perdem (`AvisoDoEscopo`, também no editor do acesso). Na lista de membros e
+nos convites abertos, a lista com todos os abertos é "Os capítulos abertos de agora" (não mais "N capítulos"). Ao criar capítulo,
+o dono recebe a pergunta "Liberar para essas pessoas também?" para quem tinha todos os abertos de antes (nem o `*`, nem quem tinha
+só alguns); "Liberar" faz um `papel` com o capítulo novo para cada um. Teste "RA-4/M2" no `writer-x9` (o capítulo novo não chega
+sozinho; liberado, o leitor o vê).
 
 **RA-4/M3: trocar o papel de alguém pelo teclado assina a cada seta.** `Compartilhar.tsx:243-255`. O `<select>` do papel grava no
 `onChange`; no Chrome e no Edge do Windows a seta num `<select>` fechado já dispara o `change`. Quem desce de "Leitor" até "Editor"

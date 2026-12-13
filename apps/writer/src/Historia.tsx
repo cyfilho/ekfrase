@@ -14,7 +14,8 @@ import { partesHlc, type Arvore, type Capitulo, type Cena, type Historia as THis
 import type { TargetedKeyboardEvent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Capa, capaDe, proximaCapa } from './Capa.tsx';
-import { Compartilhar, corDoIndice, erroDeSair, papelTexto } from './Compartilhar.tsx';
+import { Compartilhar, corDoIndice, erroDeCompartilhar, erroDeSair, papelTexto } from './Compartilhar.tsx';
+import { comOCapitulo, quemTinhaOsDeAgora, type CapituloDoEscopo } from './escopos.ts';
 import { GavetaAlteracoes } from './Alteracoes.tsx';
 import { GavetaConversa } from './Conversa.tsx';
 import { SeletorStatus } from './SeletorStatus.tsx';
@@ -23,7 +24,7 @@ import { pulsar, useMembros, useNaoLidas, usePresencaHistoria, useSessao, useViv
 import { IconeAlca, IconeAlteracoes, IconeAviso, IconeComentario, IconeConversa, IconeMais, IconeNotas, IconePena } from './icones.tsx';
 import { useHistoriaDeAgora } from './pedidos.ts';
 import { ir } from './rotas.ts';
-import { diaEHora, palavras, t, textoDoErro, tr } from './textos.ts';
+import { diaEHora, listaDeNomes, palavras, t, textoDoErro, tr } from './textos.ts';
 import { Camada, Campo, MenuAcoes, avisar, confirmar } from './ui.tsx';
 
 interface Dados {
@@ -152,12 +153,42 @@ export function Historia({ id }: { id: string }) {
 
   const novoCapitulo = async () => {
     if (!dados || !podeCriarCapitulo) return;
+    const nuc = s.nucleo;
+    // RA-4/M2: quem tem "os capítulos de agora" (uma lista, sem `*`) não recebe o capítulo novo sozinho; o dono escolhe
+    const capsAntes = nuc && souDono && membros?.compartilhada ? await nuc.capitulosComEscopo(id).catch(() => null) : null;
     try {
       const c = await s.escrita.criarCapitulo(id, { titulo: t('writer.capitulo.novo', { n: dados.arvore.capitulos.length + 1 }) });
       focarDepois.current = c.id;
+      if (nuc && capsAntes) await oferecerCapituloNovo(nuc, c.id, capsAntes);
     } catch (e) {
       falhou(e);
     }
+  };
+
+  const oferecerCapituloNovo = async (nuc: NonNullable<typeof s.nucleo>, capId: string, capsAntes: readonly CapituloDoEscopo[]) => {
+    const tag = (await nuc.capitulosComEscopo(id).catch(() => [])).find((c) => c.id === capId)?.tag;
+    const m = await nuc.membros(id).catch(() => null);
+    if (!tag || !m) return;
+    const quem = quemTinhaOsDeAgora(m.membros, capsAntes);
+    if (quem.length === 0) return;
+    const nomes = listaDeNomes(m.membros.filter((x) => quem.some((q) => q.endereco === x.endereco)).map((x) => x.nome || t('writer.compartilhar.alguem')));
+    const voltar = () => arvoreRef.current?.querySelector<HTMLElement>(`[data-item="${capId}"]`)?.focus();
+    if (!(await confirmar(t('writer.compartilhar.liberar-novo', { count: quem.length, n: quem.length, nomes }), t('writer.compartilhar.liberar')))) {
+      voltar();
+      return;
+    }
+    let deu = 0;
+    for (const x of quem) {
+      try {
+        await nuc.mudarEscopos(id, x.endereco, comOCapitulo(x.escopos ?? ['capa'], tag));
+        deu++;
+      } catch (e) {
+        avisar(erroDeCompartilhar(e), 'erro');
+        break;
+      }
+    }
+    if (deu === quem.length) avisar(t('writer.compartilhar.liberado', { count: deu, n: deu }));
+    voltar();
   };
 
   /** Cena nova: logo abaixo de `depoisDe`, no fim de um capítulo, ou no fim da história. */
