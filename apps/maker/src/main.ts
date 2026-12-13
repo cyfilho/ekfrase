@@ -625,6 +625,8 @@ function usarPresenca(p: PresencaDoMapa | null): void {
         cursores = p.outros();
         // quantos cursores estão no mapa (o roteiro `conferir/dois-aparelhos.ts` olha; o desenho é no canvas)
         canvas.dataset['cursores'] = String(cursores.length);
+        // e os nomes (a nota do RA-4/B1: o da lista assinada na nuvem), separados por "|"
+        canvas.dataset['cursoresNomes'] = cursores.map((c) => c.nome).join('|');
         requestDraw();
       })
     : () => undefined;

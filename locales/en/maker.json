@@ -223,6 +223,7 @@
   "share.members": "Who is in this world",
   "share.you": "{name} (you)",
   "share.someone": "Someone",
+  "share.device": "Device",
   "share.role": "Role",
   "share.role.owner": "Owner",
   "share.role.editor": "Editor (sees and changes)",
