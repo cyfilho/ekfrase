@@ -4,13 +4,14 @@
  * A ligação do documento `pessoal` do Castelo ao núcleo no navegador (X10):
  * - quando a conta está aberta e o cofre desbloqueado, abre o documento `pessoal` no IndexedDB da pessoa;
  * - se a ponte diz `grava` (ou este navegador já gravou antes), liga a `TransportePonte`; senão, guarda só no aparelho;
- * - se o documento ainda estiver vazio, semeia de forma leve com as preferências já salvas no navegador.
+ * - se o documento ainda estiver vazio, semeia de forma leve com a semente da conta (o que este aparelho mudou com ela,
+ *   `ekfrase.pessoal.semente.<conta>`), em segundo plano e só se a nuvem não tem o documento (RA-5/B1).
  */
 import { conferirCertificado } from '@ekfrase/identidade';
 import { chaves, ponte } from '@ekfrase/interface';
 import { ArmazemIndexedDB, canalDoNavegador, Lider, nomeDasAbas, PorteiroSimples, type Porteiro } from '@ekfrase/sincronia';
 import { nuvemDoEspaco, TransportePonte, type Lembranca, type PedirAPonte } from '@ekfrase/transporte';
-import { PessoalNoNucleo, type OndeNoCastelo, type PreferenciasPessoais } from './pessoal.ts';
+import { gravarNaSemente, lerSemente, PessoalNoNucleo, type Guardado, type PreferenciasPessoais } from './pessoal.ts';
 
 export type Onde = 'nuvem' | 'aparelho';
 
@@ -46,33 +47,26 @@ function enderecoDoCertificado(c: unknown): string {
   return x.ok ? x.aparelho : '';
 }
 
-/** Lê as preferências salvas localmente para semeadura leve de um documento `pessoal` ainda vazio. */
-export function lerPreferenciasLocais(): PreferenciasPessoais {
-  const tema = ler('ekfrase.tema');
-  const idioma = ler('ekfrase.idioma');
-  const passeio = ler('ekfrase.passeio');
-  const faixa = ler('ekfrase.castelo.faixa');
-  const zoomRaw = ler('ekfrase.jogo.zoom');
-  const zoom = zoomRaw !== null ? Number(zoomRaw) : NaN;
-  let onde: OndeNoCastelo | undefined;
+/** O `localStorage`, ou nada (sem armazenamento: a semente não se guarda). */
+function guardado(): Guardado | null {
   try {
-    const o = JSON.parse(ler('ekfrase.jogo.onde') ?? 'null') as Partial<OndeNoCastelo> | null;
-    if (o && typeof o.cena === 'string' && Number.isInteger(o.x) && Number.isInteger(o.y)) onde = { cena: o.cena, x: o.x!, y: o.y! };
+    return localStorage;
   } catch {
-    // ignora valor inválido
+    return null;
   }
-  return {
-    ...(tema === 'claro' || tema === 'escuro' || tema === 'sistema' ? { tema } : {}),
-    ...(idioma ? { idioma } : {}),
-    ...(passeio === 'sim' || passeio === 'nao' ? { passeio } : {}),
-    ...(faixa === 'fechada' ? { faixa: false } : {}),
-    ...(Number.isInteger(zoom) && zoom > 0 && zoom <= 12 ? { zoom } : {}),
-    ...(onde ? { onde } : {}),
-  };
+}
+
+/**
+ * Este aparelho mudou uma preferência com esta conta (RA-5/B1): fica na semente dela, para semear o `pessoal` se ele
+ * ainda não existe em lugar nenhum. A casca chama junto do `atualizar`, também com o cofre trancado.
+ */
+export function lembrarNaSemente(conta: string, parcial: Partial<PreferenciasPessoais>): void {
+  const g = guardado();
+  if (g) gravarNaSemente(g, conta, parcial);
 }
 
 /** Liga o documento `pessoal` no núcleo; `null` se sem conta ou com as chaves trancadas. */
-export async function ligarPessoalNoNavegador(): Promise<PessoalLigado | null> {
+export async function ligarPessoalNoNavegador(idDaConta: string): Promise<PessoalLigado | null> {
   try {
     if ((await chaves.verChaves()).ok === false && !chaves.estadoDasChaves()) return null;
     const ap = chaves.aparelhoParaDocumentos();
@@ -147,9 +141,9 @@ export async function ligarPessoalNoNavegador(): Promise<PessoalLigado | null> {
     });
     if (grava) gravar(GRAVOU + ap.pessoa, String(Date.now()));
 
-    if (pessoal.vazio()) {
-      if (pessoal.semearSeVazio(lerPreferenciasLocais())) await pessoal.descarregar().catch(() => undefined);
-    }
+    // em segundo plano: espera a nuvem dizer que não tem o documento
+    const g = guardado();
+    if (g && pessoal.vazio()) void pessoal.semearSeNaoHaNaNuvem(lerSemente(g, idDaConta)).catch(() => false);
     return { pessoal, onde: grava ? 'nuvem' : 'aparelho' };
   } catch {
     return null;

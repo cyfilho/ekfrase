@@ -6,7 +6,9 @@
  * sincronizados entre os aparelhos da conta.
  *
  * Perfil, foto e inventário permanecem na ponte porque são públicos. Não há migração pesada: quando o documento nasce
- * vazio, ele é semeado de forma leve a partir do que já estiver salvo localmente no navegador.
+ * vazio, ele é semeado de forma leve com a SEMENTE (RA-5/B1): o que este aparelho mudou com esta conta
+ * (`ekfrase.pessoal.semente.<conta>`), nunca as chaves soltas do navegador, que outra conta pode ter gravado; e só se a
+ * nuvem respondeu e não tem o documento (sem nuvem, semeia), para a semente nunca passar por cima da conta.
  */
 import { chaveiroDaPessoa, indiceDaPessoa, type Identidade } from '@ekfrase/identidade';
 import { Documento, nomeDasAbas, refazerBaseSeRevogado, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
@@ -58,6 +60,62 @@ function lerOnde(v: unknown): OndeNoCastelo | null | undefined {
     return { cena: o.cena, x: o.x!, y: o.y! };
   }
   return undefined;
+}
+
+/** As preferências válidas de um objeto qualquer (do documento ou da semente). */
+function limpar(get: (k: string) => unknown): PreferenciasPessoais {
+  const out: {
+    tema?: 'claro' | 'escuro' | 'sistema';
+    idioma?: string;
+    passeio?: 'sim' | 'nao';
+    faixa?: boolean;
+    zoom?: number;
+    onde?: OndeNoCastelo | null;
+  } = {};
+  const tema = get('tema');
+  if (typeof tema === 'string' && TEMAS.has(tema)) out.tema = tema as 'claro' | 'escuro' | 'sistema';
+  const idioma = get('idioma');
+  if (typeof idioma === 'string' && IDIOMA.test(idioma)) out.idioma = idioma;
+  const passeio = get('passeio');
+  if (passeio === 'sim' || passeio === 'nao') out.passeio = passeio;
+  const faixa = get('faixa');
+  if (typeof faixa === 'boolean') out.faixa = faixa;
+  const zoom = get('zoom');
+  if (typeof zoom === 'number' && Number.isInteger(zoom) && zoom >= 0 && zoom <= 12) out.zoom = zoom;
+  const onde = lerOnde(get('onde'));
+  if (onde !== undefined) out.onde = onde;
+  return out;
+}
+
+/** Onde a semente mora (o `localStorage` no navegador; um mapa nos testes). */
+export interface Guardado {
+  getItem(chave: string): string | null;
+  setItem(chave: string, valor: string): void;
+}
+
+export const SEMENTE = 'ekfrase.pessoal.semente.';
+
+/** A semente da conta: o que este aparelho mudou com ela (RA-5/B1). Vazia se não há, ou se está estragada. */
+export function lerSemente(guardado: Guardado, conta: string): PreferenciasPessoais {
+  try {
+    const o = JSON.parse(guardado.getItem(SEMENTE + conta) ?? 'null') as Record<string, unknown> | null;
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return {};
+    return limpar((k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined));
+  } catch {
+    return {};
+  }
+}
+
+/** Junta à semente da conta o que este aparelho acabou de mudar com ela (o que não vale fica de fora). */
+export function gravarNaSemente(guardado: Guardado, conta: string, parcial: Partial<PreferenciasPessoais>): void {
+  if (!conta) return;
+  const novo = limpar((k) => (parcial as Record<string, unknown>)[k]);
+  if (Object.keys(novo).length === 0) return;
+  try {
+    guardado.setItem(SEMENTE + conta, JSON.stringify({ ...lerSemente(guardado, conta), ...novo }));
+  } catch {
+    // sem armazenamento
+  }
 }
 
 function mesmoOnde(a: OndeNoCastelo | null | undefined, b: OndeNoCastelo | null | undefined): boolean {
@@ -151,27 +209,7 @@ export class PessoalNoNucleo {
   /** Lê e valida as preferências privadas do documento. */
   ler(): PreferenciasPessoais {
     const m = this.#prefs;
-    const out: {
-      tema?: 'claro' | 'escuro' | 'sistema';
-      idioma?: string;
-      passeio?: 'sim' | 'nao';
-      faixa?: boolean;
-      zoom?: number;
-      onde?: OndeNoCastelo | null;
-    } = {};
-    const tema = m.get('tema');
-    if (typeof tema === 'string' && TEMAS.has(tema)) out.tema = tema as 'claro' | 'escuro' | 'sistema';
-    const idioma = m.get('idioma');
-    if (typeof idioma === 'string' && IDIOMA.test(idioma)) out.idioma = idioma;
-    const passeio = m.get('passeio');
-    if (passeio === 'sim' || passeio === 'nao') out.passeio = passeio;
-    const faixa = m.get('faixa');
-    if (typeof faixa === 'boolean') out.faixa = faixa;
-    const zoom = m.get('zoom');
-    if (typeof zoom === 'number' && Number.isInteger(zoom) && zoom >= 0 && zoom <= 12) out.zoom = zoom;
-    const onde = lerOnde(m.get('onde'));
-    if (onde !== undefined) out.onde = onde;
-    return out;
+    return limpar((k) => m.get(k));
   }
 
   /** Atualiza apenas as preferências que mudaram (cada chave independente no CRDT). */
@@ -202,6 +240,23 @@ export class PessoalNoNucleo {
     const antes = this.#prefs.size;
     this.atualizar(local);
     return this.#prefs.size > antes;
+  }
+
+  /**
+   * A semeadura ao abrir (RA-5/B1): com o documento vazio, semeia a semente da conta só se a nuvem respondeu e não tem o
+   * documento (tendo, ele desce: a semente não pode passar por cima do que a conta já escolheu nos outros aparelhos); sem
+   * resposta, não semeia (fica para a próxima abertura); sem nuvem (só no aparelho), semeia. Devolve se semeou.
+   */
+  async semearSeNaoHaNaNuvem(semente: PreferenciasPessoais): Promise<boolean> {
+    if (!this.vazio() || this.#fechado || Object.keys(semente).length === 0) return false;
+    const nuvem = this.#d.nuvem;
+    if (nuvem) {
+      const r = await nuvem(this.espaco).catch(() => null);
+      if (!r || r.docs[this.doc.id]) return false;
+    }
+    if (!this.semearSeVazio(semente)) return false;
+    await this.descarregar();
+    return true;
   }
 
   aoMudar(f: (p: PreferenciasPessoais) => void): () => void {

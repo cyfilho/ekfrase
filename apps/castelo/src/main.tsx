@@ -49,7 +49,7 @@ import { PAGINAS_LEGAIS, PaginaLegal } from './legal';
 import { ParaOndeVamos } from './futuro';
 import { ConferirSite } from './conferir';
 import { Jogo, aoMudarPreferenciaDoJogo, gravarOnde, gravarOndeLocal, gravarZoomLocal, ondeEstava, type Encontro } from './jogo';
-import { ligarPessoalNoNavegador } from './nucleo-pessoal';
+import { lembrarNaSemente, ligarPessoalNoNavegador } from './nucleo-pessoal';
 import type { PessoalNoNucleo, PreferenciasPessoais } from './pessoal';
 import { AREAS, noPatio } from './central';
 import { MapaDoCastelo, type QualMapa } from './mapa';
@@ -232,6 +232,13 @@ function App() {
   const [chavesVer, setChavesVer] = useState(0);
   const pessoalRef = useRef<PessoalNoNucleo | null>(null);
   const aplicandoRemoto = useRef(false);
+  const contaRef = useRef<string | null>(null);
+  contaRef.current = !carregando && conta ? String(conta.id) : null;
+  /** Este aparelho mudou uma preferência: vai ao `pessoal` e à semente da conta (RA-5/B1; também com o cofre trancado). */
+  const mudouAqui = (parcial: Partial<PreferenciasPessoais>) => {
+    if (contaRef.current) lembrarNaSemente(contaRef.current, parcial);
+    pessoalRef.current?.atualizar(parcial);
+  };
 
   useEffect(() => tr.aoTrocar(() => setVersao((n) => n + 1)), []);
   useEffect(() => chaves.aoMudarChaves(() => setChavesVer((n) => n + 1)), []);
@@ -271,20 +278,20 @@ function App() {
     };
 
     const pararIdioma = tr.aoTrocar(() => {
-      if (!aplicandoRemoto.current) pessoalRef.current?.atualizar({ idioma: tr.idioma() });
+      if (!aplicandoRemoto.current) mudouAqui({ idioma: tr.idioma() });
     });
     const obsTema = new MutationObserver(() => {
-      if (!aplicandoRemoto.current) pessoalRef.current?.atualizar({ tema: temaAtual() });
+      if (!aplicandoRemoto.current) mudouAqui({ tema: temaAtual() });
     });
     obsTema.observe(document.documentElement, { attributes: true, attributeFilter: ['data-tema'] });
     const pararJogo = aoMudarPreferenciaDoJogo((d) => {
-      if (!aplicandoRemoto.current) pessoalRef.current?.atualizar(d);
+      if (!aplicandoRemoto.current) mudouAqui(d);
     });
     const aoSairPagina = () => void pessoalRef.current?.descarregar();
     addEventListener('pagehide', aoSairPagina);
 
     let pararPessoal: (() => void) | null = null;
-    void ligarPessoalNoNavegador().then((res) => {
+    void ligarPessoalNoNavegador(String(conta.id)).then((res) => {
       if (!ativo) {
         if (res) void res.pessoal.fechar();
         return;
@@ -316,11 +323,11 @@ function App() {
   useEffect(() => {
     if (rota.tipo === 'passeio') {
       gravarPasseio(true);
-      pessoalRef.current?.atualizar({ passeio: 'sim' });
+      mudouAqui({ passeio: 'sim' });
     }
     if (rota.tipo === 'apps') {
       gravarPasseio(false);
-      pessoalRef.current?.atualizar({ passeio: 'nao' });
+      mudouAqui({ passeio: 'nao' });
     }
     if (rota.tipo !== 'passeio') {
       setLista(false);
@@ -396,7 +403,7 @@ function App() {
         onClick={() => {
           if (desligarEm) {
             gravarPasseio(false);
-            pessoalRef.current?.atualizar({ passeio: 'nao' });
+            mudouAqui({ passeio: 'nao' });
           }
         }}
       >
@@ -410,7 +417,7 @@ function App() {
       <TopoEkfrase t={t} tr={tr} app="castelo" antes={antes} entrar />
       {rota.tipo === 'entrada' && <Entrada />}
       {rota.tipo === 'apps' && <ListaApps />}
-      {rota.tipo === 'passeio' && <Passeio cena={rota.cena} lista={lista} setLista={setLista} aoMudarFaixa={(v) => pessoalRef.current?.atualizar({ faixa: v })} />}
+      {rota.tipo === 'passeio' && <Passeio cena={rota.cena} lista={lista} setLista={setLista} aoMudarFaixa={(v) => mudouAqui({ faixa: v })} />}
       {rota.tipo === 'feedback' && <PainelFeedback t={t} />}
       {rota.tipo === 'pedidos' && <PainelPedidos t={t} />}
       {rota.tipo === 'escolas' && <PainelEscolas t={t} />}
