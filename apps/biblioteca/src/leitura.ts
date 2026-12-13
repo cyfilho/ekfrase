@@ -134,6 +134,12 @@ export interface OpcoesDaMarca {
 export interface ResultadoDaMarca {
   readonly migrou: boolean;
   /**
+   * A migração foi conferida (RA-5/B4): na memória e lida de volta do armazém. `false` = não conferiu, e a marca não vai à
+   * ponte (os outros aparelhos não podem parar de migrar por uma migração que não se sabe se ficou); o app anota no
+   * diagnóstico. `true` também quando não havia o que migrar.
+   */
+  readonly conferido: boolean;
+  /**
    * A marca na ponte (gravada, ou regravada sem o `antes`): `true` quando a ponte gravou. Corre à parte, porque espera o
    * documento chegar à nuvem; a tela não espera por ela.
    */
@@ -160,7 +166,8 @@ export async function migrarComMarca(leitura: LeituraNoNucleo, item: ItemDaPonte
 
 async function migrar(leitura: LeituraNoNucleo, item: ItemDaPonte | undefined, o: OpcoesDaMarca): Promise<ResultadoDaMarca> {
   const agora = o.agora ?? Date.now;
-  const nada: ResultadoDaMarca = { migrou: false, marca: Promise.resolve(false) };
+  const nada: ResultadoDaMarca = { migrou: false, conferido: true, marca: Promise.resolve(false) };
+  const naoConferiu = (migrou: boolean): ResultadoDaMarca => ({ migrou, conferido: false, marca: Promise.resolve(false) });
   if (item === undefined) return nada;
   if (item.marca) {
     const { migrado, antes } = item.marca;
@@ -170,7 +177,7 @@ async function migrar(leitura: LeituraNoNucleo, item: ItemDaPonte | undefined, o
       if (typeof n !== 'object' || !n.emDia) return false;
       return o.gravarMarca({ migrado, antes: null }).catch(() => false);
     })();
-    return { migrou: false, marca };
+    return { migrou: false, conferido: true, marca };
   }
   let migrou = false;
   if (!leitura.jaMigrado()) {
@@ -178,9 +185,15 @@ async function migrar(leitura: LeituraNoNucleo, item: ItemDaPonte | undefined, o
     if (n === 'sem-resposta') return nada;
     if (typeof n === 'object' && n.tem) return nada;
     const res = leitura.migrarDaPonte(item.dados);
-    if (!res.conferido) return nada;
+    if (!res.conferido) return naoConferiu(res.migrou);
     migrou = res.migrou;
     await leitura.descarregar();
+    // §12.1, regra 1: lido de volta do armazém, não da memória (RA-5/B4)
+    if (!(await leitura.conferirNoArmazem(migrou ? item.dados : null))) return naoConferiu(migrou);
+  } else {
+    // migrado antes e ainda sem a marca: o `migrado` tem de estar no armazém (as anotações podem ter mudado desde então)
+    await leitura.descarregar();
+    if (!(await leitura.conferirNoArmazem(null))) return naoConferiu(false);
   }
   // a marca só vai à ponte com o documento lá (senão os outros aparelhos esperariam o que nunca desce)
   const marca = (async () => {
@@ -194,7 +207,12 @@ async function migrar(leitura: LeituraNoNucleo, item: ItemDaPonte | undefined, o
     }
     return o.gravarMarca({ migrado: new Date(agora()).toISOString(), antes: item.dados }).catch(() => false);
   })();
-  return { migrou, marca };
+  return { migrou, conferido: true, marca };
+}
+
+/** A mesma anotação (cada campo que a migração copia). */
+function mesmaAnotacao(x: Partial<Anotacao> | undefined, a: Anotacao): boolean {
+  return Boolean(x && x.capitulo === a.capitulo && x.inicio === a.inicio && x.fim === a.fim && x.texto === a.texto && x.nota === a.nota && x.cor === a.cor && x.criada === a.criada);
 }
 
 /**
@@ -555,12 +573,31 @@ export class LeituraNoNucleo {
     });
     const lido = this.ler();
     const porId = new Map(lido.anotacoes.map((a) => [a.id, a]));
-    const notasOk = antigo.anotacoes.every((a) => {
-      const x = porId.get(a.id);
-      return Boolean(x && x.capitulo === a.capitulo && x.inicio === a.inicio && x.fim === a.fim && x.texto === a.texto && x.nota === a.nota && x.cor === a.cor && x.criada === a.criada);
-    });
+    const notasOk = antigo.anotacoes.every((a) => mesmaAnotacao(porId.get(a.id), a));
     const posOk = tinhaCapitulo || (lido.capitulo === antigo.capitulo && Math.abs(lido.fracao - antigo.fracao) < 1e-6);
     return { migrou: true, conferido: notasOk && posOk && this.jaMigrado() };
+  }
+
+  /**
+   * Confere a migração lendo de volta do armazém (RA-5/B4; §12.1, regra 1), não da memória: os pedaços guardados num
+   * `Y.Doc` novo. O `migrado` tem de estar lá; com `antigo` (o que acabou de migrar), também cada anotação dele e a
+   * posição de agora. Chamar depois do `descarregar`.
+   */
+  async conferirNoArmazem(antigo: DadosLivro | null | undefined): Promise<boolean> {
+    const y = await this.biblioteca.lerDoArmazem(this.doc.id);
+    if (!y) return false;
+    try {
+      const estado = y.getMap('estado');
+      if (estado.get('migrado') !== true) return false;
+      if (!antigo) return true;
+      if (estado.get('capitulo') !== this.#estado.get('capitulo') || estado.get('fracao') !== this.#estado.get('fracao')) return false;
+      const notas = y.getMap('anotacoes');
+      return antigo.anotacoes.every((a) => mesmaAnotacao(notas.get(a.id) as Partial<Anotacao> | undefined, a));
+    } catch {
+      return false;
+    } finally {
+      y.destroy();
+    }
   }
 
   /** O `desde` junto com o `migrado` (RA-5/M3), se o item já foi visto. */
@@ -714,6 +751,20 @@ export class BibliotecaNoNucleo {
   conferirRevogacoes(): Promise<number> {
     this.#conferindo ??= this.#conferir().finally(() => (this.#conferindo = null));
     return this.#conferindo;
+  }
+
+  /** O documento como está no armazém (os pedaços num `Y.Doc` novo; quem chama o destrói), ou `null` sem nada lá (RA-5/B4). */
+  async lerDoArmazem(doc: string): Promise<Y.Doc | null> {
+    const pedacos = await this.#d.armazem.pedacos(doc).catch(() => null);
+    if (!pedacos || pedacos.length === 0) return null;
+    const y = new Y.Doc();
+    try {
+      Y.applyUpdate(y, Y.mergeUpdates(pedacos.map((p) => p.bytes)));
+    } catch {
+      y.destroy();
+      return null;
+    }
+    return y;
   }
 
   /** A troca "o que eu tenho" de novo (depois de o porteiro aprender um aparelho novo, ou para mandar tudo agora). */

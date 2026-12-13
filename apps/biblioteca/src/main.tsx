@@ -14,15 +14,18 @@ import '@ekfrase/nucleo/estilo/base.css';
 import './tema.css';
 import './biblioteca.css';
 import { aplicarTema, iniciarIdioma, temaAtual } from '@ekfrase/nucleo';
-import { capturarLinks, chegouAgora, linksDoApp, migrarHashAntigo } from '@ekfrase/interface';
+import { capturarLinks, chegouAgora, definirDetalhesDoFeedback, linksDoApp, migrarHashAntigo } from '@ekfrase/interface';
 import { render } from 'preact';
 import { App } from './App.tsx';
+import { textoDoDiagnostico } from './diagnostico.ts';
 import { tr } from './textos.ts';
 
 // marca a visita já ao abrir (ir do castelo para cá não conta como chegar por link direto)
 migrarHashAntigo('biblioteca');
 capturarLinks(linksDoApp('biblioteca'));
 chegouAgora();
+// o diagnóstico do núcleo (RA-5/B4) vai junto no feedback
+definirDetalhesDoFeedback(textoDoDiagnostico);
 iniciarIdioma(tr);
 aplicarTema(temaAtual());
 render(<App />, document.getElementById('app')!);
