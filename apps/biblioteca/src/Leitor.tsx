@@ -16,7 +16,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { BotaoInventario, useCatalogo } from './App.tsx';
 import { CORES, baixar, exportar, marcar, selecaoEm, type Anotacao, type Cor, type DadosLivro } from './anotacoes.ts';
-import { lerItemDaPonte, semNucleo, type LeituraNoNucleo, type SemNucleo } from './leitura.ts';
+import { lerItemDaPonte, semNucleo, UmaAbertura, type LeituraNoNucleo, type SemNucleo } from './leitura.ts';
 import { ligarLeituraNoNavegador, migrarNoNavegador } from './nucleo.ts';
 import { t } from './textos.ts';
 
@@ -122,16 +122,15 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
     let ativo = true;
     let desligarMudanca: (() => void) | null = null;
     let ligada: LeituraNoNucleo | null = null;
+    // o `ler()` do começo e o do `aoMudarInventario` podem correr juntos: uma abertura só (RA-5/B3)
+    const abertura = new UmaAbertura<LeituraNoNucleo>();
 
     const fecharLigada = () => {
       desligarMudanca?.();
       desligarMudanca = null;
       if (leituraRef.current === ligada) leituraRef.current = null;
-      if (ligada) {
-        const l = ligada;
-        ligada = null;
-        void l.fechar();
-      }
+      ligada = null;
+      abertura.fechar();
     };
 
     const ler = async () => {
@@ -161,30 +160,27 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
       // `undefined` = a ponte não respondeu (sem internet): o núcleo não marca "migrado" sem migrar (RA-5/S3); com a marca
       // da migração no item, nada migra (RA-5/S2); o `adicionado_em` diz se o livro saiu e voltou (RA-5/M3)
       const item = r.ok ? lerItemDaPonte(r.item.dados, r.item.adicionado_em) : undefined;
-      if (!ligada) {
-        const res = await ligarLeituraNoNavegador(id, async () => item);
-        if (!ativo) {
-          if (res) void res.leitura.fechar();
-          return;
-        }
-        if (res) {
-          ligada = res.leitura;
-          leituraRef.current = ligada;
-          const inicial = ligada.ler();
-          dadosRef.current = inicial;
-          setDados(inicial);
-          desligarMudanca = ligada.aoMudar((novo) => {
-            if (!ativo) return;
-            const antes = dadosRef.current;
-            dadosRef.current = novo;
-            // só refaz o DOM do capítulo quando as anotações mudam (rolar não apaga seleção)
-            if (!antes || JSON.stringify(antes.anotacoes) !== JSON.stringify(novo.anotacoes)) setDados(novo);
-          });
-          setPronto(true);
-          return;
-        }
-      } else {
-        // aberto sem internet e a ponte agora respondeu: migra o que ficou para trás (RA-5/S3)
+      const aberta = ligada ?? (await abertura.abrir(async () => (await ligarLeituraNoNavegador(id, async () => item))?.leitura ?? null));
+      // fechado enquanto abria (saiu do livro, ou o livro saiu do inventário): a abertura já fechou o que abriu
+      if (!ativo || aberta === undefined) return;
+      if (aberta && !ligada) {
+        ligada = aberta;
+        leituraRef.current = ligada;
+        const inicial = ligada.ler();
+        dadosRef.current = inicial;
+        setDados(inicial);
+        desligarMudanca = ligada.aoMudar((novo) => {
+          if (!ativo) return;
+          const antes = dadosRef.current;
+          dadosRef.current = novo;
+          // só refaz o DOM do capítulo quando as anotações mudam (rolar não apaga seleção)
+          if (!antes || JSON.stringify(antes.anotacoes) !== JSON.stringify(novo.anotacoes)) setDados(novo);
+        });
+        setPronto(true);
+        return;
+      } else if (aberta && ligada) {
+        // aberto sem internet e a ponte agora respondeu: migra o que ficou para trás (RA-5/S3); ou a outra abertura que
+        // correu junto já abriu: esta só confere com o item que viu
         if (item !== undefined && !item.marca && !ligada.jaMigrado()) await migrarNoNavegador(ligada, item);
         if (!ativo) return;
         if (item !== undefined) ligada.conferirDesde(item.adicionadoEm);
