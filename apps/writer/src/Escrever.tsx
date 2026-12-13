@@ -26,7 +26,8 @@ import { Nuvem } from './Nuvem.tsx';
 import { SeletorStatus } from './SeletorStatus.tsx';
 import { noOS } from './computador/casca.ts';
 import { BotaoSistema, RelogioOS } from './computador/SistemaOS.tsx';
-import { alternar, alternarTitulo, criarEditor, type CursorRemoto, type DestaqueDeComentario, type Editor, type PresencaDaFolha } from './editor.ts';
+import { cursoresDosOutros } from './cursores.ts';
+import { alternar, alternarTitulo, criarEditor, type DestaqueDeComentario, type Editor, type PresencaDaFolha } from './editor.ts';
 import { pulsar, useMembros, useNaoLidas, usePresencaHistoria, useSessao, useVivo } from './estado.ts';
 import { IconeComentario, IconeConversa, IconeEngrenagem, IconeLampada, IconeLupa, IconeNotas, IconeRelogio, IconeVoltar } from './icones.tsx';
 import { pedir, useHistoriaDeAgora } from './pedidos.ts';
@@ -337,26 +338,8 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
     const meuNome = (s.conta?.nome ?? '').slice(0, 60);
     return {
       publicar: (cursor) => doc.presenca.definir(cursor ? { nome: meuNome, cursor } : null),
-      outros: () => {
-        const lista: CursorRemoto[] = [];
-        for (const p of doc.presenca.outros()) {
-          const ident = n.identidadeDoAparelho(cena.historia, p.aparelho);
-          if (!ident) continue;
-          const cur = p.estado['cursor'];
-          if (!cur || typeof cur !== 'object') continue;
-          const c = cur as { anchor?: unknown; head?: unknown };
-          if (!c.anchor || !c.head) continue;
-          const nome = (ident.nome || p.tela.nome || t('writer.compartilhar.alguem')).slice(0, 60);
-          lista.push({
-            id: `${ident.pessoa}:${p.cliente}`,
-            nome,
-            corIndice: corDoIndice(ident.pessoa),
-            anchor: c.anchor,
-            head: c.head,
-          });
-        }
-        return lista;
-      },
+      // o nome só da lista assinada; sem ele, "Alguém" (nunca o que o aparelho anuncia, RA-4/B1)
+      outros: () => cursoresDosOutros(doc.presenca.outros(), (aparelho) => n.identidadeDoAparelho(cena.historia, aparelho), t('writer.compartilhar.alguem'), corDoIndice),
       aoMudar: (f) => {
         const p1 = doc.presenca.aoMudar(f);
         const p2 = n.aoMudarMembros((hid) => hid === cena.historia && f());

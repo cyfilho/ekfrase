@@ -5022,11 +5022,12 @@ export class EscritaNoNucleo {
     const nomes = h.lista?.nomes ?? {};
     const porPessoa = new Map<string, { pessoa: string; nome: string; onde: string; cena: string | null }>();
 
-    const registrar = (p: { aparelho: string; estado: Readonly<Record<string, unknown>>; tela: { nome: string | null } }, deCapitulo: boolean) => {
+    const registrar = (p: { aparelho: string; estado: Readonly<Record<string, unknown>> }, deCapitulo: boolean) => {
       const ap = h.porteiro.aparelho(p.aparelho);
       if (!ap.ok) return;
       const pessoa = ap.pessoa;
-      const nome = nomes[pessoa] ?? p.tela.nome ?? '';
+      // só o nome da lista assinada; o que o aparelho anuncia na presença não vale (RA-4/B1): sem nome, a tela diz "Alguém"
+      const nome = nomes[pessoa] ?? '';
       const cenaRaw = typeof p.estado['cena'] === 'string' ? (p.estado['cena'] as string) : null;
       const ondeRaw = typeof p.estado['onde'] === 'string' ? (p.estado['onde'] as string) : deCapitulo ? 'cena' : 'historia';
       const atual = porPessoa.get(pessoa);

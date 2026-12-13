@@ -685,6 +685,9 @@ comentador com duas setas: nenhum `docs/membros` nas setas, um só no Salvar, o 
 (`ident.nome || p.tela.nome`). Quando a lista não tem o nome da pessoa (a ponte não mandou ou ela ainda não pôs nome), vale o que a
 presença dela diz, sem assinatura de ninguém: um membro aparece com o nome que quiser. *Conserto:* sem nome na lista,
 `writer.compartilhar.alguem` (como nos crachás e nas Alterações).
+**Consertado em 12/12** (ramo `conserto-ra4-b1`): os cursores saem do `cursoresDosOutros` (`apps/writer/src/cursores.ts`), que nem
+recebe o nome anunciado: o da lista ou "Alguém"; o `presencaDaHistoria` do núcleo (os crachás da árvore) também deixou o `tela.nome`.
+Teste "RA-4/B1" no `writer-x9`. *Nota:* o Maker ainda mostra o nome anunciado nos cursores (`apps/maker/src/casca.tsx`, `presencaDe`).
 
 **RA-4/B2: quem não é dono vê o papel e o acesso de todos (a nota do RA-2).** `Compartilhar.tsx:229-239` e `resumoEscopos` (52-70).
 A lista mostra a qualquer membro o papel e o resumo dos escopos dos outros, inclusive "todos e N capítulos fechados" e "N
