@@ -18,7 +18,7 @@ import { pulsar, useMembros, useSessao } from './estado.ts';
 import { lerConviteGuardado, limparConviteGuardado } from './nucleo.ts';
 import { pedir } from './pedidos.ts';
 import { ir } from './rotas.ts';
-import { diaEHora, t, textoDoErro } from './textos.ts';
+import { diaEHora, listaDeNomes, t, textoDoErro } from './textos.ts';
 import { Camada, avisar, confirmar } from './ui.tsx';
 
 const PAPEIS_CONVITE: readonly PapelDeConvite[] = ['leitor', 'comentador', 'escritor', 'editor'];
@@ -73,7 +73,7 @@ function resumoEscopos(escopos: readonly string[] | null, caps: readonly Capitul
     .map((c) => c.titulo || t('writer.capitulo.sem-titulo'));
   const base =
     titulos.length > 0 && titulos.length <= 2
-      ? titulos.join(', ')
+      ? listaDeNomes(titulos)
       : nCaps === 0
         ? t('writer.compartilhar.escopo.so-capa')
         : t('writer.compartilhar.escopo.capitulos', { count: nCaps, n: nCaps });
