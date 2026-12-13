@@ -353,11 +353,15 @@ export function entregasParaCapitulo(
   return saida;
 }
 
-/** Extrai o fragmento de convite (aceita `#2~...`, `2~...` ou URL inteira com `#2~...`). */
+/**
+ * Extrai o fragmento de convite (aceita `#2~...`, `2~...` ou URL inteira com `#2~...`). O código para colar (RA-4/B3) é o
+ * próprio fragmento; um código comprido que chega quebrado em linhas (num e-mail, numa mensagem) volta inteiro: o convite
+ * não tem espaço nenhum, então todo espaço e toda quebra de linha saem.
+ */
 export function extrairFragmentoConvite(texto: string): string {
-  const limpo = texto.trim();
+  const limpo = texto.replace(/\s+/g, '');
   const i = limpo.indexOf('#');
-  return i >= 0 ? limpo.slice(i + 1).trim() : limpo;
+  return i >= 0 ? limpo.slice(i + 1) : limpo;
 }
 
 export function publicasDe(pessoa: ChavesPublicasJson | null): ChavesPublicasJson | null {

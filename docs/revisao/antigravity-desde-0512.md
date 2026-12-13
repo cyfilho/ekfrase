@@ -715,6 +715,11 @@ Mozilla da pessoa). Quem abrir esse histórico antes de o convite ser usado entr
 aceitar logo e sugere 1 dia; e a tela do convite aceito avisa o dono se quem entrou não é quem ele esperava (o nome aparece na
 lista). **O Alcy decide** se quer também a opção "código para colar" sem link (o `EntrarComConvite` já aceita o fragmento).
 **Resposta do Alcy (13/12): quer.** Além do link, o convite pode sair como um código para colar.
+**Consertado em 13/12** (ramo `conserto-ra4-b3`): o convite criado mostra o link e, embaixo, o "Código do convite" (o fragmento depois
+do `#`, `convite-codigo`, com "Copiar código"), que não passa pelo navegador: a pessoa cola em "Entrar com convite". A dica do link diz
+que ele fica no histórico, pede para abrir e aceitar logo e sugere 1 dia; outra dica manda conferir em Membros quem entrou e tirar
+quem não foi convidado. O `extrairFragmentoConvite` tira todo espaço e quebra de linha (o código comprido que chega quebrado numa
+mensagem). Teste "RA-4/B3" no `writer-x9` (o escritor entra com o código quebrado em linhas); o `colaboracao.ts` cola o código.
 
 **RA-4/B4: o foco se perde depois das ações do Compartilhar.** `Compartilhar.tsx:121-131` (`fazer` com `disabled={ocupado}` em todos
 os botões), `:188-200`, `:396-404`. Ao fechar ou abrir um capítulo, cancelar um convite ou tirar alguém, o botão apertado fica
