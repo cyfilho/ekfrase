@@ -705,6 +705,43 @@
   font-size: 0.85rem;
 }
 
+/* Os detalhes técnicos do feedback (RA-6/M4): a marca, o aviso e "Ver o que vai". */
+.ekf-detalhes {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.5rem;
+  border: var(--px) solid var(--borda);
+}
+
+.ekf-detalhes label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 0.6rem;
+}
+
+.ekf-detalhes span {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.ekf-detalhes small,
+.ekf-detalhes summary {
+  color: var(--tinta-suave);
+  font-size: 0.85rem;
+}
+
+.ekf-detalhes pre {
+  max-height: 10rem;
+  overflow: auto;
+  margin: 0.35rem 0 0;
+  padding: 0.4rem;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--borda);
+}
+
 @media (max-width: 26rem) {
   .ekf-print {
     grid-template-columns: auto 1fr;

@@ -12,6 +12,7 @@
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { IconeBalao } from './icones.tsx';
+import { juntarDetalhes } from './feedback-detalhes.ts';
 import { Janela } from './Janela.tsx';
 import { contaAtual, enviarFeedback, limiteFeedback } from './ponte.ts';
 import type { T } from './tipos.ts';
@@ -20,7 +21,10 @@ const MAX_ANEXOS = 5;
 
 let detalhesDoFeedback: (() => string | null) | null = null;
 
-/** Registra detalhes técnicos opcionais (ex.: diagnóstico da abertura) que vão ao fim do feedback. */
+/**
+ * Registra detalhes técnicos opcionais (ex.: diagnóstico da abertura) que vão ao fim do feedback.
+ * A janela diz que vão, mostra o texto ("Ver o que vai") e a pessoa pode tirar a marca (RA-6/M4).
+ */
 export function definirDetalhesDoFeedback(f: (() => string | null) | null): void {
   detalhesDoFeedback = f;
 }
@@ -102,6 +106,9 @@ function JanelaFeedback({ t, app, print, falhou, fechar }: { t: T; app: string; 
   const [enviando, setEnviando] = useState(false);
   const [pronto, setPronto] = useState('');
   const [limite, setLimite] = useState<{ restam: number | null; volta_em: string | null } | null>(null);
+  // lidos uma vez ao abrir: o que a pessoa vê em "Ver o que vai" é o que vai
+  const [detalhes] = useState(() => detalhesDoFeedback?.()?.trim() || '');
+  const [comDetalhes, setComDetalhes] = useState(true);
   const anexos = useRef<HTMLInputElement>(null);
   const [urlPrint] = useState(() => (print ? URL.createObjectURL(print) : ''));
   const anonimo = (() => {
@@ -124,14 +131,8 @@ function JanelaFeedback({ t, app, print, falhou, fechar }: { t: T; app: string; 
     if (arqs.length > MAX_ANEXOS) return setErro(t('nucleo.feedback.erro.muitos', { n: MAX_ANEXOS }));
     const d = new FormData();
     d.append('tipo', tipo);
-    let texto = mensagem.trim();
-    const detalhes = detalhesDoFeedback?.()?.trim();
-    if (detalhes) {
-      const sep = '\n\n---\n';
-      const livre = 5000 - texto.length - sep.length;
-      if (livre > 20) texto += sep + detalhes.slice(-livre);
-    }
-    d.append('mensagem', texto);
+    // os detalhes técnicos só vão com a marca (RA-6/M4), e cortados em fim de linha
+    d.append('mensagem', detalhes && comDetalhes ? juntarDetalhes(mensagem.trim(), detalhes) : mensagem.trim());
     d.append('app', app);
     d.append('pagina', location.pathname + location.hash);
     d.append('tela', `${innerWidth}x${innerHeight}`);
@@ -196,6 +197,21 @@ function JanelaFeedback({ t, app, print, falhou, fechar }: { t: T; app: string; 
           </label>
         ) : (
           <p class="ekf-aviso">{t(falhou ? 'nucleo.feedback.print.falhou' : 'nucleo.feedback.print.sem')}</p>
+        )}
+        {detalhes && (
+          <div class="ekf-detalhes">
+            <label>
+              <input type="checkbox" checked={comDetalhes} onChange={(e) => setComDetalhes(e.currentTarget.checked)} />
+              <span>
+                <b>{t('nucleo.feedback.detalhes.enviar')}</b>
+                <small>{t('nucleo.feedback.detalhes.aviso')}</small>
+              </span>
+            </label>
+            <details>
+              <summary>{t('nucleo.feedback.detalhes.ver')}</summary>
+              <pre>{detalhes}</pre>
+            </details>
+          </div>
         )}
         <label class="ekf-campo">
           <span>{t('nucleo.feedback.anexos')}</span>

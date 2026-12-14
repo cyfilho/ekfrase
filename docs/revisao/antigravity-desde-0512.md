@@ -1038,6 +1038,10 @@ códigos de recusa, tentativas, estado da rede da ponte); nenhum texto de cena, 
 identificador estável por pessoa (os 8 caracteres do espaço) e horários, mandados sem aviso, e o `slice(-livre)` corta o registro no meio de
 uma linha quando a mensagem é longa. *Conserto:* uma linha na janela do feedback ("Vamos anexar os registros da abertura do Writer, sem
 textos: <ver>"; com a caixa para tirar), a frase na Privacidade (pt-BR e en), e cortar o anexo só em fim de linha.
+**Consertado em 14/12** (ramo `conserto-ra6-m4`): a janela do feedback mostra a marca "Anexar os registros técnicos deste app" (ligada, com
+o aviso do que vai e do que não vai, e "Ver o que vai" com o texto que vai; lido uma vez ao abrir), a Privacidade (`legal.privacidade.6.p`,
+pt-BR e en) diz que o Writer pode levar os registros, com o código curto do espaço, e o corte é o `juntarDetalhes`
+(`packages/interface/src/feedback-detalhes.ts`): as últimas linhas inteiras, com `…`, nunca um pedaço. Teste `feedback-detalhes`.
 
 **RA-6/M5 (já era assim, mas está na área tocada e é elevado): o `aspas` do PowerShell não trata aspas tipográficas.**
 **Consertado em 09/12** (ramo `conserto-ra6-m5`): um só `aspasPowerShell` em `computador-regras.ts`, que dobra `'` e as quatro

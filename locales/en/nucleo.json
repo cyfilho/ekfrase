@@ -300,5 +300,8 @@
   "app.notas": "Notes",
   "cadastro.abrir.notas": "Open Notes",
   "rodape.futuro": "Where we're headed",
-  "conta.lembrar": "Keep me signed in on this device"
+  "conta.lembrar": "Keep me signed in on this device",
+  "feedback.detalhes.enviar": "Attach this app's technical log",
+  "feedback.detalhes.aviso": "Only codes, times and counts, to find the problem: none of your text, titles, email or password. Untick it if you would rather not send it.",
+  "feedback.detalhes.ver": "See what is sent"
 }
