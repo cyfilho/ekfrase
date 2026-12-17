@@ -300,5 +300,8 @@
   "app.notas": "Notas",
   "cadastro.abrir.notas": "Abrir o Notas",
   "rodape.futuro": "Para onde vamos",
-  "conta.lembrar": "Manter conectado neste aparelho"
+  "conta.lembrar": "Manter conectado neste aparelho",
+  "feedback.detalhes.enviar": "Anexar os registros técnicos deste app",
+  "feedback.detalhes.aviso": "Só códigos, horários e contagens, para achar o problema: nenhum texto seu, título, e-mail ou senha. Tire a marca se não quiser enviar.",
+  "feedback.detalhes.ver": "Ver o que vai"
 }
