@@ -8,7 +8,7 @@ type T = (chave: string, params?: Record<string, string | number>) => string;
 export const FUNDACAO = 5;
 export const PILARES = 5;
 export const FASES = 6;
-export const LIMITES = 5;
+export const LIMITES = 6;
 
 /** Todas as chaves dos diagramas ilustrativos (o teste confere em pt-BR e en). */
 export const CHAVES_DIAG = [
