@@ -556,6 +556,30 @@ button.nuvem {
   font-size: 0.92rem;
 }
 
+/* RA-6/B6: o `Nuvem.tsx` (`useLugarDoPainel`) diz onde o painel cabe. `acima`: o botão está na metade de baixo da tela (a
+   barra de baixo da folha), e o painel abre para cima. `largo`: onde a barra quebra, o botão fica à esquerda e o painel preso
+   à direita dele sairia pela esquerda; ele toma a largura da tela, junto do botão (`top: auto` deixa onde ele nasceria; a
+   margem passa o botão para baixo, o `translateY` sobe o painel inteiro para cima). */
+.nuvem-popover.acima {
+  top: auto;
+  bottom: calc(100% + 0.35rem);
+}
+
+.nuvem-popover.largo {
+  position: fixed;
+  inset-inline: 0.75rem;
+  top: auto;
+  bottom: auto;
+  width: auto;
+  align-self: flex-start;
+  margin-top: 2.85rem;
+}
+
+.nuvem-popover.largo.acima {
+  margin-top: 0;
+  transform: translateY(calc(-100% - 0.35rem));
+}
+
 .nuvem-popover p {
   margin: 0;
   line-height: 1.45;
