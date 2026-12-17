@@ -20,6 +20,7 @@
 import type { ExtraVpn, PonteSistema, ProtocoloVpn, RespostaVpn, VpnOS } from '@ekfrase/writer-nucleo';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { IconeCadeado } from '../icones.tsx';
+import { esperarOutraCamadaSair } from './foco-espera.ts';
 import { t } from '../textos.ts';
 import { confirmar } from '../ui.tsx';
 import { sistemaOS } from './casca.ts';
@@ -128,6 +129,12 @@ function outraCamadaAtiva(raiz: HTMLElement | null): boolean {
   return !!camadaAtiva && !!minhaCamada && camadaAtiva !== minhaCamada;
 }
 
+/** O foco não está em lugar nenhum: no `body`, num elemento que saiu da tela ou na própria camada do menu. */
+function focoPerdido(raiz: HTMLElement): boolean {
+  const ativo = document.activeElement as HTMLElement | null;
+  return !ativo || ativo === document.body || !ativo.isConnected || ativo === raiz.closest('.camada');
+}
+
 // ---------- a parte "VPN" do menu do sistema ----------
 
 export function ParteVpn() {
@@ -205,34 +212,42 @@ export function ParteVpn() {
   // foco e seleção declarativos, sempre síncronos no commit da tela (sem setTimeout(0) que chegue depois da próxima tecla)
   useLayoutEffect(() => {
     const r = raiz.current;
-    if (!focoPendente || !r || outraCamadaAtiva(r)) return;
+    if (!focoPendente || !r) return;
     const { alvo } = focoPendente;
-    if (alvo.tipo === 'selecionar-senha') {
-      campoSenha.current?.focus();
-      campoSenha.current?.select();
+    const aplicar = () => {
+      if (alvo.tipo === 'selecionar-senha') {
+        campoSenha.current?.focus();
+        campoSenha.current?.select();
+        return;
+      }
+      if (alvo.tipo === 'selecionar-codigo') {
+        campoCodigo.current?.focus();
+        campoCodigo.current?.select();
+        return;
+      }
+      if (alvo.tipo === 'empresa-erro') {
+        (alvo.campo === 'senha' ? campoSenha : campoServidor).current?.focus();
+        return;
+      }
+      if (alvo.tipo === 'empresa-botao') {
+        botaoEmpresa.current?.focus();
+        return;
+      }
+      if (alvo.soSePerdido && !focoPerdido(r)) return;
+      const linha = [...r.querySelectorAll<HTMLElement>('[data-teste="os-vpn"]')].find((l) => l.dataset['nome'] === alvo.nome);
+      (linha?.querySelector<HTMLElement>('.vpn-alternar') ?? botaoImportar.current)?.focus();
+    };
+    if (!outraCamadaAtiva(r)) {
+      aplicar();
       return;
     }
-    if (alvo.tipo === 'selecionar-codigo') {
-      campoCodigo.current?.focus();
-      campoCodigo.current?.select();
-      return;
-    }
-    if (alvo.tipo === 'empresa-erro') {
-      (alvo.campo === 'senha' ? campoSenha : campoServidor).current?.focus();
-      return;
-    }
-    if (alvo.tipo === 'empresa-botao') {
-      botaoEmpresa.current?.focus();
-      return;
-    }
-    if (alvo.soSePerdido) {
-      const ativo = document.activeElement as HTMLElement | null;
-      const minhaCamada = r.closest('.camada');
-      const perdido = !ativo || ativo === document.body || !ativo.isConnected || ativo === minhaCamada;
-      if (!perdido) return;
-    }
-    const linha = [...r.querySelectorAll<HTMLElement>('[data-teste="os-vpn"]')].find((l) => l.dataset['nome'] === alvo.nome);
-    (linha?.querySelector<HTMLElement>('.vpn-alternar') ?? botaoImportar.current)?.focus();
+    // RA-6/B5: outra camada tem o foco agora; o pedido espera ela sair e vale se o foco ficou perdido ou aqui dentro
+    return esperarOutraCamadaSair({
+      alvo: document,
+      outraAtiva: () => outraCamadaAtiva(r),
+      podeAplicar: () => r.isConnected && (focoPerdido(r) || r.contains(document.activeElement)),
+      aplicar,
+    });
   }, [focoPendente]);
 
   const importar = async () => {

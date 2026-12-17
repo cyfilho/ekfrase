@@ -1084,6 +1084,9 @@ que o botão troca o arquivo do antigo pelo novo.
 **RA-6/B5: `useLayoutEffect` do foco da VPN descarta o pedido se uma `.camada` de outro dono tem o foco** (`VpnOS.tsx`, `outraCamadaAtiva`): o
 `focoPendente` é lido uma vez e, se a camada de fora sai logo depois, ninguém tenta de novo (o foco fica no `body`). Sem perda; a pessoa aperta
 Tab. *Conserto:* reler o `focoPendente` quando `outraCamadaAtiva` deixar de valer (um `focusin`/`focusout` no `document` enquanto há pedido).
+**Consertado em 17/12** (ramo `conserto-ra6-b5`): `esperarOutraCamadaSair` (`apps/writer/src/computador/foco-espera.ts`) confere a cada
+`focusin`/`focusout` (depois que a troca assenta) e a cada 200 ms, por até 10 s, e aplica só se o foco ficou perdido ou dentro da parte
+(a camada que levou o foco a outro lugar não é roubada). Teste `writer-foco-espera`.
 
 **RA-6/B6: o popover da nuvem a 360 px não foi visto** (`writer.css:.nuvem-popover`, `right: 0`, `width: min(20rem, 100vw - 1.5rem)`): se o botão
 da nuvem estiver a menos de 20 rem da borda esquerda, o popover sai da tela pela esquerda e o texto fica cortado. Não consegui pôr a sessão em
