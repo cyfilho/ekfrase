@@ -979,6 +979,8 @@ S1:** a aba que recarrega abre no núcleo e a segunda passada do "por cima" leva
 
 **RA-6/B2: `decodeURIComponent` na `janela.ts:73` lança com `%` malformado.** `servirApp` (a página só pede o que o app monta, então
 não é ataque, mas um `%E0%A4%A` no caminho derruba o pedido sem resposta; já era assim). *Conserto:* `try/catch` com `404`.
+**Consertado em 17/12** (ramo `conserto-ra6-b2`): o `caminhoDoPedido` (`servir.ts`) devolve `null` no `%` malformado e o `servirApp`
+responde 404. Teste "RA-6/B2" no `casca.test.ts`.
 
 **Conferido e certo**
 - A query string na casca (`janela.ts:74`): agora vai `u.pathname.slice('/api/'.length) + u.search`, e o `rede.levar` passa tudo

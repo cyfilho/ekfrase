@@ -20,7 +20,7 @@
  * Tudo o que for bloqueado fica anotado em `travas.bloqueado` (os testes leem pelo processo principal).
  */
 import { BrowserWindow, Menu, app, protocol, type Session, type WebContents } from 'electron';
-import { anotar, arquivoDoApp, CSP } from './servir.ts';
+import { anotar, arquivoDoApp, caminhoDoPedido, CSP } from './servir.ts';
 import { teclaProibida } from './teclas.ts';
 
 export { teclaProibida } from './teclas.ts';
@@ -70,7 +70,8 @@ export function servirApp(o: OpcoesServir): void {
   o.sessao.protocol.handle(esquema, async (pedido) => {
     const u = new URL(pedido.url);
     if (u.host !== o.host) return new Response('', { status: 404 });
-    const caminho = decodeURIComponent(u.pathname);
+    const caminho = caminhoDoPedido(u.pathname);
+    if (caminho === null) return new Response('', { status: 404 });
     if (o.api && caminho.startsWith('/api/')) return o.api(pedido, u.pathname.slice('/api/'.length) + u.search);
     const a = await arquivoDoApp(o.pasta, o.base ?? '/', caminho);
     if (!a) return new Response('', { status: 404 });

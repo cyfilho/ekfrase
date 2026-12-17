@@ -56,6 +56,18 @@ export const CSP = [
   "form-action 'none'",
 ].join('; ');
 
+/**
+ * O caminho do pedido, decodificado (`/writer/a%20b` → `/writer/a b`), ou `null` quando o `%` está malformado
+ * (`%E0%A4%A`): o `decodeURIComponent` lançaria e o pedido ficaria sem resposta; assim vira 404 (RA-6/B2).
+ */
+export function caminhoDoPedido(pathname: string): string | null {
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+}
+
 export interface ArquivoDoApp {
   corpo: Buffer;
   tipo: string;
