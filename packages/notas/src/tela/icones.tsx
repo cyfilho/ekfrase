@@ -64,7 +64,12 @@ const ARQUIVO: readonly Px[] = [[1, 0, 7, 1], [1, 1, 1, 11], [8, 1, 1, 1], [9, 2
 // prettier-ignore
 const LAMPADA: readonly Px[] = [[4, 0, 4, 1], [3, 1, 6, 1], [2, 2, 8, 4], [3, 6, 6, 1], [4, 7, 4, 1], [4, 9, 4, 1], [5, 11, 2, 1]];
 
-export const IconeNegrito = (p: P) => <Pixels px={NEGRITO} {...p} />;
+// prettier-ignore
+const MARKDOWN: readonly Px[] = [[0, 2, 12, 1], [0, 3, 1, 6], [11, 3, 1, 6], [0, 9, 12, 1], [2, 4, 1, 4], [3, 5, 1, 1], [4, 6, 1, 1], [5, 5, 1, 1], [6, 4, 1, 4], [9, 4, 1, 4], [8, 6, 1, 1], [10, 6, 1, 1]];
+
+/** O botão Markdown (N3): o "M↓" do Markdown numa moldura. */
+export const IconeMarkdown = (p: P) => <Pixels px={MARKDOWN} {...p} />;
+export const IconeNegrito =(p: P) => <Pixels px={NEGRITO} {...p} />;
 export const IconeItalico = (p: P) => <Pixels px={ITALICO} {...p} />;
 /** O painel de estilos (o "Aa" do Notas do iPhone). */
 export const IconeAa = (p: P) => <Pixels px={AA} {...p} />;

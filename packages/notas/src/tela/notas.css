@@ -341,6 +341,82 @@
   display: none;
 }
 
+/* ---------- o editor em Markdown (N3: o CodeMirror, os símbolos à vista) ---------- */
+
+.nt-md {
+  height: 100%;
+  color: var(--tinta);
+  background: transparent;
+}
+
+.nt-md.cm-focused {
+  outline: none;
+}
+
+.nt-md .cm-scroller {
+  font-family: ui-monospace, 'Cascadia Mono', 'DejaVu Sans Mono', Consolas, monospace;
+  font-size: 0.95em;
+  line-height: 1.65;
+  overflow-x: hidden;
+}
+
+.nt-md .cm-content {
+  box-sizing: border-box;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1rem 0 30vh;
+  caret-color: var(--destaque);
+  white-space: pre-wrap;
+}
+
+.nt-md .cm-line {
+  padding: 0 1rem;
+}
+
+.nt-md .cm-cursor {
+  border-left: 2px solid var(--destaque);
+}
+
+.nt-md.cm-focused .cm-selectionBackground,
+.nt-md .cm-selectionBackground,
+.nt-md ::selection {
+  background: var(--frio-claro);
+}
+
+.nt-md .cm-placeholder {
+  color: var(--tinta-suave);
+  font-style: italic;
+}
+
+.nt-md .nt-md-simbolo {
+  color: var(--tinta-suave);
+}
+
+.nt-md .nt-md-titulo {
+  font-weight: 700;
+}
+
+.nt-md .nt-md-negrito {
+  font-weight: 700;
+}
+
+.nt-md .nt-md-italico {
+  font-style: italic;
+}
+
+.nt-md .nt-md-riscado {
+  text-decoration: line-through;
+}
+
+.nt-md .nt-md-codigo,
+.nt-md .nt-md-fixo {
+  background: var(--papel-forte);
+}
+
+.nt-md .nt-md-citacao {
+  color: var(--tinta-suave);
+}
+
 /* ---------- o editor rico (N2: ProseMirror; o essencial do prosemirror-view/style/prosemirror.css vem aqui) ---------- */
 
 .nt-rico {

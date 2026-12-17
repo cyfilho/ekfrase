@@ -45,6 +45,97 @@ export function deltaParaMudancas(delta: readonly PedacoDoDelta[]): Mudanca[] {
   return saida;
 }
 
+/** O máximo de linhas × linhas que a comparação por linhas olha; acima disso, o meio que difere vai inteiro. */
+const COMPARAR_MAX = 1_000_000;
+
+/** O texto em linhas, cada uma com o `\n` do fim (a última pode não ter). */
+function emLinhas(s: string): string[] {
+  const saida: string[] = [];
+  let de = 0;
+  for (let i = s.indexOf('\n'); i >= 0; i = s.indexOf('\n', de)) {
+    saida.push(s.slice(de, i + 1));
+    de = i + 1;
+  }
+  if (de < s.length) saida.push(s.slice(de));
+  return saida;
+}
+
+/** A mudança de `velho` para `novo` sem o começo e o fim iguais (vazia se são iguais). */
+function aparar(velho: string, novo: string, em: number): Mudanca | null {
+  if (velho === novo) return null;
+  const max = Math.min(velho.length, novo.length);
+  let i = 0;
+  while (i < max && velho.charCodeAt(i) === novo.charCodeAt(i)) i++;
+  let j = 0;
+  while (j < max - i && velho.charCodeAt(velho.length - 1 - j) === novo.charCodeAt(novo.length - 1 - j)) j++;
+  const ate = velho.length - j;
+  const insert = novo.slice(i, novo.length - j);
+  return { from: em + i, ...(ate > i ? { to: em + ate } : {}), ...(insert ? { insert } : {}) };
+}
+
+/**
+ * As mudanças que levam o texto `a` ao `b` (o botão Markdown, N3: o que chegou de outro aparelho entra no editor só onde
+ * mudou, e o cursor de quem escreve fica onde estava). Primeiro corta o começo e o fim iguais; o meio é comparado linha a
+ * linha (a maior sequência comum) e, em cada trecho que difere, letra a letra pelas pontas. As posições contam em `a`, em
+ * ordem e sem se cruzar.
+ */
+export function diferencas(a: string, b: string): Mudanca[] {
+  if (a === b) return [];
+  const max = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < max && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+  let j = 0;
+  while (j < max - i && a.charCodeAt(a.length - 1 - j) === b.charCodeAt(b.length - 1 - j)) j++;
+  // volta ao começo da linha: a comparação por linhas acha as linhas inteiras
+  while (i > 0 && a.charCodeAt(i - 1) !== 10) i--;
+  const la = emLinhas(a.slice(i, a.length - j));
+  const lb = emLinhas(b.slice(i, b.length - j));
+  const n = la.length;
+  const m = lb.length;
+  if (n * m > COMPARAR_MAX || n === 0 || m === 0) {
+    const uma = aparar(a.slice(i, a.length - j), b.slice(i, b.length - j), i);
+    return uma ? [uma] : [];
+  }
+  // a maior sequência comum de linhas, de trás para a frente
+  const larg = m + 1;
+  const comum = new Uint32Array((n + 1) * larg);
+  for (let x = n - 1; x >= 0; x--)
+    for (let y = m - 1; y >= 0; y--) comum[x * larg + y] = la[x] === lb[y] ? comum[(x + 1) * larg + y + 1]! + 1 : Math.max(comum[(x + 1) * larg + y]!, comum[x * larg + y + 1]!);
+  const saida: Mudanca[] = [];
+  let pos = i;
+  let tira = '';
+  let poe = '';
+  let inicio = i;
+  const fechar = () => {
+    const mu = aparar(tira, poe, inicio);
+    if (mu) saida.push(mu);
+    tira = '';
+    poe = '';
+  };
+  let x = 0;
+  let y = 0;
+  while (x < n || y < m) {
+    if (x < n && y < m && la[x] === lb[y]) {
+      fechar();
+      pos += la[x]!.length;
+      inicio = pos;
+      x++;
+      y++;
+    } else if (y >= m || (x < n && comum[(x + 1) * larg + y]! >= comum[x * larg + y + 1]!)) {
+      if (!tira && !poe) inicio = pos;
+      tira += la[x]!;
+      pos += la[x]!.length;
+      x++;
+    } else {
+      if (!tira && !poe) inicio = pos;
+      poe += lb[y]!;
+      y++;
+    }
+  }
+  fechar();
+  return saida;
+}
+
 /** O nome do arquivo exportado (sem as letras que os sistemas recusam), com a extensão; vazio vira `padrao`. */
 export function nomeDeArquivo(titulo: string, extensao: string, padrao: string): string {
   const limpo = titulo

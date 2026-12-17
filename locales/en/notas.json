@@ -1,7 +1,7 @@
 {
   "nome": "Notes",
   "titulo": "Notes",
-  "entrada.descricao": "Quick notes with lists, checkboxes and tables, in folders, with a trash and password-locked notes. With your account, they show up on all your devices.",
+  "entrada.descricao": "Quick notes with formatted text, lists, checkboxes and tables, in folders, with a trash and password-locked notes. If you like Markdown, one button lets you view and edit the note in it. With your account, your notes show up on all your devices.",
   "entrada.sem-conta.titulo": "Use without an account",
   "entrada.sem-conta.texto": "Your notes stay in this browser only. If you sign in later, they come along.",
   "entrada.sem-conta.botao": "Start taking notes",
@@ -155,5 +155,9 @@
   "aa.numerada": "Numbered list (Ctrl+Shift+7)",
   "aa.recuar": "Outdent the item",
   "aa.avancar": "Indent the item (Tab)",
-  "tabela.menu": "Table: rows, columns and alignment"
+  "tabela.menu": "Table: rows, columns and alignment",
+  "barra.markdown": "View and edit as Markdown",
+  "barra.formatado": "Back to formatted text",
+  "editor.rotulo-markdown": "The note text in Markdown",
+  "nota.em-markdown": "In Markdown"
 }
