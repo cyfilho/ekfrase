@@ -224,7 +224,7 @@
   "atalho.titulo": "Desktop shortcut",
   "atalho.nome": "Restart into Writer OS",
   "atalho.descricao": "Restarts this computer straight into Ekfrase Writer OS (once).",
-  "atalho.texto": "Creates the \"Restart into Writer OS\" shortcut on your Windows desktop. Opening it asks for administrator permission, sets the next start to Writer OS and restarts in 5 seconds. The time after that, Windows starts as usual.",
+  "atalho.texto": "Creates the \"Restart into Writer OS\" shortcut on your Windows desktop. Opening it asks for administrator permission, sets the next start to Writer OS and restarts in 5 seconds. The time after that, Windows starts as usual. If Writer OS is installed again on this computer, create the shortcut again: the old one stops working, and the button replaces its file with the new one.",
   "atalho.permissao": "Windows will ask for administrator permission once now just to read the Writer OS entry ID from the firmware boot menu. Nothing on the disk or in the firmware is changed now. Afterwards, the shortcut runs as administrator every time it is opened, and a program that changed its file could run something else with that permission: create the shortcut only if you will use it.",
   "atalho.confirmar": "Create shortcut",
   "atalho.criando": "Creating shortcut…",
