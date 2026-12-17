@@ -57,6 +57,8 @@ function usedKeys(): Set<string> {
     }
   }
   for (const m of indexHtml.matchAll(/data-i18n(?:-[\w-]+)?="([^"]+)"/g)) used.add(m[1]!);
+  // o nome e a descrição do app instalado no celular: quem lê é o build (tools/app-no-celular, DEC-P092)
+  for (const k of ['celular.nome', 'celular.curto', 'celular.descricao']) used.add(k);
   return used;
 }
 

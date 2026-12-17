@@ -14,13 +14,15 @@ import '@ekfrase/nucleo/estilo/base.css';
 import './tema.css';
 import './biblioteca.css';
 import { aplicarTema, iniciarIdioma, temaAtual } from '@ekfrase/nucleo';
-import { capturarLinks, chegouAgora, definirDetalhesDoFeedback, linksDoApp, migrarHashAntigo } from '@ekfrase/interface';
+import { capturarLinks, chegouAgora, definirDetalhesDoFeedback, ligarAppNoCelular, linksDoApp, migrarHashAntigo } from '@ekfrase/interface';
 import { render } from 'preact';
 import { App } from './App.tsx';
 import { textoDoDiagnostico } from './diagnostico.ts';
 import { tr } from './textos.ts';
 
 // marca a visita já ao abrir (ir do castelo para cá não conta como chegar por link direto)
+// instalar no celular (DEC-P092): antes de tudo, porque aberto pelo ícone na entrada ele vai direto ao app
+ligarAppNoCelular({ app: 'biblioteca', base: import.meta.env.BASE_URL, producao: import.meta.env.PROD, idioma: () => tr.idioma(), aoTrocarIdioma: (f) => tr.aoTrocar(f) });
 migrarHashAntigo('biblioteca');
 capturarLinks(linksDoApp('biblioteca'));
 chegouAgora();

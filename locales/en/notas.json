@@ -135,5 +135,8 @@
   "ideia.virar": "Turn into a Writer idea",
   "ideia.vazia": "The note is empty: write something before turning it into an idea.",
   "ideia.erro": "Couldn't create the idea. Try again.",
-  "ideia.virou": "It became an idea in Writer's idea bank. The note stays here."
+  "ideia.virou": "It became an idea in Writer's idea bank. The note stays here.",
+  "celular.nome": "Ekfrase Notes",
+  "celular.curto": "Notes",
+  "celular.descricao": "Quick notes with lists, checkboxes and tables, in folders, with a trash and password-locked notes."
 }

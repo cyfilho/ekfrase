@@ -138,3 +138,17 @@ const LUPA: readonly Px[] = [
 ];
 export const IconeAproximar = (p: P) => <Pixels px={[...LUPA, [2, 3, 4, 2], [3, 2, 2, 4]]} {...p} />;
 export const IconeAfastar = (p: P) => <Pixels px={[...LUPA, [2, 3, 4, 2]]} {...p} />;
+
+// Instalar no celular: o aparelho com a seta para dentro (DEC-P092).
+const CELULAR: readonly Px[] = [
+  [2, 0, 8, 1], [2, 11, 8, 1], [2, 1, 1, 10], [9, 1, 1, 10],
+  [5, 2, 2, 4], [3, 5, 6, 1], [4, 6, 4, 1], [5, 7, 2, 1], [4, 9, 4, 1],
+];
+export const IconeCelular = (p: P) => <Pixels px={CELULAR} {...p} />;
+
+// Compartilhar do Safari (a caixa com a seta para cima): a janela de instalar no iPhone.
+const COMPARTILHAR: readonly Px[] = [
+  [5, 0, 2, 7], [4, 1, 4, 1], [3, 2, 2, 1], [7, 2, 2, 1],
+  [1, 4, 3, 1], [8, 4, 3, 1], [1, 5, 1, 6], [10, 5, 1, 6], [1, 11, 10, 1],
+];
+export const IconeCompartilhar = (p: P) => <Pixels px={COMPARTILHAR} {...p} />;

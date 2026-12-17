@@ -16,6 +16,8 @@ export { conferirRede, RedeEAparelhos, type OpcoesDaRede } from './Rede.tsx';
 export { PluginsDaConta } from './Plugins.tsx';
 export { aoMudarPlugins, CHAVE_DOS_PLUGINS, desinstalarPlugin, guardarPlugin, ligarPluginsGuardados, pluginsInstalados, tirarPermissao, type PluginInstalado } from './plugins.ts';
 export { ambienteFechado, definirAmbienteFechado } from './ambiente.ts';
+export { abertoComoApp, ehCelular, ligarAppNoCelular, type OpcoesDoAppNoCelular } from './celular.ts';
+export { BotaoInstalar, FaixaInstalar } from './InstalarNoCelular.tsx';
 export { RodapeEkfrase } from './Rodape.tsx';
 export { PaginaApp, type PaginaAppProps } from './PaginaApp.tsx';
 export { EntradaApp, type EntradaAppProps } from './EntradaApp.tsx';

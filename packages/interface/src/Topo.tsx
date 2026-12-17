@@ -11,6 +11,7 @@ import { Menu } from './Menu.tsx';
 import { avisarSeRedefinida } from './Chaves.tsx';
 import { FormConta } from './Conta.tsx';
 import { Janela } from './Janela.tsx';
+import { BotaoInstalar, FaixaInstalar } from './InstalarNoCelular.tsx';
 import { ambienteFechado } from './ambiente.ts';
 import { site } from './enderecos.ts';
 import { aoMudarConta, aoMudarPerfil, contaAtual, eu, podeSair, sair, verPerfil, type Conta } from './ponte.ts';
@@ -150,17 +151,22 @@ export interface AcoesTopoProps {
   semConta?: boolean;
 }
 
-/** Os botões do topo, iguais em todo app: [antes] passeio · idioma · tema · feedback · conta [depois]. */
+/**
+ * Os botões do topo, iguais em todo app: [antes] passeio · instalar · idioma · tema · feedback · conta [depois]. O "instalar"
+ * e a faixa da primeira visita só aparecem no celular, fora do app instalado (DEC-P092, `InstalarNoCelular.tsx`).
+ */
 export function AcoesTopo(p: AcoesTopoProps) {
   return (
     <div class="ekf-acoes">
       {p.antes}
       {p.passeio !== undefined && <BotaoPasseio t={p.t} href={p.passeio} />}
+      <BotaoInstalar t={p.t} />
       <SeletorIdioma tr={p.tr} {...(p.aoTrocarIdioma ? { aoTrocar: p.aoTrocarIdioma } : {})} />
       <BotaoTema t={p.t} />
       <BotaoFeedback t={p.t} app={p.app} />
       {!p.semConta && <BotaoConta t={p.t} {...(p.aoSair ? { aoSair: p.aoSair } : {})} {...(p.entrar ? { comEntrar: true } : {})} />}
       {p.depois}
+      <FaixaInstalar t={p.t} />
     </div>
   );
 }

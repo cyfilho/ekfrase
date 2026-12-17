@@ -267,5 +267,8 @@
   "share.error.link": "Este link não é um convite do Maker.",
   "share.error.invite": "Este convite não vale mais (já usado, cancelado ou vencido). Peça outro ao dono do mundo.",
   "share.error.own": "Este convite é para um mundo seu.",
-  "share.error.refused": "O servidor não aceitou. Tente de novo."
+  "share.error.refused": "O servidor não aceitou. Tente de novo.",
+  "celular.nome": "Ekfrase Maker",
+  "celular.curto": "Maker",
+  "celular.descricao": "Desenhe mundos inteiros: continentes, cordilheiras, matas e mares, do globo inteiro até a rua de uma cidade."
 }

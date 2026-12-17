@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { defineConfig } from 'vite';
-import { pwa } from './pwa/plugin.ts';
+import { appNoCelular } from '../../tools/app-no-celular/plugin.ts';
 
 /**
  * No ar, o Writer mora em ekfrase.com/writer/ e a ponte PHP em ekfrase.com/api/. No computador, o
@@ -9,7 +9,8 @@ import { pwa } from './pwa/plugin.ts';
  */
 export default defineConfig({
   base: '/writer/',
-  plugins: [pwa()],
+  // instalar no celular e abrir sem internet (DEC-P092; era o apps/writer/pwa até 17/12/2026)
+  plugins: [appNoCelular({ app: 'writer', cor: '#1b2440' })],
   // um preact só: com as junções do npm em "c:\" minúsculo, o Windows achava duas cópias (e os hooks quebravam)
   // e um yjs só (X8-2): o `y-codemirror.next` da folha e o `@ekfrase/sincronia` têm de ver o MESMO Y.Text
   resolve: { dedupe: ['preact', 'yjs'] },

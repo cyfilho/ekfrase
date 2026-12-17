@@ -30,6 +30,7 @@ import {
   gravarPasseio,
   irPara as irAoEndereco,
   jogo as modoJogo,
+  ligarAppNoCelular,
   passeioEscolhido,
   ponte,
   site,
@@ -59,6 +60,8 @@ import type { PropsDaJanela } from './janela-notas';
 
 const tr = criarTradutor(montarCatalogo(import.meta.glob('../../../locales/*/*.json', { eager: true, import: 'default' })));
 const t = tr.t;
+// instalar no celular (DEC-P092): o ícone "Ekfrase" abre o castelo
+ligarAppNoCelular({ app: 'castelo', base: import.meta.env.BASE_URL, producao: import.meta.env.PROD, idioma: () => tr.idioma(), aoTrocarIdioma: (f) => tr.aoTrocar(f) });
 const nomeTorre = (id: string) => t(`castelo.lugar.${id}.nome`);
 /** O nome de uma cena do castelo central (a faixa do alto). */
 const nomeDaCena = (c: Cena): string =>

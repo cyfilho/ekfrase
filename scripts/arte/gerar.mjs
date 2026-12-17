@@ -513,6 +513,17 @@ gravar(join(NO, 'public'), 'icone-64.png', notas.png(1, { margem: 0 }));
 for (const t of [192, 512]) {
   // Ícone de instalar no celular: precisa de fundo (o Android recorta as bordas), com folga.
   gravar(join(VK, 'public', 'icones'), `icone-${t}.png`, vernakula.png(t / 96, { fundo: V.petroleoE, lado: 96 }));
-  gravar(join(WR, 'public', 'icones'), `icone-${t}.png`, writer.png(t / 96, { fundo: W.noite, lado: 96 }));
+}
+// Instalar no celular (DEC-P092, docs/APP-NO-CELULAR.md): todo app publicado tem o 180 (iPhone), o 192 e o 512, com o
+// fundo da cor do app (a mesma do appNoCelular no vite.config.ts) e a folga que o Android recorta.
+const ICONES_DO_CELULAR = [
+  [WR, writer, W.noite, 96],
+  [NO, notas, N.caixa, 96],
+  [MK, maker, '#1f4b57', 96],
+  [BI, biblioteca, B.capaE, 96],
+  [join(RAIZ, 'apps', 'castelo'), iconeEkfrase, E.tinta, 64],
+];
+for (const [pasta, arte, fundo, lado] of ICONES_DO_CELULAR) {
+  for (const t of [180, 192, 512]) gravar(join(pasta, 'public', 'icones'), `icone-${t}.png`, arte.png(t / lado, { fundo, lado }));
 }
 }

@@ -267,5 +267,8 @@
   "share.error.link": "This link is not a Maker invitation.",
   "share.error.invite": "This invitation is no longer valid (already used, cancelled or expired). Ask the owner of the world for another.",
   "share.error.own": "This invitation is for one of your own worlds.",
-  "share.error.refused": "The server did not accept it. Try again."
+  "share.error.refused": "The server did not accept it. Try again.",
+  "celular.nome": "Ekfrase Maker",
+  "celular.curto": "Maker",
+  "celular.descricao": "Draw whole worlds: continents, mountain ranges, forests and seas, from the whole globe down to a city street."
 }

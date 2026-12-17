@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { defineConfig } from 'vite';
+import { appNoCelular } from '../../tools/app-no-celular/plugin.ts';
 
 /**
  * No ar, a Biblioteca mora em ekfrase.com/biblioteca/ (o acervo em /biblioteca/acervo/, gerado por
@@ -9,6 +10,8 @@ import { defineConfig } from 'vite';
  */
 export default defineConfig({
   base: '/biblioteca/',
+  // instalar no celular (DEC-P092); o acervo (grande) fica fora do sw.js e vem da rede como sempre
+  plugins: [appNoCelular({ app: 'biblioteca', cor: '#1d3d33', semGuardar: /^acervo\// })],
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
   server: {
     host: '127.0.0.1',
