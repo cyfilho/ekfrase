@@ -1,7 +1,7 @@
 {
   "nome": "Notas",
   "titulo": "Notas",
-  "entrada.descricao": "Notas rápidas com listas, caixinhas e tabelas, em pastas, com lixeira e notas trancadas com senha. Com a conta, aparecem em todos os seus aparelhos.",
+  "entrada.descricao": "Notas rápidas com texto formatado, listas, caixinhas e tabelas, em pastas, com lixeira e notas trancadas com senha. Quem gosta de Markdown pode ver e editar a nota nele, com um botão. Com a conta, as notas aparecem em todos os seus aparelhos.",
   "entrada.sem-conta.titulo": "Usar sem conta",
   "entrada.sem-conta.texto": "As notas ficam só neste navegador. Se depois você entrar na conta, elas vão junto.",
   "entrada.sem-conta.botao": "Começar a anotar",
@@ -155,5 +155,9 @@
   "aa.numerada": "Lista numerada (Ctrl+Shift+7)",
   "aa.recuar": "Recuar o item",
   "aa.avancar": "Avançar o item (Tab)",
-  "tabela.menu": "Tabela: linhas, colunas e alinhamento"
+  "tabela.menu": "Tabela: linhas, colunas e alinhamento",
+  "barra.markdown": "Ver e editar em Markdown",
+  "barra.formatado": "Voltar ao texto formatado",
+  "editor.rotulo-markdown": "O texto da nota em Markdown",
+  "nota.em-markdown": "Em Markdown"
 }

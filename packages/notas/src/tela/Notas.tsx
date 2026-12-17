@@ -27,10 +27,13 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { CORES, DIAS_NA_LIXEIRA, type Cor, type NotaNoCaderno, type NotasNoNucleo } from '../caderno.ts';
 import type { No } from '../rico/esquema.ts';
-import { ricoParaMarkdown } from '../rico/markdown.ts';
+import { markdownParaRico, ricoParaMarkdown } from '../rico/markdown.ts';
+import type { Documento } from '@ekfrase/sincronia';
 import { BotaoIcone, MenuDaTabela, PainelAa } from './Aa.tsx';
 import { baixar, importarArquivos } from './arquivos.ts';
-import { caixas, criarEditorRico, estadoDe, inserirTabela, markdownDoTrecho, type EditorRico, type EstadoDaSelecao } from './rico.ts';
+import { criarEditorMarkdown, type EditorMarkdown } from './markdown.ts';
+import { caixas, criarEditorRico, estadoDe, inserirTabela, markdownDoTrecho, modoDe, type EditorRico, type EstadoDaSelecao, type ModoDoEditor } from './rico.ts';
+import { fonteDaNota } from './vinculo.ts';
 import {
   IconeAa,
   IconeAlfinete,
@@ -42,6 +45,7 @@ import {
   IconeLampada,
   IconeLixeira,
   IconeMais,
+  IconeMarkdown,
   IconeNotaNova,
   IconePasta,
   IconeTabela,
@@ -484,6 +488,34 @@ function useTeclado(): void {
   }, []);
 }
 
+/** Como a nota se edita na tela: o texto formatado (o editor rico) ou o Markdown (N3). */
+export type ModoDaTela = 'rico' | 'markdown';
+/** A escolha do botão Markdown, lembrada neste aparelho (§11.3). */
+export const CHAVE_DO_MODO = 'ekfrase.notas.modo';
+
+function lerModo(): ModoDaTela {
+  try {
+    return localStorage.getItem(CHAVE_DO_MODO) === 'markdown' ? 'markdown' : 'rico';
+  } catch {
+    return 'rico';
+  }
+}
+
+function guardarModo(m: ModoDaTela): void {
+  try {
+    if (m === 'markdown') localStorage.setItem(CHAVE_DO_MODO, m);
+    else localStorage.removeItem(CHAVE_DO_MODO);
+  } catch {
+    // sem o armazenamento (a aba privada que recusa): vale só nesta tela
+  }
+}
+
+/** Como o editor montado está ligado (o que a barra e o aviso mostram). */
+interface Jeito {
+  readonly modo: ModoDoEditor;
+  readonly maisNova: boolean;
+}
+
 /** A nota foi para outro id (convertida, trancada, destrancada): a nova vazia continua "nova" (some se sair vazia). */
 function seguir(c: Ctx, de: string, para: string): void {
   if (recemCriadas.delete(de)) recemCriadas.add(para);
@@ -495,15 +527,31 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
   const n = notas.nota(id);
   const pai = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorRico | null>(null);
+  const md = useRef<EditorMarkdown | null>(null);
   const [estado, setEstado] = useState<Estado>('abrindo');
   const [vez, setVez] = useState(0);
   const [sel, setSel] = useState<EstadoDaSelecao | null>(null);
   const [aa, setAa] = useState(false);
+  const [jeito, setJeito] = useState<Jeito | null>(null);
+  // o botão Markdown (N3): a escolha fica lembrada neste aparelho; trocar só troca o editor (a nota continua aberta)
+  const [modo, setModo] = useState<ModoDaTela>(lerModo);
+  const modoAgora = useRef(modo);
+  modoAgora.current = modo;
+  const remontar = useRef<((focar: boolean) => void) | null>(null);
   const trancada = n?.trancada ?? false;
   useTeclado();
+  const trocarModo = () => {
+    const novo: ModoDaTela = modo === 'markdown' ? 'rico' : 'markdown';
+    guardarModo(novo);
+    modoAgora.current = novo;
+    setModo(novo);
+    setAa(false);
+    remontar.current?.(true);
+  };
 
   useEffect(() => {
     let vivo = true;
+    let abriu = false;
     let pausa: ReturnType<typeof setTimeout> | null = null;
     let vigia: ReturnType<typeof setInterval> | null = null;
     let quadro = 0;
@@ -515,9 +563,19 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
       });
     };
     const fecharVista = () => {
+      // o Markdown grava o que falta ao sair (o que chegou de fora entra antes)
       editor.current?.destruir();
       editor.current = null;
+      md.current?.destruir();
+      md.current = null;
       if (quadro) cancelAnimationFrame(quadro);
+      quadro = 0;
+    };
+    /** O editor montado: o painel Aa e o aviso; com `focar`, já se escreve nele. */
+    const montado = (jeito: Jeito, focar: boolean) => {
+      setJeito(jeito);
+      setSel(editor.current ? estadoDe(editor.current.view.state) : null);
+      if (focar) (editor.current?.view ?? md.current?.view)?.focus();
     };
     const nota = notas.nota(id);
     if (!nota || nota.apagada !== null) {
@@ -529,7 +587,8 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
         setEstado('fechada');
         return;
       }
-      /** O documento a gravar (cifrado inteiro, a cada pausa). */
+      /** O documento de agora (o que os dois editores mostram) e o que falta gravar (cifrado inteiro, a cada pausa). */
+      let atual: No | null = null;
       let pendente: No | null = null;
       const gravarTrancada = async () => {
         if (pendente === null) return;
@@ -542,23 +601,44 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
           }
         });
       };
-      void notas
-        .lerTrancadaRica(id)
-        .then((inicial) => {
-          if (!vivo || !pai.current) return;
+      const montar = (focar: boolean) => {
+        fecharVista();
+        if (!vivo || !pai.current || !atual) return;
+        if (modoAgora.current === 'markdown') {
+          md.current = criarEditorMarkdown({
+            pai: pai.current,
+            t,
+            fonte: {
+              ler: () => ricoParaMarkdown(atual!),
+              gravar: (texto) => {
+                atual = pendente = markdownParaRico(texto);
+                void gravarTrancada();
+              },
+            },
+          });
+        } else {
           editor.current = criarEditorRico({
             pai: pai.current,
             t,
-            inicial,
+            inicial: atual,
             aoEstado,
             aoMudar: (daqui) => {
               if (!daqui || !editor.current) return;
-              pendente = editor.current.view.state.doc;
+              atual = pendente = editor.current.view.state.doc;
               if (pausa) clearTimeout(pausa);
               pausa = setTimeout(() => void gravarTrancada(), 600);
             },
           });
-          setSel(estadoDe(editor.current.view.state));
+        }
+        montado({ modo: 'trancada', maisNova: false }, focar);
+      };
+      void notas
+        .lerTrancadaRica(id)
+        .then((inicial) => {
+          if (!vivo || !pai.current) return;
+          atual = inicial;
+          montar(false);
+          remontar.current = montar;
           setEstado('pronta');
           // a tranca fechou sozinha (5 min sem usar): a nota some da tela
           vigia = setInterval(() => {
@@ -571,46 +651,67 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
         .catch((e: { codigo?: string }) => vivo && setEstado(e?.codigo === 'tranca-fechada' ? 'fechada' : 'erro'));
       return () => {
         vivo = false;
+        remontar.current = null;
         if (pausa) clearTimeout(pausa);
         if (vigia) clearInterval(vigia);
-        void gravarTrancada();
         fecharVista();
+        void gravarTrancada();
       };
     }
+    let doc: Documento | null = null;
+    const aoMudar = (daqui: boolean) => {
+      if (!daqui) return;
+      if (pausa) clearTimeout(pausa);
+      pausa = setTimeout(() => notas.tocar(id), 700);
+    };
+    const montar = (focar: boolean) => {
+      fecharVista();
+      if (!vivo || !pai.current || !doc) return;
+      const d = doc;
+      const rica = notas.nota(id)?.formato === 2;
+      if (modoAgora.current === 'markdown') {
+        const j = modoDe({ doc: d, rica });
+        md.current = criarEditorMarkdown({
+          pai: pai.current,
+          t,
+          fonte: fonteDaNota(d, rica),
+          ouvir: (f) => {
+            d.y.on('update', f);
+            return () => d.y.off('update', f);
+          },
+          somenteLeitura: j.modo === 'leitura',
+          aoMudar,
+        });
+        montado(j, focar);
+        return;
+      }
+      editor.current = criarEditorRico({ pai: pai.current, t, doc: d, rica, aoEstado, aoMudar });
+      montado({ modo: editor.current.modo, maisNova: editor.current.maisNova }, focar);
+    };
     void notas
       .abrirNota(id)
-      .then((doc) => {
-        if (doc.id !== id) {
+      .then((aberto) => {
+        if (aberto.id !== id) {
           // a nota de antes virou uma nota rica nova (§11.4): a tela segue a nova
-          void notas.fecharNota(doc.id);
-          if (vivo) seguir(c, id, doc.id);
+          void notas.fecharNota(aberto.id);
+          if (vivo) seguir(c, id, aberto.id);
           return;
         }
         if (!vivo || !pai.current) {
           void notas.fecharNota(id);
           return;
         }
-        editor.current = criarEditorRico({
-          pai: pai.current,
-          t,
-          doc,
-          rica: notas.nota(id)?.formato === 2,
-          aoEstado,
-          aoMudar: (daqui) => {
-            if (!daqui) return;
-            if (pausa) clearTimeout(pausa);
-            pausa = setTimeout(() => notas.tocar(id), 700);
-          },
-        });
-        setSel(estadoDe(editor.current.view.state));
-        setEstado('pronta');
+        doc = aberto;
+        abriu = true;
         // a nota nova (o botão, o Alt+N): já se escreve nela
-        if (recemCriadas.has(id)) editor.current.view.focus();
+        montar(recemCriadas.has(id));
+        remontar.current = montar;
+        setEstado('pronta');
       })
       .catch(() => vivo && setEstado('erro'));
     return () => {
-      const abriu = editor.current !== null;
       vivo = false;
+      remontar.current = null;
       if (pausa) clearTimeout(pausa);
       fecharVista();
       if (!abriu) return;
@@ -657,12 +758,13 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
   }
 
   const ed = estado === 'pronta' ? editor.current : null;
+  const emMarkdown = estado === 'pronta' && md.current !== null;
   const podeFormatar = ed !== null && ed.modo !== 'leitura';
 
   const trancar = () =>
     c.comTranca(async () => {
       try {
-        editor.current?.gravar();
+        gravarAgora();
         const novo = await notas.trancarNota(id);
         recemCriadas.delete(id);
         await notas.fecharNota(novo);
@@ -687,11 +789,16 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
         }
       },
     });
-  const textoAgora = async () => (trancada ? notas.lerTrancada(id) : editor.current ? ricoParaMarkdown(editor.current.view.state.doc) : '');
+  /** O Markdown da nota aberta: o do editor (no Markdown, como a pessoa escreveu); a trancada que não abriu, o guardado. */
+  const textoAgora = async () => (md.current ? md.current.texto() : editor.current ? ricoParaMarkdown(editor.current.view.state.doc) : trancada ? notas.lerTrancada(id) : '');
+  const gravarAgora = () => {
+    editor.current?.gravar();
+    md.current?.gravar();
+  };
   const exportar = (formato: 'ekfr' | 'md') => {
     const fazer = async () => {
       try {
-        editor.current?.gravar();
+        gravarAgora();
         const nome = nomeDeArquivo(n.titulo, formato, t('notas.sem-titulo'));
         if (formato === 'md') baixar(await textoAgora(), nome, MD);
         else baixar(await notas.exportar({ ids: [id], trancadas: trancada, titulo: n.titulo || t('notas.sem-titulo') }), nome, EKFR);
@@ -706,10 +813,16 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
   const virarIdeia =
     virar && !trancada
       ? async () => {
-          const st = editor.current?.view.state;
-          if (!st) return;
-          const { empty, from, to } = st.selection;
-          const pedido = paraIdeia(ricoParaMarkdown(st.doc), empty ? '' : markdownDoTrecho(st.doc.slice(from, to)));
+          let pedido: ReturnType<typeof paraIdeia>;
+          if (md.current) {
+            md.current.gravar();
+            pedido = paraIdeia(md.current.texto(), md.current.selecionado());
+          } else {
+            const st = editor.current?.view.state;
+            if (!st) return;
+            const { empty, from, to } = st.selection;
+            pedido = paraIdeia(ricoParaMarkdown(st.doc), empty ? '' : markdownDoTrecho(st.doc.slice(from, to)));
+          }
           if (!pedido.titulo && !pedido.texto) return c.recado(t('notas.ideia.vazia'));
           try {
             const ideia = await virar({ ...pedido, deNota: id });
@@ -733,29 +846,36 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
     <article class={`nt-nota${n.cor ? ` nt-cor-${n.cor}` : ''}`} aria-label={n.titulo || t('notas.sem-titulo')}>
       <div class="nt-barra" role="toolbar" aria-label={t('notas.barra.rotulo')}>
         {voltar}
-        {ed && (
-          <div class={aa && podeFormatar ? 'nt-ferramentas nt-com-aa' : 'nt-ferramentas'}>
+        {(ed || emMarkdown) && (
+          <div class={ed && aa && podeFormatar ? 'nt-ferramentas nt-com-aa' : 'nt-ferramentas'}>
             <span class="nt-barra-grupo">
-              <BotaoIcone rotulo={t('notas.barra.aa')} desligado={!podeFormatar} ligado={aa && podeFormatar} f={() => setAa(!aa)} teste="nota-aa">
-                <IconeAa />
-              </BotaoIcone>
-              <BotaoIcone rotulo={t('notas.barra.caixas')} desligado={!podeFormatar} ligado={sel?.caixa ?? false} f={() => void ed.rodar(caixas)} teste="nota-caixas">
-                <IconeCaixa />
-              </BotaoIcone>
-              {podeFormatar && sel?.naTabela ? (
-                <MenuDaTabela t={t} editor={ed} />
-              ) : (
-                <BotaoIcone rotulo={t('notas.barra.tabela')} desligado={!podeFormatar} f={() => void ed.rodar(inserirTabela)} teste="nota-tabela">
-                  <IconeTabela />
-                </BotaoIcone>
+              {ed && (
+                <>
+                  <BotaoIcone rotulo={t('notas.barra.aa')} desligado={!podeFormatar} ligado={aa && podeFormatar} f={() => setAa(!aa)} teste="nota-aa">
+                    <IconeAa />
+                  </BotaoIcone>
+                  <BotaoIcone rotulo={t('notas.barra.caixas')} desligado={!podeFormatar} ligado={sel?.caixa ?? false} f={() => void ed.rodar(caixas)} teste="nota-caixas">
+                    <IconeCaixa />
+                  </BotaoIcone>
+                  {podeFormatar && sel?.naTabela ? (
+                    <MenuDaTabela t={t} editor={ed} />
+                  ) : (
+                    <BotaoIcone rotulo={t('notas.barra.tabela')} desligado={!podeFormatar} f={() => void ed.rodar(inserirTabela)} teste="nota-tabela">
+                      <IconeTabela />
+                    </BotaoIcone>
+                  )}
+                </>
               )}
               {virarIdeia && (
                 <BotaoIcone rotulo={t('notas.ideia.virar')} f={() => void virarIdeia()}>
                   <IconeLampada />
                 </BotaoIcone>
               )}
+              <BotaoIcone rotulo={t(emMarkdown ? 'notas.barra.formatado' : 'notas.barra.markdown')} f={trocarModo} teste="nota-modo">
+                <IconeMarkdown />
+              </BotaoIcone>
             </span>
-            {aa && podeFormatar && <PainelAa t={t} editor={ed} sel={sel} fechar={() => setAa(false)} />}
+            {ed && aa && podeFormatar && <PainelAa t={t} editor={ed} sel={sel} fechar={() => setAa(false)} />}
           </div>
         )}
         <span class="nt-barra-grupo nt-barra-fim">
@@ -823,6 +943,7 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
         <time>{horaCurta(n.mudou, c.idioma)}</time>
         {n.pasta && <span>{notas.pastas().find((p) => p.id === n.pasta)?.nome}</span>}
         {trancada && <span>{t('notas.trancada')}</span>}
+        {emMarkdown && <span data-teste="nota-em-markdown">{t('notas.nota.em-markdown')}</span>}
         {n.copia && <span class="nt-copia">{t('notas.copia')}</span>}
         {n.ideia &&
           (c.p.linkDaIdeia ? (
@@ -834,7 +955,7 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
           ))}
       </p>
       {n.copia && <p class="nt-nota-aviso">{t('notas.copia.dica')}</p>}
-      {ed?.maisNova && <p class="nt-nota-aviso">{t('notas.nota.mais-nova')}</p>}
+      {estado === 'pronta' && jeito?.maisNova && <p class="nt-nota-aviso">{t('notas.nota.mais-nova')}</p>}
       {estado === 'fechada' && (
         <div class="nt-trancada">
           <p>

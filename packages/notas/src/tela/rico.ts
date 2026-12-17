@@ -542,7 +542,8 @@ export interface EditorRico {
 /** A mudança que veio de fora (o documento refeito do Yjs): não volta a ele nem conta como digitação. */
 const DE_FORA = 'ekfrase:de-fora';
 
-function modoDe(o: OpcoesDoEditorRico): { readonly modo: ModoDoEditor; readonly maisNova: boolean } {
+/** Como a nota abre (o mesmo para o editor em Markdown, N3: `leitura` lá também só lê). */
+export function modoDe(o: Pick<OpcoesDoEditorRico, 'doc' | 'rica' | 'somenteLeitura'>): { readonly modo: ModoDoEditor; readonly maisNova: boolean } {
   if (!o.doc) return { modo: 'trancada', maisNova: false };
   const rica = o.rica === true || formatoDoY(o.doc.y) === 2;
   const maisNova = rica && !ricoServe(o.doc.y);
