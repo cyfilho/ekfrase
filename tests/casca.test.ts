@@ -18,6 +18,7 @@ import { destinoDaApi } from '../sistema/writer-os/casca/src/motor/destino.ts';
 import { cookiesParaGuardar, cookiesParaOrigem, FilaDosCookies, filtrarCookiesPersistentes, mesclarCookiesDoCofre } from '../sistema/writer-os/casca/src/motor/cookies.ts';
 import { escolherLuz, estadoDoCabo, lerConsulta, lerLinhaInstalar, SistemaSimulado } from '../sistema/writer-os/casca/src/motor/sistema.ts';
 import { teclaProibida } from '../sistema/writer-os/casca/src/motor/teclas.ts';
+import { caminhoDoPedido } from '../sistema/writer-os/casca/src/motor/servir.ts';
 import { lerEfi } from '../sistema/writer-os/casca/src/writer/agente-teste.ts';
 import { arquivoDosDocs, DadosDoWriter, NOME_DA_PASTA } from '../sistema/writer-os/casca/src/writer/dados.ts';
 import { arquivoDoDono } from '../sistema/writer-os/casca/src/writer/armazem-sqlite.ts';
@@ -65,6 +66,16 @@ function todos(pasta: string): string[] {
     return statSync(c).isDirectory() ? todos(c) : [c];
   });
 }
+
+describe('RA-6/B2: o caminho do pedido na janela (motor/servir.ts)', () => {
+  it('decodifica o caminho e devolve null (404) para o % malformado, sem lançar', () => {
+    expect(caminhoDoPedido('/writer/a%20b.js')).toBe('/writer/a b.js');
+    expect(caminhoDoPedido('/writer/app/ideias')).toBe('/writer/app/ideias');
+    expect(caminhoDoPedido('/writer/%E0%A4%A')).toBeNull();
+    expect(caminhoDoPedido('/writer/%')).toBeNull();
+    expect(caminhoDoPedido('/writer/%zz')).toBeNull();
+  });
+});
 
 describe('rede: para onde vai o pedido da página (motor/rede.ts)', () => {
   // a página pede app://writer/api/v1/…; a janela entrega o que vem depois de /api/
