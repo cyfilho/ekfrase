@@ -225,7 +225,7 @@
   "atalho.nome": "Reiniciar no Writer OS",
   "atalho.descricao": "Reinicia este computador direto no Ekfrase Writer OS (uma vez).",
   "atalho.texto": "Cria na área de trabalho do Windows o atalho \"Reiniciar no Writer OS\". Ao abrir o atalho, o Windows pede a permissão de administrador, deixa o próximo ligar para o Writer OS e reinicia em 5 segundos. Na vez seguinte, liga no Windows como sempre.",
-  "atalho.permissao": "Agora o Windows pede a permissão de administrador uma vez só para ler o identificador do Writer OS no menu de ligar (firmware). Nada é mudado no disco nem no firmware agora.",
+  "atalho.permissao": "Agora o Windows pede a permissão de administrador uma vez só para ler o identificador do Writer OS no menu de ligar (firmware). Nada é mudado no disco nem no firmware agora. Depois, o atalho roda como administrador cada vez que é aberto, e um programa que mexer no arquivo dele poderia rodar outra coisa com essa permissão: crie o atalho só se for usar.",
   "atalho.confirmar": "Criar atalho",
   "atalho.criando": "Criando o atalho…",
   "atalho.pronto": "Atalho criado na área de trabalho: {caminho}.",
