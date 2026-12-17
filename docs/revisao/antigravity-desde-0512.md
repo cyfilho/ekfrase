@@ -1077,7 +1077,9 @@ atalho roda como administrador, que um programa que mexer no arquivo dele poderi
 
 **RA-6/B4: o GUID do atalho se perde se o Writer OS for reinstalado.** O `.lnk` leva o `{guid}` da entrada de firmware de quando foi criado;
 reinstalar muda o GUID e o atalho passa a dar erro do `bcdedit` e `pause`. O texto não diz que é preciso recriar. *Conserto:* uma linha em
-`atalho.texto` (e o botão do Gravador já recria; deixar claro que recriar troca o arquivo).
+`atalho.texto` (e o botão do Gravador já recria; deixar claro que recriar troca o arquivo). **Consertado em 17/12** (ramo
+`conserto-ra6-b4`): o `atalho.texto` (pt-BR e en) diz que, se o Writer OS for instalado de novo, é preciso criar o atalho de novo, e
+que o botão troca o arquivo do antigo pelo novo.
 
 **RA-6/B5: `useLayoutEffect` do foco da VPN descarta o pedido se uma `.camada` de outro dono tem o foco** (`VpnOS.tsx`, `outraCamadaAtiva`): o
 `focoPendente` é lido uma vez e, se a camada de fora sai logo depois, ninguém tenta de novo (o foco fica no `body`). Sem perda; a pessoa aperta
