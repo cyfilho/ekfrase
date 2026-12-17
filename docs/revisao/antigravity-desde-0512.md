@@ -1091,7 +1091,12 @@ Tab. *Conserto:* reler o `focoPendente` quando `outraCamadaAtiva` deixar de vale
 **RA-6/B6: o popover da nuvem a 360 px não foi visto** (`writer.css:.nuvem-popover`, `right: 0`, `width: min(20rem, 100vw - 1.5rem)`): se o botão
 da nuvem estiver a menos de 20 rem da borda esquerda, o popover sai da tela pela esquerda e o texto fica cortado. Não consegui pôr a sessão em
 `esperando` para ver o print nesta parte. *Conferir no conserto:* `node scripts/ver.ts` com a sessão `esperando` a 360 px; se sair, `left: 0`
-quando faltar espaço (ou `position: fixed` com `inset-inline`).
+quando faltar espaço (ou `position: fixed` com `inset-inline`). **Consertado em 17/12** (ramo `conserto-ra6-b6`): visto com conta
+(o painel normal usa a mesma classe): a 360 px o painel ia de x = −252 a 68, e até ~840 px também (a barra quebra conforme o
+conteúdo, então não serve media query). E achado junto: na folha, a nuvem fica na barra de baixo e o painel abria abaixo da tela,
+em qualquer largura. O `useLugarDoPainel` (`Nuvem.tsx`) mede ao abrir e a cada mudança da janela: `largo` (fixo, a largura da
+tela com `inset-inline`) quando preso à direita do botão não cabe, e `acima` quando o botão está na metade de baixo. Conferido
+de 360 a 1280 px, claro e escuro, na estante e na folha.
 
 **Conferido e certo**
 - **`ekfrase-voltar`:** `efibootmgr -q -n <BootCurrent>` grava só o `BootNext` (vale uma vez); a ordem de boot (`BootOrder`) nunca muda. O serviço

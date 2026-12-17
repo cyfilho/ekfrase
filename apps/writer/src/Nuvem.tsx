@@ -11,7 +11,7 @@
  */
 import { IconeNuvem } from '@ekfrase/interface';
 import type { EstadoSinc } from '@ekfrase/writer-nucleo';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { noOS } from './computador/casca.ts';
 import { useSessao, useSinc } from './estado.ts';
 import { IconeAviso, IconeSobe } from './icones.tsx';
@@ -68,6 +68,32 @@ function formatarHora(ms: number): string {
   }
 }
 
+/**
+ * RA-6/B6: onde o painel cabe. Preso à direita do botão, ele sairia pela esquerda onde a barra quebra (no celular e em telas
+ * médias, conforme o idioma e os botões, o botão fica à esquerda): aí vira `largo` (a largura da tela). E o botão da barra de
+ * baixo da folha abriria o painel abaixo da tela: na metade de baixo, `acima`. Medido ao abrir e a cada mudança da janela.
+ */
+function useLugarDoPainel(aberto: boolean, caixa: { current: HTMLDivElement | null }): string {
+  const [lugar, setLugar] = useState('');
+  useLayoutEffect(() => {
+    if (!aberto) return;
+    const medir = () => {
+      const c = caixa.current;
+      if (!c) return;
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const largura = Math.min(20 * rem, window.innerWidth - 1.5 * rem);
+      const r = c.getBoundingClientRect();
+      const largo = r.right - largura < 0.75 * rem;
+      const acima = r.top + r.height / 2 > window.innerHeight / 2;
+      setLugar(`${largo ? ' largo' : ''}${acima ? ' acima' : ''}`);
+    };
+    medir();
+    window.addEventListener('resize', medir);
+    return () => window.removeEventListener('resize', medir);
+  }, [aberto]);
+  return lugar;
+}
+
 export function Nuvem() {
   const s = useSessao();
   const e = useSinc();
@@ -79,6 +105,7 @@ export function Nuvem() {
   const esperando = !s.soMemoria && s.modo === 'v1' && s.conta !== null && (s.contaNoNucleo || s.passagemPendente);
   const comPainel = esperando || (!s.soMemoria && s.conta !== null);
   const pr = s.sinc.progresso;
+  const lugar = useLugarDoPainel(aberto, caixa);
 
   useEffect(() => {
     if (!aberto) {
@@ -172,7 +199,7 @@ export function Nuvem() {
         )}
       </button>
       {esperando && aberto && (
-        <div class="nuvem-popover" role="dialog" aria-label={t('writer.nuvem.esperando.curto')} data-teste="nuvem-esperando">
+        <div class={`nuvem-popover${lugar}`} role="dialog" aria-label={t('writer.nuvem.esperando.curto')} data-teste="nuvem-esperando">
           <p>{revogado ? t('writer.nuvem.esperando.revogado') : t('writer.nuvem.esperando')}</p>
           {revogado && confirmarRecuperar && (
             <ConfirmacaoDaRecuperacao classe="nuvem-alerta" />
@@ -227,7 +254,7 @@ export function Nuvem() {
         </div>
       )}
       {!esperando && comPainel && aberto && (
-        <div class="nuvem-popover" role="dialog" aria-label={texto} data-teste="nuvem-painel">
+        <div class={`nuvem-popover${lugar}`} role="dialog" aria-label={texto} data-teste="nuvem-painel">
           <p>{texto}</p>
           <div class="nuvem-progresso">
             <div class="nuvem-linha">
