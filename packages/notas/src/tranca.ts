@@ -26,9 +26,12 @@ import {
   type OpcoesDaSenha,
 } from '@ekfrase/identidade';
 import { randomBytes } from '@noble/hashes/utils.js';
+import { docDeJson, type No } from './rico/esquema.ts';
 
 const CONTEXTO = 'ekfrase/notas/trancada/v1';
-const associados = (nota: string) => new TextEncoder().encode(`${CONTEXTO}\u0000${nota}`);
+/** A nota trancada rica (N1, §11.4): o cifrado é `{ formato: 2, doc }`, com outro contexto (um não abre no lugar do outro). */
+const CONTEXTO_RICO = 'ekfrase/notas/trancada/v2';
+const associados = (nota: string, contexto = CONTEXTO) => new TextEncoder().encode(`${contexto}\u0000${nota}`);
 
 /** Uma tranca nova: a chave sorteada e o cofre dela com a senha. Lança `RangeError` com a senha vazia. */
 export async function criarTranca(senha: string, opcoes: OpcoesDaSenha = {}): Promise<{ readonly cofre: Cofre; readonly chave: Uint8Array }> {
@@ -73,6 +76,37 @@ export function decifrarNota(chave: Uint8Array, nota: string, cifrado: unknown):
   } catch {
     return null;
   }
+}
+
+/** O documento rico da nota `nota` cifrado com a chave da tranca (o formato 2; base64url). */
+export function cifrarNotaRica(chave: Uint8Array, nota: string, doc: No): string {
+  const claro = new TextEncoder().encode(JSON.stringify({ formato: 2, doc: doc.toJSON() }));
+  return paraBase64url(cifrarComChave(chaveDeDocumento(nota, 0, chave), claro, associados(nota, CONTEXTO_RICO)));
+}
+
+/** O que a nota trancada guarda: o Markdown (formato 1, a de antes) ou o documento rico (formato 2). */
+export type ConteudoTrancado = { readonly formato: 1; readonly texto: string } | { readonly formato: 2; readonly doc: No };
+
+/**
+ * O conteúdo da nota trancada, nos dois formatos; `null` se a chave for outra, o cifrado foi mexido ou é de outra nota. O
+ * documento rico que não serve ao esquema vira texto (`docDeJson`), sem perder nada.
+ */
+export function decifrarConteudo(chave: Uint8Array, nota: string, cifrado: unknown): ConteudoTrancado | null {
+  if (typeof cifrado !== 'string') return null;
+  const bytes = doBase64url(cifrado);
+  if (!bytes) return null;
+  const rico = decifrarComChave(chaveDeDocumento(nota, 0, chave), bytes, associados(nota, CONTEXTO_RICO));
+  if (rico) {
+    try {
+      const o = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(rico)) as unknown;
+      if (typeof o !== 'object' || o === null || (o as Record<string, unknown>)['formato'] !== 2) return null;
+      return { formato: 2, doc: docDeJson((o as Record<string, unknown>)['doc'])! };
+    } catch {
+      return null;
+    }
+  }
+  const texto = decifrarNota(chave, nota, cifrado);
+  return texto === null ? null : { formato: 1, texto };
 }
 
 export { apagar as apagarChave };

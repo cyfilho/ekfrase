@@ -2,11 +2,10 @@
 
 /**
  * O Notas no núcleo (X7-1): o texto, as tabelas, e dois aparelhos da mesma pessoa com o caderno e as notas num espaço
- * só, por uma "nuvem" na memória que guarda os envelopes por espaço e apaga um documento (como `docs/apagar` com `doc`).
+ * só, por uma "nuvem" na memória (`apoio.ts`).
  */
 import { apresentarAparelho, chaveDeCaixa, identidadeDaSemente, novoAparelho, novoKit, revogarAparelho, type Identidade } from '@ekfrase/identidade';
-import { ArmazemMemoria, lerEnvelope, Memoria, PorteiroSimples } from '@ekfrase/sincronia';
-import { Avisos, ligado, RESUMO_VAZIO, SEM_LIMITE, type Chegada, type Fonte, type Transporte } from '@ekfrase/transporte';
+import { ArmazemMemoria, Memoria, PorteiroSimples } from '@ekfrase/sincronia';
 import { gravarEkfr } from '@ekfrase/arquivo/ekfr';
 import { strToU8 } from 'fflate';
 import { describe, expect, it } from 'vitest';
@@ -31,109 +30,7 @@ import {
   tituloDe,
   trocarTabela,
 } from '../src/index.ts';
-
-class Nuvem {
-  readonly espacos = new Map<string, Uint8Array[]>();
-  readonly ligacoes = new Set<LigacaoDaNuvem>();
-  readonly apagados = new Set<string>();
-  guardar(espaco: string, envs: readonly Uint8Array[], de: LigacaoDaNuvem): void {
-    const lista = this.espacos.get(espaco) ?? [];
-    const novos = envs.filter((b) => !this.apagados.has(lerEnvelope(b)?.doc ?? '') && !lista.some((x) => x.length === b.length && x.every((v, i) => v === b[i])));
-    lista.push(...novos);
-    this.espacos.set(espaco, lista);
-    if (novos.length) for (const l of this.ligacoes) if (l !== de && l.abertos.has(espaco)) l.avisos.chegou({ de: 'nuvem', espaco, envelopes: novos });
-  }
-  apagarDoc(espaco: string, doc: string): boolean {
-    this.apagados.add(doc);
-    this.espacos.set(espaco, (this.espacos.get(espaco) ?? []).filter((b) => lerEnvelope(b)?.doc !== doc));
-    return true;
-  }
-  docs(): Set<string> {
-    return new Set([...this.espacos.values()].flat().map((b) => lerEnvelope(b)?.doc ?? ''));
-  }
-}
-
-class LigacaoDaNuvem implements Transporte {
-  readonly id = 'ponte';
-  readonly limite = SEM_LIMITE;
-  readonly avisos = new Avisos(ligado);
-  readonly abertos = new Set<string>();
-  readonly #nuvem: Nuvem;
-  constructor(nuvem: Nuvem) {
-    this.#nuvem = nuvem;
-    nuvem.ligacoes.add(this);
-  }
-  capacidade() {
-    return this.avisos.capacidade;
-  }
-  aoMudar(f: Parameters<Transporte['aoMudar']>[0]) {
-    return this.avisos.aoMudar(f);
-  }
-  aoReceber(f: (c: Chegada) => void) {
-    return this.avisos.aoReceber(f);
-  }
-  async abrir(espaco: string, fonte: Fonte): Promise<void> {
-    this.abertos.add(espaco);
-    const la = this.#nuvem.espacos.get(espaco) ?? [];
-    if (la.length) this.avisos.chegou({ de: 'nuvem', espaco, envelopes: la });
-    this.#nuvem.guardar(espaco, await fonte.faltaNoOutro(espaco, RESUMO_VAZIO, SEM_LIMITE), this);
-    await dormir(5);
-  }
-  async enviar(espaco: string, envs: readonly Uint8Array[]): Promise<void> {
-    this.#nuvem.guardar(espaco, envs, this);
-  }
-  presenca(): void {}
-  async fechar(): Promise<void> {
-    this.abertos.clear();
-    this.#nuvem.ligacoes.delete(this);
-    this.avisos.limpar();
-  }
-}
-
-const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function ate(f: () => boolean | Promise<boolean>, ms = 4000): Promise<void> {
-  const fim = Date.now() + ms;
-  while (!(await f())) {
-    if (Date.now() > fim) throw new Error('não aconteceu a tempo');
-    await dormir(10);
-  }
-}
-
-/** Uma pessoa com dois aparelhos (A e B), as gerações e a nuvem; `relogio` muda a hora dos dois. */
-function cena() {
-  const kit = novoKit('pt');
-  const pessoa = identidadeDaSemente(kit.semente);
-  const geracoes = new Map([[1, chaveDeCaixa(kit.semente, 1).segredo]]);
-  const nuvem = new Nuvem();
-  const relogio = { agora: Date.now() };
-  const a = novoAparelho().identidade;
-  const b = novoAparelho().identidade;
-  const certificados = [apresentarAparelho(pessoa, a, 'A'), apresentarAparelho(pessoa, b, 'B')];
-  const aparelho = (id: Identidade) => {
-    const porteiro = new PorteiroSimples();
-    for (const c of certificados) porteiro.apresentar(c);
-    porteiro.definirPapel(pessoa.endereco, 'dono');
-    const armazem = new ArmazemMemoria(new Memoria());
-    return {
-      armazem,
-      ligar: () =>
-        NotasNoNucleo.ligar({
-          pessoa: pessoa.endereco,
-          identidade: id,
-          geracoes: () => geracoes,
-          armazem,
-          porteiro,
-          canal: null,
-          caminhos: () => [new LigacaoDaNuvem(nuvem)],
-          lider: () => null,
-          apagarDoc: async (e, d) => nuvem.apagarDoc(e, d),
-          agora: () => relogio.agora,
-          fecharTrancaEm: 0,
-        }),
-    };
-  };
-  return { nuvem, relogio, a: aparelho(a), b: aparelho(b) };
-}
+import { ate, cena, LigacaoDaNuvem, Nuvem } from './apoio.ts';
 
 describe('X7-1: o texto da nota', () => {
   it('o título é a primeira linha com algo, sem a marcação; a prévia, o resto', () => {

@@ -2,11 +2,16 @@
 
 export {
   CORES,
+  DIAS_DO_VETOR,
   DIAS_NA_LIXEIRA,
   ErroDasNotas,
+  formatoDe,
+  mudarRico,
   mudarTexto,
   NotasNoNucleo,
+  ricoDe,
   textoDe,
+  textoPlanoDe,
   TIPO_CADERNO,
   TIPO_NOTA,
   uuid4,
@@ -33,8 +38,25 @@ export {
   type Tabela,
   type TabelaNoTexto,
 } from './tabela.ts';
-export { casa, PREVIA_MAX, previaDe, semAcento, TEXTO_MAX, TITULO_MAX, tituloDe } from './texto.ts';
-export { abrirTranca, cifrarNota, criarTranca, decifrarNota, trocarSenhaDaTranca } from './tranca.ts';
+export {
+  ALINHAMENTOS,
+  docDeJson,
+  docDeLinhas,
+  docVazio,
+  esquemaDasNotas,
+  INICIO_MAX,
+  linkSeguro,
+  textoPlano,
+  TIPOS_DE_LISTA,
+  type AlinhamentoDaCelula,
+  type JsonDoRico,
+  type No,
+  type TipoDeLista,
+} from './rico/esquema.ts';
+export { markdownParaRico, ricoParaMarkdown } from './rico/markdown.ts';
+export { FORMATO_RICO, formatoDoY, gravarRico, lerRico } from './rico/nota.ts';
+export { casa, PREVIA_MAX, previaDe, previaDoPlano, semAcento, TEXTO_MAX, TITULO_MAX, tituloDe, tituloDoPlano } from './texto.ts';
+export { abrirTranca, cifrarNota, cifrarNotaRica, criarTranca, decifrarConteudo, decifrarNota, trocarSenhaDaTranca, type ConteudoTrancado } from './tranca.ts';
 export {
   APP_NOTAS,
   BYTES_POR_ARQUIVO,

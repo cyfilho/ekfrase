@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * O `.ekfr` DAS NOTAS (X7-1b; `docs/formato-ekfr.md` §7, `docs/notas/PLANO.md` §6): app `notas`, tipo `notas`, formato
- * 1.0.0, com a entrada `notas.json`:
+ * O `.ekfr` DAS NOTAS (X7-1b; `docs/formato-ekfr.md` §7, `docs/notas/PLANO.md` §6 e §11.6): app `notas`, tipo `notas`,
+ * formato 1.1.0 (N1), com a entrada `notas.json`:
  *
  * ```json
  * { "pastas": [{ "nome": "Aulas", "ordem": 1 }],
- *   "notas": [{ "texto": "# Compras\n- [ ] pão", "pasta": "Aulas", "fixada": true, "cor": "amarelo",
- *               "criada": "2026-12-03T10:00:00.000Z", "mudou": "2026-12-03T10:05:00.000Z" }] }
+ *   "notas": [{ "texto": "# Compras\n- [ ] pão", "rico": { "type": "doc", "content": [ … ] }, "pasta": "Aulas",
+ *               "fixada": true, "cor": "amarelo", "criada": "2026-12-03T10:00:00.000Z", "mudou": "2026-12-03T10:05:00.000Z" }] }
  * ```
+ *
+ * O 1.1.0 (N1): a nota rica leva também o `rico` (o JSON do ProseMirror, conferido contra o esquema ao ler; o que não serve
+ * fica de fora e vale o `texto`), e **continua levando o `texto`** (o Markdown): o app que só conhece o 1.0.0 abre pelo
+ * `texto` (o campo novo é ignorado).
  *
  * Sem ids (quem abre cria notas novas) e sem nada cifrado: a nota trancada só sai em claro, quando a pessoa pede com a
  * tranca aberta (a tela avisa). O título é a primeira linha do texto (como na lista); `pasta` é o NOME da pasta (`null` =
@@ -16,13 +20,15 @@
  */
 import { gravarEkfr, lerEkfr, type ArquivoEkfr } from '@ekfrase/arquivo/ekfr';
 import { strFromU8, strToU8 } from 'fflate';
+import { docDeJson, textoPlano, type JsonDoRico } from './rico/esquema.ts';
+import { ricoParaMarkdown } from './rico/markdown.ts';
 import { TEXTO_MAX } from './texto.ts';
 
 export const APP_NOTAS = 'notas';
 export const TIPO_EKFR_NOTAS = 'notas';
 /** A versão do formato do tipo `notas` (maior 1). */
-export const FORMATO_NOTAS = '1.0.0';
-export const GRAVADO_POR_NOTAS = 'notas-web@0.1.0';
+export const FORMATO_NOTAS = '1.1.0';
+export const GRAVADO_POR_NOTAS = 'notas-web@0.2.0';
 /** A entrada do ZIP com as notas. */
 export const ENTRADA_NOTAS = 'notas.json';
 /** No máximo, num arquivo: as notas (as de um espaço inteiro), as pastas e o tamanho descompactado. */
@@ -33,7 +39,10 @@ const NOME_DA_PASTA_MAX = 100;
 const CORES_DO_ARQUIVO = ['amarelo', 'verde', 'azul', 'rosa', 'roxo', 'cinza'] as const;
 
 export interface NotaNoArquivo {
+  /** O Markdown (sempre; a nota rica também, para quem só lê o 1.0.0). */
   readonly texto: string;
+  /** A nota rica (1.1.0): o JSON do ProseMirror, já conferido contra o esquema. */
+  readonly rico?: JsonDoRico;
   readonly pasta: string | null;
   readonly fixada: boolean;
   readonly cor: (typeof CORES_DO_ARQUIVO)[number] | null;
@@ -60,6 +69,7 @@ export function notasParaEkfr(dados: NotasNoArquivo, opcoes: { readonly titulo?:
     pastas: dados.pastas.map((p) => ({ nome: p.nome, ordem: p.ordem })),
     notas: dados.notas.map((n) => ({
       texto: n.texto,
+      ...(n.rico ? { rico: n.rico } : {}),
       pasta: n.pasta,
       fixada: n.fixada,
       cor: n.cor,
@@ -131,7 +141,12 @@ export function lerNotasDoEkfr(bytes: Uint8Array): NotasNoArquivo | null {
   for (const n of r['notas'] as unknown[]) {
     if (notas.length >= NOTAS_POR_ARQUIVO) break;
     const x = typeof n === 'object' && n !== null ? (n as Record<string, unknown>) : null;
-    if (!x || typeof x['texto'] !== 'string' || x['texto'].length > TEXTO_MAX) continue;
+    if (!x) continue;
+    // o `rico` que não serve ao esquema (ou grande demais) fica de fora, e vale o `texto`
+    const doc = x['rico'] !== undefined ? docDeJson(x['rico'], { estrito: true }) : null;
+    const rico = doc && textoPlano(doc).length <= TEXTO_MAX ? doc : null;
+    const texto = typeof x['texto'] === 'string' ? x['texto'] : rico ? ricoParaMarkdown(rico) : null;
+    if (texto === null || texto.length > TEXTO_MAX) continue;
     let pasta = nomeDaPasta(x['pasta']);
     if (pasta && !vistas.has(pasta)) {
       if (pastas.length < PASTAS_POR_ARQUIVO) {
@@ -140,7 +155,7 @@ export function lerNotasDoEkfr(bytes: Uint8Array): NotasNoArquivo | null {
       } else pasta = null;
     }
     const cor = (CORES_DO_ARQUIVO as readonly unknown[]).includes(x['cor']) ? (x['cor'] as NotaNoArquivo['cor']) : null;
-    notas.push({ texto: x['texto'], pasta, fixada: x['fixada'] === true, cor, criada: quando(x['criada']), mudou: quando(x['mudou']) });
+    notas.push({ texto, ...(rico ? { rico: rico.toJSON() as JsonDoRico } : {}), pasta, fixada: x['fixada'] === true, cor, criada: quando(x['criada']), mudou: quando(x['mudou']) });
   }
   return { pastas, notas };
 }

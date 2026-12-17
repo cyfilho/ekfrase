@@ -16,14 +16,25 @@
  * - **TRANCAR** uma nota faz um documento NOVO só com o cifrado e apaga o de antes inteiro (as versões em claro), aqui e
  *   na nuvem (`apagarDoc`); destrancar de vez faz o contrário. A chave aberta da tranca fica só na memória e se fecha
  *   sozinha depois de `fecharTrancaEm` sem usar.
+ * - **O TEXTO RICO** (N1; `docs/notas/PLANO.md` §11, DEC-P091), só com a opção `rico` das `Dependencias` (a tela de hoje
+ *   não a liga até a N2): a nota nova nasce rica (`formato: 2`, o `Y.XmlFragment` `rico`); a nota de antes (o Markdown no
+ *   `Y.Text`) vira, ao ser aberta, uma nota rica NOVA (`#converter`, §11.4), e a de antes sai de todo lugar com a marca
+ *   `migradaPara` e o `vetor` (o vetor de estado do Yjs que a conversão viu). Dois aparelhos que convertem juntos: fica a
+ *   da `migradaPara` que o caderno guardou; a outra sai se ninguém escreveu nela (`#resolverMigracoes`), ou fica como
+ *   `copia`. O aparelho que escreveu na nota de antes sem internet guarda o que só ele tem como uma nota nova (`copia`)
+ *   antes de apagá-la (`#resgatar`, pelo `vetor`). Nada some.
  */
-import { chaveiroDaPessoa, indiceDaPessoa, lerCofre, type Cofre, type Identidade, type OpcoesDaSenha } from '@ekfrase/identidade';
+import { chaveiroDaPessoa, doBase64url, indiceDaPessoa, lerCofre, paraBase64url, type Cofre, type Identidade, type OpcoesDaSenha } from '@ekfrase/identidade';
 import { Documento, nomeDasAbas, refazerBaseSeRevogado, temAparelhoRevogado, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
 import { esperarBaixar, nomeDoEspaco, Sincronizador, TransporteAparelho, type EstadoDaRede, type Espaco, type Resumo, type Transporte } from '@ekfrase/transporte';
+import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 import { lerNotasDoEkfr, notasParaEkfr, type NotaNoArquivo, type PastaNoArquivo } from './arquivo.ts';
-import { casa, previaDe, TEXTO_MAX, tituloDe } from './texto.ts';
-import { abrirTranca, apagarChave, cifrarNota, criarTranca, decifrarNota, trocarSenhaDaTranca } from './tranca.ts';
+import { docDeJson, docVazio, textoPlano, type JsonDoRico, type No } from './rico/esquema.ts';
+import { markdownParaRico, ricoParaMarkdown } from './rico/markdown.ts';
+import { formatoDoY, gravarRico, lerRico } from './rico/nota.ts';
+import { casa, previaDe, previaDoPlano, TEXTO_MAX, tituloDe, tituloDoPlano } from './texto.ts';
+import { abrirTranca, apagarChave, cifrarNota, cifrarNotaRica, criarTranca, decifrarConteudo, trocarSenhaDaTranca, type ConteudoTrancado } from './tranca.ts';
 
 export const TIPO_NOTA = 'nota';
 export const TIPO_CADERNO = 'notas-caderno';
@@ -33,7 +44,9 @@ export const DIAS_NA_LIXEIRA = 30;
 export const CORES = ['amarelo', 'verde', 'azul', 'rosa', 'roxo', 'cinza'] as const;
 export type Cor = (typeof CORES)[number];
 const DIA = 86_400_000;
-const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** Por quanto tempo a marca da nota convertida guarda o `vetor` (o aparelho que volta depois disso não guarda cópia). */
+export const DIAS_DO_VETOR = 90;
+const ID =/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 export interface Dependencias {
   readonly pessoa: string;
@@ -61,6 +74,13 @@ export interface Dependencias {
   readonly fecharTrancaEm?: number;
   /** Quantas notas ficam abertas na memória para receber o que chega, fora as que a tela abriu (30). */
   readonly abertasMax?: number;
+  /**
+   * O texto rico (N1, §11): a nota nova nasce rica, a de antes vira rica ao abrir, a trancada é gravada no formato novo.
+   * Sem isto (o padrão até a N2), tudo como antes; o que outro aparelho já fez rico continua lido e guardado sem perda.
+   */
+  readonly rico?: boolean;
+  /** Quanto a conversão de uma nota de antes espera ficar em dia com a nuvem (ms; 3 s). Sem ficar, abre a de antes. */
+  readonly esperaDaConversao?: number;
 }
 
 export interface NotaNoCaderno {
@@ -78,6 +98,10 @@ export interface NotaNoCaderno {
   readonly ideia: string | null;
   /** Na lixeira desde (ms); `null` = fora dela. */
   readonly apagada: number | null;
+  /** O formato que o caderno sabe: 2 (rica) ou 1 (o Markdown de antes; a que ainda não foi convertida). */
+  readonly formato: 1 | 2;
+  /** A cópia que um aparelho guardou do que só ele tinha (§11.4; a tela diz "cópia de outro aparelho" no título). */
+  readonly copia: boolean;
 }
 
 export interface Pasta {
@@ -87,7 +111,7 @@ export interface Pasta {
 }
 
 export class ErroDasNotas extends Error {
-  readonly codigo: 'sem-geracao' | 'nao-existe' | 'trancada' | 'nao-trancada' | 'sem-tranca' | 'ja-tem-tranca' | 'tranca-fechada' | 'estragada' | 'grande' | 'fechado';
+  readonly codigo: 'sem-geracao' | 'nao-existe' | 'trancada' | 'nao-trancada' | 'sem-tranca' | 'ja-tem-tranca' | 'tranca-fechada' | 'estragada' | 'grande' | 'fechado' | 'formato';
   constructor(codigo: ErroDasNotas['codigo']) {
     super(codigo);
     this.name = 'ErroDasNotas';
@@ -104,17 +128,64 @@ export function uuid4(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-/** O texto da nota (o `Y.Text`). */
+/** O formato da nota: 2 (rica, o `Y.XmlFragment` `rico`) ou 1 (o Markdown no `Y.Text` `texto`). */
+export function formatoDe(doc: Documento): 1 | 2 {
+  return formatoDoY(doc.y);
+}
+
+/** O documento rico da nota (a de formato 1, lida do Markdown, sem mudar nada). */
+export function ricoDe(doc: Documento): No {
+  return formatoDe(doc) === 2 ? lerRico(doc.y) : markdownParaRico(doc.y.getText('texto').toString());
+}
+
+/** O texto da nota em Markdown (o `Y.Text` da de formato 1; o Markdown do rico, na de formato 2). */
 export function textoDe(doc: Documento): string {
-  return doc.y.getText('texto').toString();
+  return formatoDe(doc) === 2 ? ricoParaMarkdown(lerRico(doc.y)) : doc.y.getText('texto').toString();
+}
+
+/** O texto corrido (a busca e a nota vazia): o do rico, uma linha por bloco; na de formato 1, o próprio texto. */
+export function textoPlanoDe(doc: Documento): string {
+  return formatoDe(doc) === 2 ? textoPlano(lerRico(doc.y)) : doc.y.getText('texto').toString();
+}
+
+/** O título e a prévia que o caderno guarda. */
+function tituloEPrevia(doc: Documento): { readonly titulo: string; readonly previa: string } {
+  if (formatoDe(doc) === 1) {
+    const texto = textoDe(doc);
+    return { titulo: tituloDe(texto), previa: previaDe(texto) };
+  }
+  const plano = textoPlanoDe(doc);
+  return { titulo: tituloDoPlano(plano), previa: previaDoPlano(plano) };
+}
+
+/** O resumo de um Markdown (a nota convertida: dois aparelhos sabem se alguém escreveu nela depois). */
+const resumoDe = (md: string) => bytesToHex(sha256(new TextEncoder().encode(md)));
+/** O vetor de estado do Yjs da nota (o que este aparelho tem dela), em base64url. */
+const vetorDe = (doc: Documento) => paraBase64url(Y.encodeStateVector(doc.y));
+
+/**
+ * Troca o documento rico da nota pelo `novo`, mudando só o que difere (o `y-prosemirror` compara bloco a bloco e, no bloco
+ * que mudou, letra a letra). Só na nota rica (ou na nova, ainda vazia): a de formato 1 vira rica por `NotasNoNucleo`, numa
+ * nota nova (§11.4).
+ */
+export function mudarRico(doc: Documento, novo: No): void {
+  if (textoPlano(novo).length > TEXTO_MAX) throw new ErroDasNotas('grande');
+  if (formatoDe(doc) === 1 && doc.y.getText('texto').length > 0) throw new ErroDasNotas('formato');
+  novo.check();
+  doc.mudar((y) => gravarRico(y, novo));
 }
 
 /**
- * Troca o texto da nota pelo `novo` mudando só o pedaço do meio que difere (o começo e o fim iguais ficam: o que outro
- * aparelho escreveu ali ao mesmo tempo não se perde).
+ * Troca o texto da nota pelo `novo` (Markdown). Na de formato 1, muda só o pedaço do meio que difere (o começo e o fim
+ * iguais ficam: o que outro aparelho escreveu ali ao mesmo tempo não se perde); na rica, pelo `markdownParaRico` e o
+ * `mudarRico`.
  */
 export function mudarTexto(doc: Documento, novo: string): void {
   if (novo.length > TEXTO_MAX) throw new ErroDasNotas('grande');
+  if (formatoDe(doc) === 2) {
+    if (textoDe(doc) !== novo) mudarRico(doc, markdownParaRico(novo));
+    return;
+  }
   const t = doc.y.getText('texto');
   const velho = t.toString();
   if (velho === novo) return;
@@ -161,6 +232,10 @@ export class NotasNoNucleo {
   #refazer: ReturnType<typeof setTimeout> | null = null;
   #fechado = false;
   #conferindo: Promise<number> | null = null;
+  /** A conversão de cada nota de antes em andamento (abrir duas vezes não converte duas). */
+  readonly #convertendo = new Map<string, Promise<string>>();
+  #resolvendo: Promise<void> | null = null;
+  #resolverDeNovo = false;
   readonly #ouvintes = new Set<() => void>();
   readonly #ouvintesDaRede = new Set<(e: EstadoDaRede) => void>();
 
@@ -197,8 +272,15 @@ export class NotasNoNucleo {
     await n.#ligarRede();
     n.#apagarRemovidas();
     await n.limparLixeira();
+    n.#limparVetores();
     void n.conferirRevogacoes();
+    void n.resolverMigracoes();
     return n;
+  }
+
+  /** O texto rico está ligado neste núcleo (a opção `rico`)? */
+  get rico(): boolean {
+    return this.#d.rico === true;
   }
 
   /**
@@ -248,6 +330,8 @@ export class NotasNoNucleo {
       trancada,
       ideia: typeof ideia === 'string' && ideia.length <= 64 ? ideia : null,
       apagada: num(m.get('apagada')),
+      formato: m.get('formato') === 2 ? 2 : 1,
+      copia: m.get('copia') === true,
     };
   }
 
@@ -255,6 +339,23 @@ export class NotasNoNucleo {
   nota(id: string): NotaNoCaderno | null {
     const m = this.#notas.get(id);
     return m instanceof Y.Map ? this.#ler(id, m) : null;
+  }
+
+  /**
+   * Onde está agora a nota que saiu do caderno por ter virado outra (convertida, trancada, destrancada, ou a cópia que sobrou
+   * de uma conversão em dois aparelhos): o id dela; `null` se a nota ainda está aqui ou saiu de vez. A tela segue por aqui.
+   */
+  migradaPara(id: string): string | null {
+    let atual = id;
+    for (let passo = 0; passo < 16; passo++) {
+      const m = this.#notas.get(atual);
+      if (!(m instanceof Y.Map)) return null;
+      if (m.get('removida') === undefined) return atual === id ? null : atual;
+      const para = m.get('migradaPara');
+      if (typeof para !== 'string' || !ID.test(para)) return null;
+      atual = para;
+    }
+    return null;
   }
 
   /**
@@ -293,41 +394,264 @@ export class NotasNoNucleo {
 
   // ---------- as notas ----------
 
-  /** Uma nota nova (com o texto, se vier) e aberta. */
-  async criarNota(o: { readonly texto?: string; readonly pasta?: string | null } = {}): Promise<Documento> {
+  /**
+   * Uma nota nova e aberta, com o texto (Markdown) ou o `rico`, se vierem. Com a opção `rico`, nasce rica (o `rico`, ou o
+   * texto lido pelo `markdownParaRico`, ou a nota vazia); sem ela, o Markdown no `Y.Text` (o `rico` vira Markdown).
+   */
+  async criarNota(o: { readonly texto?: string; readonly rico?: No; readonly pasta?: string | null } = {}): Promise<Documento> {
     this.#vivo();
-    const texto = o.texto ?? '';
+    const rica = this.rico;
+    const texto = o.texto ?? (o.rico && !rica ? ricoParaMarkdown(o.rico) : '');
     if (texto.length > TEXTO_MAX) throw new ErroDasNotas('grande');
+    const conteudo = rica ? (o.rico ?? (texto ? markdownParaRico(texto) : docVazio())) : null;
+    if (conteudo) conteudo.check();
+    if (conteudo && textoPlano(conteudo).length > TEXTO_MAX) throw new ErroDasNotas('grande');
+    const plano = conteudo ? textoPlano(conteudo) : '';
     const id = uuid4();
     const agora = this.#agora();
     this.caderno.mudar(() => {
       const m = new Y.Map<unknown>();
-      m.set('titulo', tituloDe(texto));
-      m.set('previa', previaDe(texto));
+      m.set('titulo', conteudo ? tituloDoPlano(plano) : tituloDe(texto));
+      m.set('previa', conteudo ? previaDoPlano(plano) : previaDe(texto));
       m.set('pasta', this.#pastaValida(o.pasta ?? null));
       m.set('fixada', false);
       m.set('criada', agora);
       m.set('mudou', agora);
+      if (conteudo) m.set('formato', 2);
       this.#notas.set(id, m);
     });
     const doc = await this.abrirNota(id);
-    if (texto) mudarTexto(doc, texto);
+    // a nota rica guarda já o parágrafo vazio: dois aparelhos que a abrem juntos não criam dois
+    if (conteudo) doc.mudar((y) => gravarRico(y, conteudo));
+    else if (texto) mudarTexto(doc, texto);
     return doc;
   }
 
-  /** Abre uma nota (não trancada) para a tela; fica na memória até `fecharNota`. */
+  /**
+   * Abre uma nota (não trancada) para a tela; fica na memória até `fecharNota`. Com a opção `rico`, a nota de antes
+   * (formato 1) vira uma nota rica NOVA (§11.4) e é ela que abre: o id muda (o do documento que volta). Se não der para
+   * converter agora (sem poder gravar, sem ficar em dia com a nuvem, o texto que ainda não chegou), abre a de antes.
+   */
   async abrirNota(id: string): Promise<Documento> {
     this.#vivo();
     const n = this.nota(id);
     if (!n) throw new ErroDasNotas('nao-existe');
     if (n.trancada) throw new ErroDasNotas('trancada');
-    this.#presas.set(id, (this.#presas.get(id) ?? 0) + 1);
+    const alvo = this.rico && n.formato === 1 ? await this.#converterAoAbrir(id) : id;
+    if (!this.nota(alvo)) throw new ErroDasNotas('nao-existe');
+    this.#presas.set(alvo, (this.#presas.get(alvo) ?? 0) + 1);
     try {
-      return await this.#doc(id);
+      return await this.#doc(alvo);
     } catch (e) {
-      this.#soltar(id);
+      this.#soltar(alvo);
       throw e;
     }
+  }
+
+  // ---------- as notas de antes viram ricas (N1, §11.4) ----------
+
+  #converterAoAbrir(id: string): Promise<string> {
+    const ja = this.#convertendo.get(id);
+    if (ja) return ja;
+    const p = this.#tentarConverter(id).finally(() => this.#convertendo.delete(id));
+    this.#convertendo.set(id, p);
+    return p;
+  }
+
+  async #tentarConverter(id: string): Promise<string> {
+    if (!this.caderno.podeEscrever) return id;
+    const velha = await this.#doc(id);
+    if (formatoDe(velha) === 2) {
+      // já é rica (a entrada do caderno é que não sabia)
+      this.#mudarNota(id, (m) => m.set('formato', 2), false);
+      return id;
+    }
+    const n = this.nota(id);
+    // o texto que o caderno conhece ainda não chegou: converter agora faria uma nota vazia
+    if (!n || (textoDe(velha).trim() === '' && (n.titulo !== '' || n.previa !== ''))) return id;
+    if (!(await this.#emDia(id, this.#d.esperaDaConversao ?? 3000))) return id;
+    // enquanto esperava, outro aparelho pode ter convertido (ou trancado, ou apagado)
+    const agora = this.nota(id);
+    if (!agora) return this.migradaPara(id) ?? id;
+    if (agora.trancada || agora.formato === 2 || formatoDe(velha) === 2) return id;
+    return this.#converter(id, velha);
+  }
+
+  /**
+   * A conversão: uma nota rica NOVA com o conteúdo da de antes; no caderno, a nova toma o lugar (a pasta, a cor, fixada, as
+   * horas e a ideia vão junto; `migradaDe` e o `hashDoTexto` do que foi convertido) e a de antes fica com a marca
+   * `migradaPara` e o `vetor`; a de antes sai deste aparelho e da nuvem. Devolve o id novo.
+   */
+  async #converter(id: string, velha: Documento): Promise<string> {
+    const rico = markdownParaRico(textoDe(velha));
+    const vetor = vetorDe(velha);
+    const novo = uuid4();
+    const doc = await this.#doc(novo);
+    doc.mudar((y) => gravarRico(y, rico));
+    await doc.descarregar();
+    const plano = textoPlano(rico);
+    this.#trocarNoCaderno(
+      id,
+      novo,
+      (m) => {
+        m.set('formato', 2);
+        m.set('titulo', tituloDoPlano(plano));
+        m.set('previa', previaDoPlano(plano));
+        m.set('migradaDe', id);
+        m.set('hashDoTexto', resumoDe(ricoParaMarkdown(rico)));
+      },
+      { mudou: false, marca: { vetor } },
+    );
+    await this.caderno.descarregar().catch(() => undefined);
+    await this.#apagarDoc(id);
+    return novo;
+  }
+
+  /** O documento tem o que a nuvem tem dele? Sem nuvem (só neste aparelho), sim; sem resposta da nuvem, não (na hora). */
+  async #emDia(id: string, espera: number): Promise<boolean> {
+    const nuvem = this.#d.nuvem;
+    if (!nuvem) return true;
+    if ((await nuvem(this.espaco).catch(() => null)) === null) return false;
+    return esperarBaixar({
+      armazem: this.#d.armazem,
+      docs: [id],
+      nuvem: () => nuvem(this.espaco),
+      revogado: (ap) => {
+        const x = this.#d.porteiro.aparelho(ap);
+        return !x.ok && x.erro === 'revogado';
+      },
+      espera,
+      intervalo: 200,
+      parar: () => this.#fechado,
+    });
+  }
+
+  /**
+   * Dois aparelhos converteram a mesma nota de antes (cada um fez a sua nova): vale a da `migradaPara` que o caderno
+   * guardou. A outra sai, com a marca e o `vetor`, se ninguém escreveu nela depois (o texto dá o mesmo `hashDoTexto`); se
+   * escreveram, fica como uma nota a mais (`copia`). Roda ao ligar e quando o caderno muda; devolve quando acabou.
+   */
+  resolverMigracoes(): Promise<void> {
+    if (this.#resolvendo) {
+      this.#resolverDeNovo = true;
+      return this.#resolvendo;
+    }
+    this.#resolvendo = (async () => {
+      do {
+        this.#resolverDeNovo = false;
+        await this.#resolver().catch(() => undefined);
+      } while (this.#resolverDeNovo && !this.#fechado);
+    })().finally(() => (this.#resolvendo = null));
+    return this.#resolvendo;
+  }
+
+  /** As notas novas de uma conversão que perderam (a de antes aponta para outra). */
+  #perdedoras(): Array<{ readonly id: string; readonly vencedora: string }> {
+    const saida: Array<{ id: string; vencedora: string }> = [];
+    for (const [id, m] of this.#notas.entries()) {
+      if (!(m instanceof Y.Map) || m.get('removida') !== undefined) continue;
+      const de = m.get('migradaDe');
+      const origem = typeof de === 'string' ? this.#notas.get(de) : undefined;
+      const vencedora = origem instanceof Y.Map ? origem.get('migradaPara') : undefined;
+      if (typeof vencedora === 'string' && vencedora !== id && ID.test(vencedora)) saida.push({ id, vencedora });
+    }
+    return saida;
+  }
+
+  async #resolver(): Promise<void> {
+    if (!this.caderno.podeEscrever) return;
+    for (const { id, vencedora } of this.#perdedoras()) {
+      if (this.#fechado) return;
+      // só com o documento inteiro aqui (o que ainda não chegou não é "ninguém escreveu")
+      if (!(await this.#emDia(id, this.#d.esperaDaConversao ?? 3000))) continue;
+      const doc = await this.#doc(id).catch(() => null);
+      if (!doc || this.#fechado || doc.y.getXmlFragment('rico').length === 0) continue;
+      const m = this.#notas.get(id);
+      if (!(m instanceof Y.Map) || m.get('removida') !== undefined || !this.#perdedoras().some((x) => x.id === id)) continue;
+      const hash = m.get('hashDoTexto');
+      if (typeof hash === 'string' && resumoDe(textoDe(doc)) === hash) {
+        this.#presas.delete(id);
+        await this.#remover(id, { migradaPara: vencedora, vetor: vetorDe(doc) });
+      } else
+        this.#mudarNota(
+          id,
+          (x) => {
+            x.delete('migradaDe');
+            x.delete('hashDoTexto');
+            x.set('copia', true);
+          },
+          false,
+        );
+    }
+  }
+
+  /**
+   * Antes de apagar daqui a nota que outro aparelho tirou com o `vetor` (a convertida, a perdedora): se este aparelho tem
+   * dela o que o outro não viu (escrito sem internet), guarda isso numa nota nova (`copia`), com a pasta, a cor e fixada da
+   * nota para onde ela foi.
+   */
+  async #resgatar(id: string, vetor: string, para: unknown): Promise<void> {
+    if (!this.caderno.podeEscrever || this.#fechado) return;
+    if (!this.#abertas.has(id) && (await this.#d.armazem.registros(id).catch(() => [])).length === 0) return;
+    const doc = await this.#doc(id).catch(() => null);
+    if (!doc) return;
+    let deles: Map<number, number>;
+    try {
+      deles = Y.decodeStateVector(doBase64url(vetor) ?? new Uint8Array());
+    } catch {
+      deles = new Map();
+    }
+    const meu = Y.decodeStateVector(Y.encodeStateVector(doc.y));
+    if (![...meu].some(([c, n]) => n > (deles.get(c) ?? 0))) return;
+    const rica = this.rico || formatoDe(doc) === 2;
+    const conteudo = rica ? ricoDe(doc) : null;
+    if (conteudo ? textoPlano(conteudo).trim() === '' : textoDe(doc).trim() === '') return;
+    const destino = typeof para === 'string' ? this.nota(para) : null;
+    const nova = rica ? await this.#criarCopia({ rico: conteudo! }) : await this.#criarCopia({ texto: textoDe(doc) });
+    this.#mudarNota(
+      nova,
+      (m) => {
+        m.set('copia', true);
+        if (destino) {
+          m.set('pasta', destino.pasta);
+          m.set('fixada', destino.fixada);
+          m.set('cor', destino.cor);
+        }
+      },
+      false,
+    );
+  }
+
+  /** Uma nota nova no formato de quem a fez (a cópia de um resgate), fechada. */
+  async #criarCopia(o: { readonly rico?: No; readonly texto?: string }): Promise<string> {
+    const id = uuid4();
+    const agora = this.#agora();
+    const doc = await this.#doc(id);
+    if (o.rico) doc.mudar((y) => gravarRico(y, o.rico!));
+    else mudarTexto(doc, o.texto ?? '');
+    await doc.descarregar();
+    const { titulo, previa } = tituloEPrevia(doc);
+    this.caderno.mudar(() => {
+      const m = new Y.Map<unknown>();
+      m.set('titulo', titulo);
+      m.set('previa', previa);
+      m.set('pasta', null);
+      m.set('fixada', false);
+      m.set('criada', agora);
+      m.set('mudou', agora);
+      if (o.rico) m.set('formato', 2);
+      this.#notas.set(id, m);
+    });
+    return id;
+  }
+
+  /** O `vetor` das marcas mais velhas que `DIAS_DO_VETOR` sai (o caderno não cresce para sempre). */
+  #limparVetores(): void {
+    if (!this.caderno.podeEscrever) return;
+    const limite = this.#agora() - DIAS_DO_VETOR * DIA;
+    const velhas: Y.Map<unknown>[] = [];
+    for (const [, m] of this.#notas.entries()) if (m instanceof Y.Map && m.get('vetor') !== undefined && (num(m.get('removida')) ?? 0) <= limite) velhas.push(m);
+    if (velhas.length) this.caderno.mudar(() => velhas.forEach((m) => m.delete('vetor')));
   }
 
   /** A tela fechou a nota: o caderno guarda o título e a prévia de agora. */
@@ -346,7 +670,7 @@ export class NotasNoNucleo {
     const n = this.nota(id);
     if (!n || n.trancada || n.ideia !== null || n.apagada !== null) return false;
     const doc = this.#abertas.get(id)?.doc ?? (await this.#doc(id));
-    if (textoDe(doc).trim() !== '') return false;
+    if (textoPlanoDe(doc).trim() !== '') return false;
     this.#presas.delete(id);
     await this.#remover(id);
     return true;
@@ -357,13 +681,13 @@ export class NotasNoNucleo {
     const n = this.nota(id);
     const a = this.#abertas.get(id);
     if (!n || n.trancada || !a || !this.caderno.podeEscrever) return;
-    const texto = textoDe(a.doc);
-    const titulo = tituloDe(texto);
-    const previa = previaDe(texto);
-    if (titulo === n.titulo && previa === n.previa) return;
+    const { titulo, previa } = tituloEPrevia(a.doc);
+    const formato = formatoDe(a.doc);
+    if (titulo === n.titulo && previa === n.previa && formato === n.formato) return;
     this.#mudarNota(id, (m) => {
       m.set('titulo', titulo);
       m.set('previa', previa);
+      if (formato === 2) m.set('formato', 2);
     });
   }
 
@@ -398,7 +722,7 @@ export class NotasNoNucleo {
       if (casa(busca, n.titulo, n.previa)) saida.push(n);
       else if (!n.trancada) {
         const doc = await this.#doc(n.id).catch(() => null);
-        if (doc && casa(busca, textoDe(doc))) saida.push(n);
+        if (doc && casa(busca, textoPlanoDe(doc))) saida.push(n);
       }
     }
     this.#podar();
@@ -570,58 +894,108 @@ export class NotasNoNucleo {
     if (!tranca) throw new ErroDasNotas('sem-tranca');
     const chave = this.#chaves.get(tranca);
     if (!chave) throw new ErroDasNotas('tranca-fechada');
-    const texto = textoDe(await this.#doc(id));
+    const atual = await this.#doc(id);
+    // com o texto rico (ou a nota que já é rica), o cifrado é o do formato 2
+    const rica = this.rico || formatoDe(atual) === 2;
+    const conteudo = rica ? ricoDe(atual) : null;
+    const texto = conteudo ? '' : textoDe(atual);
+    const titulo = conteudo ? tituloDoPlano(textoPlano(conteudo)) : tituloDe(texto);
     const novo = uuid4();
     const doc = await this.#doc(novo);
-    doc.mudar((y) => y.getMap('tranca').set('cifrado', cifrarNota(chave, novo, texto)));
+    doc.mudar((y) => y.getMap('tranca').set('cifrado', conteudo ? cifrarNotaRica(chave, novo, conteudo) : cifrarNota(chave, novo, texto)));
     await doc.descarregar();
     this.#trocarNoCaderno(id, novo, (m) => {
       m.set('trancada', true);
       m.set('tranca', tranca);
-      m.set('titulo', tituloDe(texto));
+      m.set('titulo', titulo);
       m.set('previa', '');
+      if (conteudo) m.set('formato', 2);
+      else m.delete('formato');
     });
     await this.#apagarDoc(id);
     this.#usouTranca();
     return novo;
   }
 
-  /** O texto da nota trancada (pede a tranca aberta). A que ainda não chegou a este aparelho volta vazia. */
-  async lerTrancada(id: string): Promise<string> {
+  /** O que a nota trancada guarda (pede a tranca aberta); `null` = ainda não chegou a este aparelho. */
+  async #conteudoTrancado(id: string): Promise<ConteudoTrancado | null> {
     const { chave } = this.#daTrancada(id);
     const cifrado = (await this.#doc(id)).y.getMap('tranca').get('cifrado');
     this.#usouTranca();
-    if (cifrado === undefined) return '';
-    const texto = decifrarNota(chave, id, cifrado);
-    if (texto === null) throw new ErroDasNotas('estragada');
-    return texto;
+    if (cifrado === undefined) return null;
+    const c = decifrarConteudo(chave, id, cifrado);
+    if (c === null) throw new ErroDasNotas('estragada');
+    return c;
   }
 
-  /** Grava o texto da nota trancada (cifrado inteiro: vale a última gravação) e o título no caderno. */
+  /** O texto da nota trancada em Markdown (pede a tranca aberta). A que ainda não chegou a este aparelho volta vazia. */
+  async lerTrancada(id: string): Promise<string> {
+    const c = await this.#conteudoTrancado(id);
+    return c === null ? '' : c.formato === 1 ? c.texto : ricoParaMarkdown(c.doc);
+  }
+
+  /**
+   * O documento rico da nota trancada (pede a tranca aberta; a que ainda não chegou volta vazia). Com a opção `rico`, a
+   * trancada de antes (o Markdown) é gravada já no formato novo (§11.4: a trancada não tem colaboração, vale a última).
+   */
+  async lerTrancadaRica(id: string): Promise<No> {
+    const c = await this.#conteudoTrancado(id);
+    if (c === null) return docVazio();
+    if (c.formato === 2) return c.doc;
+    const doc = markdownParaRico(c.texto);
+    if (this.rico && this.caderno.podeEscrever) await this.gravarTrancadaRica(id, doc);
+    return doc;
+  }
+
+  /** Grava o texto (Markdown) da nota trancada (cifrado inteiro: vale a última gravação) e o título no caderno. */
   async gravarTrancada(id: string, texto: string): Promise<void> {
     if (texto.length > TEXTO_MAX) throw new ErroDasNotas('grande');
+    if (this.rico) return this.gravarTrancadaRica(id, markdownParaRico(texto));
     const { chave } = this.#daTrancada(id);
     const doc = await this.#doc(id);
     doc.mudar((y) => y.getMap('tranca').set('cifrado', cifrarNota(chave, id, texto)));
     const titulo = tituloDe(texto);
     this.#mudarNota(id, (m) => {
       if (m.get('titulo') !== titulo) m.set('titulo', titulo);
+      if (m.get('formato') !== undefined) m.delete('formato');
     });
     this.#usouTranca();
   }
 
-  /** Destranca a nota de vez: um documento novo com o texto em claro; o cifrado sai. Devolve o id novo. */
+  /** Grava o documento rico da nota trancada (o formato 2, cifrado inteiro) e o título no caderno. */
+  async gravarTrancadaRica(id: string, conteudo: No): Promise<void> {
+    conteudo.check();
+    const plano = textoPlano(conteudo);
+    if (plano.length > TEXTO_MAX) throw new ErroDasNotas('grande');
+    const { chave } = this.#daTrancada(id);
+    const doc = await this.#doc(id);
+    doc.mudar((y) => y.getMap('tranca').set('cifrado', cifrarNotaRica(chave, id, conteudo)));
+    const titulo = tituloDoPlano(plano);
+    this.#mudarNota(id, (m) => {
+      if (m.get('titulo') !== titulo) m.set('titulo', titulo);
+      if (m.get('formato') !== 2) m.set('formato', 2);
+    });
+    this.#usouTranca();
+  }
+
+  /** Destranca a nota de vez: um documento novo com o texto em claro (rico, se ela era ou se a opção `rico`); o cifrado sai. Devolve o id novo. */
   async destrancarNota(id: string): Promise<string> {
-    const texto = await this.lerTrancada(id);
+    const c = await this.#conteudoTrancado(id);
+    const conteudo = c?.formato === 2 ? c.doc : this.rico ? markdownParaRico(c?.texto ?? '') : null;
+    const texto = c?.formato === 1 ? c.texto : '';
     const novo = uuid4();
     const doc = await this.#doc(novo);
-    if (texto) mudarTexto(doc, texto);
+    if (conteudo) doc.mudar((y) => gravarRico(y, conteudo));
+    else if (texto) mudarTexto(doc, texto);
     await doc.descarregar();
+    const { titulo, previa } = tituloEPrevia(doc);
     this.#trocarNoCaderno(id, novo, (m) => {
       m.delete('trancada');
       m.delete('tranca');
-      m.set('titulo', tituloDe(texto));
-      m.set('previa', previaDe(texto));
+      m.set('titulo', titulo);
+      m.set('previa', previa);
+      if (conteudo) m.set('formato', 2);
+      else m.delete('formato');
     });
     await this.#apagarDoc(id);
     return novo;
@@ -661,10 +1035,20 @@ export class NotasNoNucleo {
     const notas: NotaNoArquivo[] = [];
     for (const n of lista) {
       if (n.trancada && !o.trancadas) continue;
-      const texto = n.trancada ? await this.lerTrancada(n.id) : textoDe(await this.#doc(n.id));
+      let texto: string;
+      let rico: No | null = null;
+      if (n.trancada) {
+        const c = await this.#conteudoTrancado(n.id);
+        if (c?.formato === 2) rico = c.doc;
+        texto = c === null ? '' : c.formato === 1 ? c.texto : ricoParaMarkdown(c.doc);
+      } else {
+        const doc = await this.#doc(n.id);
+        if (formatoDe(doc) === 2) rico = lerRico(doc.y);
+        texto = rico ? ricoParaMarkdown(rico) : textoDe(doc);
+      }
       const p = n.pasta ? pastas.get(n.pasta) : undefined;
       if (p) usadas.set(p.id, { nome: p.nome, ordem: p.ordem });
-      notas.push({ texto, pasta: p?.nome ?? null, fixada: n.fixada, cor: n.cor, criada: n.criada || null, mudou: n.mudou || null });
+      notas.push({ texto, ...(rico ? { rico: rico.toJSON() as JsonDoRico } : {}), pasta: p?.nome ?? null, fixada: n.fixada, cor: n.cor, criada: n.criada || null, mudou: n.mudou || null });
     }
     this.#podar();
     const ordem = [...usadas.values()].sort((a, b) => a.ordem - b.ordem);
@@ -688,7 +1072,9 @@ export class NotasNoNucleo {
     }
     let entraram = 0;
     for (const x of dados.notas) {
-      const doc = await this.criarNota({ texto: x.texto, pasta: x.pasta ? (porNome.get(x.pasta) ?? null) : null });
+      // a nota rica do arquivo entra rica (com a opção `rico`); sem ela, ou sem o `rico`, pelo Markdown
+      const rico = this.rico && x.rico ? docDeJson(x.rico, { estrito: true }) : null;
+      const doc = await this.criarNota({ ...(rico ? { rico } : { texto: x.texto }), pasta: x.pasta ? (porNome.get(x.pasta) ?? null) : null });
       await this.fecharNota(doc.id);
       this.#mudarNota(
         doc.id,
@@ -726,10 +1112,12 @@ export class NotasNoNucleo {
       if (destino.#notas.has(n.id)) continue;
       const de = await this.#doc(n.id);
       const para = await destino.#doc(n.id);
+      const rica = !n.trancada && formatoDe(de) === 2;
       if (n.trancada) {
         const cifrado = de.y.getMap('tranca').get('cifrado');
         if (typeof cifrado === 'string') para.mudar((y) => y.getMap('tranca').set('cifrado', cifrado));
-      } else mudarTexto(para, textoDe(de));
+      } else if (rica) para.mudar((y) => gravarRico(y, lerRico(de.y)));
+      else mudarTexto(para, textoDe(de));
       await para.descarregar();
       const tranca = this.#notas.get(n.id)?.get('tranca');
       destino.caderno.mudar(() => {
@@ -746,6 +1134,8 @@ export class NotasNoNucleo {
           m.set('tranca', tranca);
         }
         if (n.ideia) m.set('ideia', n.ideia);
+        if (rica || (n.trancada && n.formato === 2)) m.set('formato', 2);
+        if (n.copia) m.set('copia', true);
         destino.#notas.set(n.id, m);
       });
       copiadas++;
@@ -787,6 +1177,8 @@ export class NotasNoNucleo {
     this.#fechado = true;
     this.fecharTranca();
     if (this.#refazer) clearTimeout(this.#refazer);
+    // a conversão que já começou termina (a espera pela nuvem desiste ao ver o fechado)
+    await Promise.all([...this.#convertendo.values(), this.#resolvendo ?? Promise.resolve()].map((p) => p.catch(() => undefined)));
     await Promise.all([...this.#abrindo.values()].map((p) => p.catch(() => undefined)));
     for (const [id] of this.#abertas) await this.#fecharDoc(id);
     await this.caderno.fechar().catch(() => undefined);
@@ -842,16 +1234,21 @@ export class NotasNoNucleo {
     });
   }
 
-  /** No caderno, a nota `velha` dá lugar à `nova` (os dados dela, mais `f`) e fica com a marca `removida`. */
-  #trocarNoCaderno(velha: string, nova: string, f: (m: Y.Map<unknown>) => void): void {
+  /**
+   * No caderno, a nota `velha` dá lugar à `nova` (os dados dela, mais `f`) e fica com a marca `removida` e a `migradaPara`
+   * (a tela de outro aparelho segue a nota), mais a `marca` (o `vetor` da conversão). `mudou: false` guarda a hora de antes
+   * (a conversão não é uma mudança de quem escreve).
+   */
+  #trocarNoCaderno(velha: string, nova: string, f: (m: Y.Map<unknown>) => void, o: { readonly mudou?: boolean; readonly marca?: Record<string, unknown> } = {}): void {
     const v = this.#notas.get(velha)!;
     this.caderno.mudar(() => {
       const m = new Y.Map<unknown>();
-      for (const k of ['pasta', 'fixada', 'cor', 'criada', 'ideia', 'apagada', 'trancada', 'tranca']) if (v.get(k) !== undefined) m.set(k, v.get(k));
+      for (const k of ['pasta', 'fixada', 'cor', 'criada', 'mudou', 'ideia', 'apagada', 'trancada', 'tranca', 'formato', 'copia']) if (v.get(k) !== undefined) m.set(k, v.get(k));
       f(m);
-      m.set('mudou', this.#agora());
+      // (o `m` ainda não está no documento: o `get` dele não vê o que se pôs; a hora de antes vem da `v`)
+      if (o.mudou !== false || num(v.get('mudou')) === null) m.set('mudou', this.#agora());
       this.#notas.set(nova, m);
-      this.#marcarRemovida(v);
+      this.#marcarRemovida(v, { ...o.marca, migradaPara: nova });
     });
     const presa = this.#presas.get(velha);
     if (presa) {
@@ -860,16 +1257,17 @@ export class NotasNoNucleo {
     }
   }
 
-  /** A marca `removida` (só a hora: o título e a prévia saem do caderno). */
-  #marcarRemovida(m: Y.Map<unknown>): void {
+  /** A marca `removida` (a hora, e o que vier em `extra`: a `migradaPara`, o `vetor`; o título e a prévia saem do caderno). */
+  #marcarRemovida(m: Y.Map<unknown>, extra: Record<string, unknown> = {}): void {
     for (const k of [...m.keys()]) m.delete(k);
     m.set('removida', this.#agora());
+    for (const [k, v] of Object.entries(extra)) if (v !== undefined) m.set(k, v);
   }
 
-  async #remover(id: string): Promise<void> {
+  async #remover(id: string, extra?: Record<string, unknown>): Promise<void> {
     const m = this.#notas.get(id);
     if (!(m instanceof Y.Map)) return;
-    this.caderno.mudar(() => this.#marcarRemovida(m));
+    this.caderno.mudar(() => this.#marcarRemovida(m, extra));
     await this.caderno.descarregar().catch(() => undefined);
     await this.#apagarDoc(id);
   }
@@ -882,19 +1280,25 @@ export class NotasNoNucleo {
     await this.#d.apagarDoc?.(this.espaco.nome, id).catch(() => false);
   }
 
-  /** As notas que outro aparelho removeu saem deste também. */
+  /**
+   * As notas que outro aparelho removeu saem deste também; a que saiu com o `vetor` (convertida, ou a perdedora de uma
+   * conversão) antes guarda o que só este aparelho tinha dela (`#resgatar`).
+   */
   #apagarRemovidas(): void {
     for (const [id, m] of this.#notas.entries()) {
       if (!(m instanceof Y.Map) || m.get('removida') === undefined || this.#apagadasAqui.has(id)) continue;
       this.#apagadasAqui.add(id);
       this.#presas.delete(id);
-      void this.#fecharDoc(id).then(() => this.#d.armazem.apagarDocumento(id).catch(() => undefined));
+      const vetor = m.get('vetor');
+      const antes = typeof vetor === 'string' ? this.#resgatar(id, vetor, m.get('migradaPara')).catch(() => undefined) : Promise.resolve();
+      void antes.then(() => this.#fecharDoc(id)).then(() => this.#d.armazem.apagarDocumento(id).catch(() => undefined));
     }
   }
 
   #mudouCaderno(): void {
     if (this.#fechado) return;
     this.#apagarRemovidas();
+    if (this.#perdedoras().length) void this.resolverMigracoes();
     // uma nota nova (de outro aparelho) entra na troca do espaço: o que dela ainda falta aqui é pedido de novo
     const ids = this.#documentos().join(',');
     if (ids !== this.#ids) {
