@@ -154,6 +154,7 @@ export async function ligarDaConta(o: OpcoesDoNavegador = {}): Promise<NotasLiga
       lider: (nome) => new Lider(nome),
       apagarDoc: ponte.apagarDocDoNucleo,
       conflitos: () => simples.conflitos(),
+      rico: true,
       ...(grava ? { nuvem: (e: { readonly nome: string }) => nuvemDoEspaco(ponte.pedir as PedirAPonte, e.nome) } : {}),
     });
     if (grava) gravar(GRAVOU + ap.pessoa, String(Date.now()));
@@ -206,6 +207,7 @@ async function ligarLocal(l: Local, o: OpcoesDoNavegador): Promise<NotasLigadas>
     canal: canalDoNavegador(nomeDasAbas(pessoa.endereco)),
     caminhos: () => [],
     lider: (nome) => new Lider(nome),
+    rico: true,
   });
   return { notas, onde: 'sem-conta' };
 }

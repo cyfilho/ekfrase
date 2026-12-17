@@ -22,7 +22,21 @@ const NEGRITO: readonly Px[] = [[2, 1, 6, 2], [2, 3, 3, 7], [7, 3, 2, 2], [5, 5,
 // prettier-ignore
 const ITALICO: readonly Px[] = [[5, 1, 5, 2], [6, 3, 2, 2], [5, 5, 2, 2], [4, 7, 2, 2], [2, 9, 5, 2]];
 // prettier-ignore
-const TITULO: readonly Px[] = [[1, 1, 2, 10], [7, 1, 2, 10], [3, 5, 4, 2], [10, 7, 1, 4], [9, 8, 1, 1]];
+const AA: readonly Px[] = [[2, 2, 3, 1], [1, 3, 1, 9], [5, 3, 1, 9], [2, 7, 3, 1], [8, 6, 3, 1], [10, 7, 1, 5], [8, 8, 2, 1], [7, 9, 1, 2], [8, 11, 2, 1]];
+// prettier-ignore
+const SUBLINHADO: readonly Px[] = [[2, 0, 2, 7], [8, 0, 2, 7], [3, 7, 6, 2], [1, 11, 10, 1]];
+// prettier-ignore
+const RISCADO: readonly Px[] = [[3, 1, 6, 2], [2, 3, 2, 2], [4, 5, 4, 1], [0, 6, 12, 1], [8, 7, 2, 2], [2, 9, 7, 2]];
+// prettier-ignore
+const MARCADORES: readonly Px[] = [[1, 1, 2, 2], [1, 5, 2, 2], [1, 9, 2, 2], [5, 2, 7, 1], [5, 6, 7, 1], [5, 10, 7, 1]];
+// prettier-ignore
+const TRACOS: readonly Px[] = [[0, 2, 3, 1], [0, 6, 3, 1], [0, 10, 3, 1], [5, 2, 7, 1], [5, 6, 7, 1], [5, 10, 7, 1]];
+// prettier-ignore
+const NUMERADA: readonly Px[] = [[0, 0, 1, 1], [1, 0, 1, 3], [0, 4, 2, 1], [1, 5, 1, 1], [0, 6, 2, 1], [0, 8, 2, 1], [1, 9, 1, 1], [0, 10, 2, 1], [1, 10, 1, 1], [4, 1, 8, 1], [4, 5, 8, 1], [4, 9, 8, 1]];
+// prettier-ignore
+const AVANCAR: readonly Px[] = [[0, 2, 1, 5], [1, 3, 1, 3], [2, 4, 1, 1], [5, 1, 7, 1], [5, 4, 7, 1], [5, 7, 7, 1], [0, 10, 12, 1]];
+// prettier-ignore
+const RECUAR: readonly Px[] = [[2, 2, 1, 5], [1, 3, 1, 3], [0, 4, 1, 1], [5, 1, 7, 1], [5, 4, 7, 1], [5, 7, 7, 1], [0, 10, 12, 1]];
 // prettier-ignore
 const CAIXA: readonly Px[] = [[0, 2, 8, 1], [0, 3, 1, 8], [7, 8, 1, 3], [0, 10, 8, 1], [2, 6, 1, 1], [3, 7, 1, 1], [4, 6, 1, 1], [5, 5, 1, 1], [6, 4, 1, 1], [7, 3, 1, 1], [8, 2, 1, 1], [9, 1, 1, 1], [10, 0, 1, 1]];
 // prettier-ignore
@@ -52,7 +66,15 @@ const LAMPADA: readonly Px[] = [[4, 0, 4, 1], [3, 1, 6, 1], [2, 2, 8, 4], [3, 6,
 
 export const IconeNegrito = (p: P) => <Pixels px={NEGRITO} {...p} />;
 export const IconeItalico = (p: P) => <Pixels px={ITALICO} {...p} />;
-export const IconeTitulo = (p: P) => <Pixels px={TITULO} {...p} />;
+/** O painel de estilos (o "Aa" do Notas do iPhone). */
+export const IconeAa = (p: P) => <Pixels px={AA} {...p} />;
+export const IconeSublinhado = (p: P) => <Pixels px={SUBLINHADO} {...p} />;
+export const IconeRiscado = (p: P) => <Pixels px={RISCADO} {...p} />;
+export const IconeMarcadores = (p: P) => <Pixels px={MARCADORES} {...p} />;
+export const IconeTracos = (p: P) => <Pixels px={TRACOS} {...p} />;
+export const IconeNumerada = (p: P) => <Pixels px={NUMERADA} {...p} />;
+export const IconeAvancar = (p: P) => <Pixels px={AVANCAR} {...p} />;
+export const IconeRecuar = (p: P) => <Pixels px={RECUAR} {...p} />;
 export const IconeCaixa = (p: P) => <Pixels px={CAIXA} {...p} />;
 export const IconeTabela = (p: P) => <Pixels px={TABELA} {...p} />;
 export const IconeAlfinete = (p: P) => <Pixels px={ALFINETE} {...p} />;

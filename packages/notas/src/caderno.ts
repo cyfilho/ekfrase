@@ -236,6 +236,8 @@ export class NotasNoNucleo {
   readonly #convertendo = new Map<string, Promise<string>>();
   #resolvendo: Promise<void> | null = null;
   #resolverDeNovo = false;
+  /** As notas ricas vazias de verdade que o `refazerTitulos` já olhou (o `mudou` de quando olhou). */
+  readonly #semTitulo = new Map<string, number>();
   readonly #ouvintes = new Set<() => void>();
   readonly #ouvintesDaRede = new Set<(e: EstadoDaRede) => void>();
 
@@ -689,6 +691,41 @@ export class NotasNoNucleo {
       m.set('previa', previa);
       if (formato === 2) m.set('formato', 2);
     });
+  }
+
+  /**
+   * Refaz o título e a prévia das notas ricas que estão sem os dois no caderno (N2, `docs/notas/PLANO.md` §11.7b: a tela de
+   * antes da N1, numa casca velha ou numa aba velha, vê a nota rica vazia e, ao fechá-la, apaga os dois). Só as de formato 2,
+   * não trancadas; a que de fato está vazia é olhada de novo só quando muda. A tela chama ao abrir e quando o caderno muda.
+   * Devolve quantas refez.
+   */
+  async refazerTitulos(): Promise<number> {
+    if (this.#fechado || !this.caderno.podeEscrever) return 0;
+    let refeitas = 0;
+    for (const n of [...this.notas(), ...this.notas({ lixeira: true })]) {
+      if (n.formato !== 2 || n.trancada || n.titulo !== '' || n.previa !== '' || this.#semTitulo.get(n.id) === n.mudou) continue;
+      const doc = await this.#doc(n.id).catch(() => null);
+      if (!doc || this.#fechado) break;
+      const { titulo, previa } = tituloEPrevia(doc);
+      const agora = this.nota(n.id);
+      if (!agora || agora.titulo !== '' || agora.previa !== '') continue;
+      if (titulo === '' && previa === '') {
+        // vazia de verdade (ou o texto ainda não chegou: volta a olhar quando ela mudar)
+        if (doc.y.getXmlFragment('rico').length > 0) this.#semTitulo.set(n.id, n.mudou);
+        continue;
+      }
+      this.#mudarNota(
+        n.id,
+        (m) => {
+          m.set('titulo', titulo);
+          m.set('previa', previa);
+        },
+        false,
+      );
+      refeitas++;
+    }
+    this.#podar();
+    return refeitas;
   }
 
   fixar(id: string, sim: boolean): void {

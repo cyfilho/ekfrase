@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * As contas do editor que não precisam do navegador (testadas em `test/tela.test.ts`): a mudança do Yjs vira mudança do
- * CodeMirror, a caixinha que se marca, a hora curta da lista, o nome do arquivo exportado e o que vira ideia.
+ * As contas das telas que não precisam do navegador (testadas em `test/tela.test.ts`): a mudança do `Y.Text` em mudanças de
+ * um editor de texto (o botão Markdown, N3), a hora curta da lista, o nome do arquivo exportado e o que vira ideia.
  */
 import { tituloDe } from '../texto.ts';
 
@@ -43,17 +43,6 @@ export function deltaParaMudancas(delta: readonly PedacoDoDelta[]): Mudanca[] {
     }
   }
   return saida;
-}
-
-/**
- * A caixinha de uma lista (`- [ ]`, `- [x]`) cujo `[` está em `pos`: o texto com ela marcada ou desmarcada, ou `null`
- * se ali não há caixinha.
- */
-export function caixaEm(texto: string, pos: number): { readonly marcada: boolean; readonly troca: Mudanca } | null {
-  const pedaco = texto.slice(pos, pos + 3);
-  if (!/^\[[ xX]\]$/.test(pedaco)) return null;
-  const marcada = pedaco[1] !== ' ';
-  return { marcada, troca: { from: pos + 1, to: pos + 2, insert: marcada ? ' ' : 'x' } };
 }
 
 /** O nome do arquivo exportado (sem as letras que os sistemas recusam), com a extensão; vazio vira `padrao`. */
