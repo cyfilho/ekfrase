@@ -1072,7 +1072,8 @@ teste com serial `x’ -or (calc) -or ‘` (o script gerado não pode ter nada f
 do `.lnk` e, na próxima vez que a pessoa abrir o atalho e aceitar o UAC, roda o que quiser elevado. O UAC mostra o nome do executável (o
 `cmd.exe`) e não o do atalho, então a pessoa não distingue. É o risco de todo atalho "como administrador"; só existe porque a pessoa o pediu.
 *Conserto possível (se valer o trabalho):* o `.lnk` chama um `.cmd` em `%ProgramData%\Ekfrase\` (só administrador grava) ou, simplesmente, dizer
-isso em `atalho.permissao`. Sem pressa.
+isso em `atalho.permissao`. Sem pressa. **Consertado em 17/12** (ramo `conserto-ra6-b3`): o `atalho.permissao` (pt-BR e en) diz que o
+atalho roda como administrador, que um programa que mexer no arquivo dele poderia rodar outra coisa, e que só vale criar se for usar.
 
 **RA-6/B4: o GUID do atalho se perde se o Writer OS for reinstalado.** O `.lnk` leva o `{guid}` da entrada de firmware de quando foi criado;
 reinstalar muda o GUID e o atalho passa a dar erro do `bcdedit` e `pause`. O texto não diz que é preciso recriar. *Conserto:* uma linha em
