@@ -50,6 +50,15 @@ export function lerRico(y: Y.Doc): No {
   return docDeJson({ type: 'doc', content: jsonDosFilhos(f, 0) })!;
 }
 
+/**
+ * O que está no `rico` serve ao esquema daqui (N2)? Não serve quando uma versão mais nova do Notas escreveu algo que esta não
+ * conhece: a tela abre a nota só para ler, porque o leitor do `y-prosemirror` apagaria isso do documento.
+ */
+export function ricoServe(y: Y.Doc): boolean {
+  const f = y.getXmlFragment('rico');
+  return f.length === 0 || docDeJson({ type: 'doc', content: jsonDosFilhos(f, 0) }, { estrito: true }) !== null;
+}
+
 /** Grava o documento rico na nota (muda só o que difere) e marca o formato 2. Chamar dentro do `Documento.mudar`. */
 export function gravarRico(y: Y.Doc, doc: No): void {
   const meta = y.getMap('meta');

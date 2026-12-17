@@ -8,9 +8,11 @@
  * - **A lista:** as fixadas primeiro (depois a que mudou por último), as pastas em fichas, a cor de cada nota, a busca
  *   sem acento no texto inteiro, "Nota nova" (Alt+N), e o menu: pastas, a senha das trancadas, exportar e importar,
  *   a lixeira.
- * - **A nota:** o editor (`editor.ts`) com a barra (negrito, itálico, título, caixinhas, tabela) e os botões dela:
- *   fixar, a cor, a pasta, trancar e destrancar, exportar (`.ekfr` e `.md`; a trancada só com aviso) e a lixeira. A
- *   nota nova que ficou vazia some ao sair dela (P2).
+ * - **A nota:** o editor rico (`rico.ts`, N2: ProseMirror no Yjs) com a barra (o painel Aa, `Aa.tsx`; as caixinhas; a
+ *   tabela, ou o menu dela com o cursor dentro; no celular, logo acima do teclado) e os botões dela: fixar, a cor, a
+ *   pasta, trancar e destrancar, exportar (`.ekfr` e `.md`; a trancada só com aviso) e a lixeira. A nota nova que ficou
+ *   vazia some ao sair dela (P2). A nota de antes (Markdown) que vira rica ao abrir (§11.4) troca de id: a tela segue a
+ *   nova (`migradaPara`), também quando outro aparelho a converte; a `copia` (§11.7b) mostra o aviso.
  * - **A lixeira:** 30 dias; restaurar, apagar de vez e esvaziar (sempre perguntando antes).
  * - **No Writer (X7-3):** o app passa `virarIdeia` (o botão da lâmpada na nota: a nota inteira, ou só o trecho
  *   selecionado, vira uma ideia do Writer; a nota fica, com "virou ideia" e o link, P3), `linkDaIdeia`, `nova` (a cada
@@ -23,25 +25,26 @@ import { IconeBaixar, IconeTroca } from '@ekfrase/interface/icones.tsx';
 import type { T } from '@ekfrase/interface/tipos.ts';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { CORES, DIAS_NA_LIXEIRA, textoDe, type Cor, type NotaNoCaderno, type NotasNoNucleo } from '../caderno.ts';
+import { CORES, DIAS_NA_LIXEIRA, type Cor, type NotaNoCaderno, type NotasNoNucleo } from '../caderno.ts';
+import type { No } from '../rico/esquema.ts';
+import { ricoParaMarkdown } from '../rico/markdown.ts';
+import { BotaoIcone, MenuDaTabela, PainelAa } from './Aa.tsx';
 import { baixar, importarArquivos } from './arquivos.ts';
-import { alternar, alternarCaixas, alternarTitulo, criarEditor, inserirTabela, type EditorDaNota } from './editor.ts';
+import { caixas, criarEditorRico, estadoDe, inserirTabela, markdownDoTrecho, type EditorRico, type EstadoDaSelecao } from './rico.ts';
 import {
+  IconeAa,
   IconeAlfinete,
   IconeArquivo,
   IconeCadeado,
   IconeCadeadoAberto,
   IconeCaixa,
   IconeCor,
-  IconeItalico,
   IconeLampada,
   IconeLixeira,
   IconeMais,
-  IconeNegrito,
   IconeNotaNova,
   IconePasta,
   IconeTabela,
-  IconeTitulo,
   IconeVoltar,
 } from './icones.tsx';
 import { horaCurta, nomeDeArquivo, paraIdeia } from './puro.ts';
@@ -181,6 +184,20 @@ export function TelaDasNotas(p: PropsDasNotas) {
     novaVista.current = p.nova;
     void novaNota();
   }, [p.nova]);
+
+  // as notas ricas sem título nem prévia (apagados por uma tela de antes da N1): refaz ao abrir e quando o caderno muda
+  useEffect(() => {
+    let r: ReturnType<typeof setTimeout> | null = null;
+    const refazer = () => void notas.refazerTitulos().catch(() => 0);
+    refazer();
+    const sair = notas.aoMudar(() => {
+      if (!r) r = setTimeout(() => ((r = null), refazer()), 1500);
+    });
+    return () => {
+      sair();
+      if (r) clearTimeout(r);
+    };
+  }, [notas]);
 
   // Alt+N: nota nova (o mesmo atalho do Writer, P7)
   useEffect(() => {
@@ -356,6 +373,7 @@ function Lista({ c, filtro, setFiltro, novaNota, pastaDaNova }: { c: Ctx; filtro
                   )}
                   {n.titulo || t('notas.sem-titulo')}
                 </span>
+                {n.copia && <span class="nt-copia">{t('notas.copia')}</span>}
                 <span class="nt-item-linha">
                   <time>{horaCurta(n.mudou, c.idioma)}</time> {n.trancada ? t('notas.trancada') : n.previa}
                 </span>
@@ -445,60 +463,102 @@ function Lixeira({ c }: { c: Ctx }) {
 
 type Estado = 'abrindo' | 'pronta' | 'fechada' | 'sumiu' | 'erro';
 
+/**
+ * A altura do teclado do celular em `--nt-teclado` (o `visualViewport`): a barra das ferramentas fica logo acima dele,
+ * como no Notas do iPhone (§11.3). Sem teclado (ou no computador), 0.
+ */
+function useTeclado(): void {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const raiz = document.documentElement;
+    const medir = () => raiz.style.setProperty('--nt-teclado', `${Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop))}px`);
+    medir();
+    vv.addEventListener('resize', medir);
+    vv.addEventListener('scroll', medir);
+    return () => {
+      vv.removeEventListener('resize', medir);
+      vv.removeEventListener('scroll', medir);
+      raiz.style.removeProperty('--nt-teclado');
+    };
+  }, []);
+}
+
+/** A nota foi para outro id (convertida, trancada, destrancada): a nova vazia continua "nova" (some se sair vazia). */
+function seguir(c: Ctx, de: string, para: string): void {
+  if (recemCriadas.delete(de)) recemCriadas.add(para);
+  c.ir({ tela: 'nota', id: para }, true);
+}
+
 function Nota({ c, id }: { c: Ctx; id: string }) {
   const { t, notas } = c;
   const n = notas.nota(id);
   const pai = useRef<HTMLDivElement>(null);
-  const editor = useRef<EditorDaNota | null>(null);
+  const editor = useRef<EditorRico | null>(null);
   const [estado, setEstado] = useState<Estado>('abrindo');
   const [vez, setVez] = useState(0);
+  const [sel, setSel] = useState<EstadoDaSelecao | null>(null);
+  const [aa, setAa] = useState(false);
   const trancada = n?.trancada ?? false;
+  useTeclado();
 
   useEffect(() => {
     let vivo = true;
     let pausa: ReturnType<typeof setTimeout> | null = null;
-    let pendente: string | null = null;
     let vigia: ReturnType<typeof setInterval> | null = null;
-    const nota = notas.nota(id);
+    let quadro = 0;
+    const aoEstado = () => {
+      if (quadro) return;
+      quadro = requestAnimationFrame(() => {
+        quadro = 0;
+        if (vivo && editor.current) setSel(estadoDe(editor.current.view.state));
+      });
+    };
     const fecharVista = () => {
       editor.current?.destruir();
       editor.current = null;
+      if (quadro) cancelAnimationFrame(quadro);
     };
+    const nota = notas.nota(id);
     if (!nota || nota.apagada !== null) {
       setEstado('sumiu');
       return;
     }
-    const gravarTrancada = async () => {
-      if (pendente === null) return;
-      const texto = pendente;
-      pendente = null;
-      await notas.gravarTrancada(id, texto).catch(() => {
-        if (vivo) {
-          fecharVista();
-          setEstado('fechada');
-        }
-      });
-    };
     if (nota.trancada) {
       if (!notas.trancaAberta) {
         setEstado('fechada');
         return;
       }
+      /** O documento a gravar (cifrado inteiro, a cada pausa). */
+      let pendente: No | null = null;
+      const gravarTrancada = async () => {
+        if (pendente === null) return;
+        const conteudo = pendente;
+        pendente = null;
+        await notas.gravarTrancadaRica(id, conteudo).catch(() => {
+          if (vivo) {
+            fecharVista();
+            setEstado('fechada');
+          }
+        });
+      };
       void notas
-        .lerTrancada(id)
-        .then((texto) => {
+        .lerTrancadaRica(id)
+        .then((inicial) => {
           if (!vivo || !pai.current) return;
-          editor.current = criarEditor({
+          editor.current = criarEditorRico({
             pai: pai.current,
             t,
-            texto,
-            aoMudar: (x, daqui) => {
-              if (!daqui) return;
-              pendente = x;
+            inicial,
+            aoEstado,
+            aoMudar: (daqui) => {
+              if (!daqui || !editor.current) return;
+              pendente = editor.current.view.state.doc;
               if (pausa) clearTimeout(pausa);
               pausa = setTimeout(() => void gravarTrancada(), 600);
             },
           });
+          setSel(estadoDe(editor.current.view.state));
           setEstado('pronta');
           // a tranca fechou sozinha (5 min sem usar): a nota some da tela
           vigia = setInterval(() => {
@@ -520,22 +580,29 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
     void notas
       .abrirNota(id)
       .then((doc) => {
+        if (doc.id !== id) {
+          // a nota de antes virou uma nota rica nova (§11.4): a tela segue a nova
+          void notas.fecharNota(doc.id);
+          if (vivo) seguir(c, id, doc.id);
+          return;
+        }
         if (!vivo || !pai.current) {
           void notas.fecharNota(id);
           return;
         }
-        editor.current = criarEditor({
+        editor.current = criarEditorRico({
           pai: pai.current,
           t,
-          texto: textoDe(doc),
-          somenteLeitura: !doc.podeEscrever,
-          yjs: { doc, texto: doc.y.getText('texto') },
-          aoMudar: (_x, daqui) => {
+          doc,
+          rica: notas.nota(id)?.formato === 2,
+          aoEstado,
+          aoMudar: (daqui) => {
             if (!daqui) return;
             if (pausa) clearTimeout(pausa);
             pausa = setTimeout(() => notas.tocar(id), 700);
           },
         });
+        setSel(estadoDe(editor.current.view.state));
         setEstado('pronta');
         // a nota nova (o botão, o Alt+N): já se escreve nela
         if (recemCriadas.has(id)) editor.current.view.focus();
@@ -565,9 +632,13 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
     return () => aoNota(null);
   }, [id, trancada]);
 
-  // a nota saiu (outro aparelho a removeu, ou foi para a lixeira)
+  // a nota saiu do caderno: se virou outra (convertida aqui ou em outro aparelho, trancada, destrancada), a tela segue a
+  // nova; se foi para a lixeira ou saiu de vez, "sumiu"
   useEffect(() => {
-    if ((!n || n.apagada !== null) && estado !== 'sumiu' && estado !== 'abrindo') setEstado('sumiu');
+    if (n && n.apagada === null) return;
+    const para = notas.migradaPara(id);
+    if (para) return seguir(c, id, para);
+    if (estado !== 'sumiu' && estado !== 'abrindo') setEstado('sumiu');
   });
 
   const voltar = (
@@ -585,16 +656,13 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
     );
   }
 
-  const view = () => editor.current?.view ?? null;
-  const fmt = (f: (v: NonNullable<ReturnType<typeof view>>) => boolean) => () => {
-    const v = view();
-    if (v) f(v);
-  };
-  const podeFormatar = estado === 'pronta' && !(view()?.state.readOnly ?? true);
+  const ed = estado === 'pronta' ? editor.current : null;
+  const podeFormatar = ed !== null && ed.modo !== 'leitura';
 
   const trancar = () =>
     c.comTranca(async () => {
       try {
+        editor.current?.gravar();
         const novo = await notas.trancarNota(id);
         recemCriadas.delete(id);
         await notas.fecharNota(novo);
@@ -619,10 +687,11 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
         }
       },
     });
-  const textoAgora = async () => (trancada ? notas.lerTrancada(id) : (view()?.state.doc.toString() ?? ''));
+  const textoAgora = async () => (trancada ? notas.lerTrancada(id) : editor.current ? ricoParaMarkdown(editor.current.view.state.doc) : '');
   const exportar = (formato: 'ekfr' | 'md') => {
     const fazer = async () => {
       try {
+        editor.current?.gravar();
         const nome = nomeDeArquivo(n.titulo, formato, t('notas.sem-titulo'));
         if (formato === 'md') baixar(await textoAgora(), nome, MD);
         else baixar(await notas.exportar({ ids: [id], trancadas: trancada, titulo: n.titulo || t('notas.sem-titulo') }), nome, EKFR);
@@ -637,10 +706,10 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
   const virarIdeia =
     virar && !trancada
       ? async () => {
-          const v = view();
-          if (!v) return;
-          const sel = v.state.selection.main;
-          const pedido = paraIdeia(v.state.doc.toString(), sel.empty ? '' : v.state.sliceDoc(sel.from, sel.to));
+          const st = editor.current?.view.state;
+          if (!st) return;
+          const { empty, from, to } = st.selection;
+          const pedido = paraIdeia(ricoParaMarkdown(st.doc), empty ? '' : markdownDoTrecho(st.doc.slice(from, to)));
           if (!pedido.titulo && !pedido.texto) return c.recado(t('notas.ideia.vazia'));
           try {
             const ideia = await virar({ ...pedido, deNota: id });
@@ -664,28 +733,31 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
     <article class={`nt-nota${n.cor ? ` nt-cor-${n.cor}` : ''}`} aria-label={n.titulo || t('notas.sem-titulo')}>
       <div class="nt-barra" role="toolbar" aria-label={t('notas.barra.rotulo')}>
         {voltar}
-        <span class="nt-barra-grupo">
-          <BotaoIcone rotulo={t('notas.barra.negrito')} desligado={!podeFormatar} f={fmt((v) => alternar(v, '**'))}>
-            <IconeNegrito />
-          </BotaoIcone>
-          <BotaoIcone rotulo={t('notas.barra.italico')} desligado={!podeFormatar} f={fmt((v) => alternar(v, '*'))}>
-            <IconeItalico />
-          </BotaoIcone>
-          <BotaoIcone rotulo={t('notas.barra.titulo')} desligado={!podeFormatar} f={fmt(alternarTitulo)}>
-            <IconeTitulo />
-          </BotaoIcone>
-          <BotaoIcone rotulo={t('notas.barra.caixas')} desligado={!podeFormatar} f={fmt(alternarCaixas)}>
-            <IconeCaixa />
-          </BotaoIcone>
-          <BotaoIcone rotulo={t('notas.barra.tabela')} desligado={!podeFormatar} f={fmt(inserirTabela)}>
-            <IconeTabela />
-          </BotaoIcone>
-          {virarIdeia && (
-            <BotaoIcone rotulo={t('notas.ideia.virar')} desligado={estado !== 'pronta'} f={() => void virarIdeia()}>
-              <IconeLampada />
-            </BotaoIcone>
-          )}
-        </span>
+        {ed && (
+          <div class={aa && podeFormatar ? 'nt-ferramentas nt-com-aa' : 'nt-ferramentas'}>
+            <span class="nt-barra-grupo">
+              <BotaoIcone rotulo={t('notas.barra.aa')} desligado={!podeFormatar} ligado={aa && podeFormatar} f={() => setAa(!aa)} teste="nota-aa">
+                <IconeAa />
+              </BotaoIcone>
+              <BotaoIcone rotulo={t('notas.barra.caixas')} desligado={!podeFormatar} ligado={sel?.caixa ?? false} f={() => void ed.rodar(caixas)} teste="nota-caixas">
+                <IconeCaixa />
+              </BotaoIcone>
+              {podeFormatar && sel?.naTabela ? (
+                <MenuDaTabela t={t} editor={ed} />
+              ) : (
+                <BotaoIcone rotulo={t('notas.barra.tabela')} desligado={!podeFormatar} f={() => void ed.rodar(inserirTabela)} teste="nota-tabela">
+                  <IconeTabela />
+                </BotaoIcone>
+              )}
+              {virarIdeia && (
+                <BotaoIcone rotulo={t('notas.ideia.virar')} f={() => void virarIdeia()}>
+                  <IconeLampada />
+                </BotaoIcone>
+              )}
+            </span>
+            {aa && podeFormatar && <PainelAa t={t} editor={ed} sel={sel} fechar={() => setAa(false)} />}
+          </div>
+        )}
         <span class="nt-barra-grupo nt-barra-fim">
           <button type="button" class="ekf-icone" aria-pressed={n.fixada} title={t(n.fixada ? 'notas.desafixar' : 'notas.fixar')} aria-label={t(n.fixada ? 'notas.desafixar' : 'notas.fixar')} onClick={() => notas.fixar(id, !n.fixada)}>
             <IconeAlfinete />
@@ -751,6 +823,7 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
         <time>{horaCurta(n.mudou, c.idioma)}</time>
         {n.pasta && <span>{notas.pastas().find((p) => p.id === n.pasta)?.nome}</span>}
         {trancada && <span>{t('notas.trancada')}</span>}
+        {n.copia && <span class="nt-copia">{t('notas.copia')}</span>}
         {n.ideia &&
           (c.p.linkDaIdeia ? (
             <a href={c.p.linkDaIdeia(n.ideia)} data-teste="nota-virou-ideia">
@@ -760,6 +833,8 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
             <span>{t('notas.nota.virou-ideia')}</span>
           ))}
       </p>
+      {n.copia && <p class="nt-nota-aviso">{t('notas.copia.dica')}</p>}
+      {ed?.maisNova && <p class="nt-nota-aviso">{t('notas.nota.mais-nova')}</p>}
       {estado === 'fechada' && (
         <div class="nt-trancada">
           <p>
@@ -772,14 +847,6 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
       {estado === 'erro' && <p class="ekf-erro">{t('notas.erro.abrir')}</p>}
       <div ref={pai} class="nt-editor" hidden={estado !== 'pronta' && estado !== 'abrindo'} />
     </article>
-  );
-}
-
-function BotaoIcone({ rotulo, desligado, f, children }: { rotulo: string; desligado: boolean; f: () => void; children: ComponentChildren }) {
-  return (
-    <button type="button" class="ekf-icone" title={rotulo} aria-label={rotulo} disabled={desligado} onMouseDown={(e) => e.preventDefault()} onClick={f}>
-      {children}
-    </button>
   );
 }
 

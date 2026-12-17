@@ -46,8 +46,8 @@ export class Roteiro {
       const css = getComputedStyle(el);
       const visivel =
         el.isConnected && r.width > 0 && r.height > 0 && el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
-      // a folha de escrever mostra o cursor piscando, não o anel
-      const editor = el.classList.contains('cm-content');
+      // a folha de escrever e o texto da nota (o editor rico, N2) mostram o cursor piscando, não o anel
+      const editor = el.classList.contains('cm-content') || el.classList.contains('ProseMirror');
       const anel = editor || (css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) >= 2) || css.boxShadow !== 'none';
       const teste = el.getAttribute('data-teste') ?? el.closest('[data-teste]')?.getAttribute('data-teste') ?? '';
       const descricao = `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${teste ? `[${teste}]` : ''} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40)}"`;

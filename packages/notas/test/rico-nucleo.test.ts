@@ -350,3 +350,26 @@ describe('N1: o .ekfr 1.1.0 e levar para a conta', () => {
     await nc.fechar();
   });
 });
+
+describe('N2: a tela de antes da N1 apagou o título e a prévia da nota rica', () => {
+  it('o refazerTitulos os refaz do texto rico; a nota vazia de verdade fica como está', async () => {
+    const { a } = cena();
+    const na = await a.ligar(RICO);
+    const cheia = await na.criarNota({ rico: docCom('Receita', 'farinha e ovos') });
+    const vazia = await na.criarNota();
+    await na.fecharNota(cheia.id);
+    await na.fecharNota(vazia.id);
+    // o que a tela de antes faz ao fechar a nota rica que ela vê vazia
+    na.caderno.mudar((y) => {
+      const m = y.getMap('notas').get(cheia.id) as { set(k: string, v: unknown): void };
+      m.set('titulo', '');
+      m.set('previa', '');
+    });
+    expect(na.nota(cheia.id)).toMatchObject({ titulo: '', previa: '' });
+    expect(await na.refazerTitulos()).toBe(1);
+    expect(na.nota(cheia.id)).toMatchObject({ titulo: 'Receita', previa: 'farinha e ovos', formato: 2 });
+    expect(na.nota(vazia.id)).toMatchObject({ titulo: '', previa: '' });
+    expect(await na.refazerTitulos()).toBe(0);
+    await na.fechar();
+  });
+});

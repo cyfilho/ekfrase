@@ -6,7 +6,7 @@
  */
 import { Y } from '@ekfrase/sincronia';
 import { describe, expect, it } from 'vitest';
-import { caixaEm, deltaParaMudancas, horaCurta, nomeDeArquivo, type Mudanca } from '../src/tela/puro.ts';
+import { deltaParaMudancas, horaCurta, nomeDeArquivo, type Mudanca } from '../src/tela/puro.ts';
 
 /** Aplica as mudanças do CodeMirror (todas em relação ao texto de antes, como o `dispatch`). */
 function aplicar(texto: string, mudancas: readonly Mudanca[]): string {
@@ -44,13 +44,6 @@ describe('X7-2: o Yjs no editor', () => {
 });
 
 describe('X7-2: as contas das telas', () => {
-  it('a caixinha marca e desmarca; fora dela, nada', () => {
-    expect(caixaEm('- [ ] pão', 2)).toEqual({ marcada: false, troca: { from: 3, to: 4, insert: 'x' } });
-    expect(caixaEm('- [x] pão', 2)).toEqual({ marcada: true, troca: { from: 3, to: 4, insert: ' ' } });
-    expect(caixaEm('- [X] pão', 2)?.marcada).toBe(true);
-    expect(caixaEm('- pão', 2)).toBeNull();
-  });
-
   it('o nome do arquivo tira as letras proibidas e tem um padrão', () => {
     expect(nomeDeArquivo('Compras: a/b*?', 'md', 'nota')).toBe('Compras ab.md');
     expect(nomeDeArquivo('   ', 'ekfr', 'Notas')).toBe('Notas.ekfr');

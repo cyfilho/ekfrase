@@ -146,9 +146,7 @@
 
 .nt-busca input:focus-visible,
 .nt-ficha:focus-visible,
-.nt-item:focus-visible,
-.nt-grade input:focus-visible,
-.nt-grade-botao:focus-visible {
+.nt-item:focus-visible {
   outline: 3px solid var(--foco);
   outline-offset: 2px;
 }
@@ -343,45 +341,376 @@
   display: none;
 }
 
-.nt-editor .cm-titulo {
+/* ---------- o editor rico (N2: ProseMirror; o essencial do prosemirror-view/style/prosemirror.css vem aqui) ---------- */
+
+.nt-rico {
+  position: relative;
+  box-sizing: border-box;
+  min-height: 100%;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1rem 1rem 30vh;
+  outline: none;
+  color: var(--tinta);
+  caret-color: var(--destaque);
+  font-family: var(--fonte-texto);
+  line-height: 1.7;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+  white-space: break-spaces;
+  font-variant-ligatures: none;
+  font-feature-settings: 'liga' 0;
+}
+
+.nt-rico ::selection {
+  background: var(--frio-claro);
+}
+
+.nt-rico.ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+
+.nt-rico.ProseMirror-hideselection {
+  caret-color: transparent;
+}
+
+.nt-rico .ProseMirror-selectednode {
+  outline: 2px solid var(--foco);
+}
+
+.nt-rico img.ProseMirror-separator {
+  display: inline !important;
+  border: none !important;
+  margin: 0 !important;
+}
+
+/* uma linha, um bloco: o parágrafo vazio é a linha em branco */
+.nt-rico p {
+  margin: 0;
+}
+
+.nt-rico h1,
+.nt-rico h2,
+.nt-rico h3 {
+  margin: 0.35em 0 0.1em;
   font-family: var(--fonte-titulo);
   font-weight: 700;
+  line-height: 1.25;
 }
-.nt-editor .cm-titulo-1 {
+.nt-rico h1 {
   font-size: 1.7em;
 }
-.nt-editor .cm-titulo-2 {
+.nt-rico h2 {
   font-size: 1.4em;
 }
-.nt-editor .cm-titulo-3 {
+.nt-rico h3 {
   font-size: 1.2em;
 }
-.nt-editor .cm-negrito {
-  font-weight: 700;
+
+.nt-rico pre,
+.nt-rico code,
+.nt-aa-fixo {
+  font-family: ui-monospace, 'Cascadia Mono', 'DejaVu Sans Mono', Consolas, monospace;
 }
-.nt-editor .cm-italico {
-  font-style: italic;
+
+.nt-rico pre {
+  margin: 0.3rem 0;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--borda);
+  background: var(--papel-forte);
+  font-size: 0.92em;
+  white-space: pre-wrap;
 }
-.nt-editor .cm-riscado {
-  text-decoration: line-through;
+
+.nt-rico code {
+  padding: 0 0.2em;
+  border: 1px solid var(--borda);
+  background: var(--papel-forte);
+  font-size: 0.92em;
 }
-.nt-editor .cm-citacao {
+
+.nt-rico pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 1em;
+}
+
+.nt-rico blockquote {
+  margin: 0.3rem 0;
+  padding-left: 0.8rem;
   border-left: 3px solid var(--tinta-suave);
   color: var(--tinta-suave);
+}
+
+.nt-rico hr {
+  margin: 0.8rem 0;
+  border: 0;
+  border-top: 2px solid var(--borda);
+}
+
+.nt-rico a {
+  color: var(--destaque);
+}
+
+.nt-rico ul,
+.nt-rico ol {
+  margin: 0;
+  padding-left: 1.6rem;
+}
+
+.nt-rico li {
+  position: relative;
+}
+
+.nt-rico ul[data-tipo='marcadores'] {
+  list-style: disc;
+}
+
+.nt-rico ul[data-tipo='tracos'] {
+  list-style: none;
+}
+
+.nt-rico ul[data-tipo='tracos'] > li:not(.nt-caixinha)::before {
+  content: '\2013';
+  position: absolute;
+  left: -1.1rem;
+  color: var(--tinta-suave);
+}
+
+/* a caixinha: a caixa no lugar do marcador; a feita fica riscada */
+.nt-rico li.nt-caixinha {
+  display: flex;
+  gap: 0.45rem;
+  align-items: flex-start;
+  margin-left: -1.5rem;
+  list-style: none;
+}
+
+.nt-caixa-lado {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 1.7em;
 }
 
 .nt-caixa {
   width: 1.15rem;
   height: 1.15rem;
-  margin: 0 0.45rem 0 0;
-  vertical-align: -3px;
+  margin: 0;
   accent-color: var(--destaque);
   cursor: pointer;
 }
 
-.nt-feita {
+.nt-caixa-texto {
+  flex: 1;
+  min-width: 0;
+}
+
+.nt-caixinha[data-caixa='feita'] > .nt-caixa-texto {
   color: var(--tinta-suave);
   text-decoration: line-through;
+}
+
+/* a dica da nota vazia */
+.nt-rico .nt-vazio::before {
+  content: attr(data-dica);
+  float: left;
+  height: 0;
+  color: var(--tinta-suave);
+  font-style: italic;
+  pointer-events: none;
+}
+
+/* a tabela: rola de lado no celular */
+.nt-tabela {
+  max-width: 100%;
+  margin: 0.4rem 0;
+  overflow-x: auto;
+}
+
+.nt-tabela table {
+  border-collapse: collapse;
+}
+
+.nt-rico td,
+.nt-rico th {
+  position: relative;
+  min-width: 6rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--borda);
+  vertical-align: top;
+  text-align: left;
+}
+
+.nt-rico th {
+  background: var(--papel-forte);
+  font-weight: 700;
+}
+
+.nt-rico .selectedCell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--frio-claro);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+/* o cursor entre dois blocos (antes e depois da tabela) */
+.nt-rico .ProseMirror-gapcursor {
+  display: none;
+  position: absolute;
+  pointer-events: none;
+}
+
+.nt-rico .ProseMirror-gapcursor::after {
+  content: '';
+  display: block;
+  position: absolute;
+  top: -2px;
+  width: 20px;
+  border-top: 2px solid var(--destaque);
+  animation: nt-piscar 1.1s steps(2, start) infinite;
+}
+
+.nt-rico.ProseMirror-focused .ProseMirror-gapcursor {
+  display: block;
+}
+
+@keyframes nt-piscar {
+  to {
+    visibility: hidden;
+  }
+}
+
+/* ---------- as ferramentas e o painel Aa ---------- */
+
+/* no computador, as ferramentas ficam na barra (o painel Aa numa linha só dele, embaixo) */
+.nt-ferramentas {
+  display: contents;
+}
+
+.nt-aa {
+  order: 10;
+  flex-basis: 100%;
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.35rem 0 0.1rem;
+}
+
+.nt-aa-estilos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.nt-aa-estilo {
+  min-height: 2.25rem;
+  padding: 0.2rem 0.7rem;
+  border: 1px solid var(--borda);
+  background: var(--papel);
+  color: var(--tinta);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nt-aa-estilo[aria-pressed='true'] {
+  border-color: var(--destaque);
+  background: var(--destaque);
+  color: var(--destaque-texto);
+}
+
+.nt-aa-estilo:focus-visible {
+  outline: 3px solid var(--foco);
+  outline-offset: 2px;
+}
+
+.nt-aa-titulo1 {
+  font-family: var(--fonte-titulo);
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.nt-aa-titulo2 {
+  font-family: var(--fonte-titulo);
+  font-size: 1.08rem;
+  font-weight: 700;
+}
+
+.nt-aa-titulo3 {
+  font-weight: 700;
+}
+
+.nt-aa-linha {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+}
+
+.nt-aa-grupo {
+  display: flex;
+  gap: 0.3rem;
+}
+
+.nt-copia {
+  color: var(--erro);
+  font-size: 0.85rem;
+}
+
+.nt-nota-aviso {
+  margin: 0.5rem 1rem 0;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--borda);
+  background: var(--papel-forte);
+  color: var(--tinta);
+  font-size: 0.9rem;
+}
+
+/* no celular, as ferramentas ficam embaixo, logo acima do teclado (o --nt-teclado, do visualViewport), como no iPhone */
+@media (max-width: 51.25rem) {
+  .nt-ferramentas {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: var(--nt-teclado, 0px);
+    z-index: 30;
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 0.4rem;
+    padding: 0.4rem 0.6rem calc(0.4rem + env(safe-area-inset-bottom, 0px));
+    border-top: var(--px, 2px) solid var(--borda);
+    background: var(--papel-forte);
+  }
+
+  .nt-ferramentas > .nt-barra-grupo {
+    justify-content: space-around;
+    flex-wrap: nowrap;
+  }
+
+  .nt-ferramentas .ekf-menu-lista {
+    top: auto;
+    bottom: calc(100% + 6px);
+  }
+
+  .nt-aa {
+    padding: 0;
+  }
+
+  .nt-aa-estilos {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .nt-aa-linha {
+    justify-content: space-between;
+  }
+
+  .nt-notas .nt-recado {
+    bottom: calc(var(--nt-teclado, 0px) + 4.5rem);
+  }
 }
 
 .nt-vazia,
@@ -409,113 +738,6 @@
 .nt-trancada .ekf-form {
   width: min(22rem, 100%);
   text-align: left;
-}
-
-/* ---------- a grade da tabela ---------- */
-
-.nt-grade {
-  margin: 0.4rem 1rem;
-  padding: 0.4rem;
-  border: 1px solid var(--borda);
-  background: var(--papel-forte);
-  font-family: var(--fonte-texto);
-}
-
-.nt-grade-rolagem {
-  overflow-x: auto;
-  max-width: 100%;
-}
-
-.nt-grade table {
-  border-collapse: collapse;
-}
-
-.nt-grade th,
-.nt-grade td {
-  padding: 0;
-  border: 1px solid var(--borda);
-  vertical-align: middle;
-}
-
-.nt-grade th:last-child,
-.nt-grade td:last-child,
-.nt-grade-colunas td {
-  border: 0;
-}
-
-.nt-grade input {
-  width: 8.5rem;
-  min-height: 2.25rem;
-  box-sizing: border-box;
-  padding: 0.25rem 0.45rem;
-  border: 0;
-  background: var(--papel);
-  color: var(--tinta);
-  font: inherit;
-}
-
-.nt-grade th input {
-  font-weight: 700;
-}
-
-.nt-grade-colunas td {
-  text-align: center;
-  white-space: nowrap;
-}
-
-.nt-grade-botao {
-  width: 1.9rem;
-  height: 1.9rem;
-  margin: 0.1rem;
-  padding: 0;
-  border: 1px solid var(--borda);
-  background: var(--papel);
-  color: var(--tinta);
-  font: inherit;
-  font-weight: 700;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.nt-grade-botao:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.nt-apagar::before {
-  content: '\00d7';
-  font-size: 1.1rem;
-}
-
-/* o botão de alinhar desenha as três linhas no alinhamento de agora */
-.nt-alinhar {
-  background-image:
-    linear-gradient(var(--tinta), var(--tinta)), linear-gradient(var(--tinta), var(--tinta)), linear-gradient(var(--tinta), var(--tinta));
-  background-repeat: no-repeat;
-  background-size: 14px 2px, 9px 2px, 14px 2px;
-  background-position: center 9px, center 14px, center 19px;
-}
-.nt-alinhar-esquerda {
-  background-position: 7px 9px, 7px 14px, 7px 19px;
-}
-.nt-alinhar-direita {
-  background-position: calc(100% - 7px) 9px, calc(100% - 7px) 14px, calc(100% - 7px) 19px;
-}
-.nt-alinhar-nenhum {
-  background-size: 14px 2px, 14px 2px, 14px 2px;
-}
-
-.nt-grade-acoes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin-top: 0.4rem;
-}
-
-.nt-grade-acoes .ekf-botao {
-  font-size: 0.85rem;
-  padding: 0.25rem 0.6rem;
-  min-height: 2rem;
 }
 
 /* ---------- as janelas, os avisos ---------- */
