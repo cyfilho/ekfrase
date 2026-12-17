@@ -15,7 +15,7 @@ import {
   type Point,
 } from '@ekfrase/maker-core';
 import { chaveNoEndereco, enderecoDaEntrega, entregar, identificar, podeAbrir, receber } from '@ekfrase/arquivo';
-import { aoMudarEndereco, avisarMudanca, capturarLinks, linksDoApp, migrarHashAntigo, noApp, telaNoApp } from '@ekfrase/interface';
+import { aoMudarEndereco, avisarMudanca, capturarLinks, ligarAppNoCelular, linksDoApp, migrarHashAntigo, noApp, telaNoApp } from '@ekfrase/interface';
 import { DocError, type Command } from '@ekfrase/maker-doc';
 import { BIOMES, DEFAULT_GENERATOR, GenError, type BiomeId } from '@ekfrase/maker-gen';
 import { BRUSHES, brushAvailable, layersOf, type Brush } from './brushes';
@@ -1339,6 +1339,8 @@ function resize(): void {
 }
 
 function init(): void {
+  // instalar no celular (DEC-P092): antes de tudo, porque aberto pelo ícone na entrada ele vai direto ao app
+  ligarAppNoCelular({ app: 'maker', base: import.meta.env.BASE_URL, producao: import.meta.env.PROD, idioma: () => tr.idioma(), aoTrocarIdioma: (f) => tr.aoTrocar(f) });
   // endereços antigos (`/maker/#/novo`) viram os novos; links `/maker/...` trocam de tela sem recarregar
   // X6b: o link do convite (`/maker/app/convite#…`) vai para a sessionStorage e sai do endereço antes de tudo
   guardarConviteDoEndereco();

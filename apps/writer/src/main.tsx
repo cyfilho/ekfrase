@@ -13,7 +13,7 @@ import '@ekfrase/nucleo/estilo/base.css';
 import './tema.css';
 import './writer.css';
 import { aplicarTema, definirTemaPadrao, iniciarIdioma, temaAtual } from '@ekfrase/nucleo';
-import { ponte, capturarLinks, chegouAgora, definirDetalhesDoFeedback, entradaDoApp, entradaPedida, linksDoApp, migrarHashAntigo, noApp, paginaDoApp, partesDoEndereco } from '@ekfrase/interface';
+import { ponte, capturarLinks, chegouAgora, definirDetalhesDoFeedback, entradaDoApp, entradaPedida, ligarAppNoCelular, linksDoApp, migrarHashAntigo, noApp, paginaDoApp, partesDoEndereco } from '@ekfrase/interface';
 import { render } from 'preact';
 import { App } from './App.tsx';
 import { naCasca, noOS, sistemaOS } from './computador/casca.ts';
@@ -21,6 +21,9 @@ import { textoDoDiagnostico } from './diagnostico.ts';
 import { guardarConviteDoEndereco } from './nucleo.ts';
 import { tr } from './textos.ts';
 
+// instalar no celular e abrir sem internet (DEC-P092): antes de tudo, porque aberto pelo ícone na entrada ele vai direto ao
+// app; o service worker só existe no build
+ligarAppNoCelular({ app: 'writer', base: import.meta.env.BASE_URL, producao: import.meta.env.PROD, idioma: () => tr.idioma(), aoTrocarIdioma: (f) => tr.aoTrocar(f) });
 // marca a visita já ao abrir (ir do castelo para cá não conta como chegar por link direto)
 chegouAgora();
 // o fragmento # de um convite vai na hora para a sessionStorage (nunca ao servidor nem ao histórico)
@@ -52,19 +55,3 @@ if (sistemaOS) {
 if (noOS) definirTemaPadrao('escuro'); // Writer OS: sempre começa no noturno (pedido do Alcy, 20/11/2026)
 aplicarTema(temaAtual());
 render(<App />, document.getElementById('app')!);
-
-// o manifest no idioma da pessoa (o build grava um por idioma; ver pwa/plugin.ts): instalar em
-// inglês instala com o nome e a descrição em inglês
-const manifestNoIdioma = () => {
-  const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
-  if (link) link.href = `${import.meta.env.BASE_URL}manifest.${tr.idioma()}.webmanifest`;
-};
-if (import.meta.env.PROD) {
-  manifestNoIdioma();
-  tr.aoTrocar(manifestNoIdioma);
-}
-
-// sem internet depois da primeira visita (pwa/sw.js); só na versão publicada
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { updateViaCache: 'none' }).catch(() => undefined);
-}

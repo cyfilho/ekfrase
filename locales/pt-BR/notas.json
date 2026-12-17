@@ -135,5 +135,8 @@
   "ideia.virar": "Virar ideia no Writer",
   "ideia.vazia": "A nota está vazia: escreva algo antes de virar ideia.",
   "ideia.erro": "Não deu para criar a ideia. Tente de novo.",
-  "ideia.virou": "Virou ideia no banco de ideias do Writer. A nota continua aqui."
+  "ideia.virou": "Virou ideia no banco de ideias do Writer. A nota continua aqui.",
+  "celular.nome": "Ekfrase Notas",
+  "celular.curto": "Notas",
+  "celular.descricao": "Notas rápidas com listas, caixinhas e tabelas, em pastas, com lixeira e notas trancadas com senha."
 }

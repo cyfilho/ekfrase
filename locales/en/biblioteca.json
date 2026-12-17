@@ -108,5 +108,8 @@
   "genero.mitologia": "Mythology",
   "genero.celtas": "Celts",
   "leitor.cofre": "Your account's vault is locked, so here the book is read-only: the notes you see are the old ones, and nothing you do now is saved. Open the vault (with your recovery kit or another of your devices) to see your current notes and annotate again.",
-  "leitor.anotar_cofre": "To highlight and annotate, open your account's vault."
+  "leitor.anotar_cofre": "To highlight and annotate, open your account's vault.",
+  "celular.nome": "Ekfrase Library",
+  "celular.curto": "Library",
+  "celular.descricao": "Public-domain works, translated from original into Brazilian Portuguese. Free to read, download and share."
 }

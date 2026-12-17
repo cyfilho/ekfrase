@@ -108,5 +108,8 @@
   "genero.mitologia": "Mitologia",
   "genero.celtas": "Celtas",
   "leitor.cofre": "O cofre da sua conta está trancado, então aqui o livro fica só para ler: as anotações que aparecem são as de antes, e nada do que fizer agora é guardado. Abra o cofre (com o kit de recuperação ou com outro aparelho seu) para ver as de agora e voltar a anotar.",
-  "leitor.anotar_cofre": "Para destacar e anotar, abra o cofre da sua conta."
+  "leitor.anotar_cofre": "Para destacar e anotar, abra o cofre da sua conta.",
+  "celular.nome": "Biblioteca do Ekfrase",
+  "celular.curto": "Biblioteca",
+  "celular.descricao": "Obras em domínio público, traduzidas do original para PT-BR. Livres para ler, baixar e compartilhar."
 }

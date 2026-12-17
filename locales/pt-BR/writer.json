@@ -336,7 +336,6 @@
   "historia.n-cenas.other": "{n} cenas",
   "historia.n-capitulos.one": "{n} capítulo",
   "historia.n-capitulos.other": "{n} capítulos",
-  "pwa.nome": "Ekfrase Writer",
   "nuvem.problema": "Problema",
   "escrever.outra-aba": "Esta cena mudou em outra aba. O texto de lá ficou guardado no histórico da cena.",
   "sessao.saiu": "Você saiu da conta, ou a sessão terminou. O que escreveu ficou guardado neste aparelho: entre de novo para continuar e mandar para a nuvem.",
@@ -1037,5 +1036,8 @@
   "compartilhar.liberar-novo.other": "{nomes} têm os capítulos abertos de agora, e este capítulo novo não entra sozinho. Liberar para essas pessoas também?",
   "compartilhar.liberar": "Liberar",
   "compartilhar.liberado.one": "Capítulo liberado.",
-  "compartilhar.liberado.other": "Capítulo liberado para {n} pessoas."
+  "compartilhar.liberado.other": "Capítulo liberado para {n} pessoas.",
+  "celular.nome": "Ekfrase Writer",
+  "celular.curto": "Writer",
+  "celular.descricao": "Escrita focada: histórias, capítulos e cenas, um banco de ideias e uma folha em tela cheia, sem nada em volta."
 }

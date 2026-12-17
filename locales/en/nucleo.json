@@ -303,5 +303,17 @@
   "conta.lembrar": "Keep me signed in on this device",
   "feedback.detalhes.enviar": "Attach this app's technical log",
   "feedback.detalhes.aviso": "Only codes, times and counts, to find the problem: none of your text, titles, email or password. Untick it if you would rather not send it.",
-  "feedback.detalhes.ver": "See what is sent"
+  "feedback.detalhes.ver": "See what is sent",
+  "celular.instalar": "Install as an app",
+  "celular.instalar.curto": "Install",
+  "celular.agora.nao": "Not now",
+  "celular.faixa": "Install this app on your phone: an icon on your home screen that opens right here.",
+  "celular.titulo": "Install as an app",
+  "celular.explicacao": "The icon goes on your phone's home screen and opens the app directly, without the browser bar.",
+  "celular.apple.1": "Tap Share in the Safari bar:",
+  "celular.apple.2": "Scroll the list and tap \"Add to Home Screen\".",
+  "celular.apple.3": "Tap \"Add\".",
+  "celular.menu.1": "Open the browser menu (the three dots ⋮).",
+  "celular.menu.2": "Tap \"Install\" or \"Add to home screen\".",
+  "celular.entendi": "Got it"
 }

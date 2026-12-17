@@ -336,7 +336,6 @@
   "historia.n-cenas.other": "{n} scenes",
   "historia.n-capitulos.one": "{n} chapter",
   "historia.n-capitulos.other": "{n} chapters",
-  "pwa.nome": "Ekfrase Writer",
   "nuvem.problema": "Problem",
   "escrever.outra-aba": "This scene changed in another tab. That text is saved in the scene history.",
   "sessao.saiu": "You left your account, or the session ended. What you wrote is saved on this device: sign in again to keep going and send it to the cloud.",
@@ -1037,5 +1036,8 @@
   "compartilhar.liberar-novo.other": "{nomes} have the open chapters as of now, and this new chapter isn't added on its own. Share it with them too?",
   "compartilhar.liberar": "Share",
   "compartilhar.liberado.one": "Chapter shared.",
-  "compartilhar.liberado.other": "Chapter shared with {n} people."
+  "compartilhar.liberado.other": "Chapter shared with {n} people.",
+  "celular.nome": "Ekfrase Writer",
+  "celular.curto": "Writer",
+  "celular.descricao": "Focused writing: stories, chapters and scenes, an idea bank and a full-screen page with nothing around it."
 }

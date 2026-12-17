@@ -303,5 +303,17 @@
   "conta.lembrar": "Manter conectado neste aparelho",
   "feedback.detalhes.enviar": "Anexar os registros técnicos deste app",
   "feedback.detalhes.aviso": "Só códigos, horários e contagens, para achar o problema: nenhum texto seu, título, e-mail ou senha. Tire a marca se não quiser enviar.",
-  "feedback.detalhes.ver": "Ver o que vai"
+  "feedback.detalhes.ver": "Ver o que vai",
+  "celular.instalar": "Instalar como app",
+  "celular.instalar.curto": "Instalar",
+  "celular.agora.nao": "Agora não",
+  "celular.faixa": "Instale este app no celular: um ícone na tela inicial, que abre direto aqui.",
+  "celular.titulo": "Instalar como app",
+  "celular.explicacao": "O ícone fica na tela inicial do celular e abre o app direto, sem a barra do navegador.",
+  "celular.apple.1": "Toque em Compartilhar, na barra do Safari:",
+  "celular.apple.2": "Role a lista e toque em \"Adicionar à Tela de Início\".",
+  "celular.apple.3": "Toque em \"Adicionar\".",
+  "celular.menu.1": "Abra o menu do navegador (os três pontinhos ⋮).",
+  "celular.menu.2": "Toque em \"Instalar\" ou \"Adicionar à tela inicial\".",
+  "celular.entendi": "Entendi"
 }

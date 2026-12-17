@@ -128,6 +128,13 @@
   }
 }
 
+/* com o botão de instalar no celular (DEC-P092), o topo de 360 px fica justo: a marca encolhe mais um pouco */
+@media (max-width: 23rem) {
+  .ekf-marca span {
+    font-size: 0.95rem;
+  }
+}
+
 /* ---------- menu (idioma, conta) ---------- */
 .ekf-menu {
   position: relative;
@@ -981,4 +988,53 @@
 .ekf-aviso-rede > .ekf-alerta {
   color: var(--erro);
   font-weight: 700;
+}
+
+/* ---------- instalar no celular (DEC-P092, InstalarNoCelular.tsx) ---------- */
+.ekf-faixa-celular {
+  position: fixed;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+  z-index: 45;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border: var(--px) solid var(--borda);
+  background: var(--papel);
+  color: var(--tinta);
+  box-shadow: var(--px) var(--px) 0 0 var(--borda);
+  text-align: left;
+}
+
+.ekf-faixa-celular p {
+  flex: 1 1 calc(100% - 2.5rem);
+  margin: 0;
+}
+
+.ekf-faixa-celular-botoes {
+  display: flex;
+  gap: 0.6rem;
+  margin-left: auto;
+}
+
+.ekf-faixa-celular .ekf-botao {
+  min-height: 2.5rem;
+  padding: 0.35rem 0.9rem;
+}
+
+.ekf-celular-passos {
+  margin: 0 0 1rem;
+  padding-left: 1.4rem;
+  text-align: left;
+}
+
+.ekf-celular-passos li {
+  margin-bottom: 0.5rem;
+}
+
+.ekf-celular-passos .icone-px {
+  vertical-align: -0.15em;
 }
