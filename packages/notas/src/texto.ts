@@ -41,6 +41,30 @@ function linhasComAlgo(texto: string): string[] {
   return saida;
 }
 
+const juntarEspacos = (l: string) => l.replace(/\s+/g, ' ').trim();
+
+/**
+ * O título da nota rica (N1): a primeira linha com algo do texto corrido (`textoPlano`, uma linha por bloco), com as
+ * mesmas regras do `tituloDe` (os espaços juntos, até `TITULO_MAX`), mas sem tirar marcação (ali não há).
+ */
+export function tituloDoPlano(plano: string): string {
+  for (const l of plano.split('\n')) {
+    const s = juntarEspacos(l);
+    if (s) return s.slice(0, TITULO_MAX);
+  }
+  return '';
+}
+
+/** A prévia da nota rica: as linhas com algo depois do título, juntas por espaço, até `PREVIA_MAX`. */
+export function previaDoPlano(plano: string): string {
+  const linhas = plano
+    .slice(0, 4 * PREVIA_MAX + TITULO_MAX * 4)
+    .split('\n')
+    .map(juntarEspacos)
+    .filter(Boolean);
+  return linhas.slice(1).join(' ').slice(0, PREVIA_MAX);
+}
+
 /** O título: a primeira linha com algo (sem a marcação), até `TITULO_MAX`. Vazio se a nota está vazia. */
 export function tituloDe(texto: string): string {
   const i = texto.search(/\S/);
