@@ -8,11 +8,11 @@
  * no navegador (`@ekfrase/notas/navegador`, o mesmo do Writer): com a conta, as notas da pessoa (na nuvem quando a ponte grava; senão só aqui);
  * sem conta, "Usar sem conta" guarda as notas só neste aparelho, e entrar depois as leva para a conta.
  */
-import { AcoesTopo, EntradaApp, RodapeEkfrase, aoMudarEndereco, chaves, entradaPedida, irPara, jogo, limparEntradaPedida, noApp, telaNoApp, useConta } from '@ekfrase/interface';
+import { AcoesTopo, ChavesNesteAparelho, EntradaApp, RodapeEkfrase, aoMudarEndereco, chaves, definirDetalhesDoFeedback, entradaPedida, irPara, jogo, limparEntradaPedida, noApp, telaNoApp, useConta } from '@ekfrase/interface';
 import { IconeNotaNova, TelaDasNotas, type Vista } from '@ekfrase/notas/tela';
 import { useEffect, useState } from 'preact/hooks';
 import logo from './img/logo-notas.png';
-import { levarParaAConta, ligarDaConta, ligarSemConta, temNotasSemConta, type NotasLigadas } from '@ekfrase/notas/navegador';
+import { diagnosticoDasNotas, levarParaAConta, ligarDaConta, ligarSemConta, semChave, temNotasSemConta, type NotasLigadas } from '@ekfrase/notas/navegador';
 import { t, tr } from './textos.ts';
 
 const SEM_CONTA = 'ekfrase.notas.sem-conta';
@@ -91,12 +91,30 @@ export function App() {
     };
   }, [carregando, conta?.id, usar, vezDasChaves]);
 
+  // As chaves deste aparelho mudaram: abriram (o caderno estava sem elas, FB-0066), chegaram gerações novas (o que não abria
+  // agora abre, FB-0070) ou o aparelho saiu da conta. Liga o caderno de novo.
   useEffect(() => {
-    if (!conta || ligado?.onde !== 'sem-conta') return;
+    if (!conta || !ligado) return;
+    const geracoes = chaves.geracoesDesteAparelho().size;
     return chaves.aoMudarChaves(() => {
-      if (chaves.aparelhoParaDocumentos()) setVezDasChaves((n) => n + 1);
+      const ap = chaves.aparelhoParaDocumentos();
+      const ligar = ligado.onde === 'sem-conta' ? ap !== null : ap === null || chaves.geracoesDesteAparelho().size !== geracoes;
+      if (ligar) setVezDasChaves((n) => n + 1);
     });
-  }, [conta?.id, ligado?.onde]);
+  }, [conta?.id, ligado]);
+
+  // FB-0070: o que veio da conta e não abriu aqui por falta de chave (o aviso pede a senha)
+  const [faltaChave, setFaltaChave] = useState(false);
+  useEffect(() => {
+    setFaltaChave(semChave(ligado) > 0);
+    return ligado?.aoRecusar?.(() => setFaltaChave(semChave(ligado) > 0));
+  }, [ligado]);
+
+  // os detalhes técnicos do feedback (sem texto nem chave): onde, as chaves, as gerações, as recusas, a rede
+  useEffect(() => {
+    definirDetalhesDoFeedback(() => diagnosticoDasNotas(ligado));
+    return () => definirDetalhesDoFeedback(null);
+  }, [ligado]);
 
   // grava o que estava esperando ao sair da página
   useEffect(() => {
@@ -144,12 +162,17 @@ export function App() {
   }
 
   const onde = ligado?.onde;
-  const aviso =
-    onde && onde !== 'nuvem' ? (
-      <p class="nt-aviso" role="note">
-        {t(onde === 'aparelho' ? 'notas.aviso.aparelho' : conta ? 'notas.aviso.chaves' : 'notas.aviso.sem-conta')}
-      </p>
-    ) : null;
+  // com a conta e sem as chaves aqui (ou com chaves faltando), o aviso diz o que fazer e abre ali mesmo (FB-0066, FB-0070)
+  const chavesAqui = conta && (onde === 'sem-conta' || faltaChave) ? (onde === 'sem-conta' ? 'sem-aparelho' : 'atualizar') : null;
+  const aviso = chavesAqui ? (
+    <div class="nt-aviso" role="note">
+      <ChavesNesteAparelho t={t} idioma={tr.idioma()} motivo={chavesAqui} />
+    </div>
+  ) : onde && onde !== 'nuvem' ? (
+    <p class="nt-aviso" role="note">
+      {t(onde === 'aparelho' ? 'notas.aviso.aparelho' : 'notas.aviso.sem-conta')}
+    </p>
+  ) : null;
 
   return (
     <div class="casca">

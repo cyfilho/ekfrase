@@ -11,7 +11,7 @@
  * prende o foco (Tab circula), Esc fecha (e levanta), menos com uma janela de dentro ou um menu aberto, que o mesmo Esc
  * fecha. No celular, a folha de baixo; no PC, à direita: a casca diz ao jogo quanto ela cobre (`aoMedir`).
  */
-import { IconeFechar, chaves, noApp, type T } from '@ekfrase/interface';
+import { ChavesNesteAparelho, IconeFechar, chaves, noApp, type T } from '@ekfrase/interface';
 import { levarParaAConta, ligarDaConta, ligarSemConta, temNotasSemConta, type NotasLigadas } from '@ekfrase/notas/navegador';
 import { TelaDasNotas, esperarAsNotas, type Vista } from '@ekfrase/notas/tela';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -76,12 +76,16 @@ export function JanelaDasNotas({ t, idioma, conta, sentado, nova, fechar, aoMedi
     };
   }, [conta, vezDasChaves]);
 
+  // as chaves deste aparelho mudaram (abriram, chegaram gerações novas, o aparelho saiu): liga o caderno de novo (FB-0066/0070)
   useEffect(() => {
-    if (!conta || ligado?.onde !== 'sem-conta') return;
+    if (!conta || !ligado) return;
+    const geracoes = chaves.geracoesDesteAparelho().size;
     return chaves.aoMudarChaves(() => {
-      if (chaves.aparelhoParaDocumentos()) setVezDasChaves((n) => n + 1);
+      const ap = chaves.aparelhoParaDocumentos();
+      const ligar = ligado.onde === 'sem-conta' ? ap !== null : ap === null || chaves.geracoesDesteAparelho().size !== geracoes;
+      if (ligar) setVezDasChaves((n) => n + 1);
     });
-  }, [conta, ligado?.onde]);
+  }, [conta, ligado]);
 
   // grava o que estava esperando ao sair da página
   useEffect(() => {
@@ -152,10 +156,15 @@ export function JanelaDasNotas({ t, idioma, conta, sentado, nova, fechar, aoMedi
   }, []);
 
   const onde = ligado?.onde;
+  // com a conta e sem as chaves aqui, o aviso diz o que fazer e abre ali mesmo (FB-0066)
   const aviso =
-    onde && onde !== 'nuvem' ? (
+    conta && onde === 'sem-conta' ? (
+      <div class="nt-aviso" role="note">
+        <ChavesNesteAparelho t={t} />
+      </div>
+    ) : onde && onde !== 'nuvem' ? (
       <p class="nt-aviso" role="note">
-        {t(onde === 'aparelho' ? 'notas.aviso.aparelho' : conta ? 'notas.aviso.chaves' : 'notas.aviso.sem-conta')}
+        {t(onde === 'aparelho' ? 'notas.aviso.aparelho' : 'notas.aviso.sem-conta')}
       </p>
     ) : null;
   const rotulo = t(sentado ? 'castelo.notas.levantar' : 'castelo.notas.fechar');

@@ -85,6 +85,30 @@ describe('X7-1: as tabelas (P4)', () => {
   });
 });
 
+describe('FB-0070: o aparelho sem a geração nova da chave', () => {
+  it('o que veio com a geração 2 não abre (sem-chave, contado); com ela, a nota aparece', async () => {
+    const { a, b, kit, geracoes } = cena();
+    const recusas: string[] = [];
+    let nb = await b.ligar({ aoRecusar: (m) => recusas.push(m) });
+    // outro aparelho saiu da conta: o A tem a geração 2; o B ficou logado e não leu a caixa
+    const comA2 = new Map([...geracoes, [2, chaveDeCaixa(kit.semente, 2).segredo]]);
+    const na = await a.ligar({ geracoes: () => comA2 });
+    const doc = await na.criarNota({ texto: '# 30 e tantos\ndo Alcy' });
+    await na.fecharNota(doc.id);
+    await na.descarregar();
+    await nb.sincronizarAgora();
+    await ate(() => recusas.includes('sem-chave'));
+    expect(nb.notas()).toEqual([]);
+    await nb.fechar();
+    // as chaves abriram de novo com a geração 2 (a caixa ou a senha): o caderno liga de novo e a nota chega
+    nb = await b.ligar({ geracoes: () => comA2 });
+    await ate(() => nb.notas().length === 1);
+    expect(nb.notas()[0]).toMatchObject({ id: doc.id, titulo: '30 e tantos' });
+    await na.fechar();
+    await nb.fechar();
+  });
+});
+
 describe('X7-1: o Notas no núcleo', () => {
   it('dois aparelhos: o caderno e a nota chegam pela nuvem, cifrados; o texto vai e volta', async () => {
     const { a, b, nuvem } = cena();

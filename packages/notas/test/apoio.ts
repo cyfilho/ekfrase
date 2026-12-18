@@ -89,7 +89,7 @@ export async function ate(f: () => boolean | Promise<boolean>, ms = 4000): Promi
 }
 
 /** O que muda na ligação de um aparelho (o `rico`, sem internet: `caminhos: () => []`). */
-export type Extra = Partial<Pick<Dependencias, 'rico' | 'caminhos' | 'nuvem' | 'esperaDaConversao'>>;
+export type Extra = Partial<Pick<Dependencias, 'rico' | 'caminhos' | 'nuvem' | 'esperaDaConversao' | 'geracoes' | 'aoRecusar'>>;
 
 /** Uma pessoa com três aparelhos (A, B e C), as gerações e a nuvem; `relogio` muda a hora de todos. */
 export function cena() {
@@ -124,5 +124,5 @@ export function cena() {
         }),
     };
   };
-  return { nuvem, relogio, a: aparelho(ids[0]), b: aparelho(ids[1]), c: aparelho(ids[2]) };
+  return { nuvem, relogio, kit, geracoes, a: aparelho(ids[0]), b: aparelho(ids[1]), c: aparelho(ids[2]) };
 }

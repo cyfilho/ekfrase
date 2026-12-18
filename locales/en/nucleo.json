@@ -315,5 +315,11 @@
   "celular.apple.3": "Tap \"Add\".",
   "celular.menu.1": "Open the browser menu (the three dots ⋮).",
   "celular.menu.2": "Tap \"Install\" or \"Add to home screen\".",
-  "celular.entendi": "Got it"
+  "celular.entendi": "Got it",
+  "chaves.aqui.sem-aparelho": "This device doesn't have your account's keys yet (this happens in the app installed on your phone, in a new browser or after clearing the browser's data). Type your Ekfrase account password and tap \"Open the keys\". Until then, what you do here stays only on this device and goes to your account once the keys open.",
+  "chaves.aqui.atualizar": "Part of what came from your account didn't open on this device: newer keys are missing here (this happens after a device is removed from the account). Type your Ekfrase account password and tap \"Open the keys\" to bring them.",
+  "chaves.aqui.trancado": "Your account's keys are locked since the password was reset by e-mail. Open them with the recovery kit (the 12 words) or with another device of yours; after that, everything shows up here.",
+  "chaves.aqui.trancado.botao": "Open the keys",
+  "chaves.aqui.senha": "Ekfrase account password",
+  "chaves.aqui.abrir": "Open the keys"
 }

@@ -315,5 +315,11 @@
   "celular.apple.3": "Toque em \"Adicionar\".",
   "celular.menu.1": "Abra o menu do navegador (os três pontinhos ⋮).",
   "celular.menu.2": "Toque em \"Instalar\" ou \"Adicionar à tela inicial\".",
-  "celular.entendi": "Entendi"
+  "celular.entendi": "Entendi",
+  "chaves.aqui.sem-aparelho": "Este aparelho ainda não tem as chaves da sua conta (acontece no app instalado no celular, num navegador novo ou depois de limpar os dados do navegador). Digite a senha da sua conta Ekfrase e toque em \"Abrir as chaves\". Enquanto isso, o que você fizer aqui fica só neste aparelho e vai para a conta quando as chaves abrirem.",
+  "chaves.aqui.atualizar": "Parte do que veio da sua conta não abriu neste aparelho: faltam aqui chaves mais novas (isso acontece depois que um aparelho é tirado da conta). Digite a senha da sua conta Ekfrase e toque em \"Abrir as chaves\" para trazê-las.",
+  "chaves.aqui.trancado": "As chaves da sua conta estão trancadas desde que a senha foi refeita pelo e-mail. Abra-as com o kit de recuperação (as 12 palavras) ou com outro aparelho seu; depois disso, tudo aparece aqui.",
+  "chaves.aqui.trancado.botao": "Abrir as chaves",
+  "chaves.aqui.senha": "Senha da conta Ekfrase",
+  "chaves.aqui.abrir": "Abrir as chaves"
 }

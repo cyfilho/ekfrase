@@ -30,6 +30,42 @@ export type Onde = 'nuvem' | 'aparelho' | 'sem-conta';
 export interface NotasLigadas {
   readonly notas: NotasNoNucleo;
   readonly onde: Onde;
+  /**
+   * FB-0070: os envelopes que chegaram e este aparelho recusou, por motivo (só com a conta). `sem-chave` e `decifrar` = faltam
+   * aqui chaves mais novas: o que os outros aparelhos escreveram não abre (o app avisa e pede a senha).
+   */
+  readonly recusados?: () => Readonly<Record<string, number>>;
+  /** Avisa quando uma recusa nova chega (a tela olha os `recusados` de novo). */
+  readonly aoRecusar?: (f: () => void) => () => void;
+}
+
+/** Os motivos de recusa que dizem "faltam chaves neste aparelho" (FB-0070). */
+export const RECUSAS_DE_CHAVE: readonly string[] = ['sem-chave', 'decifrar'];
+
+/**
+ * Os detalhes técnicos do Notas para o balão de feedback (FB-0070; nada de texto, chave nem e-mail): onde as notas moram,
+ * as chaves neste aparelho, a geração da conta e a daqui, as recusas por motivo, a rede e quantas notas o caderno tem.
+ */
+export function diagnosticoDasNotas(l: NotasLigadas | null): string {
+  const e = chaves.estadoDasChaves();
+  const aqui = [...chaves.geracoesDesteAparelho().keys()];
+  const rede = l?.notas.estadoDaRede() ?? null;
+  const recusas = Object.entries(l?.recusados?.() ?? {})
+    .map(([m, n]) => `${m}=${n}`)
+    .join(' ');
+  return [
+    `notas: onde=${l?.onde ?? 'desligado'} chaves=${chaves.chavesAqui()}`,
+    `geracao: conta=${e?.geracao ?? '?'} aqui=${aqui.length ? Math.max(...aqui) : 0} sessao-no-aparelho=${e?.aparelho ? (e.aparelho === chaves.aparelhoParaDocumentos()?.identidade.endereco ? 'sim' : 'outro') : 'nao'}`,
+    `recusados: ${recusas || 'nenhum'}`,
+    `rede: lider=${rede ? (rede.lider ? 'sim' : 'nao') : '?'} caminhos=${rede ? rede.caminhos.map((c) => `${c.id}:${c.capacidade.disponivel ? 'ligado' : c.capacidade.porque}`).join(',') || 'nenhum' : '?'} avisos=${rede?.avisos.length ?? 0}`,
+    `caderno: notas=${l ? l.notas.notas().length : '?'} lixeira=${l ? l.notas.notas({ lixeira: true }).length : '?'}`,
+  ].join('\n');
+}
+
+/** Quantos envelopes não abriram aqui por falta de chave. */
+export function semChave(l: NotasLigadas | null): number {
+  const r = l?.recusados?.() ?? {};
+  return RECUSAS_DE_CHAVE.reduce((n, m) => n + (r[m] ?? 0), 0);
 }
 
 /** Onde guardar um texto pequeno (a identidade sem conta): o `localStorage`, ou o cofre da casca. */
@@ -128,6 +164,8 @@ export async function ligarDaConta(o: OpcoesDoNavegador = {}): Promise<NotasLiga
       const x = porteiro.aparelho(a);
       return x.ok && x.pessoa === ap.pessoa;
     };
+    const recusados: Record<string, number> = {};
+    const aoRecusar = new Set<() => void>();
     notas = await NotasNoNucleo.ligar({
       pessoa: ap.pessoa,
       identidade: ap.identidade,
@@ -155,10 +193,22 @@ export async function ligarDaConta(o: OpcoesDoNavegador = {}): Promise<NotasLiga
       apagarDoc: ponte.apagarDocDoNucleo,
       conflitos: () => simples.conflitos(),
       rico: true,
+      aoRecusar: (m) => {
+        recusados[m] = (recusados[m] ?? 0) + 1;
+        for (const f of aoRecusar) f();
+      },
       ...(grava ? { nuvem: (e: { readonly nome: string }) => nuvemDoEspaco(ponte.pedir as PedirAPonte, e.nome) } : {}),
     });
     if (grava) gravar(GRAVOU + ap.pessoa, String(Date.now()));
-    return { notas, onde: grava ? 'nuvem' : 'aparelho' };
+    return {
+      notas,
+      onde: grava ? 'nuvem' : 'aparelho',
+      recusados: () => ({ ...recusados }),
+      aoRecusar: (f) => {
+        aoRecusar.add(f);
+        return () => void aoRecusar.delete(f);
+      },
+    };
   } catch {
     return null;
   }
