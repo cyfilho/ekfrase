@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MPL-2.0
+# O app no lugar, antes da sessão (docs/ATUALIZACOES.md §8, U3): o app.asar escolhido (o confirmado, ou o novo na vez
+# dele) por cima do da imagem. Sem pacote do app, nada muda (fica o da imagem).
+[Unit]
+Description=Ekfrase Writer OS: o app no lugar (no boot)
+After=local-fs.target ekfrase-diagnostico.service
+Before=ekfrase-sessao.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/ekfrase/ekfrase-app.sh boot
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

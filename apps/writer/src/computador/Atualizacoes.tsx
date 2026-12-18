@@ -44,9 +44,19 @@ const pct = (e: EstadoAtualizacoes): number => (e.total > 0 ? Math.min(100, Math
 const DO_PC = new Set(['situacao.parado', 'situacao.aplicando', 'situacao.pronta', 'modo.automaticas.dica', 'erro.sem-espaco']);
 const chave = (k: string): string => (!noOS && DO_PC.has(k) ? `writer.atualizacoes.${k}.pc` : `writer.atualizacoes.${k}`);
 
-/** A frase da situação (com o motivo, se é erro). */
+/** "A versão X não ligou" (a imagem inteira) ou "não abriu" (só o app, U3). */
+const textoVoltou = (v: NonNullable<EstadoAtualizacoes['voltou']>): string => t(v.tipo === 'app' ? 'writer.atualizacoes.voltou.app' : 'writer.atualizacoes.voltou', { de: v.de, para: v.para });
+
+/**
+ * O botão da pronta: no computador, "Reiniciar agora" (U2); no Writer OS, "Reabrir agora" só quando muda só o app (U3;
+ * a imagem inteira vale ao ligar, e o menu já tem o Reiniciar).
+ */
+const botaoDaPronta = (e: EstadoAtualizacoes): string | null => (e.situacao !== 'pronta' ? null : !noOS ? 'writer.atualizacoes.reiniciar' : e.tipo === 'app' ? 'writer.atualizacoes.reabrir' : null);
+
+/** A frase da situação (com o motivo, se é erro). No Writer OS, a pronta só do app (U3) abre em segundos. */
 function situacao(e: EstadoAtualizacoes): string {
-  const base = t(chave(`situacao.${e.situacao}`), { nova: e.nova ?? '', pct: pct(e) });
+  const k = noOS && e.situacao === 'pronta' && e.tipo === 'app' ? 'writer.atualizacoes.situacao.pronta.app' : chave(`situacao.${e.situacao}`);
+  const base = t(k, { nova: e.nova ?? '', pct: pct(e) });
   return e.situacao === 'erro' && e.erro ? `${base} ${t(chave(`erro.${e.erro}`))}` : base;
 }
 
@@ -67,7 +77,7 @@ export function ParteAtualizacoes({ focoInicial = true }: { focoInicial?: boolea
       <p data-teste="atualizacoes-versao">{t(e.canal === 'teste' ? 'writer.atualizacoes.versao.teste' : 'writer.atualizacoes.versao', { versao: e.versao })}</p>
       {e.voltou && (
         <p class="ekf-erro" role="alert" data-teste="atualizacoes-voltou">
-          {t('writer.atualizacoes.voltou', { de: e.voltou.de, para: e.voltou.para })}
+          {textoVoltou(e.voltou)}
         </p>
       )}
       <fieldset class="escolha-atualizacoes">
@@ -101,9 +111,9 @@ export function ParteAtualizacoes({ focoInicial = true }: { focoInicial?: boolea
           {t(disponivel ? 'writer.atualizacoes.instalar' : 'writer.atualizacoes.procurar')}
         </button>
         {/* no computador, a pronta vale ao fechar; "Reiniciar agora" fecha (gravando tudo), aplica e abre de novo */}
-        {a.reiniciar && e.situacao === 'pronta' && (
+        {a.reiniciar && botaoDaPronta(e) && (
           <button type="button" class="botao" onClick={() => void a.reiniciar?.()} data-teste="atualizacoes-reiniciar">
-            {t('writer.atualizacoes.reiniciar')}
+            {t(botaoDaPronta(e)!)}
           </button>
         )}
       </div>
@@ -125,7 +135,7 @@ export function AvisoDeAtualizacao() {
     dispensados.add(chave);
     setV((n) => n + 1);
   };
-  const texto = e.voltou ? t('writer.atualizacoes.voltou', { de: e.voltou.de, para: e.voltou.para }) : situacao(e);
+  const texto = e.voltou ? textoVoltou(e.voltou) : situacao(e);
   return (
     <aside class="aviso-atualizacao" aria-label={t('writer.atualizacoes.aviso')} data-teste="aviso-atualizacao">
       <p role="status">{texto}</p>
@@ -141,9 +151,9 @@ export function AvisoDeAtualizacao() {
           </>
         ) : (
           <>
-            {!e.voltou && e.situacao === 'pronta' && a.reiniciar && (
+            {!e.voltou && a.reiniciar && botaoDaPronta(e) && (
               <button type="button" class="botao pequeno" onClick={() => void a.reiniciar?.()} data-teste="aviso-atualizacao-reiniciar">
-                {t('writer.atualizacoes.reiniciar')}
+                {t(botaoDaPronta(e)!)}
               </button>
             )}
             <button type="button" class="botao pequeno" onClick={dispensar} data-teste="aviso-atualizacao-entendi">

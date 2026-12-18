@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MPL-2.0
+# A sessão pede o app novo (ou a volta ao de antes) por um arquivo (docs/ATUALIZACOES.md §8, U3); o writer não tem
+# outro jeito de chamar o root, e só o NOME do arquivo conta (a escolha vem do estado da partição de boot).
+[Unit]
+Description=Ekfrase Writer OS: o pedido de trocar o app
+
+[Path]
+PathExistsGlob=/run/ekfrase/sessao/app-*
+Unit=ekfrase-app-pedido.service
+
+[Install]
+WantedBy=multi-user.target

@@ -17,6 +17,9 @@ install -m 0755 "$NUMLOCK" "$R/usr/lib/ekfrase/ekfrase-numlock"
 mkdir -p "$R/opt" "$R/usr/share/ekfrase" "$R/etc/ekfrase"
 rm -rf "$R/opt/ekfrase-writer"
 cp -a "$CASCA" "$R/opt/ekfrase-writer"
+# a base (docs/ATUALIZACOES.md §8, U3): o pacote só do app vale aqui se a dele for igual a esta (o mesmo cálculo no CI)
+bash "$AQUI/base.sh" "$R/opt/ekfrase-writer" "$R/etc/ekfrase/contrato" >"$R/etc/ekfrase/base"
+grep -Eq '^[0-9a-f]{64}$' "$R/etc/ekfrase/base"
 cp "$LOGO" "$R/usr/share/ekfrase/logo.png"
 echo "$VERSAO" > "$R/etc/ekfrase/versao"
 # as atualizações (docs/ATUALIZACOES.md §3, §4 e §7): o canal (o de teste vê as pré-releases de teste) e a confiança do

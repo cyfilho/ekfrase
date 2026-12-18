@@ -169,8 +169,16 @@ export interface EstadoAtualizacoes {
   erro: ErroAtualizacao | null;
   /** Quando procurou pela última vez (ms desde 1970). */
   ultimaBusca: number | null;
-  /** A última atualização não ligou e o sistema voltou para a anterior (Writer OS, A/B). */
-  voltou: { de: string; para: string } | null;
+  /**
+   * A última atualização não ligou e o sistema voltou para a anterior (Writer OS, A/B); com `tipo: 'app'`, foi o pacote
+   * só do app que não abriu (U3, docs/ATUALIZACOES.md §8).
+   */
+  voltou: { de: string; para: string; tipo?: 'app' } | null;
+  /**
+   * Writer OS (U3): o que a nova troca. `app` = só o app (vale em poucos segundos, ao reabrir o Writer, sem pedir a senha);
+   * `sistema` = a imagem inteira (vale ao ligar de novo). Sem o campo: a imagem inteira (e o computador).
+   */
+  tipo?: 'app' | 'sistema';
 }
 
 export interface PonteAtualizacoes {
@@ -181,8 +189,9 @@ export interface PonteAtualizacoes {
   instalar(): Promise<EstadoAtualizacoes>;
   usarModo(modo: ModoAtualizacoes): Promise<EstadoAtualizacoes>;
   /**
-   * "Reiniciar agora" (só o Writer no computador, U2): grava, fecha, aplica a versão pronta e abre de novo. No Writer OS
-   * não existe (a nova vale ao ligar de novo, e o menu já tem o Reiniciar).
+   * "Reiniciar agora" (o Writer no computador, U2): grava, fecha, aplica a versão pronta e abre de novo. No Writer OS,
+   * "Reabrir agora" (U3): só com uma nova `tipo: 'app'` pronta; grava tudo e o Writer reabre pelo app novo em poucos
+   * segundos, no mesmo lugar e sem pedir a senha (a imagem inteira continua valendo ao ligar de novo).
    */
   reiniciar?(): Promise<void>;
   /** Cada mudança (o andamento, pronta, erro). Devolve o "parar de ouvir". */
