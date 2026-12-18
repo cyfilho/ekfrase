@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MPL-2.0
+# O app no lugar, quando a sessão pede (docs/ATUALIZACOES.md §8, U3): ekfrase-app.path, ao aparecer
+# /run/ekfrase/sessao/app-trocar ou app-caiu. A sessão espera o arquivo sumir antes de abrir o Cage de novo.
+[Unit]
+Description=Ekfrase Writer OS: o app no lugar (pedido da sessão)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/ekfrase/ekfrase-app.sh pedido

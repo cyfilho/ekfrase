@@ -954,6 +954,25 @@ export class WriterOS {
     }
   }
 
+  /**
+   * Só o app, sem reiniciar (U3, docs/ATUALIZACOES.md §8): o Writer de antes saiu para reabrir pelo app novo e deixou a
+   * senha. Abre os textos sem a tela da senha. O `localStorage` da página não volta do cofre: o perfil é o mesmo deste
+   * boot, e está em dia (o de antes o gravou no cofre ao sair). As redes e as VPNs, como depois da senha.
+   */
+  async abrirPelaPassagem(senha: string): Promise<boolean> {
+    if (!this.dados || typeof senha !== 'string' || !senha) return false;
+    const voltou = this.paginaVoltou;
+    this.paginaVoltou = true;
+    const r = await this.dados.abrir(senha);
+    if (!r.ok) {
+      this.paginaVoltou = voltou;
+      return false;
+    }
+    await this.aplicarEspelho();
+    void this.depoisDeAbrir();
+    return true;
+  }
+
   /** A senha foi dada: o `localStorage` da página volta primeiro (local-first); as redes e VPNs voltam por trás. */
   async depoisDeAbrir(): Promise<void> {
     this.selarOsGuardados();

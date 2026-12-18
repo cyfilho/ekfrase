@@ -125,6 +125,10 @@ cp "$TRAB/initrd.img" "$SAIDA/$NOME.initrd"
 sed "s|@VERSAO@|$VERSAO|" "$AQUI/grub.cfg.modelo" > "$SAIDA/$NOME.grub.cfg"
 cp "$PACOTES" "$SAIDA/$NOME.pacotes.tsv"
 grep -q '@HASH@' "$SAIDA/$NOME.grub.cfg" || { echo "o grub.cfg da atualização perdeu o @HASH@"; exit 1; }
+# só o app (docs/ATUALIZACOES.md §8, U3): o app.asar da casca e a base que ele exige (a mesma do /etc/ekfrase/base)
+# (com o final .app.bin: o Electron trata todo arquivo .asar como pasta, e a casca não conseguiria baixá-lo nem conferi-lo)
+cp "$RAIZ/opt/ekfrase-writer/resources/app.asar" "$SAIDA/$NOME.app.bin"
+cp "$RAIZ/etc/ekfrase/base" "$SAIDA/$NOME.app.base"
 
 if [ -n "${DONO:-}" ]; then chown -R "$DONO" "$SAIDA"; fi
 ls -la "$SAIDA"

@@ -47,6 +47,7 @@ import { chamarCanal, criarCanais } from './canais.ts';
 import { DadosDoWriter } from './dados.ts';
 import { dadosSimulados, passoDaTecla, WriterOS } from './os.ts';
 import { paginaDoElectron } from './pagina.ts';
+import { lerPassagem, lugarDaPagina } from './passagem.ts';
 
 const HOST = 'writer';
 const PADRAO = 'https://ekfrase.com/api/v1/';
@@ -139,6 +140,15 @@ const doPC = writerOS
 const motorAt = atualizacoes ?? doPC?.atualizador ?? null;
 /** "Reiniciar agora" pedido: ao sair, a versão pronta vale e o Writer abre de novo. */
 let reiniciando = false;
+/** Writer OS (U3): saindo para reabrir pelo app novo (a sessão abre o Cage de novo; o código 75 e o arquivo `reabrir`). */
+let reabrindo = false;
+const SAIDA_REABRIR = 75;
+/**
+ * Writer OS (U3, DEC-P094): no modo automáticas, o app novo pronto abre sozinho depois de 2 minutos sem teclado nem mouse.
+ * Na imagem de teste, 20 s (o QEMU não digita); no simulado, `EKFRASE_CASCA_OCIOSO_MS`.
+ */
+const OCIOSO_MS = sistemaOS?.simulado ? Number(env('EKFRASE_CASCA_OCIOSO_MS') ?? 120_000) : sistemaOS?.caminhos.teste ? 20_000 : 120_000;
+let ultimoUso = Date.now();
 let aplicou = false;
 app.on('will-quit', (e) => {
   if (!doPC || aplicou) return;
@@ -285,7 +295,9 @@ void app.whenReady().then(async () => {
           reiniciando = true;
           janela?.close();
         }
-      : null,
+      : atualizacoes
+        ? () => reabrirComAppNovo('botao')
+        : null,
     escolherPasta: async () => {
       const teste = env('EKFRASE_CASCA_PASTA');
       if (teste) return teste;
@@ -316,11 +328,51 @@ void app.whenReady().then(async () => {
     janela?.destroy();
   };
 
+  // Writer OS (U3): o Writer de antes saiu para reabrir pelo app novo e deixou a senha e o lugar (por 60 s, no chaveiro do
+  // kernel): os textos abrem sem pedir a senha, e a janela volta onde estava
+  let inicio = '/writer/';
+  if (writerOS && sistemaOS) {
+    const p = lerPassagem(await sistemaOS.tirarPassagem().catch(() => null));
+    if (p) {
+      const abriu = await writerOS.abrirPelaPassagem(p.senha);
+      writerOS.depurar?.(`passagem ${abriu ? 'ok' : 'falhou'} ${p.lugar ?? '-'}`);
+      if (abriu && p.lugar) inicio = p.lugar;
+    }
+  }
+
+  /**
+   * Reabrir pelo app novo (U3): grava o que a página lembra, deixa a senha e o lugar para o Writer seguinte e fecha como o
+   * X (a página grava a folha aberta); a sessão põe o app novo no lugar e abre o Cage de novo.
+   */
+  const reabrirComAppNovo = async (por: 'botao' | 'parado'): Promise<void> => {
+    if (!writerOS || !sistemaOS || !atualizacoes?.appPronto() || reabrindo) return;
+    reabrindo = true;
+    writerOS.depurar?.(`reabrir ${por}`);
+    await writerOS.salvarPagina();
+    const cofre = dados.cofreAberto;
+    if (cofre?.aberto) {
+      const lugar = lugarDaPagina(janela?.webContents.getURL() ?? '');
+      const ok = await sistemaOS.guardarPassagem(JSON.stringify({ v: 1, senha: cofre.senha, lugar }));
+      writerOS.depurar?.(`passagem ${ok ? 'guardada' : 'nao-guardada'}`);
+    }
+    sistemaOS.pedirReabrir();
+    if (janela) janela.close();
+    else app.exit(SAIDA_REABRIR);
+  };
+  if (writerOS && atualizacoes) {
+    const w = writerOS;
+    const vigia = setInterval(() => {
+      // só com os textos abertos: no primeiro uso e na tela da senha, o app novo entra no próximo boot (ou pelo botão)
+      if (atualizacoes.appPronto() && w.modoAtualizacoes() === 'automaticas' && dados.cofreAberto?.aberto && Date.now() - ultimoUso >= OCIOSO_MS) void reabrirComAppNovo('parado');
+    }, Math.min(15_000, Math.max(1000, OCIOSO_MS / 4)));
+    vigia.unref?.();
+  }
+
   janela = criarJanela({
     sessao: sessaoPagina,
     host: HOST,
-    // o mesmo caminho do site (ekfrase.com/writer/): o app abre direto na estante
-    inicio: '/writer/',
+    // o mesmo caminho do site (ekfrase.com/writer/): o app abre direto na estante (ou, reabrindo pelo app novo, onde estava)
+    inicio,
     preload: join(__dirname, 'preload.cjs'),
     titulo: 'Ekfrase Writer',
     icone: join(__dirname, 'app', 'icones', 'icone-512.png'),
@@ -337,6 +389,10 @@ void app.whenReady().then(async () => {
       w.sessaoPronta();
       // a janela abriu: se ligou por uma cópia nova do sistema, ela passa a valer (docs/ATUALIZACOES.md §4)
       if (atualizacoes) setTimeout(() => void atualizacoes.confirmar(), 8000);
+    });
+    // o tempo parado (U3: o app novo abre sozinho com 2 minutos sem uso)
+    janela.webContents.on('input-event', () => {
+      ultimoUso = Date.now();
     });
     // as teclas de brilho do notebook (no Cage não há quem as atenda): o recado sai na página
     janela.webContents.on('before-input-event', (_e, i) => {
@@ -356,4 +412,5 @@ void app.whenReady().then(async () => {
   });
 });
 
-app.on('window-all-closed', () => app.quit());
+// saindo para reabrir pelo app novo (U3): o código 75 diz à sessão (o arquivo `reabrir` também)
+app.on('window-all-closed', () => (reabrindo ? app.exit(SAIDA_REABRIR) : app.quit()));
