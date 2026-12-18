@@ -8,6 +8,11 @@
  * próxima vez que ligar; quando a janela abre por ela, a casca confirma (`confirmar`). Se a nova não ligar duas vezes,
  * o GRUB volta para a de antes e o estado diz `voltou`.
  *
+ * SÓ O APP (U3, §8): quando o Release traz o pacote do app (`ekfrase-writer-os-<v>.app.json`) e a base dele é a deste
+ * sistema (`/etc/ekfrase/base`), baixa só o `app.asar` para `.atualizacao/app-<versão>/` e pede `aplicar-app`; a nova
+ * fica `pronta` com `tipo: 'app'` e vale quando o Writer reabre (`main.ts`: "Reabrir agora", ou sozinho com o teclado
+ * parado 2 minutos no modo automáticas). Base diferente: a imagem inteira, como antes (`tipo: 'sistema'`).
+ *
  * "Automáticas" (o padrão): procura 20 s depois de abrir e a cada 6 horas (sem internet, tenta de novo mais cedo);
  * achou, baixa e deixa pronta, sem perguntar e sem reiniciar. "Perguntar": achou = `disponivel`, e só baixa no
  * "Instalar". Nunca para trás: só uma versão MAIOR que a de agora, e nunca de novo a que já não ligou.
@@ -29,6 +34,7 @@ import {
   lancamentos,
   maisNova,
   nomeDoManifesto,
+  nomeDoManifestoApp,
   proximaBusca,
   sha256DoArquivo,
   type Buscar,
@@ -66,6 +72,10 @@ export interface OpcoesAtualizacoesOS {
   naoConfirmar?: boolean;
 }
 
+/** O que a nova troca: só o app (U3) ou a imagem inteira. */
+type Tipo = 'app' | 'sistema';
+const temArquivo = (l: Lancamento, nome: string): boolean => !!arquivoDe(l, nome) && !!arquivoDe(l, `${nome}.minisig`);
+
 /** A cada quantos bytes o download desce ao disco (`baixarArquivo`, `gravarACada`). */
 export const GRAVAR_A_CADA = 16 << 20;
 
@@ -77,6 +87,7 @@ export class AtualizacoesOS {
   private e: EstadoAtualizacoes = vazio();
   private boot: EstadoBoot | null = null;
   private achada: Lancamento | null = null;
+  private tipoAchada: Tipo = 'sistema';
   private emCurso: Promise<void> | null = null;
   private relogio: ReturnType<typeof setTimeout> | null = null;
   private falhas = 0;
@@ -97,7 +108,9 @@ export class AtualizacoesOS {
     await this.lerBoot();
     this.relatar(`atualizacao confianca ${this.guarda.agora().n}`);
     this.relatar(`atualizacao boot ${this.boot ? `${this.boot.lado} ${this.boot.versao} atual=${this.boot.atual} novo=${this.boot.novo?.lado ?? '-'} falhou=${this.boot.falhou?.lado ?? '-'}` : 'sem-servico'}`);
-    if (this.e.voltou) this.relatar(`atualizacao voltou ${this.e.voltou.de} ${this.e.voltou.para}`);
+    const app = this.boot?.app;
+    if (app) this.relatar(`atualizacao app ${app.versao ?? 'imagem'} ${app.situacao} novo=${app.novo ?? '-'} falhou=${app.falhou ?? '-'}`);
+    if (this.e.voltou) this.relatar(`atualizacao voltou${this.e.voltou.tipo === 'app' ? '-app' : ''} ${this.e.voltou.de} ${this.e.voltou.para}`);
     this.marcar(this.o.atrasoInicial ?? 20_000);
   }
 
@@ -125,7 +138,7 @@ export class AtualizacoesOS {
   async instalar(): Promise<EstadoAtualizacoes> {
     await this.vez(async () => {
       if (!this.achada || this.e.situacao !== 'disponivel') await this.buscar(false);
-      if (this.achada && this.e.situacao === 'disponivel') await this.baixarEAplicar(this.achada);
+      if (this.achada && this.e.situacao === 'disponivel') await this.baixarEAplicar(this.achada, this.tipoAchada);
     });
     return this.estado();
   }
@@ -137,7 +150,8 @@ export class AtualizacoesOS {
     // passou para automáticas com uma esperando: instala já
     if (m === 'automaticas' && this.e.situacao === 'disponivel' && this.achada) {
       const l = this.achada;
-      void this.vez(() => this.baixarEAplicar(l));
+      const tipo = this.tipoAchada;
+      void this.vez(() => this.baixarEAplicar(l, tipo));
     }
     return this.estado();
   }
@@ -150,8 +164,19 @@ export class AtualizacoesOS {
     if (!this.boot) await this.lerBoot();
     const b = this.boot;
     if (!b) return;
+    // só o app (U3): abriu pelo app novo em teste
+    if (b.app?.situacao === 'tentando' && b.app.versao) {
+      if (this.o.naoConfirmar) this.relatar(`atualizacao app-sem-confirmar ${b.app.versao}`);
+      else {
+        const ok = await this.o.sistema.confirmarApp();
+        this.relatar(`atualizacao app-${ok ? 'confirmado' : 'nao-confirmou'} ${b.app.versao}`);
+      }
+    }
     const precisa = b.novo?.lado === b.lado || b.atual !== b.lado;
-    if (!precisa) return;
+    if (!precisa) {
+      if (b.app?.situacao === 'tentando') await this.lerBoot();
+      return;
+    }
     if (this.o.naoConfirmar) {
       this.relatar(`atualizacao sem-confirmar ${b.lado}`);
       return;
@@ -205,9 +230,15 @@ export class AtualizacoesOS {
   private async lerBoot(): Promise<void> {
     const b = await this.o.sistema.estadoBoot();
     this.boot = b;
-    // a versão de agora: a da cópia que ligou (o arquivo versao dela), senão a do sistema
-    const versao = b && ehVersao(b.versao) ? b.versao : this.o.sistema.versao();
-    const voltou = b?.falhou && b.falhou.lado !== b.lado ? { de: b.falhou.versao, para: versao } : null;
+    // a versão de agora: a do pacote do app no lugar (U3), senão a da cópia que ligou (o arquivo versao dela), senão a do sistema
+    const daCopia = b && ehVersao(b.versao) ? b.versao : this.o.sistema.versao();
+    const versao = b?.app?.versao && b.app.situacao !== 'imagem' && maisNova(b.app.versao, daCopia) ? b.app.versao : daCopia;
+    const voltou =
+      b?.falhou && b.falhou.lado !== b.lado
+        ? { de: b.falhou.versao, para: versao }
+        : b?.app?.falhou && maisNova(b.app.falhou, versao)
+          ? { de: b.app.falhou, para: versao, tipo: 'app' as const }
+          : null;
     this.mudar({ versao, voltou });
   }
 
@@ -218,7 +249,7 @@ export class AtualizacoesOS {
       if (!maisNova(l.versao, this.e.versao)) return null;
       // a que não ligou não volta (só uma maior que ela)
       if (falhou && !maisNova(l.versao, falhou)) return null;
-      if (arquivoDe(l, nomeDoManifesto(APP_OS, l.versao)) && arquivoDe(l, `${nomeDoManifesto(APP_OS, l.versao)}.minisig`)) return l;
+      if (temArquivo(l, nomeDoManifesto(APP_OS, l.versao)) || temArquivo(l, nomeDoManifestoApp(APP_OS, l.versao))) return l;
     }
     return null;
   }
@@ -236,39 +267,77 @@ export class AtualizacoesOS {
     }
     this.falhas = 0;
     const l = this.escolher(lista);
-    const pronta = this.boot?.novo && this.boot.novo.lado !== this.boot.lado ? this.boot.novo.versao : null;
-    if (!l || l.versao === pronta) {
+    // a imagem inteira que espera ligar vale mais que tudo; depois, o app que espera a vez de abrir
+    const prontaSistema = this.boot?.novo && this.boot.novo.lado !== this.boot.lado ? this.boot.novo.versao : null;
+    // o app novo que já está aberto (em teste, antes de confirmar) não espera a vez: é este
+    const a = this.boot?.app;
+    const prontaApp = !prontaSistema && a?.novo && !(a.situacao === 'tentando' && a.versao === a.novo) ? a.novo : null;
+    // uma maior que a que espera: com a imagem inteira esperando o boot, só outra imagem inteira (o app novo seria da base
+    // de antes); senão, só o app ou a imagem pela base
+    const nova = l && l.versao !== prontaSistema && l.versao !== prontaApp ? l : null;
+    const tipo = !nova ? null : prontaSistema ? (temArquivo(nova, nomeDoManifesto(APP_OS, nova.versao)) ? 'sistema' : null) : await this.qualTipo(nova);
+    if (!l || !tipo) {
       this.achada = null;
-      this.mudar(pronta ? { situacao: 'pronta', nova: pronta, ultimaBusca: Date.now() } : { situacao: 'em-dia', nova: null, ultimaBusca: Date.now() });
+      if (prontaSistema) this.mudar({ situacao: 'pronta', nova: prontaSistema, tipo: 'sistema', ultimaBusca: Date.now() });
+      else if (prontaApp) this.mudar({ situacao: 'pronta', nova: prontaApp, tipo: 'app', ultimaBusca: Date.now() });
+      else this.mudar({ situacao: 'em-dia', nova: null, ultimaBusca: Date.now() });
       return;
     }
     this.achada = l;
-    this.mudar({ situacao: 'disponivel', nova: l.versao, ultimaBusca: Date.now() });
-    if (instalar) await this.baixarEAplicar(l);
+    this.tipoAchada = tipo;
+    this.mudar({ situacao: 'disponivel', nova: l.versao, tipo, ultimaBusca: Date.now() });
+    if (instalar) await this.baixarEAplicar(l, tipo);
+  }
+
+  /**
+   * Só o app ou a imagem inteira (U3)? Só o app quando o Release traz o pacote e a base dele (o manifesto, conferido o
+   * lacre) é a deste sistema; senão a imagem inteira, se o Release a traz. `null`: nenhum dos dois serve.
+   */
+  private async qualTipo(l: Lancamento): Promise<Tipo | null> {
+    const base = this.o.sistema.base();
+    const nome = nomeDoManifestoApp(APP_OS, l.versao);
+    if (base && temArquivo(l, nome)) {
+      try {
+        const buscar = this.o.buscar ?? fetch;
+        const texto = await baixarTexto(buscar, arquivoDe(l, nome)!.url, { maximo: 65536 });
+        const sig = await baixarTexto(buscar, arquivoDe(l, `${nome}.minisig`)!.url, { maximo: 4096 });
+        await this.guarda.doLancamento(l, buscar, 'Ekfrase-Writer-OS');
+        const m = conferirManifesto(texto, sig, { chaves: [...this.guarda.chaves(), ...(this.o.chaves ?? [])], app: APP_OS, nome: NOME_OS, versao: l.versao, tipo: 'app' });
+        if (m.base === base) return 'app';
+        this.relatar(`atualizacao app-outra-base ${l.versao}`);
+      } catch (e) {
+        this.relatar(`atualizacao app-recusado ${l.versao} ${e instanceof ErroManifesto || e instanceof ErroAviso ? e.motivo : e instanceof ErroBaixar ? e.codigo : '-'}`);
+      }
+    }
+    return temArquivo(l, nomeDoManifesto(APP_OS, l.versao)) ? 'sistema' : null;
   }
 
   private falhar(erro: ErroAtualizacao): void {
     this.mudar({ situacao: 'erro', erro, feito: 0, total: 0 });
   }
 
-  private async baixarEAplicar(l: Lancamento): Promise<void> {
+  private async baixarEAplicar(l: Lancamento, tipo: Tipo): Promise<void> {
     const raiz = this.o.pasta();
     if (!raiz) return this.falhar('sem-dados');
     const buscar = this.o.buscar ?? fetch;
-    const pasta = join(raiz, l.versao);
-    this.mudar({ situacao: 'baixando', nova: l.versao, feito: 0, total: 0, erro: null });
+    // só o app vai para app-<versão>/ (o serviço root procura lá), a imagem para <versão>/
+    const subpasta = tipo === 'app' ? `app-${l.versao}` : l.versao;
+    const pasta = join(raiz, subpasta);
+    this.mudar({ situacao: 'baixando', nova: l.versao, tipo, feito: 0, total: 0, erro: null });
     let m: Manifesto;
     try {
       mkdirSync(pasta, { recursive: true });
-      // as versões que ficaram de outras vezes saem (cada uma tem ~560 MB)
-      for (const p of readdirSync(raiz)) if (p !== l.versao) rmSync(join(raiz, p), { recursive: true, force: true });
-      const nome = nomeDoManifesto(APP_OS, l.versao);
+      // as versões que ficaram de outras vezes saem (cada imagem tem ~560 MB)
+      for (const p of readdirSync(raiz)) if (p !== subpasta) rmSync(join(raiz, p), { recursive: true, force: true });
+      const nome = tipo === 'app' ? nomeDoManifestoApp(APP_OS, l.versao) : nomeDoManifesto(APP_OS, l.versao);
       const texto = await baixarTexto(buscar, arquivoDe(l, nome)!.url, { maximo: 65536 });
       const sig = await baixarTexto(buscar, arquivoDe(l, `${nome}.minisig`)!.url, { maximo: 4096 });
       // os avisos de chave nova do Release entram antes (o manifesto pode ser de uma chave que um deles anuncia)
       const novas = await this.guarda.doLancamento(l, buscar, 'Ekfrase-Writer-OS');
       if (novas) this.relatar(`atualizacao chaves ${this.guarda.agora().n}`);
-      m = conferirManifesto(texto, sig, { chaves: [...this.guarda.chaves(), ...(this.o.chaves ?? [])], app: APP_OS, nome: NOME_OS, versao: l.versao });
+      m = conferirManifesto(texto, sig, { chaves: [...this.guarda.chaves(), ...(this.o.chaves ?? [])], app: APP_OS, nome: NOME_OS, versao: l.versao, tipo: tipo === 'app' ? 'app' : 'atualizacao' });
+      // o app de outra base não abre neste sistema (o serviço root também confere)
+      if (tipo === 'app' && m.base !== this.o.sistema.base()) throw new ErroManifesto('formato', 'base');
       writeFileSync(join(pasta, nome), texto);
       writeFileSync(join(pasta, `${nome}.minisig`), sig);
       // o serviço root confere a cadeia de novo, a partir da gênese dele: os avisos que não vieram com o sistema vão junto
@@ -352,20 +421,26 @@ export class AtualizacoesOS {
       return this.falhar('falhou');
     }
 
-    // a cópia de reserva (o serviço root confere tudo de novo antes de gravar)
+    // a cópia de reserva, ou o app na partição de boot (o serviço root confere tudo de novo antes de gravar)
     this.mudar({ situacao: 'aplicando', feito: 0, total: 0 });
-    const r = await this.o.sistema.aplicarAtualizacao(m.versao, (passo, feito, total) => {
+    const aoPasso = (passo: string, feito: number, total: number) => {
       if (passo === 'copiar') this.mudar({ feito, total });
-    });
+    };
+    const r = tipo === 'app' ? await this.o.sistema.aplicarApp(m.versao, aoPasso) : await this.o.sistema.aplicarAtualizacao(m.versao, aoPasso);
     if (!r.ok) {
       this.relatar(`atualizacao aplicar-erro ${r.erro}`);
       if (r.erro === 'lacre' || r.erro === 'conferir' || r.erro === 'arquivos') rmSync(pasta, { recursive: true, force: true });
-      return this.falhar(r.erro === 'pendente' ? 'pendente' : r.erro === 'sem-espaco' ? 'sem-espaco' : r.erro === 'lacre' || r.erro === 'conferir' ? 'lacre' : 'falhou');
+      return this.falhar(r.erro === 'pendente' ? 'pendente' : r.erro === 'sem-espaco' ? 'sem-espaco' : r.erro === 'lacre' || r.erro === 'conferir' || r.erro === 'base' ? 'lacre' : 'falhou');
     }
     // já está na partição de boot: o que foi baixado sai da partição de dados
     rmSync(pasta, { recursive: true, force: true });
     this.achada = null;
     await this.lerBoot();
-    this.mudar({ situacao: 'pronta', nova: m.versao, feito: 0, total: 0, erro: null });
+    this.mudar({ situacao: 'pronta', nova: m.versao, tipo, feito: 0, total: 0, erro: null });
+  }
+
+  /** Há um app novo pronto para abrir (U3): o `main.ts` reabre o Writer por ele. */
+  appPronto(): boolean {
+    return this.e.situacao === 'pronta' && this.e.tipo === 'app';
   }
 }

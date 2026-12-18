@@ -30,6 +30,7 @@ duas vezes pela B e, no 3º boot depois da atualização, o GRUB volta sozinho p
 teste_instalar, depois de ligar pelo disco do computador, se atualiza por lá também.
 """
 import argparse
+import base64
 import hashlib
 import http.server
 import json
@@ -37,6 +38,7 @@ import os
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -873,6 +875,20 @@ while True:
 '''
 
 
+def asar_minimo(arquivos):
+    """Um app.asar com estes arquivos (o formato do Electron: o tamanho do cabeçalho num Pickle, o JSON da árvore num
+    Pickle, depois os arquivos em fila)."""
+    corpo = b''
+    tabela = {}
+    for nome, dados in arquivos.items():
+        tabela[nome] = {'size': len(dados), 'offset': str(len(corpo))}
+        corpo += dados
+    j = json.dumps({'files': tabela}).encode()
+    pad = (4 - len(j) % 4) % 4
+    cab = struct.pack('<II', 4 + len(j) + pad, len(j)) + j + b'\0' * pad
+    return struct.pack('<II', 4, len(cab)) + cab + corpo
+
+
 class ServidorAtualizacao:
     """O "GitHub" do teste: a API dos Releases (só o que a casca pede) e os arquivos de UMA atualização maior que a
     imagem (os arquivos de sai/ que o montar.sh deixou, com o nome da versão nova), com o manifesto assinado pela chave
@@ -880,7 +896,8 @@ class ServidorAtualizacao:
     IP_VM = '10.0.2.100'
     PORTA_VM = 8080
 
-    def __init__(self, imagem):
+    def __init__(self, imagem, app=None):
+        """`app`: só o pacote do app (U3), `'bom'` (o app.asar da imagem) ou `'cai'` (um app que sai logo ao abrir)."""
         pasta = os.path.dirname(os.path.abspath(imagem))
         m = re.match(r'^ekfrase-writer-os-(.+)-teste\.img$', os.path.basename(imagem))
         self.de = m.group(1) if m else '?'
@@ -895,16 +912,36 @@ class ServidorAtualizacao:
         self.enviados = 0
         chave = os.path.join(pasta, 'teste-atualizacao.key')
         lista = []
-        for papel in ('squashfs', 'vmlinuz', 'initrd', 'grub.cfg'):
-            origem = os.path.join(pasta, f'ekfrase-writer-os-{self.de}.{papel}')
-            if not os.path.exists(origem) or not os.path.exists(chave) or not os.path.exists(os.path.join(pasta, 'teste-atualizacao.pub')):
-                raise RuntimeError(f'faltam os arquivos da atualização em {pasta} ({os.path.basename(origem)}, teste-atualizacao.key e .pub): o montar.sh os faz')
-            nome = f'ekfrase-writer-os-{self.versao}.{papel}'
+        if app:
+            # SÓ O APP (docs/ATUALIZACOES.md §8): o app.asar e a base que o montar.sh deixou em saida/; nada da imagem inteira
+            # (se a base não bater, a casca fica em dia em vez de cair na imagem, e o teste acusa)
+            origem = os.path.join(pasta, f'ekfrase-writer-os-{self.de}.app.bin')
+            arq_base = os.path.join(pasta, f'ekfrase-writer-os-{self.de}.app.base')
+            if not os.path.exists(origem) or not os.path.exists(arq_base) or not os.path.exists(chave):
+                raise RuntimeError(f'faltam os arquivos do app em {pasta} ({os.path.basename(origem)}, .app.base, teste-atualizacao.key): o montar.sh os faz')
+            with open(arq_base, encoding='utf-8') as f:
+                base = f.read().strip()
+            if app == 'cai':
+                origem = os.path.join(self.trab, 'cai.asar')
+                with open(origem, 'wb') as f:
+                    f.write(asar_minimo({'package.json': b'{"name":"cai","main":"main.js"}', 'main.js': b'process.exit(3);\n'}))
+            nome = f'ekfrase-writer-os-{self.versao}.app.bin'
             self.arquivos[nome] = origem
-            lista.append({'papel': papel, 'nome': nome, 'tamanho': os.path.getsize(origem), 'sha256': sha256_de(origem)})
-        manifesto = os.path.join(self.trab, f'ekfrase-writer-os-{self.versao}.atualizacao.json')
-        with open(manifesto, 'w', encoding='utf-8') as f:
-            json.dump({'app': 'ekfrase-writer-os', 'versao': self.versao, 'canal': 'estavel', 'arquivos': lista}, f)
+            lista.append({'papel': 'app.asar', 'nome': nome, 'tamanho': os.path.getsize(origem), 'sha256': sha256_de(origem)})
+            manifesto = os.path.join(self.trab, f'ekfrase-writer-os-{self.versao}.app.json')
+            with open(manifesto, 'w', encoding='utf-8') as f:
+                json.dump({'app': 'ekfrase-writer-os', 'versao': self.versao, 'canal': 'estavel', 'base': base, 'arquivos': lista}, f)
+        else:
+            for papel in ('squashfs', 'vmlinuz', 'initrd', 'grub.cfg'):
+                origem = os.path.join(pasta, f'ekfrase-writer-os-{self.de}.{papel}')
+                if not os.path.exists(origem) or not os.path.exists(chave) or not os.path.exists(os.path.join(pasta, 'teste-atualizacao.pub')):
+                    raise RuntimeError(f'faltam os arquivos da atualização em {pasta} ({os.path.basename(origem)}, teste-atualizacao.key e .pub): o montar.sh os faz')
+                nome = f'ekfrase-writer-os-{self.versao}.{papel}'
+                self.arquivos[nome] = origem
+                lista.append({'papel': papel, 'nome': nome, 'tamanho': os.path.getsize(origem), 'sha256': sha256_de(origem)})
+            manifesto = os.path.join(self.trab, f'ekfrase-writer-os-{self.versao}.atualizacao.json')
+            with open(manifesto, 'w', encoding='utf-8') as f:
+                json.dump({'app': 'ekfrase-writer-os', 'versao': self.versao, 'canal': 'estavel', 'arquivos': lista}, f)
         # A TROCA DE CHAVE (docs/ATUALIZACOES.md §7): o manifesto é assinado por uma chave NOVA, sorteada aqui, que um aviso
         # de chave nova assinado pela chave de teste (a gênese de teste da imagem) anuncia, aposentando a de teste. Sem o
         # aviso, a casca e o serviço root recusariam a atualização; com ele, a cadeia fecha nos dois.
@@ -912,9 +949,11 @@ class ServidorAtualizacao:
         nova_key = os.path.join(self.trab, 'nova.key')
         subprocess.run(['minisign', '-G', '-W', '-f', '-p', nova_pub, '-s', nova_key], check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         def pub(arquivo):
+            # o id sai da própria chave (bytes 2 a 10, ao contrário, 16 letras): o comentário do minisign o escreve sem os
+            # zeros da frente, e a chave sorteada que começava com 0 dava um aviso recusado (o app-cai da writer-os-v0.3.17)
             with open(arquivo, encoding='utf-8') as f:
                 l = [x.strip() for x in f if x.strip()]
-            return l[0].split()[-1], l[1]
+            return base64.b64decode(l[1])[2:10][::-1].hex().upper(), l[1]
         id_teste, _ = pub(os.path.join(pasta, 'teste-atualizacao.pub'))
         id_nova, chave_nova = pub(nova_pub)
         aviso = os.path.join(self.trab, 'ekfrase-chave-0001.aviso.json')
@@ -924,11 +963,11 @@ class ServidorAtualizacao:
                        'nova': {'id': id_nova, 'chave': chave_nova, 'papeis': ['lancamentos', 'avisos']}, 'aposentar': [id_teste]}, f, indent=2)
             f.write('\n')
         subprocess.run(['minisign', '-S', '-s', chave, '-m', aviso, '-t', 'Ekfrase aviso de chave 1'], check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-        subprocess.run(['minisign', '-S', '-s', nova_key, '-m', manifesto, '-t', f'Ekfrase Writer OS {self.versao} atualizacao'],
+        subprocess.run(['minisign', '-S', '-s', nova_key, '-m', manifesto, '-t', f'Ekfrase Writer OS {self.versao} {"app" if app else "atualizacao"}'],
                        check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         for f in (manifesto, manifesto + '.minisig', aviso, aviso + '.minisig'):
             self.arquivos[os.path.basename(f)] = f
-        print(f'-- a atualização do teste: {self.de} → {self.versao} ({sum(a["tamanho"] for a in lista) // M} MB)', flush=True)
+        print(f'-- a atualização do teste{" (só o app, " + app + ")" if app else ""}: {self.de} → {self.versao} ({sum(a["tamanho"] for a in lista) // M} MB)', flush=True)
         servidor = self
 
         class Pedido(http.server.BaseHTTPRequestHandler):
@@ -1197,6 +1236,108 @@ def teste_voltar(imagem, pasta, srv):
         q.desligar()
 
 
+def abrir_os_textos(q, b, nome):
+    """O primeiro uso só com Enter e a senha nova: os textos ficam abertos (o cofre, que a passagem do U3 leva)."""
+    for teste in ['os-idioma', 'os-uso', 'os-teclado', 'os-fuso']:
+        if q.tela(teste, b, 240) is None:
+            q.foto(f'sem-{teste}')
+            ok(False, f'{nome}: a tela {teste} do primeiro uso não abriu')
+            return False
+        q.tecla('ret')
+    if q.tela('casca-criar-senha', b, 60) is None:
+        ok(False, f'{nome}: a tela da senha não abriu')
+        return False
+    q.digitar(SENHA)
+    q.tecla('tab')
+    q.digitar(SENHA)
+    q.tecla('ret')
+    for teste in ['casca-espelho', 'os-wifi']:
+        if q.tela(teste, b, 60) is not None:
+            q.tecla('ret')
+    return True
+
+
+def teste_app(imagem, pasta, srv):
+    """SÓ O APP (U3, docs/ATUALIZACOES.md §8): o Release traz só o pacote do app, com a base desta imagem. A casca baixa
+    ~o app.asar, o serviço root o põe na EKFR-BOOT (app/<v>/), e com 20 s sem tecla (a imagem de teste; 2 min na de
+    verdade) e os textos abertos, o Writer fecha e o laço da sessão o abre de novo pelo app novo, SEM reiniciar: os
+    textos abrem sem a senha (a passagem pelo chaveiro do kernel) e a casca confirma. Reinicia: o app novo continua."""
+    q = Qemu(imagem, pasta, secure=True, nome='app')
+    q.atualizacoes = srv
+    q.ligar()
+    try:
+        b = q.boot()
+        _, l = linha_de(q, re.compile(r'^atualizacao app '), b, 180)
+        ok(l == 'atualizacao app imagem imagem novo=- falhou=-', f'app: o 1º boot abre o app da imagem ({l})')
+        if not abrir_os_textos(q, b, 'app'):
+            return
+        if not esperar_pronta(q, srv, b, 'app'):
+            return
+        r, l = linha_de(q, re.compile(r'^reabrir '), b, 180)
+        ok(l == 'reabrir parado', f'app: parado e com os textos abertos, o Writer reabre sozinho pelo app novo ({l})')
+        if r is None:
+            return
+        ok(q.esperar('passagem guardada', r, 30) is not None, 'app: a senha e o lugar ficaram no chaveiro do kernel')
+        ok(q.esperar('agente ligado', r, 120) is not None, 'app: a casca abriu de novo (outro processo)')
+        _, l = linha_de(q, re.compile(r'^atualizacao app '), r, 120)
+        ok(l == f'atualizacao app {srv.versao} tentando novo={srv.versao} falhou=-', f'app: abriu de novo pelo app {srv.versao}, em teste ({l})')
+        _, l = linha_de(q, re.compile(r'^passagem (ok|falhou) '), r, 60)
+        ok(l.startswith('passagem ok '), f'app: os textos abriram sem pedir a senha ({l})')
+        _, l = linha_de(q, re.compile(r'^atualizacao app-(confirmado|nao-confirmou|sem-confirmar) '), r, 120)
+        ok(l == f'atualizacao app-confirmado {srv.versao}', f'app: a janela abriu e a casca confirmou o app novo ({l})')
+        _, l = linha_de(q, re.compile(r'^atualizacao (em-dia|pronta|erro|disponivel) '), r, 240)
+        ok(l == 'atualizacao em-dia - -', f'app: aberto pelo app novo, a casca está em dia (não reabre de novo) ({l})')
+        ok(sum(1 for x in q.linhas()[b:] if x.startswith('lado ')) == 1, 'app: sem reiniciar o computador (um boot só)')
+        q.foto('app-novo')
+        # ---------- reinicia: o app novo continua ----------
+        time.sleep(3)
+        q.qmp('system_reset')
+        b = q.boot(len(q.linhas()))
+        _, l = linha_de(q, re.compile(r'^atualizacao app '), b, 180)
+        ok(l == f'atualizacao app {srv.versao} confirmado novo=- falhou=-', f'app: depois de reiniciar, abre pelo app {srv.versao} ({l})')
+        _, l = linha_de(q, re.compile(r'^atualizacao (em-dia|pronta|erro|disponivel) '), b, 240)
+        ok(l == 'atualizacao em-dia - -', f'app: com o app novo, a casca está em dia ({l})')
+    finally:
+        if falhas:
+            contar_atualizacao(q, 0)
+            for x in q.linhas():
+                if x.startswith(('reabrir', 'passagem', 'agente ligado')):
+                    print('   ' + x, flush=True)
+        q.desligar()
+
+
+def teste_app_cai(imagem, pasta, srv):
+    """O APP NOVO QUE NÃO ABRE (U3): o pacote do app sai logo ao abrir. A sessão vê o Cage cair em menos de 15 s com o
+    app em teste, pede a volta, o serviço root anota que falhou e põe o app da imagem; os textos abrem pela passagem e a
+    casca conta que voltou e não baixa o mesmo app de novo."""
+    q = Qemu(imagem, pasta, secure=True, nome='app-cai')
+    q.atualizacoes = srv
+    q.ligar()
+    try:
+        b = q.boot()
+        if not abrir_os_textos(q, b, 'app-cai'):
+            return
+        if not esperar_pronta(q, srv, b, 'app-cai'):
+            return
+        r, l = linha_de(q, re.compile(r'^reabrir '), b, 180)
+        ok(l == 'reabrir parado', f'app-cai: o Writer fechou para abrir pelo app novo ({l})')
+        if r is None:
+            return
+        _, l = linha_de(q, re.compile(r'^atualizacao app '), r, 180)
+        ok(l == f'atualizacao app imagem imagem novo=- falhou={srv.versao}', f'app-cai: o app {srv.versao} caiu ao abrir; o serviço o anotou e pôs o da imagem ({l})')
+        ok(q.esperar(f'atualizacao voltou-app {srv.versao} {srv.de}', r, 30) is not None, f'app-cai: a casca conta "o app {srv.versao} não abriu; voltei para a {srv.de}"')
+        _, l = linha_de(q, re.compile(r'^passagem (ok|falhou) '), r, 60)
+        ok(l.startswith('passagem ok '), f'app-cai: os textos abriram sem pedir a senha, mesmo assim ({l})')
+        _, l = linha_de(q, re.compile(r'^atualizacao (em-dia|pronta|erro|disponivel) '), r, 240)
+        ok(l == 'atualizacao em-dia - -', f'app-cai: o app que não abriu não é baixado de novo ({l})')
+        ok(sum(1 for x in q.linhas()[b:] if x.startswith('lado ')) == 1, 'app-cai: sem reiniciar o computador (um boot só)')
+        q.foto('app-de-volta')
+    finally:
+        if falhas:
+            contar_atualizacao(q, 0)
+        q.desligar()
+
+
 def teste_link_ext4(imagem, pasta):
     """O ACHADO 1 DA REVISÃO DE SEGURANÇA (W4, 25/11): na EKFRASE-DADOS ext4 (discos de 1 TB ou mais) o writer pode deixar um
     link, e o ekfrase-dados.sh (root) seguia "Ekfrase Writer" no chown: dava ao writer o ekfrase-atualizar.sh. Aqui a
@@ -1283,6 +1424,20 @@ def teste_disco_4k(disco, pasta):
         q.desligar()
 
 
+def testes_do_app(imagem, pasta):
+    """Os dois de só o app (U3), cada um com o seu "GitHub" (o app bom e o que cai)."""
+    for tipo, teste in (('bom', teste_app), ('cai', teste_app_cai)):
+        try:
+            srv = ServidorAtualizacao(imagem, app=tipo)
+        except Exception as e:
+            ok(False, f'o "GitHub" do teste de só o app ({tipo}): {e}')
+            continue
+        try:
+            teste(imagem, pasta, srv)
+        finally:
+            srv.fechar()
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument('--imagem')
@@ -1292,10 +1447,11 @@ def main():
     a.add_argument('--so-instalar', action='store_true', help='só o teste de instalar no computador (PLANO §8c)')
     a.add_argument('--so-apagar', action='store_true', help='só o teste de apagar o 2º disco inteiro e ligar por ele (W3f)')
     a.add_argument('--so-atualizar', action='store_true', help='só os testes das atualizações (atualizar e voltar; U1)')
+    a.add_argument('--so-app', action='store_true', help='só os testes de atualizar só o app (U3)')
     a.add_argument('--so-vpn', action='store_true', help='só o teste da VPN de empresa (W5a; precisa do EKFRASE_QEMU_VPN do ocserv.sh)')
     args = a.parse_args()
     srv = None
-    if args.imagem and not args.gpu and not args.disco_4k and not args.so_apagar and not args.so_vpn:
+    if args.imagem and not args.gpu and not args.disco_4k and not args.so_apagar and not args.so_vpn and not args.so_app:
         try:
             srv = ServidorAtualizacao(args.imagem)
         except Exception as e:
@@ -1314,6 +1470,9 @@ def main():
         if srv:
             teste_atualizar(args.imagem, args.prints, srv)
             teste_voltar(args.imagem, args.prints, srv)
+        testes_do_app(args.imagem, args.prints)
+    elif args.so_app:
+        testes_do_app(args.imagem, args.prints)
     else:
         teste_completo(args.imagem, args.prints)
         # logo depois do completo: é o risco novo (W5a), e o resultado sai cedo no log
@@ -1323,6 +1482,7 @@ def main():
         if srv:
             teste_atualizar(args.imagem, args.prints, srv)
             teste_voltar(args.imagem, args.prints, srv)
+        testes_do_app(args.imagem, args.prints)
         teste_link_ext4(args.imagem, args.prints)
         teste_sem_secure_boot(args.imagem, args.prints)
     if srv:

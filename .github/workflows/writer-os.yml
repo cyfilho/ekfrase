@@ -100,6 +100,10 @@ jobs:
           arq() { jq -n --arg p "$1" --arg n "$2" --argjson t "$(stat -c %s "$2")" --arg s "$(sha256sum "$2" | cut -d' ' -f1)" '{papel: $p, nome: $n, tamanho: $t, sha256: $s}'; }
           { arq squashfs "$N.squashfs"; arq vmlinuz "$N.vmlinuz"; arq initrd "$N.initrd"; arq grub.cfg "$N.grub.cfg"; } | jq -s . > "$RUNNER_TEMP/arquivos.json"
           jq -n --arg v "$VERSAO" --arg c "$CANAL" --slurpfile a "$RUNNER_TEMP/arquivos.json" '{app: "ekfrase-writer-os", versao: $v, canal: $c, arquivos: $a[0]}' > "$N.atualizacao.json"
+          # só o app (docs/ATUALIZACOES.md §8, U3): o manifesto do app.asar, com a base que ele exige do sistema
+          arq app.asar "$N.app.bin" | jq -s . > "$RUNNER_TEMP/app.json"
+          jq -n --arg v "$VERSAO" --arg c "$CANAL" --arg b "$(cat "$N.app.base")" --slurpfile a "$RUNNER_TEMP/app.json" '{app: "ekfrase-writer-os", versao: $v, canal: $c, base: $b, arquivos: $a[0]}' > "$N.app.json"
+          rm -f "$N.app.base"
           # a chave de teste das atualizações nunca vai ao Release
           rm -f teste-atualizacao.key teste-atualizacao.pub
       - uses: actions/upload-artifact@v4
@@ -109,6 +113,8 @@ jobs:
             sistema/writer-os/imagem/saida/*.img.xz
             sistema/writer-os/imagem/saida/*.sha256
             sistema/writer-os/imagem/saida/*.atualizacao.json
+            sistema/writer-os/imagem/saida/*.app.json
+            sistema/writer-os/imagem/saida/*.app.bin
             sistema/writer-os/imagem/saida/*.squashfs
             sistema/writer-os/imagem/saida/*.vmlinuz
             sistema/writer-os/imagem/saida/*.initrd
@@ -148,9 +154,11 @@ jobs:
           ( umask 077; printf '%s\n' "$CHAVE" > "$RUNNER_TEMP/minisign.key" )
           minisign -S -s "$RUNNER_TEMP/minisign.key" -m "$N.img.xz" -t "Ekfrase Writer OS $VERSAO" < /dev/null
           minisign -S -s "$RUNNER_TEMP/minisign.key" -m "$N.atualizacao.json" -t "Ekfrase Writer OS $VERSAO atualizacao" < /dev/null
+          minisign -S -s "$RUNNER_TEMP/minisign.key" -m "$N.app.json" -t "Ekfrase Writer OS $VERSAO app" < /dev/null
           rm -f "$RUNNER_TEMP/minisign.key"
           minisign -V -p "$PUB" -m "$N.img.xz"
           minisign -V -p "$PUB" -m "$N.atualizacao.json"
+          minisign -V -p "$PUB" -m "$N.app.json"
       # só os lacres sobem de novo (a imagem já está no artefato writer-os-imagem)
       - uses: actions/upload-artifact@v4
         with:
