@@ -114,18 +114,37 @@
   justify-content: flex-end;
 }
 
+/* o menu sanduíche só existe no celular (FB-0067) */
+.topo .topo-menu {
+  display: none;
+}
+
 @media (max-width: 40rem) {
+  /* uma linha só: a marca, a nuvem e o sanduíche; as abas e os botões abrem embaixo, pelo sanduíche */
   .topo {
     padding: 0.5rem 0.75rem;
+    gap: 0.5rem;
   }
 
   .topo .marca {
     font-size: 1.4rem;
+    order: 0;
+    min-width: 0;
   }
 
   .topo .marca img {
     width: 36px;
     height: 36px;
+  }
+
+  .topo .nuvem-caixa {
+    order: 1;
+    margin-left: auto;
+  }
+
+  .topo .topo-menu {
+    display: inline-flex;
+    order: 2;
   }
 
   .topo-nav {
@@ -135,12 +154,62 @@
   }
 
   .topo .ekf-acoes {
+    order: 4;
     gap: 0.25rem;
+  }
+
+  /* fechado: as abas e os botões somem; a faixa de instalar e as janelas que um botão abriu ficam */
+  .topo:not(.menu-aberto) .topo-nav {
+    display: none;
+  }
+
+  .topo:not(.menu-aberto) .ekf-acoes {
+    display: contents;
+  }
+
+  .topo:not(.menu-aberto) .ekf-acoes > :not(.ekf-faixa-celular):not(.ekf-fundo) {
+    display: none;
+  }
+
+  /* aberto: as abas uma embaixo da outra, os botões numa fileira */
+  .topo.menu-aberto .topo-nav {
+    flex-direction: column;
+    gap: 0;
+    padding-top: 0.25rem;
+    border-top: var(--px) solid var(--topo-filete);
+  }
+
+  .topo.menu-aberto .topo-nav a {
+    padding: 0.6rem 0.25rem;
+    border-bottom: 0;
+    border-left: var(--px) solid transparent;
+  }
+
+  .topo.menu-aberto .topo-nav a[aria-current='page'] {
+    border-left-color: var(--topo-filete);
+  }
+
+  .topo.menu-aberto .ekf-acoes {
+    width: 100%;
+    justify-content: flex-start;
+    padding-bottom: 0.25rem;
   }
 
   /* no celular quase nunca há teclado: os atalhos ficam na paleta */
   .topo [data-teste='botao-atalhos'] {
     display: none;
+  }
+}
+
+/* bem estreito (360 px): só a pena da marca, para a nuvem e o sanduíche caberem na linha */
+@media (max-width: 24rem) {
+  .topo .marca span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 

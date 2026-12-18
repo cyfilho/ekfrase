@@ -25,7 +25,7 @@ import { Estante, novaHistoria } from './Estante.tsx';
 import { ProvedorDeSessao, abrirSessao, fecharSessao, levarLocais, perguntaDoSair, prepararNoNucleoPorTras, proximaEsperaPorTras, recuperarDeRevogado, textosLocais, trocarSessao, useSessao, type Sessao } from './estado.ts';
 import { Historia } from './Historia.tsx';
 import { Historico } from './Historico.tsx';
-import { IconeEngrenagem, IconeLampada, IconeLupa, IconePena, IconeTeclado } from './icones.tsx';
+import { IconeEngrenagem, IconeLampada, IconeLupa, IconePena, IconeSanduiche, IconeTeclado } from './icones.tsx';
 import { IdeiaRapida, Ideias } from './Ideias.tsx';
 import logo from './img/logo-writer.png';
 import { Nuvem } from './Nuvem.tsx';
@@ -381,8 +381,38 @@ function AppDoWriter() {
 }
 
 /** O topo comum do Writer: sempre à vista (na carga e no app); só a folha no modo sem menus o esconde. */
+/**
+ * O topo do Writer. No celular (FB-0067: "esse menu em cima tá horrível com duas linhas"), uma linha só: a marca, a nuvem e
+ * o menu sanduíche, que abre embaixo as abas e os botões (o CSS em `writer.css`, "o topo"; no computador nada muda). O menu
+ * fecha ao escolher uma aba ou um botão do Writer, com Esc e com um toque fora do topo.
+ */
 function TopoDoWriter({ rota, carregando = false }: { rota: Rota; carregando?: boolean }) {
   const bloqueado = (e: Event) => e.preventDefault();
+  const [menu, setMenu] = useState(false);
+  const topo = useRef<HTMLElement>(null);
+  const botaoMenu = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const fora = (e: Event) => {
+      if (!topo.current?.contains(e.target as Node)) setMenu(false);
+    };
+    document.addEventListener('pointerdown', fora);
+    return () => document.removeEventListener('pointerdown', fora);
+  }, [menu]);
+  // trocou de tela por fora (a paleta, um atalho): o menu não fica aberto por cima da tela nova
+  useEffect(() => setMenu(false), [rota.tela]);
+  const fecharEFazer = (f: () => void) => () => {
+    setMenu(false);
+    f();
+  };
+  const tecla = (e: KeyboardEvent) => {
+    if (!menu || e.key !== 'Escape' || e.defaultPrevented) return;
+    // a janela ou o menu de um botão (a conta, o feedback) fecha primeiro, sozinho
+    if ((e.target as Element | null)?.closest?.('.ekf-fundo, [role="menu"], [role="dialog"]')) return;
+    e.preventDefault();
+    setMenu(false);
+    botaoMenu.current?.focus();
+  };
   const linkDoApp = (tela: 'estante' | 'ideias' | 'notas' | 'arquivos', caminho: string, rotulo: string, teste: string) => (
     <a
       href={caminho}
@@ -396,7 +426,7 @@ function TopoDoWriter({ rota, carregando = false }: { rota: Rota; carregando?: b
     </a>
   );
   return (
-    <header class="topo">
+    <header ref={topo} class={`topo${menu ? ' menu-aberto' : ''}`} onKeyDown={tecla}>
       <a
         class="marca"
         href={noApp('writer')}
@@ -408,7 +438,28 @@ function TopoDoWriter({ rota, carregando = false }: { rota: Rota; carregando?: b
         <img src={logo} width={48} height={48} alt="" class="pixel" />
         <span>{t(noOS ? 'writer.os.nome' : 'writer.nome')}</span>
       </a>
-      <nav class="topo-nav" aria-label={t('writer.nav.rotulo')}>
+      {/* só no celular (o CSS o esconde no computador, fora também da ordem do Tab) */}
+      <button
+        ref={botaoMenu}
+        type="button"
+        class="ekf-icone topo-menu"
+        title={t('writer.topo.menu')}
+        aria-label={t('writer.topo.menu')}
+        aria-expanded={menu}
+        aria-controls="topo-painel"
+        onClick={() => setMenu(!menu)}
+        data-teste="topo-menu"
+      >
+        <IconeSanduiche tamanho={20} />
+      </button>
+      <nav
+        class="topo-nav"
+        id="topo-painel"
+        aria-label={t('writer.nav.rotulo')}
+        onClick={(e) => {
+          if ((e.target as Element).closest('a')) setMenu(false);
+        }}
+      >
         {/* "Início" antes de todas as outras (pedido do Alcy em 18/11) */}
         <a href={entradaDoApp('writer')} data-teste="nav-inicio">
           {t('writer.nav.inicio')}
@@ -418,6 +469,7 @@ function TopoDoWriter({ rota, carregando = false }: { rota: Rota; carregando?: b
         {linkDoApp('notas', noApp('writer', 'notas'), t('writer.notas.titulo'), 'nav-notas')}
         {linkDoApp('arquivos', noApp('writer', 'arquivos'), t('writer.arquivos.curto'), 'nav-arquivos')}
       </nav>
+      {!carregando && <Nuvem />}
       <AcoesTopo
         t={t}
         tr={tr}
@@ -428,19 +480,18 @@ function TopoDoWriter({ rota, carregando = false }: { rota: Rota; carregando?: b
         antes={
           carregando ? undefined : (
             <>
-              <Nuvem />
-              <button type="button" class="ekf-icone" title={t('writer.cmd.ideia')} aria-label={t('writer.cmd.ideia')} onClick={() => pedir('ideia')} data-teste="botao-ideia">
+              <button type="button" class="ekf-icone" title={t('writer.cmd.ideia')} aria-label={t('writer.cmd.ideia')} onClick={fecharEFazer(() => pedir('ideia'))} data-teste="botao-ideia">
                 <IconeLampada />
               </button>
-              <button type="button" class="ekf-icone" title={`${t('writer.cmd.paleta')} (Ctrl+K)`} aria-label={t('writer.cmd.paleta')} onClick={() => pedir('paleta')} data-teste="botao-paleta">
+              <button type="button" class="ekf-icone" title={`${t('writer.cmd.paleta')} (Ctrl+K)`} aria-label={t('writer.cmd.paleta')} onClick={fecharEFazer(() => pedir('paleta'))} data-teste="botao-paleta">
                 <IconeLupa />
               </button>
-              <button type="button" class="ekf-icone" title={`${t('writer.cmd.atalhos')} (F1)`} aria-label={t('writer.cmd.atalhos')} onClick={() => pedir('atalhos')} data-teste="botao-atalhos">
+              <button type="button" class="ekf-icone" title={`${t('writer.cmd.atalhos')} (F1)`} aria-label={t('writer.cmd.atalhos')} onClick={fecharEFazer(() => pedir('atalhos'))} data-teste="botao-atalhos">
                 <IconeTeclado />
               </button>
               {/* no Writer OS os Ajustes moram no menu do sistema (a engrenagem é dele, na ponta direita: `depois`) */}
               {!noOS && (
-                <button type="button" class="ekf-icone" title={`${t('writer.cmd.ajustes')} (Ctrl+,)`} aria-label={t('writer.cmd.ajustes')} onClick={() => pedir('ajustes')} data-teste="botao-ajustes">
+                <button type="button" class="ekf-icone" title={`${t('writer.cmd.ajustes')} (Ctrl+,)`} aria-label={t('writer.cmd.ajustes')} onClick={fecharEFazer(() => pedir('ajustes'))} data-teste="botao-ajustes">
                   <IconeEngrenagem />
                 </button>
               )}

@@ -9,7 +9,7 @@
  * aparece ao lado do ícone; apertar (dedo, mouse ou teclado) mostra o motivo inteiro num aviso e,
  * com conta, sincroniza agora.
  */
-import { IconeNuvem } from '@ekfrase/interface';
+import { ChavesNesteAparelho, IconeNuvem, chaves } from '@ekfrase/interface';
 import type { EstadoSinc } from '@ekfrase/writer-nucleo';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { noOS } from './computador/casca.ts';
@@ -17,7 +17,7 @@ import { useSessao, useSinc } from './estado.ts';
 import { IconeAviso, IconeSobe } from './icones.tsx';
 import { pedir, recuperarNuvemAgora, tentarNuvemAgora, useAndamentoDaRecuperacao, useRecuperando } from './pedidos.ts';
 import { aparelhosRevogados, type AparelhoRevogado } from './nucleo.ts';
-import { diaEHora, t, textoDaRecuperacao, textoDoErro } from './textos.ts';
+import { diaEHora, t, textoDaRecuperacao, textoDoErro, tr } from './textos.ts';
 import { avisar } from './ui.tsx';
 
 export function textoDaNuvem(e: EstadoSinc, soMemoria: boolean): string {
@@ -25,6 +25,32 @@ export function textoDaNuvem(e: EstadoSinc, soMemoria: boolean): string {
   if (e.situacao === 'erro') return t('writer.nuvem.erro', { erro: textoDoErro(e.erro) });
   if (e.situacao === 'enviando' && e.pendentes > 0) return t('writer.nuvem.pendentes', { count: e.pendentes, n: e.pendentes });
   return t(`writer.nuvem.${e.situacao}`);
+}
+
+/**
+ * FB-0067: a conta está aberta, mas as chaves dela não estão NESTE aparelho (o app instalado no iPhone leva só a sessão do
+ * Safari): a nuvem espera para sempre se ninguém pede a senha. Verdadeiro enquanto for assim; as chaves que abrem fazem o
+ * `App.tsx` tentar de novo por trás, e a sessão troca sozinha.
+ */
+export function useSemChavesAqui(): boolean {
+  const s = useSessao();
+  const calcular = () => s.conta !== null && s.modo === 'v1' && s.motivoEspera === 'sem-chaves' && !chaves.aparelhoParaDocumentos();
+  const [sem, setSem] = useState(calcular);
+  useEffect(() => {
+    setSem(calcular());
+    return chaves.aoMudarChaves(() => setSem(calcular()));
+  }, [s]);
+  return sem;
+}
+
+/** O campo da senha que abre as chaves aqui mesmo (o mesmo das Notas), na Estante e no painel da nuvem. */
+export function ChavesDaNuvem({ classe = 'aviso-caixa' }: { readonly classe?: string }) {
+  if (!useSemChavesAqui()) return null;
+  return (
+    <div class={classe} role="note" data-teste="nuvem-sem-chaves">
+      <ChavesNesteAparelho t={t} idioma={tr.idioma()} />
+    </div>
+  );
 }
 
 /**
@@ -119,6 +145,7 @@ export function Nuvem() {
   const caixa = useRef<HTMLDivElement>(null);
   const botao = useRef<HTMLButtonElement>(null);
   const esperando = !s.soMemoria && s.modo === 'v1' && s.conta !== null && (s.contaNoNucleo || s.passagemPendente);
+  const semChaves = useSemChavesAqui();
   const comPainel = esperando || (!s.soMemoria && s.conta !== null);
   const pr = s.sinc.progresso;
   const lugar = useLugarDoPainel(aberto, caixa);
@@ -133,7 +160,7 @@ export function Nuvem() {
       return;
     }
     const alvoFoco = esperando
-      ? caixa.current?.querySelector<HTMLElement>('[data-teste="nuvem-tentar-agora"]')
+      ? caixa.current?.querySelector<HTMLElement>(semChaves ? '[data-teste="nuvem-sem-chaves"] input, [data-teste="nuvem-sem-chaves"] button' : '[data-teste="nuvem-tentar-agora"]')
       : caixa.current?.querySelector<HTMLElement>('[data-teste="nuvem-sincronizar"]');
     alvoFoco?.focus();
     const fora = (ev: Event) => {
@@ -216,7 +243,11 @@ export function Nuvem() {
       </button>
       {esperando && aberto && (
         <div class={`nuvem-popover${lugar}`} role="dialog" aria-label={t('writer.nuvem.esperando.curto')} data-teste="nuvem-esperando">
-          <p>{revogado ? t('writer.nuvem.esperando.revogado') : t('writer.nuvem.esperando')}</p>
+          {semChaves && !revogado ? (
+            <ChavesDaNuvem classe="nuvem-chaves" />
+          ) : (
+            <p>{revogado ? t('writer.nuvem.esperando.revogado') : t('writer.nuvem.esperando')}</p>
+          )}
           {revogado && confirmarRecuperar && (
             <ConfirmacaoDaRecuperacao classe="nuvem-alerta" />
           )}

@@ -22,6 +22,8 @@ function Pixels({ px, tamanho = 20 }: { px: readonly Px[]; tamanho?: number }) {
 const MAIS: readonly Px[] = [[5, 2, 2, 8], [2, 5, 8, 2]];
 // prettier-ignore
 const MENU: readonly Px[] = [[5, 1, 2, 2], [5, 5, 2, 2], [5, 9, 2, 2]];
+// O sanduíche (o menu do topo no celular, FB-0067): três barras.
+const SANDUICHE: readonly Px[] = [[1, 2, 10, 2], [1, 5, 10, 2], [1, 8, 10, 2]];
 // A lupa (a paleta de comandos).
 // prettier-ignore
 const LUPA: readonly Px[] = [
@@ -77,6 +79,7 @@ export const IconeAlfinete = (p: P) => <Pixels px={ALFINETE} {...p} />;
 export const IconeEntra = (p: P) => <Pixels px={ENTRA} {...p} />;
 export const IconeMais = (p: P) => <Pixels px={MAIS} {...p} />;
 export const IconeMenu = (p: P) => <Pixels px={MENU} {...p} />;
+export const IconeSanduiche = (p: P) => <Pixels px={SANDUICHE} {...p} />;
 export const IconeLupa = (p: P) => <Pixels px={LUPA} {...p} />;
 // a engrenagem é comum a todo app (packages/interface): ajustes e, no Writer OS, o menu do sistema
 export { IconeEngrenagem } from '@ekfrase/interface';
