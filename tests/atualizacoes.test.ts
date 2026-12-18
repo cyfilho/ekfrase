@@ -7,7 +7,7 @@
  * caminho; a versão que não ligou não volta; sem a partição de dados. O `ekfrase-atualizar.sh` e o GRUB de verdade são
  * conferidos no QEMU (`tests/writer-os/qemu.py`, teste_atualizar e teste_voltar).
  */
-import { aindaConfere, Atualizador, baixarArquivo, canalAceita, compararVersoes, conferirManifesto, ErroManifesto, lancamentos, lerManifesto, limparVelho, maisNova, nomeDoManifesto, proximaBusca, trocarNoLugar, type Buscar } from '@ekfrase/atualizacoes';
+import { aindaConfere, Atualizador, baixarArquivo, canalAceita, compararVersoes, conferirManifesto, ErroManifesto, lancamentos, lerManifesto, limparVelho, maisNova, nomeDoManifesto, nomeDoManifestoApp, proximaBusca, trocarNoLugar, type Buscar } from '@ekfrase/atualizacoes';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { lerEstadoBoot, lerLinhaAplicar, SistemaSimulado } from '../sistema/writer-os/casca/src/motor/sistema.ts';
 import { AtualizacoesOS } from '../sistema/writer-os/casca/src/writer/atualizacoes-os.ts';
+import { lerPassagem, lugarDaPagina } from '../sistema/writer-os/casca/src/writer/passagem.ts';
 import { assinadorTeste } from './gravador/imagem-teste.ts';
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
@@ -207,6 +208,17 @@ describe('o Writer OS se atualiza (atualizacoes-os.ts, sistema simulado, "GitHub
     for (const a of lista) arquivos.set(a.nome, trocar && a.papel === 'squashfs' ? randomBytes(a.tamanho) : conteudo[a.papel]!);
   }
 
+  /** Só o app (U3): o pacote `app.asar` e o manifesto com a base, lacrado como "app" (ou, para o teste, como "atualizacao"). */
+  function publicarApp(versao: string, o: { base?: string; lacre?: string } = {}): void {
+    const asar = randomBytes(40_000);
+    const nomeAsar = `ekfrase-writer-os-${versao}.app.bin`;
+    const texto = JSON.stringify({ app: 'ekfrase-writer-os', versao, canal: 'estavel', base: o.base ?? 'a'.repeat(64), arquivos: [{ papel: 'app.asar', nome: nomeAsar, tamanho: asar.length, sha256: sha(asar) }] });
+    const nome = `ekfrase-writer-os-${versao}.app.json`;
+    arquivos.set(nome, Buffer.from(texto));
+    arquivos.set(`${nome}.minisig`, Buffer.from(ass.assinar(Buffer.from(texto), o.lacre ?? `Ekfrase Writer OS ${versao} app`)));
+    arquivos.set(nomeAsar, asar);
+  }
+
   beforeAll(async () => {
     servidor = createServer((q, r) => {
       if (q.url === '/repos/cyfilho/ekfrase/releases?per_page=50') {
@@ -239,6 +251,11 @@ describe('o Writer OS se atualiza (atualizacoes-os.ts, sistema simulado, "GitHub
   afterEach(() => {
     delete process.env['EKFRASE_CASCA_OS_VOLTOU'];
     delete process.env['EKFRASE_CASCA_OS_CANAL'];
+    delete process.env['EKFRASE_CASCA_OS_APP'];
+    delete process.env['EKFRASE_CASCA_OS_APP_FALHOU'];
+    delete process.env['EKFRASE_CASCA_OS_BASE'];
+    // o pacote do app (U3) só vale no teste que o publicou
+    for (const n of [...arquivos.keys()]) if (/\.app\.(json|json\.minisig|asar)$/.test(n)) arquivos.delete(n);
     for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true });
   });
   const buscar: Buscar = (u, i) => fetch(u, i);
@@ -351,6 +368,130 @@ describe('o Writer OS se atualiza (atualizacoes-os.ts, sistema simulado, "GitHub
     await at.confirmar();
     expect(sistema.confirmou).toBe(false);
     at.parar();
+  });
+
+  it('só o app (U3): a base igual baixa só o pacote do app e o deixa pronto para reabrir', async () => {
+    publicar('0.2.1');
+    publicarApp('0.2.1');
+    oferta = [{ versao: '0.2.1' }];
+    const { sistema, at, pasta, linhas } = montar();
+    await at.iniciar();
+    expect(at.appPronto()).toBe(false);
+    expect(await at.procurar()).toMatchObject({ situacao: 'pronta', nova: '0.2.1', tipo: 'app', erro: null });
+    expect(sistema.appsAplicados).toEqual(['0.2.1']);
+    // a imagem inteira não é gravada
+    expect(sistema.aplicadas).toEqual([]);
+    expect(at.appPronto()).toBe(true);
+    expect(existsSync(pasta) ? readdirSync(pasta) : []).toEqual([]);
+    expect(linhas.some((l) => l.startsWith('atualizacao app-'))).toBe(false);
+    // procurar de novo: o mesmo app espera a vez de abrir, sem gravar outra vez
+    expect(await at.procurar()).toMatchObject({ situacao: 'pronta', nova: '0.2.1', tipo: 'app' });
+    expect(sistema.appsAplicados).toEqual(['0.2.1']);
+    at.parar();
+  });
+
+  it('com a imagem inteira esperando o boot, uma maior ainda vem, e pela imagem inteira (nunca só o app)', async () => {
+    publicar('0.2.1');
+    oferta = [{ versao: '0.2.1' }];
+    const { sistema, at } = montar();
+    await at.iniciar();
+    expect(await at.procurar()).toMatchObject({ situacao: 'pronta', nova: '0.2.1', tipo: 'sistema' });
+    publicar('0.2.3');
+    publicarApp('0.2.3');
+    oferta = [{ versao: '0.2.1' }, { versao: '0.2.3' }];
+    expect(await at.procurar()).toMatchObject({ situacao: 'pronta', nova: '0.2.3', tipo: 'sistema' });
+    expect(sistema.aplicadas).toEqual(['0.2.1', '0.2.3']);
+    expect(sistema.appsAplicados).toEqual([]);
+    at.parar();
+  });
+
+  it('só o app: outra base vai pela imagem inteira; sem a imagem no Release, fica em dia', async () => {
+    publicar('0.2.1');
+    publicarApp('0.2.1', { base: 'b'.repeat(64) });
+    oferta = [{ versao: '0.2.1' }];
+    const a = montar();
+    await a.at.iniciar();
+    expect(await a.at.procurar()).toMatchObject({ situacao: 'pronta', nova: '0.2.1', tipo: 'sistema' });
+    expect(a.sistema.appsAplicados).toEqual([]);
+    expect(a.sistema.aplicadas).toEqual(['0.2.1']);
+    expect(a.linhas).toContain('atualizacao app-outra-base 0.2.1');
+    expect(a.at.appPronto()).toBe(false);
+    a.at.parar();
+    // um Release só com o app, de outra base: nada serve
+    publicarApp('0.2.7', { base: 'b'.repeat(64) });
+    oferta = [{ versao: '0.2.7' }];
+    const b = montar();
+    await b.at.iniciar();
+    expect((await b.at.procurar()).situacao).toBe('em-dia');
+    expect(b.sistema.appsAplicados).toEqual([]);
+    b.at.parar();
+    // a imagem de antes da U3 (sem base) só conhece a imagem inteira
+    process.env['EKFRASE_CASCA_OS_BASE'] = 'nenhuma';
+    publicarApp('0.2.1');
+    oferta = [{ versao: '0.2.1' }];
+    const c = montar();
+    await c.at.iniciar();
+    expect(await c.at.procurar()).toMatchObject({ situacao: 'pronta', tipo: 'sistema' });
+    expect(c.sistema.appsAplicados).toEqual([]);
+    c.at.parar();
+  });
+
+  it('só o app: o lacre da imagem não vale para o pacote do app (nem o app sem base)', async () => {
+    publicar('0.2.1');
+    publicarApp('0.2.1', { lacre: 'Ekfrase Writer OS 0.2.1 atualizacao' });
+    oferta = [{ versao: '0.2.1' }];
+    const { sistema, at, linhas } = montar();
+    await at.iniciar();
+    expect(await at.procurar()).toMatchObject({ situacao: 'pronta', tipo: 'sistema' });
+    expect(sistema.appsAplicados).toEqual([]);
+    expect(linhas).toContain('atualizacao app-recusado 0.2.1 outra-versao');
+    at.parar();
+    // o manifesto sem a base não passa como app, e o da imagem não passa com base
+    const m = { app: 'ekfrase-writer-os', versao: '0.2.1', canal: 'estavel', arquivos: [{ papel: 'app.asar', nome: 'ekfrase-writer-os-0.2.1.app.bin', tamanho: 1, sha256: 'a'.repeat(64) }] };
+    const o = { chaves: [ass.chave], app: 'ekfrase-writer-os', nome: 'Ekfrase Writer OS', versao: '0.2.1' };
+    const semBase = JSON.stringify(m);
+    expect(() => conferirManifesto(semBase, ass.assinar(Buffer.from(semBase), 'Ekfrase Writer OS 0.2.1 app'), { ...o, tipo: 'app' })).toThrow(ErroManifesto);
+    const comBase = JSON.stringify({ ...m, base: 'a'.repeat(64) });
+    expect(conferirManifesto(comBase, ass.assinar(Buffer.from(comBase), 'Ekfrase Writer OS 0.2.1 app'), { ...o, tipo: 'app' }).base).toBe('a'.repeat(64));
+    expect(() => conferirManifesto(comBase, ass.assinar(Buffer.from(comBase), 'Ekfrase Writer OS 0.2.1 atualizacao'), o)).toThrow(ErroManifesto);
+    expect(() => lerManifesto(JSON.stringify({ ...m, base: 'xyz' }))).toThrow('formato');
+    expect(nomeDoManifestoApp('ekfrase-writer-os', '0.2.1')).toBe('ekfrase-writer-os-0.2.1.app.json');
+  });
+
+  it('só o app: abriu pelo app novo = confirma; o app que não abriu não volta e o estado conta', async () => {
+    process.env['EKFRASE_CASCA_OS_APP'] = '0.2.1 tentando';
+    oferta = [];
+    const a = montar();
+    await a.at.iniciar();
+    expect(a.at.estado().versao).toBe('0.2.1');
+    // o app novo que já está aberto não espera a vez de abrir (senão o Writer reabriria em laço)
+    expect((await a.at.procurar()).situacao).toBe('em-dia');
+    expect(a.at.appPronto()).toBe(false);
+    await a.at.confirmar();
+    expect(a.sistema.confirmouApp).toBe(true);
+    expect(a.linhas).toContain('atualizacao app-confirmado 0.2.1');
+    a.at.parar();
+    delete process.env['EKFRASE_CASCA_OS_APP'];
+    process.env['EKFRASE_CASCA_OS_APP_FALHOU'] = '0.2.1';
+    publicar('0.2.1');
+    publicarApp('0.2.1');
+    oferta = [{ versao: '0.2.1' }];
+    const b = montar();
+    await b.at.iniciar();
+    expect(b.at.estado().voltou).toEqual({ de: '0.2.1', para: '0.2.0', tipo: 'app' });
+    expect((await b.at.procurar()).situacao).toBe('em-dia');
+    expect(b.sistema.appsAplicados).toEqual([]);
+    await b.at.confirmar();
+    expect(b.sistema.confirmouApp).toBe(false);
+    b.at.parar();
+  });
+
+  it('o estado com as linhas do app', () => {
+    const e = lerEstadoBoot('lado\tlive\t0.2.0\napp\t0.2.1\ttentando\napp-novo\t0.2.2\napp-falhou\t0.2.0\nfim\n');
+    expect(e?.app).toEqual({ versao: '0.2.1', situacao: 'tentando', novo: '0.2.2', falhou: '0.2.0' });
+    expect(lerEstadoBoot('lado\tlive\t0.2.0\napp\timagem\nfim\n')?.app).toEqual({ versao: null, situacao: 'imagem', novo: null, falhou: null });
+    // o que não é versão fica de fora
+    expect(lerEstadoBoot('lado\tlive\t0.2.0\napp\t../x\tconfirmado\napp-novo\tx\nfim\n')?.app).toEqual({ versao: null, situacao: 'imagem', novo: null, falhou: null });
   });
 
   it('os Releases: rascunho e estável marcada como pré-release ficam de fora', async () => {
@@ -557,5 +698,27 @@ describe('o Writer no computador e o Gravador se atualizam (Atualizador, U2, "Gi
     const base = { app: 'ekfrase-writer', versao: '0.2.1', canal: 'estavel', arquivos: [{ papel: 'windows', nome: 'Ekfrase-Writer-Setup.exe', tamanho: 1, sha256: 'a'.repeat(64) }] };
     expect(lerManifesto(JSON.stringify(base)).arquivos[0]!.nome).toBe('Ekfrase-Writer-Setup.exe');
     for (const nome of ['../Ekfrase.exe', '.Ekfrase.exe', 'pasta/Ekfrase.exe']) expect(() => lerManifesto(JSON.stringify({ ...base, arquivos: [{ ...base.arquivos[0], nome }] }))).toThrow(ErroManifesto);
+  });
+});
+
+describe('a passagem ao Writer que reabre pelo app novo (U3, passagem.ts)', () => {
+  it('lê só o formato certo; o lugar só do Writer', () => {
+    expect(lerPassagem(JSON.stringify({ v: 1, senha: 's3nha', lugar: '/writer/app/historia/x' }))).toEqual({ senha: 's3nha', lugar: '/writer/app/historia/x' });
+    expect(lerPassagem(JSON.stringify({ v: 1, senha: 's3nha' }))).toEqual({ senha: 's3nha', lugar: null });
+    // o lugar de fora, com "..", ou que não é texto: a estante
+    expect(lerPassagem(JSON.stringify({ v: 1, senha: 's', lugar: '/writer/../etc' }))?.lugar).toBeNull();
+    expect(lerPassagem(JSON.stringify({ v: 1, senha: 's', lugar: 'https://x.com/writer/' }))?.lugar).toBeNull();
+    expect(lerPassagem(JSON.stringify({ v: 1, senha: 's', lugar: 3 }))?.lugar).toBeNull();
+    // sem passagem: pede a senha, como sempre
+    for (const t of [null, '', 'lixo', JSON.stringify({ v: 2, senha: 's' }), JSON.stringify({ v: 1, senha: '' }), JSON.stringify({ v: 1, senha: 'x'.repeat(1025) }), 'x'.repeat(5000)]) expect(lerPassagem(t)).toBeNull();
+  });
+
+  it('o lugar da página: só app://writer', () => {
+    expect(lugarDaPagina('app://writer/writer/app/ideias')).toBe('/writer/app/ideias');
+    expect(lugarDaPagina('app://writer/writer/')).toBe('/writer/');
+    expect(lugarDaPagina('app://gravador/writer/app')).toBeNull();
+    expect(lugarDaPagina('https://writer/writer/app')).toBeNull();
+    expect(lugarDaPagina('app://writer/outro')).toBeNull();
+    expect(lugarDaPagina('não é endereço')).toBeNull();
   });
 });
