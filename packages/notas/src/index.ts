@@ -37,7 +37,7 @@ export {
   type Alinhamento,
   type Tabela,
   type TabelaNoTexto,
-} from './tabela.ts';
+} from '@ekfrase/rico';
 export {
   ALINHAMENTOS,
   docDeJson,
@@ -52,9 +52,8 @@ export {
   type JsonDoRico,
   type No,
   type TipoDeLista,
-} from './rico/esquema.ts';
-export { markdownParaRico, ricoParaMarkdown } from './rico/markdown.ts';
-export { FORMATO_RICO, formatoDoY, gravarRico, lerRico } from './rico/nota.ts';
+} from '@ekfrase/rico';
+export { FORMATO_RICO, formatoDoY, gravarRico, lerRico, markdownParaRico, ricoParaMarkdown } from '@ekfrase/rico';
 export { casa, PREVIA_MAX, previaDe, previaDoPlano, semAcento, TEXTO_MAX, TITULO_MAX, tituloDe, tituloDoPlano } from './texto.ts';
 export { abrirTranca, cifrarNota, cifrarNotaRica, criarTranca, decifrarConteudo, decifrarNota, trocarSenhaDaTranca, type ConteudoTrancado } from './tranca.ts';
 export {

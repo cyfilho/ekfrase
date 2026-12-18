@@ -2,7 +2,8 @@
 
 /**
  * O MARKDOWN DE IDA E VOLTA DAS NOTAS RICAS (N1; `docs/notas/PLANO.md` §11.5). Sem tela. `ricoParaMarkdown(doc)` e
- * `markdownParaRico(texto)`: do rico ao Markdown e de volta, **sem perda** para tudo do esquema (`esquema.ts`).
+ * `markdownParaRico(texto)`: do rico ao Markdown e de volta, **sem perda** para tudo do esquema (`esquema.ts`). Desde a W1
+ * (18/12/2026) no pacote comum `@ekfrase/rico`: é por aqui que a cena rica do Writer fala Markdown para fora.
  *
  * **Uma linha, um bloco.** As notas de antes (formato 1) foram escritas e vistas linha a linha (a folha mostra cada linha
  * como uma linha), e é assim que elas se leem aqui: `Lista\nqueijo` são dois parágrafos (no CommonMark seriam um só, e o
@@ -25,7 +26,7 @@
 import MarkdownIt from 'markdown-it';
 import { Fragment, Mark, type MarkType } from 'prosemirror-model';
 import { defaultMarkdownSerializer, MarkdownSerializer, type MarkdownSerializerState } from 'prosemirror-markdown';
-import { escreverTabela, lerTabela, LINHAS_MAX, type Alinhamento } from '../tabela.ts';
+import { escreverTabela, lerTabela, LINHAS_MAX, type Alinhamento } from './tabela.ts';
 import { esquemaDasNotas as s, INICIO_MAX, linkSeguro, type AlinhamentoDaCelula, type No, type TipoDeLista } from './esquema.ts';
 
 // ---------- dentro da linha: ler ----------

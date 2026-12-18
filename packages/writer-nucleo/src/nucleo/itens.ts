@@ -8,10 +8,12 @@
  * cena NÃO fica no item: fica no documento `cena` (`Y.Text` `texto`), e o item guarda `doc` (o id dele) e `_t` (a marca
  * do texto que a migração ou o "por cima" deixaram: se o texto ainda tem essa marca, ninguém o mexeu no núcleo).
  */
+import { FORMATO_RICO, formatoDoY, gravarRico, lerRico, markdownParaRico, ricoParaMarkdown, textoPlano } from '@ekfrase/rico';
 import { Y, type Documento } from '@ekfrase/sincronia';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 import { maiorHlc, montarHlc } from '../hlc.ts';
 import { bemFormado, iguais, padroes, type Colecao, type Dados, type Entidade, type VersoesDeCampo } from '../modelo.ts';
+import { contarPalavras } from '../palavras.ts';
 import { sha256 } from '../uuid.ts';
 
 export const TIPO_ESTANTE = 'writer-estante';
@@ -186,12 +188,13 @@ export function novoItem(mapa: Y.Map<Y.Map<unknown>>, id: string): Y.Map<unknown
   return m;
 }
 
-/** Copia valores e `_v` de um `Y.Map` para outro dentro de uma transação Yjs. */
+/** Copia valores e `_v` de um `Y.Map` para outro dentro de uma transação Yjs (e o `_formato` da cena rica, W1). */
 export function copiarItem(origem: Y.Map<unknown>, destino: Y.Map<unknown>, campos: readonly string[]): void {
   for (const c of campos) {
     const val = origem.get(c);
     if (val !== undefined) destino.set(c, paraFora(val));
   }
+  if (itemRico(origem)) destino.set(FORMATO_DO_ITEM, FORMATO_RICO);
   destino.set('apagado', origem.get('apagado') === true);
   porVersoes(destino, versoesDoItem(origem));
 }
@@ -203,19 +206,114 @@ export function docDaCena(id: string, m: Y.Map<unknown>): string {
 }
 
 // ---------- o texto ----------
+// A cena de formato 1 tem o Markdown no `Y.Text` `texto`. A cena rica (W1, 18/12/2026; `docs/writer/PLANO.md` §16.2) tem o
+// `Y.XmlFragment` `rico` e `meta.formato = 2`, como a nota rica (o mesmo `@ekfrase/rico`), e o `Y.Text` guarda só o aviso para
+// o app antigo (nunca é lido como o texto da cena). Os pontos abaixo falam Markdown nos dois formatos: quem está por cima (o
+// histórico, o espelho `.md`, exportar, importar, a cópia de conflito, o "por cima") não muda. O item da cena rica leva
+// `_formato: 2` (`FORMATO_DO_ITEM`): quem abre a cena antes de o documento chegar já sabe qual folha usar.
 
-/** O texto da cena (o `Y.Text`). */
+/** O campo do item que diz que a cena é rica (o documento diz também, pelo `meta.formato`). */
+export const FORMATO_DO_ITEM = '_formato';
+
+const yDe = (doc: Documento | Y.Doc): Y.Doc => (doc instanceof Y.Doc ? doc : doc.y);
+
+/** O documento da cena é rico (formato 2)? */
+export function cenaRica(doc: Documento | Y.Doc): boolean {
+  return formatoDoY(yDe(doc)) === FORMATO_RICO;
+}
+
+/** O item diz que a cena é rica (o `_formato: 2`)? */
+export function itemRico(m: Y.Map<unknown>): boolean {
+  return m.get(FORMATO_DO_ITEM) === FORMATO_RICO;
+}
+
+/** O texto da cena, em Markdown: o `rico` convertido na cena rica, o `Y.Text` na de antes. */
 export function textoDe(doc: Documento | Y.Doc): string {
-  const y = doc instanceof Y.Doc ? doc : doc.y;
-  return y.getText('texto').toString();
+  const y = yDe(doc);
+  return formatoDoY(y) === FORMATO_RICO ? ricoParaMarkdown(lerRico(y)) : y.getText('texto').toString();
+}
+
+/** As palavras da cena: na rica, as do texto visível (`textoPlano`, sem os símbolos); na de antes, as do Markdown, como sempre. */
+export function palavrasDe(doc: Documento | Y.Doc): number {
+  const y = yDe(doc);
+  return contarPalavras(formatoDoY(y) === FORMATO_RICO ? textoPlano(lerRico(y)) : y.getText('texto').toString());
+}
+
+/** As palavras de um texto em Markdown, pela regra do formato (`rico`: o texto visível dele). */
+export function palavrasDoTexto(texto: string, rico: boolean): number {
+  return contarPalavras(rico ? textoPlano(markdownParaRico(bemFormado(texto))) : texto);
+}
+
+/** O Markdown como a cena desse formato o devolve (a rica normaliza: `***` vira `---`, por exemplo); é sobre ele a `_t`. */
+export function textoNormalizado(texto: string, rico: boolean): string {
+  const limpo = bemFormado(texto);
+  return rico ? ricoParaMarkdown(markdownParaRico(limpo)) : limpo;
+}
+
+/**
+ * Começa a cena rica num documento novo (vazio): o `markdown` no `rico`, `meta.formato = 2` (mesmo sem texto: o documento
+ * nasce rico) e, no `Y.Text`, o `aviso` para o app antigo, com a marca dele em `meta.aviso` (a W2 vê se alguém escreveu em
+ * volta). Devolve o Markdown que ficou (o normalizado: é sobre ele a `_t`).
+ */
+export function iniciarCenaRica(doc: Documento, markdown: string, aviso: string): string {
+  const y = doc.y;
+  const avisoLimpo = bemFormado(aviso);
+  doc.mudar(() => {
+    gravarRico(y, markdownParaRico(bemFormado(markdown)));
+    const t = y.getText('texto');
+    if (avisoLimpo && t.length === 0) {
+      t.insert(0, avisoLimpo);
+      y.getMap('meta').set('aviso', marcaDoTexto(avisoLimpo));
+    }
+  });
+  return textoDe(doc);
+}
+
+/**
+ * Leva o texto de uma cena ao documento novo dela (mover de capítulo, compartilhar): a rica vai rica (o `rico`, o aviso e a
+ * marca dele, como estão); a de antes, pelo `mudarTexto`. O documento `para` é novo (vazio).
+ */
+export function levarTexto(de: Y.Doc, para: Documento): void {
+  if (formatoDoY(de) !== FORMATO_RICO) {
+    const texto = de.getText('texto').toString();
+    if (texto) mudarTexto(para, texto);
+    return;
+  }
+  const y = para.y;
+  const aviso = de.getText('texto').toString();
+  const marca = de.getMap('meta').get('aviso');
+  para.mudar(() => {
+    gravarRico(y, lerRico(de));
+    const t = y.getText('texto');
+    if (aviso && t.length === 0) t.insert(0, aviso);
+    if (typeof marca === 'string') y.getMap('meta').set('aviso', marca);
+  });
+}
+
+/** Um `Y.Doc` de passagem com os pedaços de um estado guardado (o armazém, uma versão); `null` se não dá para ler. Destruir depois. */
+export function yDoEstado(pedacos: readonly Uint8Array[]): Y.Doc | null {
+  const y = new Y.Doc();
+  try {
+    for (const p of pedacos) Y.applyUpdate(y, p);
+    return y;
+  } catch {
+    y.destroy();
+    return null;
+  }
 }
 
 /**
  * Troca o texto pelo `novo` mudando só o pedaço do meio que difere (o começo e o fim iguais ficam: o que outra aba ou
- * outro aparelho escreveu ali ao mesmo tempo não se perde). O meio emoji solto vira U+FFFD (como no v1).
+ * outro aparelho escreveu ali ao mesmo tempo não se perde). O meio emoji solto vira U+FFFD (como no v1). Na cena rica, o
+ * Markdown vira o documento rico, e só os blocos que mudaram mudam (o `prosemirrorToYXmlFragment`, como no Notas).
  */
 export function mudarTexto(doc: Documento, bruto: string): void {
   const novo = bemFormado(bruto);
+  if (cenaRica(doc)) {
+    if (textoDe(doc) === novo) return;
+    doc.mudar(() => gravarRico(doc.y, markdownParaRico(novo)));
+    return;
+  }
   const t = doc.y.getText('texto');
   const velho = t.toString();
   if (velho === novo) return;
@@ -233,21 +331,25 @@ export function mudarTexto(doc: Documento, bruto: string): void {
   });
 }
 
-/** O estado de um documento de cena só com este texto (uma versão antiga, guardada só no aparelho). */
-export function estadoDeTexto(texto: string): Uint8Array {
+/**
+ * O estado de um documento de cena só com este texto (uma versão guardada só no aparelho). `rico`: o estado da cena rica
+ * (o Markdown no `rico`, sem o aviso: a versão não sai do aparelho). O `textoDoEstado` lê os dois.
+ */
+export function estadoDeTexto(texto: string, rico = false): Uint8Array {
   const y = new Y.Doc();
-  y.getText('texto').insert(0, bemFormado(texto));
+  if (rico) y.transact(() => gravarRico(y, markdownParaRico(bemFormado(texto))));
+  else y.getText('texto').insert(0, bemFormado(texto));
   const estado = Y.encodeStateAsUpdate(y);
   y.destroy();
   return estado;
 }
 
-/** O texto que um estado guardado tem (os pedaços do armazém, uma versão); `null` se não dá para ler. */
+/** O texto (em Markdown, nos dois formatos) que um estado guardado tem (os pedaços do armazém, uma versão); `null` se não dá para ler. */
 export function textoDoEstado(pedacos: readonly Uint8Array[]): string | null {
-  const y = new Y.Doc();
+  const y = yDoEstado(pedacos);
+  if (!y) return null;
   try {
-    for (const p of pedacos) Y.applyUpdate(y, p);
-    return y.getText('texto').toString();
+    return textoDe(y);
   } catch {
     return null;
   } finally {

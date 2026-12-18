@@ -4,7 +4,9 @@
  * COMENTÁRIOS, SUGESTÕES ANCORADAS (`Y.RelativePosition`) E CONVERSA DOS AUTORES (X9-2; `docs/writer/PLANO.md` §15.4, §15.5).
  */
 import { assinar, conferirAssinatura, conferirCertificado, doBase64url, paraBase64url, type Identidade } from '@ekfrase/identidade';
+import { gravarRico, intervaloNoDoc, lerRico, posicaoAbsoluta, posicaoRelativa, textoEntre, trocarTrecho } from '@ekfrase/rico';
 import { Y, type Papel } from '@ekfrase/sincronia';
+import { cenaRica } from './itens.ts';
 
 export const MAX_TRECHO = 2000;
 export const MAX_TEXTO_COMENTARIO = 10_000;
@@ -251,8 +253,21 @@ export function gravarCampos(m: Y.Map<unknown>, campos: Record<string, unknown>)
   for (const [k, v] of Object.entries(campos)) m.set(k, v);
 }
 
-/** Cria âncoras `Y.RelativePosition` em base64url no `Y.Text('texto')` da cena para `[de, ate]`. */
+/**
+ * Cria âncoras `Y.RelativePosition` em base64url para `[de, ate]`: na cena de antes, no `Y.Text('texto')` (posições do
+ * Markdown); na cena rica (W1, `docs/writer/PLANO.md` §16.4), no `Y.XmlFragment` `rico` (posições do ProseMirror, as do
+ * `lerRico`), com o `trecho` no texto visível, os blocos separados por quebra de linha.
+ */
 export function ancorarTrecho(yCena: Y.Doc, de: number, ate: number): { readonly de: string; readonly ate: string; readonly trecho: string } {
+  if (cenaRica(yCena)) {
+    const doc = lerRico(yCena);
+    const [a, b] = intervaloNoDoc(doc, de, ate);
+    return {
+      de: paraBase64url(Y.encodeRelativePosition(posicaoRelativa(yCena, a))),
+      ate: paraBase64url(Y.encodeRelativePosition(posicaoRelativa(yCena, b))),
+      trecho: textoEntre(doc, a, b).slice(0, MAX_TRECHO),
+    };
+  }
   const ytexto = yCena.getText('texto');
   const tam = ytexto.length;
   const a = Math.max(0, Math.min(tam, Math.floor(Math.min(de, ate))));
@@ -274,6 +289,16 @@ export function resolverAncora(yCena: Y.Doc, fio: Pick<FioDeComentario, 'de' | '
     if (!bDe || !bAte) return null;
     const relDe = Y.decodeRelativePosition(bDe);
     const relAte = Y.decodeRelativePosition(bAte);
+    if (cenaRica(yCena)) {
+      const pa = posicaoAbsoluta(yCena, relDe);
+      const pb = posicaoAbsoluta(yCena, relAte);
+      if (pa === null || pb === null) return null;
+      const doc = lerRico(yCena);
+      const [de, ate] = intervaloNoDoc(doc, pa, pb);
+      const textoAtual = textoEntre(doc, de, ate);
+      const apagado = fio.trecho.length > 0 && de === ate;
+      return { de, ate, textoAtual, igual: !apagado && textoAtual === fio.trecho, apagado };
+    }
     const absDe = Y.createAbsolutePositionFromRelativePosition(relDe, yCena);
     const absAte = Y.createAbsolutePositionFromRelativePosition(relAte, yCena);
     if (!absDe || !absAte) return null;
@@ -286,6 +311,21 @@ export function resolverAncora(yCena: Y.Doc, fio: Pick<FioDeComentario, 'de' | '
   } catch {
     return null;
   }
+}
+
+/**
+ * Troca o trecho `[de, ate]` (as posições do `resolverAncora`) por `texto`, nos dois formatos (aceitar uma sugestão). Na cena
+ * rica, o texto novo leva as marcas do trecho e cada quebra de linha começa um parágrafo (`trocarTrecho`). Chamar dentro do
+ * `mudar` de quem chama.
+ */
+export function trocarNaCena(yCena: Y.Doc, de: number, ate: number, texto: string): void {
+  if (cenaRica(yCena)) {
+    gravarRico(yCena, trocarTrecho(lerRico(yCena), de, ate, texto));
+    return;
+  }
+  const t = yCena.getText('texto');
+  if (ate > de) t.delete(de, ate - de);
+  if (texto.length > 0) t.insert(de, texto);
 }
 
 const str = (v: unknown, padrao = ''): string => (typeof v === 'string' ? v : padrao);

@@ -3,7 +3,7 @@
 /**
  * A NOTA RICA NO YJS (N1; `docs/notas/PLANO.md` §11.2): o texto num `Y.XmlFragment` `rico`, no formato do `y-prosemirror`
  * (o mesmo que o editor da N2 liga), e o `Y.Map` `meta` com `formato: 2`. A nota de formato 1 (a de antes) tem o Markdown
- * num `Y.Text` `texto`.
+ * num `Y.Text` `texto`. Desde a W1 (18/12/2026; era o `rico/nota.ts` do Notas) vale igual para a cena rica do Writer.
  *
  * - **Ler** (`lerRico`) é feito aqui, sem o `y-prosemirror`: o leitor dele apaga do documento o nó que o esquema não aceita
  *   (num aparelho com o esquema mais velho, apagaria o que um mais novo escreveu, e a mudança iria aos outros). Este só lê,

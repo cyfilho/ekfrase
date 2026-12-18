@@ -23,6 +23,7 @@
  *   (`ligarHistoria`) também; as outras são visitadas por um passeio de fundo, uma de cada vez (ao ligar e a cada 10 min), e
  *   uma história mexida sem estar ligada é visitada logo depois (o que mudou sobe).
  */
+import { FORMATO_RICO } from '@ekfrase/rico';
 import { Chaveiro, chaveiroDaPessoa, conferirCertificado, epocaSeguinte, geracaoDaEpoca, indiceDaPessoa, paraBase64url, publicaDaGeracao, publicasParaJson, type ChavesPublicasJson, type Identidade } from '@ekfrase/identidade';
 import {
   chaveiroDoEspaco,
@@ -82,7 +83,6 @@ import {
 import { ehHlc, partesHlc, Relogio } from '../hlc.ts';
 import { bemFormado, iguais, padroes, STATUS_CENA, versoesDe, type Campos, type CamposCena, type Capitulo, type Cena, type Colecao, type Dados, type Entidade, type EscritaDia, type Historia, type Ideia, type Personagem, type Registro, type StatusCena, type VersaoCena, type VersoesDeCampo, type Virou } from '../modelo.ts';
 import { ehOrdem, porOrdem, variasEntre } from '../ordem.ts';
-import { contarPalavras } from '../palavras.ts';
 import { uuidv7 } from '../uuid.ts';
 import {
   ancorarTrecho,
@@ -101,6 +101,7 @@ import {
   MAX_TEXTO_MENSAGEM,
   mensagemApagada,
   resolverAncora,
+  trocarNaCena,
   type ConferenciaDosComentarios,
   type FioDeComentario,
   type MensagemDaConversa,
@@ -109,6 +110,7 @@ import {
 } from './comentarios.ts';
 import {
   camposDoItem,
+  cenaRica,
   copiarItem,
   docDaCena,
   docDeCapitulo,
@@ -122,15 +124,23 @@ import {
   ehDocDePlanejamento,
   entidadeDoItem,
   estadoDeTexto,
+  FORMATO_DO_ITEM,
   gravarNoItem,
+  iniciarCenaRica,
+  itemRico,
+  levarTexto,
   marcaDoTexto,
   mudarTexto,
   novaTagDeCapitulo,
   novoItem,
+  palavrasDe,
+  palavrasDoTexto,
   porVersoes,
   tagDerivadaDeCapitulo,
   textoDe,
   textoDoEstado,
+  textoNormalizado,
+  yDoEstado,
   TIPO_CAPITULO,
   TIPO_CENA,
   TIPO_COMENTARIOS,
@@ -240,6 +250,13 @@ export interface DependenciasDoWriter {
   readonly intervaloDaLista?: number;
   /** De quanto em quanto tempo ler a lista de uma história compartilhada ligada (ms; 60 s; 0 = nunca sozinho). */
   readonly vigiarLista?: number;
+  /**
+   * A cena nova nasce rica (W1, `docs/writer/PLANO.md` §16.2: o `Y.XmlFragment` `rico`, `meta.formato = 2` e `_formato: 2` no
+   * item). Desligado (o padrão) até a W5: nada muda para quem usa. A cena rica que já existe continua rica em qualquer caso.
+   */
+  readonly rico?: boolean;
+  /** O aviso que a cena rica guarda no `Y.Text` para o app antigo (§16.3; no idioma do aparelho, vem do app). */
+  readonly avisoDaCenaRica?: string;
 }
 
 export type CodigoDoNucleo =
@@ -2622,7 +2639,16 @@ export class EscritaNoNucleo {
 
   /** Grava uma cena nova (o item e o documento do texto) na história `h`. */
   async #gravarCenaNova(h: HistoriaNaMemoria, id: string, campos: Dados, texto: string, versao: string, versoes?: VersoesDeCampo): Promise<void> {
-    const limpo = bemFormado(texto);
+    // W1: com `rico`, a cena nasce rica (o documento sempre, mesmo sem texto: é ele que diz o formato)
+    const rico = this.#d.rico === true;
+    const limpo = textoNormalizado(texto, rico);
+    const nascer = async (mapa: Y.Map<Y.Map<unknown>>): Promise<void> => {
+      if (!limpo && !rico) return;
+      const cena = await this.#docDaCena(h, id, mapa.get(id)!);
+      if (rico) iniciarCenaRica(cena, limpo, this.#d.avisoDaCenaRica ?? '');
+      else mudarTexto(cena, limpo);
+      cena.semVersaoDoQueMudou();
+    };
     if (this.#ehV2(h)) {
       const capId = typeof campos['capitulo'] === 'string' ? (campos['capitulo'] as string) : null;
       let destino: Documento | null = null;
@@ -2646,15 +2672,12 @@ export class EscritaNoNucleo {
         const m = novoItem(destino.y.getMap<Y.Map<unknown>>('cenas'), id);
         m.set('doc', docCena);
         m.set('_t', marcaDoTexto(limpo));
+        if (rico) m.set(FORMATO_DO_ITEM, FORMATO_RICO);
         gravarNoItem(m, tudo, versao, versoes);
         porVersoes(m, { texto: versoes?.['texto'] ?? versao });
       });
       this.#refazerHistoria(h);
-      if (limpo) {
-        const cena = await this.#docDaCena(h, id, destino.y.getMap<Y.Map<unknown>>('cenas').get(id)!);
-        mudarTexto(cena, limpo);
-        cena.semVersaoDoQueMudou();
-      }
+      await nascer(destino.y.getMap<Y.Map<unknown>>('cenas'));
       return;
     }
     const doc = idDeDocumento();
@@ -2662,16 +2685,13 @@ export class EscritaNoNucleo {
       const m = novoItem(h.doc.y.getMap<Y.Map<unknown>>('cenas'), id);
       m.set('doc', doc);
       m.set('_t', marcaDoTexto(limpo));
+      if (rico) m.set(FORMATO_DO_ITEM, FORMATO_RICO);
       const tudo = { ...campos };
       delete tudo['texto'];
       gravarNoItem(m, tudo, versao, versoes);
       porVersoes(m, { texto: versoes?.['texto'] ?? versao });
     });
-    if (limpo) {
-      const cena = await this.#docDaCena(h, id, h.doc.y.getMap<Y.Map<unknown>>('cenas').get(id)!);
-      mudarTexto(cena, limpo);
-      cena.semVersaoDoQueMudou();
-    }
+    await nascer(h.doc.y.getMap<Y.Map<unknown>>('cenas'));
   }
 
   async #novaCena(historia: string, campos: Omit<Partial<CamposCena>, 'historia' | 'ordem' | 'palavras'>, onde: { depoisDe?: string }): Promise<string> {
@@ -2688,7 +2708,7 @@ export class EscritaNoNucleo {
     const ordem = lugar(await this.#grupo(h, capitulo), depois ? { depoisDe: depois } : {});
     const texto = campos.texto ?? '';
     const id = uuidv7(this.#agora());
-    await this.#gravarCenaNova(h, id, { ...padroes('cenas'), ...campos, historia, capitulo, ordem, palavras: contarPalavras(texto), apagado: false } as Dados, texto, this.#carimbo());
+    await this.#gravarCenaNova(h, id, { ...padroes('cenas'), ...campos, historia, capitulo, ordem, palavras: palavrasDoTexto(texto, this.#d.rico === true), apagado: false } as Dados, texto, this.#carimbo());
     return id;
   }
 
@@ -2752,10 +2772,9 @@ export class EscritaNoNucleo {
       const texto = textoDe(oldCenaDoc);
       const versoesLocais = await oldCenaDoc.versoes();
       const novoCenaDoc = await this.#abrirDoc(novoDocCena, TIPO_CENA, h.espaco.nome, this.#chaveiroDe(h, novoDocCena), id, undefined, h.porteiro);
-      if (texto) {
-        mudarTexto(novoCenaDoc, texto);
-        novoCenaDoc.semVersaoDoQueMudou();
-      }
+      // W1: a cena rica vai rica (o `rico`, o aviso); a de antes, pelo Markdown
+      levarTexto(oldCenaDoc.y, novoCenaDoc);
+      novoCenaDoc.semVersaoDoQueMudou();
       for (const vs of versoesLocais) {
         const yv = await oldCenaDoc.abrirVersao(vs.id);
         if (yv) {
@@ -2855,6 +2874,17 @@ export class EscritaNoNucleo {
     return doc;
   }
 
+  /**
+   * O formato da cena (W1, `docs/writer/PLANO.md` §16.2): 2 = rica (o item diz `_formato: 2`, ou o documento aberto é rico),
+   * 1 = o Markdown no `Y.Text`. Pelo item, a folha sabe qual editor abrir antes de o documento chegar.
+   */
+  async formatoDaCena(id: string): Promise<1 | 2> {
+    const a = await this.#um('cenas', id, true);
+    if (itemRico(a.m)) return 2;
+    const aberto = this.#abertos.get(docDaCena(id, a.m));
+    return aberto && cenaRica(aberto.doc) ? 2 : 1;
+  }
+
   /** A folha fechou a cena: guarda a versão de "ao sair" (se mudou) e solta o documento. */
   async fecharCena(id: string): Promise<void> {
     await this.sairDaCena(id).catch(() => undefined);
@@ -2874,7 +2904,7 @@ export class EscritaNoNucleo {
   async contarPalavrasDaCena(id: string): Promise<Cena> {
     const a = await this.#um('cenas', id);
     const doc = await this.#docDaCena(a.h!, id, a.m);
-    const palavras = contarPalavras(textoDe(doc));
+    const palavras = palavrasDe(doc);
     const antes = typeof a.m.get('palavras') === 'number' ? (a.m.get('palavras') as number) : 0;
     if (palavras !== antes) {
       this.#mudar(a.doc, a.h, () => void gravarNoItem(a.m, { palavras }, this.#carimbo(a.m)));
@@ -2903,19 +2933,20 @@ export class EscritaNoNucleo {
     if (bemFormado(texto) === atual) return { cena: a.e, outro: false };
     const outro = antes !== undefined && atual !== antes;
     if (outro && atual.trim() !== '') await this.#guardarVersao(doc, atual, 'manual');
+    const palavrasAntes = palavrasDe(doc);
     mudarTexto(doc, texto);
-    const palavras = contarPalavras(textoDe(doc));
+    const palavras = palavrasDe(doc);
     this.#mudar(a.doc, a.h, () => {
       const v = this.#carimbo(a.m);
       gravarNoItem(a.m, { palavras }, v);
       porVersoes(a.m, { texto: v });
     });
-    if (noDia) await this.#d.local.somarDia(this.#dia(this.#agora()), palavras - contarPalavras(atual));
+    if (noDia) await this.#d.local.somarDia(this.#dia(this.#agora()), palavras - palavrasAntes);
     return { cena: await this.cena(id), outro };
   }
 
   async #guardarVersao(doc: Documento, texto: string, motivo: 'manual' | 'antiga', quando?: number): Promise<void> {
-    await doc.guardarVersaoDe(estadoDeTexto(texto), { motivo, ...(quando !== undefined ? { quando } : {}) });
+    await doc.guardarVersaoDe(estadoDeTexto(texto, cenaRica(doc)), { motivo, ...(quando !== undefined ? { quando } : {}) });
   }
 
   /** O texto de uma versão. */
@@ -2952,9 +2983,10 @@ export class EscritaNoNucleo {
     const a = await this.#um('cenas', id, true);
     const doc = await this.#docDaCena(a.h!, id, a.m);
     const saida: VersaoCena[] = [];
+    const rico = cenaRica(doc);
     for (const v of await doc.versoes()) {
       const texto = await this.#textoDaVersao(doc, v);
-      saida.push({ id: `${id}:${v.id}`, cena: id, texto, palavras: contarPalavras(texto), criado_em: v.quando });
+      saida.push({ id: `${id}:${v.id}`, cena: id, texto, palavras: palavrasDoTexto(texto, rico), criado_em: v.quando });
     }
     return saida.sort((x, y) => y.criado_em - x.criado_em || (x.id < y.id ? 1 : -1));
   }
@@ -3143,7 +3175,7 @@ export class EscritaNoNucleo {
       for (const [i, bruto] of lista.entries()) {
         const campos = camposConfiaveis('cenas', bruto);
         const texto = campos.texto ?? '';
-        await this.#gravarCenaNova(h, uuidv7(this.#agora()), { ...padroes('cenas'), ...campos, historia: id, capitulo, ordem: ordens[i]!, palavras: contarPalavras(texto), apagado: false } as Dados, texto, v);
+        await this.#gravarCenaNova(h, uuidv7(this.#agora()), { ...padroes('cenas'), ...campos, historia: id, capitulo, ordem: ordens[i]!, palavras: palavrasDoTexto(texto, this.#d.rico === true), apagado: false } as Dados, texto, v);
       }
     };
     await cenas(hi.soltas, null);
@@ -3417,9 +3449,10 @@ export class EscritaNoNucleo {
       }
       mudarTexto(doc, daqui);
       doc.semVersaoDoQueMudou();
-      const palavras = contarPalavras(daqui);
+      const palavras = palavrasDe(doc);
+      const ficou = textoDe(doc); // na cena rica, o Markdown normalizado (é sobre ele a `_t`)
       this.#mudar(h.doc, h, () => {
-        m.set('_t', marcaDoTexto(daqui));
+        m.set('_t', marcaDoTexto(ficou));
         porVersoes(m, { texto: tl });
         if (m.get('palavras') !== palavras) m.set('palavras', palavras);
       }, false);
@@ -3719,27 +3752,34 @@ export class EscritaNoNucleo {
         const oldDoc = docDaCena(cenaId, m);
         docsAntigos.push(oldDoc);
         const aberto = this.#abertos.get(oldDoc);
-        const texto = aberto ? textoDe(aberto.doc) : (textoDoEstado((await this.#d.armazem.pedacos(oldDoc)).map((p) => p.bytes)) ?? '');
         const versoesLocais = await this.#d.armazem.versoes(oldDoc);
         const capId = typeof m.get('capitulo') === 'string' ? (m.get('capitulo') as string) : null;
         const alvoCap = capId ? capTags.get(capId) : undefined;
         const destDoc = alvoCap ? alvoCap.doc : planDoc;
         const newDoc = prep.cenas[cenaId]!;
 
-        destDoc.mudar(() => {
-          const n = novoItem(destDoc.y.getMap<Y.Map<unknown>>('cenas'), cenaId);
-          copiarItem(m, n, camposCena);
-          if (!alvoCap && capId !== null) n.set('capitulo', null);
-          n.set('doc', newDoc);
-          n.set('_t', marcaDoTexto(texto));
-          n.set('docAnterior', oldDoc);
-          n.set('_tAnterior', marcaDoTexto(texto));
-        });
-
-        const cenaDoc = await this.#abrirDoc(newDoc, TIPO_CENA, h.espaco.nome, this.#chaveiroDe(h, newDoc), cenaId, undefined, h.porteiro);
-        if (texto) {
-          mudarTexto(cenaDoc, texto);
-          cenaDoc.semVersaoDoQueMudou();
+        // W1: a cena vai no formato em que está (a rica vai rica, pelo `levarTexto`)
+        const yFora = aberto ? null : yDoEstado((await this.#d.armazem.pedacos(oldDoc)).map((p) => p.bytes));
+        let cenaDoc: Documento;
+        try {
+          const yOrigem = aberto ? aberto.doc.y : yFora;
+          const texto = yOrigem ? textoDe(yOrigem) : '';
+          destDoc.mudar(() => {
+            const n = novoItem(destDoc.y.getMap<Y.Map<unknown>>('cenas'), cenaId);
+            copiarItem(m, n, camposCena);
+            if (!alvoCap && capId !== null) n.set('capitulo', null);
+            n.set('doc', newDoc);
+            n.set('_t', marcaDoTexto(texto));
+            n.set('docAnterior', oldDoc);
+            n.set('_tAnterior', marcaDoTexto(texto));
+          });
+          cenaDoc = await this.#abrirDoc(newDoc, TIPO_CENA, h.espaco.nome, this.#chaveiroDe(h, newDoc), cenaId, undefined, h.porteiro);
+          if (yOrigem && (texto || cenaRica(yOrigem))) {
+            levarTexto(yOrigem, cenaDoc);
+            cenaDoc.semVersaoDoQueMudou();
+          }
+        } finally {
+          yFora?.destroy();
         }
         // RA-2/B2: o documento pode vir de uma vez que caiu no meio, já com parte das versões
         const jaCopiadas = new Set((await cenaDoc.versoes()).map((v) => `${v.motivo}:${v.quando}`));
@@ -3982,7 +4022,7 @@ export class EscritaNoNucleo {
       for (const p of pedOld) Y.applyUpdate(yOld, p.bytes);
       let textoFeito = true;
       if (pedOld.length > 0) {
-        const localTexto = bemFormado(yOld.getText('texto').toString());
+        const localTexto = bemFormado(textoDe(yOld));
         if (marcaDoTexto(localTexto) !== baseT) {
           const docNew = await this.#docDaCena(h, cenaId, m);
           const atual = textoDe(docNew);
@@ -3990,13 +4030,18 @@ export class EscritaNoNucleo {
             // já está lá
           } else if (marcaDoTexto(atual) === baseT) {
             if (docNew.podeEscrever && contDoc.podeEscrever) {
-              mudarTexto(docNew, localTexto);
+              // W1: a cena rica que chega a um documento ainda vazio vai rica (o `#levarMapasX8` deixa o novo vazio)
+              if (cenaRica(yOld) && !cenaRica(docNew) && docNew.y.getText('texto').length === 0) levarTexto(yOld, docNew);
+              else mudarTexto(docNew, localTexto);
               docNew.semVersaoDoQueMudou();
-              const palavras = contarPalavras(localTexto);
+              const palavras = palavrasDe(docNew);
+              const ficou = textoDe(docNew);
+              const rica = cenaRica(docNew);
               this.#mudar(contDoc, h, () => {
                 const v = this.#carimbo(m);
                 gravarNoItem(m, { palavras }, v);
-                m.set('_t', marcaDoTexto(localTexto));
+                m.set('_t', marcaDoTexto(ficou));
+                if (rica && !itemRico(m)) m.set(FORMATO_DO_ITEM, FORMATO_RICO);
                 porVersoes(m, { texto: v });
               });
             } else textoFeito = false;
@@ -4722,7 +4767,7 @@ export class EscritaNoNucleo {
     await docCena.marcarVersao('manual');
     // RA-4/M1: durante o `await`, o Yjs pode ter aplicado uma mudança de outro aparelho; as posições absolutas de antes
     // já não valem. A âncora se resolve de novo (pelas posições relativas) na mesma transação que troca o texto.
-    const antes = textoDe(docCena);
+    const palavrasAntes = palavrasDe(docCena);
     let recusa = null as ResultadoAceitarSugestao | null;
     docCena.mudar(() => {
       const agoraPos = resolverAncora(docCena.y, fio);
@@ -4735,19 +4780,17 @@ export class EscritaNoNucleo {
         recusa = { ok: false, motivo, original: fio.trecho, atual: agoraPos.textoAtual, sugerido: fio.sugestao!, de: agoraPos.de, ate: agoraPos.ate };
         return;
       }
-      const t = docCena.y.getText('texto');
-      if (agoraPos.ate > agoraPos.de) t.delete(agoraPos.de, agoraPos.ate - agoraPos.de);
-      if (fio.sugestao!.length > 0) t.insert(agoraPos.de, fio.sugestao!);
+      // W1: nos dois formatos (na cena rica, as posições do ProseMirror e o `rico`)
+      trocarNaCena(docCena.y, agoraPos.de, agoraPos.ate, fio.sugestao!);
     });
     if (recusa) return recusa;
-    const depois = textoDe(docCena);
-    const palavras = contarPalavras(depois);
+    const palavras = palavrasDe(docCena);
     this.#mudar(a.doc, h, () => {
       const v = this.#carimbo(a.m);
       gravarNoItem(a.m, { palavras }, v);
       porVersoes(a.m, { texto: v });
     });
-    await this.#d.local.somarDia(this.#dia(this.#agora()), palavras - contarPalavras(antes));
+    await this.#d.local.somarDia(this.#dia(this.#agora()), palavras - palavrasAntes);
     const agora = this.#agora();
     this.#mudar(docCom, h, () => {
       gravarCampos(fioMap, camposDoEstado(quem, cenaId, fioId, { estado: 'aceita', resolvido_por: this.pessoa, resolvido_em: agora }));
