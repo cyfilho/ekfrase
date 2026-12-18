@@ -1039,5 +1039,17 @@
   "compartilhar.liberado.other": "Chapter shared with {n} people.",
   "celular.nome": "Ekfrase Writer",
   "celular.curto": "Writer",
-  "celular.descricao": "Focused writing: stories, chapters and scenes, an idea bank and a full-screen page with nothing around it."
+  "celular.descricao": "Focused writing: stories, chapters and scenes, an idea bank and a full-screen page with nothing around it.",
+  "nuvem.recuperando.estante": "Downloading the bookshelf from the cloud…",
+  "nuvem.recuperando.andamento": "Recovering your texts: {feitos} of {total}",
+  "os.menu.saindo": "Keeping a copy of your texts on this device before signing out…",
+  "computador.esqueci.botao": "I forgot the password",
+  "computador.esqueci.titulo": "Forgot the password?",
+  "computador.esqueci.texto": "Without the password, the texts in this folder can no longer be opened: nobody can open them, not even Ekfrase. You can delete them and start over with a new password.",
+  "computador.esqueci.perde": "Whatever was only on this device is lost forever. The Markdown copy, if you had turned it on, is not deleted.",
+  "computador.esqueci.nuvem": "Whatever was in the cloud is not lost: it comes back when you sign in to your Ekfrase account again.",
+  "computador.esqueci.palavra": "DELETE",
+  "computador.esqueci.digite": "To confirm, type {palavra}",
+  "computador.esqueci.apagar": "Delete and start over",
+  "computador.esqueci.erro": "Could not delete the texts in this folder. Try again."
 }

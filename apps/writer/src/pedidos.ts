@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { useEffect, useState } from 'preact/hooks';
-import type { ResultadoDaRecuperacao } from './nucleo.ts';
+import type { AndamentoDaRecuperacao, ResultadoDaRecuperacao } from './nucleo.ts';
 
 /**
  * Os PEDIDOS às janelas gerais do app (a paleta, a lista de atalhos, os ajustes, a ideia rápida):
@@ -132,13 +132,34 @@ export function tentarNuvemAgora(): void {
   tentarAgoraFn?.();
 }
 
-let recuperarNuvemFn: (() => Promise<ResultadoDaRecuperacao>) | null = null;
+type RecuperarNuvem = (aoAndamento: (a: AndamentoDaRecuperacao) => void) => Promise<ResultadoDaRecuperacao>;
+let recuperarNuvemFn: RecuperarNuvem | null = null;
 /** As histórias que a última recuperação deixou fora de dia (RA-3/B3): a Estante oferece tentar de novo enquanto houver. */
 let faltaramNaRecuperacao = 0;
 const ouvintesDaRecuperacao = new Set<(n: number) => void>();
 
-export function definirRecuperarNuvem(f: (() => Promise<ResultadoDaRecuperacao>) | null): void {
+export function definirRecuperarNuvem(f: RecuperarNuvem | null): void {
   recuperarNuvemFn = f;
+}
+
+/** FB-0063: onde a recuperação em curso está (`null` = nenhuma rodando). */
+let andamentoDaRecuperacao: AndamentoDaRecuperacao | null = null;
+const ouvintesDoAndamento = new Set<(a: AndamentoDaRecuperacao | null) => void>();
+
+function mudarAndamento(a: AndamentoDaRecuperacao | null): void {
+  andamentoDaRecuperacao = a;
+  for (const f of [...ouvintesDoAndamento]) f(a);
+}
+
+/** O andamento da recuperação em curso, para a tela mostrar "Recuperando textos… 2 de 5" (`null` = parada). */
+export function useAndamentoDaRecuperacao(): AndamentoDaRecuperacao | null {
+  const [a, setA] = useState(andamentoDaRecuperacao);
+  useEffect(() => {
+    setA(andamentoDaRecuperacao);
+    ouvintesDoAndamento.add(setA);
+    return () => void ouvintesDoAndamento.delete(setA);
+  }, []);
+  return a;
 }
 
 /**
@@ -162,13 +183,15 @@ export function recuperandoNuvem(): boolean {
 export function recuperarNuvemAgora(): Promise<ResultadoDaRecuperacao> {
   if (recuperacao) return recuperacao;
   const fn = recuperarNuvemFn;
+  mudarAndamento({ feitos: 0, total: 0 });
   recuperacao = (async () => {
     let r = NAO_RECUPEROU;
     try {
-      if (fn) r = await fn();
+      if (fn) r = await fn(mudarAndamento);
     } catch {
       r = NAO_RECUPEROU;
     }
+    mudarAndamento(null);
     const antes = faltaramNaRecuperacao;
     if (r.ok) faltaramNaRecuperacao = 0;
     else if (r.faltaram > 0) faltaramNaRecuperacao = r.faltaram;

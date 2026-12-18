@@ -19,7 +19,7 @@ import { IconeAviso, IconeLampada, IconeMais } from './icones.tsx';
 import { pedir, recuperarNuvemAgora, useFaltaramNaRecuperacao, useRecuperando } from './pedidos.ts';
 import { ir } from './rotas.ts';
 import { diaEHora, haQuanto, palavras, t, textoDaRecuperacao, textoDoErro } from './textos.ts';
-import { ConfirmacaoDaRecuperacao } from './Nuvem.tsx';
+import { BarraDaRecuperacao, ConfirmacaoDaRecuperacao } from './Nuvem.tsx';
 import { MenuAcoes, avisar, confirmar } from './ui.tsx';
 
 interface DadosEstante {
@@ -157,6 +157,7 @@ export function Estante() {
             ) : (
               <p>{faltaram > 0 ? textoDaRecuperacao({ ok: false, faltaram }) : t('writer.nuvem.esperando.revogado')}</p>
             )}
+            <BarraDaRecuperacao />
             <div class="aviso-recuperar-acoes">
               {faltaram > 0 && !confirmandoRecuperar ? (
                 // RA-3/B3: a pessoa já confirmou; tentar de novo só refaz o que faltou

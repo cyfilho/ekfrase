@@ -50,6 +50,7 @@ import {
   quandoPassou,
   recuperarContaDeRevogado,
   usarNaCasca,
+  type AndamentoDaRecuperacao,
   type ResultadoDaRecuperacao,
 } from './nucleo.ts';
 import { historiaDeAgora, ligarAHistoriaDeAgora } from './pedidos.ts';
@@ -527,11 +528,11 @@ function nuvemDoNucleo(w: EscritaNoNucleo, comConta: boolean): NuvemDaSessao {
 }
 
 /** Recuperação explícita pelo dono quando a estante na nuvem veio de aparelhos revogados (FB-0058). */
-export async function recuperarDeRevogado(conta: Conta): Promise<ResultadoDaRecuperacao> {
+export async function recuperarDeRevogado(conta: Conta, aoAndamento?: (a: AndamentoDaRecuperacao) => void): Promise<ResultadoDaRecuperacao> {
   if (!nucleoPossivel) return { ok: false, estante: false, faltaram: 0 };
   // RA-6/M3: a mesma trava da passagem, pela pessoa: nenhuma outra aba passa nem recupera ao mesmo tempo
   const pessoa = chaves.aparelhoParaDocumentos()?.pessoa;
-  const rodar = () => recuperarContaDeRevogado(String(conta.id), new LocalNoNavegador(String(conta.id)));
+  const rodar = () => recuperarContaDeRevogado(String(conta.id), new LocalNoNavegador(String(conta.id)), aoAndamento);
   return pessoa ? comTrava(`ekfrase-writer-passagem:${pessoa}`, rodar) : rodar();
 }
 

@@ -147,6 +147,7 @@ export function montarPonte(t: Transporte, info: { versao: string; plataforma: s
     criarSenha: (s: string) => pedir<RespostaCasca>('casca:criar-senha', String(s)),
     abrir: (s: string) => pedir<RespostaCasca>('casca:abrir', String(s)),
     trancar: () => pedir<EstadoCasca>('casca:trancar'),
+    esquecerSenha: () => pedir<RespostaCasca>('casca:esquecer-senha'),
     responderEspelho: (r: EscolhaEspelho) => pedir<EstadoCasca>('casca:espelho', String(r)),
     armazem: {
       abrir: (dono: string) => pedir<string>('armazem:abrir', String(dono)),

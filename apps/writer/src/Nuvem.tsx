@@ -15,7 +15,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { noOS } from './computador/casca.ts';
 import { useSessao, useSinc } from './estado.ts';
 import { IconeAviso, IconeSobe } from './icones.tsx';
-import { pedir, recuperarNuvemAgora, tentarNuvemAgora, useRecuperando } from './pedidos.ts';
+import { pedir, recuperarNuvemAgora, tentarNuvemAgora, useAndamentoDaRecuperacao, useRecuperando } from './pedidos.ts';
 import { aparelhosRevogados, type AparelhoRevogado } from './nucleo.ts';
 import { diaEHora, t, textoDaRecuperacao, textoDoErro } from './textos.ts';
 import { avisar } from './ui.tsx';
@@ -53,6 +53,22 @@ export function ConfirmacaoDaRecuperacao({ classe }: { readonly classe?: string 
         </ul>
       )}
       <p>{t('writer.nuvem.recuperar.roubado')}</p>
+    </div>
+  );
+}
+
+/**
+ * O andamento de "Recuperar textos da nuvem" (FB-0063): primeiro a estante descendo da nuvem (a barra sem fim: ainda não
+ * se sabe quantas histórias há), depois "Recuperando os textos: 2 de 5" com a barra. Some quando a recuperação acaba.
+ */
+export function BarraDaRecuperacao() {
+  const a = useAndamentoDaRecuperacao();
+  if (!a) return null;
+  const texto = a.total > 0 ? t('writer.nuvem.recuperando.andamento', { feitos: a.feitos, total: a.total }) : t('writer.nuvem.recuperando.estante');
+  return (
+    <div class="recuperar-andamento" role="status" aria-live="polite" data-teste="recuperar-andamento">
+      <span>{texto}</span>
+      {a.total > 0 ? <progress max={a.total} value={a.feitos} aria-label={texto} /> : <progress aria-label={texto} />}
     </div>
   );
 }
@@ -204,6 +220,7 @@ export function Nuvem() {
           {revogado && confirmarRecuperar && (
             <ConfirmacaoDaRecuperacao classe="nuvem-alerta" />
           )}
+          {revogado && <BarraDaRecuperacao />}
           <div class="acoes-linha">
             <button
               type="button"

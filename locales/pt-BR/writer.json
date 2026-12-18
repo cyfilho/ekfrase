@@ -1039,5 +1039,17 @@
   "compartilhar.liberado.other": "Capítulo liberado para {n} pessoas.",
   "celular.nome": "Ekfrase Writer",
   "celular.curto": "Writer",
-  "celular.descricao": "Escrita focada: histórias, capítulos e cenas, um banco de ideias e uma folha em tela cheia, sem nada em volta."
+  "celular.descricao": "Escrita focada: histórias, capítulos e cenas, um banco de ideias e uma folha em tela cheia, sem nada em volta.",
+  "nuvem.recuperando.estante": "Baixando a estante da nuvem…",
+  "nuvem.recuperando.andamento": "Recuperando os textos: {feitos} de {total}",
+  "os.menu.saindo": "Guardando uma cópia dos textos neste aparelho antes de sair…",
+  "computador.esqueci.botao": "Esqueci a senha",
+  "computador.esqueci.titulo": "Esqueceu a senha?",
+  "computador.esqueci.texto": "Sem a senha, os textos desta pasta não abrem mais: ninguém consegue abrir, nem a Ekfrase. Você pode apagá-los e começar de novo, com uma senha nova.",
+  "computador.esqueci.perde": "O que estava só neste aparelho se perde para sempre. A cópia em Markdown, se você a tinha ligado, não é apagada.",
+  "computador.esqueci.nuvem": "O que estava na nuvem não se perde: volta quando você entrar de novo na sua conta Ekfrase.",
+  "computador.esqueci.palavra": "APAGAR",
+  "computador.esqueci.digite": "Para confirmar, digite {palavra}",
+  "computador.esqueci.apagar": "Apagar e começar de novo",
+  "computador.esqueci.erro": "Não deu para apagar os textos desta pasta. Tente de novo."
 }

@@ -80,6 +80,8 @@ export function criarCanais(o: OpcoesCanais): Canais {
     'casca:usar-pasta': (c: string): Promise<RespostaCasca> => (writerOS ? Promise.resolve({ ok: false, erro: 'pasta' }) : dados.usarPasta(String(c ?? ''))),
     'casca:criar-senha': async (s: string) => abriu(await dados.criarSenha(String(s ?? ''))),
     'casca:abrir': async (s: string) => abriu(await dados.abrir(String(s ?? ''))),
+    // FB-0064: "Esqueci a senha" na tela da senha (os textos fechados): apaga os textos cifrados e volta a criar a senha
+    'casca:esquecer-senha': () => dados.esquecerSenha(),
     'casca:trancar': async () => {
       await writerOS?.salvarPagina();
       return dados.trancar();
