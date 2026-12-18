@@ -12,6 +12,10 @@
 #   aplicar <versão>    grava a versão (já baixada pela casca em /dados/Ekfrase Writer/.atualizacao/<versão>/) na
 #                       cópia de reserva e marca no grubenv que a próxima vez liga por ela
 #   confirmar           a casca abriu a janela do Writer pela cópia nova: ela passa a ser a que vale
+#   aplicar-app <versão>  SÓ O APP (§8, U3): o pacote do app (já baixado pela casca em
+#                       /dados/Ekfrase Writer/.atualizacao/app-<versão>/) vai para /app/<versão>/ da partição de boot,
+#                       e o estado o marca como o novo; vale quando a casca sair para reabrir (ekfrase-app.sh)
+#   confirmar-app       a casca abriu pelo app novo: ele passa a ser o que vale
 #
 # O aplicar NÃO confia no que a casca (o usuário writer) baixou: copia o manifesto para cá, confere DE NOVO o lacre com
 # as chaves de lançamentos da confiança (docs/ATUALIZACOES.md §7, ekfrase-chaves.sh: a gênese e os avisos de fábrica de
@@ -27,6 +31,9 @@
 #              · falhou <lado> <versão> · fim
 #   aplicar    passo <copiar|conferir|grub> [feito total] … · ok | erro <código>
 #   confirmar  ok | erro <código>
+#   aplicar-app  passo <copiar|conferir> … · ok | erro <código> (base: o pacote é de outra base: a imagem inteira)
+#   confirmar-app  ok | erro <código>
+#   (no estado, também: app <versão> <tentando|confirmado> | app imagem · app-novo <versão> · app-falhou <versão>)
 set -u
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C
@@ -45,6 +52,8 @@ CFGS='EFI/BOOT/grub.cfg EFI/debian/grub.cfg boot/grub/grub.cfg'
 
 # shellcheck source=ekfrase-chaves.sh
 . /usr/lib/ekfrase/ekfrase-chaves.sh
+# shellcheck source=ekfrase-app-comum.sh
+. /usr/lib/ekfrase/ekfrase-app-comum.sh
 
 dizer() {
   local IFS="$T"
@@ -144,6 +153,12 @@ estado() {
   [ -e "$MEDIO/$reserva/vmlinuz" ] && dizer reserva "$reserva" "$(versao_do_lado "$reserva")"
   case "$novo" in live | live-b) dizer novo "$novo" "$(versao_do_lado "$novo")" "${tentou:-0}" ;; esac
   case "$falhou" in live | live-b) dizer falhou "$falhou" "$(versao_do_lado "$falhou")" ;; esac
+  # só o app (§8): o que está no lugar, o que espera a vez e o que não abriu
+  local app
+  app=$(app_agora)
+  if [[ $app =~ ^([0-9a-z.-]+)\ (tentando|confirmado)$ ]]; then dizer app "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"; else dizer app imagem; fi
+  [ -z "$(app_ler novo)" ] || dizer app-novo "$(app_ler novo)"
+  [ -z "$(app_ler falhou)" ] || dizer app-falhou "$(app_ler falhou)"
   dizer fim
 }
 
@@ -327,12 +342,140 @@ aplicar() {
   dizer ok
 }
 
+# ---------- só o app (§8, U3) ----------
+
+# a versão do app que está aberto (o do lugar, ou o da imagem)
+app_aberto() {
+  local a
+  a=$(app_agora)
+  a=${a%% *}
+  if [ -z "$a" ] || [ "$a" = imagem ]; then app_imagem; else printf '%s' "$a"; fi
+}
+
+aplicar_app() {
+  local v=$1 canal dir man sig tmp ch comentario linha nome tam sha f genese fabrica usado livre
+  travar 1
+  medio_ok || erro medio
+  app_maior "$v" "$(app_aberto)" || erro versao
+  app_maior "$v" "$(app_imagem)" || erro versao
+  canal=$(head -c 10 /etc/ekfrase/canal 2>/dev/null | tr -cd 'a-z')
+  [ "$canal" = teste ] || [[ $v != *-teste.* ]] || erro versao
+
+  dir="$BAIXADAS/app-$v"
+  man="$dir/$APP-$v.app.json"
+  sig="$man.minisig"
+  for f in "$man" "$sig"; do
+    [ -f "$f" ] && [ ! -L "$f" ] || erro arquivos
+  done
+  [ "$(stat -c %s "$man")" -le 65536 ] && [ "$(stat -c %s "$sig")" -le 4096 ] || erro arquivos
+  tmp=$(mktemp -d) || erro falhou
+  cp "$man" "$tmp/m.json" && cp "$sig" "$tmp/m.json.minisig" || erro arquivos
+  genese=$CHAVES/genese.json
+  fabrica=$CHAVES
+  if [ -e /etc/ekfrase/teste ] && [ -f "$CHAVES_TESTE/genese.json" ]; then
+    genese=$CHAVES_TESTE/genese.json
+    fabrica=$CHAVES_TESTE
+  fi
+  mkdir "$tmp/baixados" || erro falhou
+  for f in "$dir"/ekfrase-chave-[0-9][0-9][0-9][0-9].aviso.json "$dir"/ekfrase-chave-[0-9][0-9][0-9][0-9].aviso.json.minisig; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    head -c $((AVISO_MAX + 1)) "$f" >"$tmp/baixados/${f##*/}" || erro arquivos
+  done
+  if ! cadeia_de_chaves "$genese" "$tmp/confianca.json" "$tmp/cadeia" "$fabrica" "$GUARDADOS" "$tmp/baixados"; then
+    diario "a cadeia de chaves não fecha: $CADEIA_ERRO no aviso $CADEIA_N"
+    erro lacre
+  fi
+  comentario=
+  while IFS= read -r ch; do
+    if comentario=$(minisign -V -Q -P "$ch" -m "$tmp/m.json" -x "$tmp/m.json.minisig" 2>/dev/null); then break; fi
+    comentario=
+  done < <(chaves_com "$tmp/confianca.json" lancamentos)
+  # o lacre do APP (o da imagem diz "atualizacao": um não passa pelo outro)
+  [ "$comentario" = "$NOME_APP $v app" ] || erro lacre
+  jq -e --arg app "$APP" --arg v "$v" '.app == $app and .versao == $v and (.canal == "estavel" or .canal == "teste") and (.arquivos | type == "array" and length == 1) and (.base | type == "string")' "$tmp/m.json" >/dev/null 2>&1 || erro lacre
+  # a base: o app novo fala com ESTE sistema (o mesmo Electron, o mesmo nativo, o mesmo contrato)?
+  [ "$(jq -r .base "$tmp/m.json")" = "$(app_base)" ] || erro base
+  linha=$(jq -r '[.arquivos[] | select(.papel == "app.asar")] | if length == 1 then (.[0] | "\(.nome)\t\(.tamanho)\t\(.sha256)") else "" end' "$tmp/m.json" 2>/dev/null)
+  IFS="$T" read -r nome tam sha <<<"$linha"
+  [[ ${nome:-} =~ ^[a-z0-9][a-z0-9.-]{0,120}$ && ${tam:-} =~ ^[1-9][0-9]{0,9}$ && ${sha:-} =~ ^[0-9a-f]{64}$ ]] || erro lacre
+  [ "$tam" -le "$APP_MAX" ] || erro lacre
+  f="$dir/$nome"
+  [ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c %s "$f")" = "$tam" ] || erro arquivos
+
+  diario "aplicando o app $v (agora: $(app_aberto))"
+  gravavel || erro medio
+  for usado in "${CADEIA_USADOS[@]}"; do
+    [ "${usado%%$T*}" = "$tmp/baixados" ] || continue
+    nome=${usado#*$T}
+    mkdir -p "$GUARDADOS" || erro medio
+    for ch in "$nome" "$nome.minisig"; do
+      cp "$tmp/baixados/$ch" "$GUARDADOS/$ch.novo" && sync && mv -f "$GUARDADOS/$ch.novo" "$GUARDADOS/$ch" || erro medio
+    done
+    diario "guardado o aviso de chave nova $nome"
+  done
+  mkdir -p "$APP_DIR" || erro medio
+  # um novo que esperava a vez e não é este sai (o atual e o de antes ficam)
+  local esperava
+  esperava=$(app_ler novo)
+  [ -z "$esperava" ] || [ "$esperava" = "$v" ] || [ "$esperava" = "$(app_ler atual)" ] || rm -rf "${APP_DIR:?}/$esperava"
+  rm -rf "${APP_DIR:?}/$v.novo" "${APP_DIR:?}/$v"
+  livre=$(df -B1 --output=avail "$APP_MEDIO" | tail -1 | tr -d ' ')
+  [ "${livre:-0}" -gt $((tam + 4194304)) ] || erro sem-espaco
+  mkdir "$APP_DIR/$v.novo" || erro falhou
+  dizer passo copiar 0 "$tam"
+  copiar "$f" "$APP_DIR/$v.novo/app.asar" 0 "$tam" || erro copia
+  cp "$tmp/m.json" "$APP_DIR/$v.novo/app.json" || erro copia
+  dizer passo conferir
+  sync
+  echo 3 >/proc/sys/vm/drop_caches
+  if [ "$(sha256sum "$APP_DIR/$v.novo/app.asar" | cut -d' ' -f1)" != "$sha" ]; then
+    rm -rf "${APP_DIR:?}/$v.novo"
+    erro conferir
+  fi
+  mv "$APP_DIR/$v.novo" "$APP_DIR/$v" || erro copia
+  sync
+  # por último: o estado diz que ele espera a vez (o ekfrase-app.sh o põe no lugar quando a casca sair)
+  app_escrever "$(app_ler atual)" "$v" "" "$(app_ler falhou)" || erro estado
+  rm -rf "$tmp"
+  diario "pronto: o app $v (vale quando a casca reabrir)"
+  dizer ok
+}
+
+confirmar_app() {
+  local agora v atual d x
+  travar 30
+  medio_ok || erro medio
+  agora=$(app_agora)
+  # só o app novo em teste se confirma (o resto não muda nada)
+  if [[ $agora =~ ^([0-9a-z.-]+)\ tentando$ ]] && [ "$(app_ler novo)" = "${BASH_REMATCH[1]}" ]; then
+    v=${BASH_REMATCH[1]}
+    atual=$(app_ler atual)
+    gravavel || erro medio
+    app_escrever "$v" "" "" "$(app_ler falhou)" || erro estado
+    # ficam o que vale agora e o de antes (a reserva)
+    shopt -s nullglob
+    for d in "$APP_DIR"/*/; do
+      d=${d%/}
+      x=${d##*/}
+      [ "$x" = "$v" ] || [ "$x" = "$atual" ] || rm -rf "${APP_DIR:?}/$x"
+    done
+    printf '%s confirmado\n' "$v" >"$APP_RUN.novo" && chmod 0644 "$APP_RUN.novo" && mv -f "$APP_RUN.novo" "$APP_RUN"
+    diario "confirmado o app $v"
+  fi
+  dizer ok
+}
+
 IFS= read -r -t 10 LINHA || exit 0
 LINHA=${LINHA%$'\r'}
 if [ "$LINHA" = estado ]; then
   estado
 elif [ "$LINHA" = confirmar ]; then
   confirmar
+elif [ "$LINHA" = confirmar-app ]; then
+  confirmar_app
+elif [[ $LINHA =~ ^aplicar-app\ ([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(-teste\.[0-9]{1,6})?)$ ]]; then
+  diario "pedido: $LINHA"
+  aplicar_app "${BASH_REMATCH[1]}"
 elif [[ $LINHA =~ ^aplicar\ ([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(-teste\.[0-9]{1,6})?)$ ]]; then
   diario "pedido: $LINHA"
   aplicar "${BASH_REMATCH[1]}"

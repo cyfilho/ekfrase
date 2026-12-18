@@ -140,6 +140,21 @@ export interface Sistema {
   confirmarBoot(): Promise<boolean>;
   /** O canal da imagem (`/etc/ekfrase/canal`): a de teste vê as pré-releases de teste. */
   canal(): 'estavel' | 'teste';
+  /**
+   * Só o app (docs/ATUALIZACOES.md §8, U3): a base deste sistema (`/etc/ekfrase/base`), que o pacote do app tem de
+   * repetir; `null` numa imagem de antes da U3 (então só a imagem inteira).
+   */
+  base(): string | null;
+  /** Grava o pacote do app já baixado em `<dados>/Ekfrase Writer/.atualizacao/app-<versão>/` na partição de boot. */
+  aplicarApp(versao: string, aoPasso: (passo: PassoAtualizar, feito: number, total: number) => void): Promise<{ ok: true } | { ok: false; erro: ErroAplicar }>;
+  /** A janela abriu pelo app novo: ele passa a valer. */
+  confirmarApp(): Promise<boolean>;
+  /** A casca vai sair para reabrir com o app novo: o que passa ao Writer seguinte (a senha e o lugar), por 60 s, no chaveiro do kernel. */
+  guardarPassagem(dados: string): Promise<boolean>;
+  /** O Writer novo pega o que o de antes deixou (e apaga na hora); `null` se não há. */
+  tirarPassagem(): Promise<string | null>;
+  /** Avisa a sessão que a saída é para reabrir com o app novo (o arquivo `reabrir` em `/run/ekfrase/sessao`). */
+  pedirReabrir(): void;
   desligar(): Promise<void>;
   reiniciar(): Promise<void>;
   versao(): string;
@@ -264,11 +279,21 @@ export interface EstadoBoot {
   novo: { lado: LadoOS; versao: string; tentativas: number } | null;
   /** A última que não ligou: o GRUB voltou para a de antes. */
   falhou: { lado: LadoOS; versao: string } | null;
+  /** Só o app (§8, U3): o que está no lugar, o que espera a vez e o último que não abriu. */
+  app?: EstadoApp;
+}
+
+export interface EstadoApp {
+  /** A versão do pacote do app no lugar; `null` = o app da imagem. */
+  versao: string | null;
+  situacao: 'tentando' | 'confirmado' | 'imagem';
+  novo: string | null;
+  falhou: string | null;
 }
 
 export type PassoAtualizar = 'copiar' | 'conferir' | 'grub';
-export type ErroAplicar = 'pendente' | 'versao' | 'arquivos' | 'lacre' | 'sem-espaco' | 'conferir' | 'copia' | 'grub' | 'grubenv' | 'medio' | 'ocupado' | 'pedido' | 'falhou';
-const ERROS_APLICAR: readonly ErroAplicar[] = ['pendente', 'versao', 'arquivos', 'lacre', 'sem-espaco', 'conferir', 'copia', 'grub', 'grubenv', 'medio', 'ocupado', 'pedido', 'falhou'];
+export type ErroAplicar = 'pendente' | 'versao' | 'arquivos' | 'lacre' | 'sem-espaco' | 'conferir' | 'copia' | 'grub' | 'grubenv' | 'medio' | 'ocupado' | 'pedido' | 'base' | 'estado' | 'falhou';
+const ERROS_APLICAR: readonly ErroAplicar[] = ['pendente', 'versao', 'arquivos', 'lacre', 'sem-espaco', 'conferir', 'copia', 'grub', 'grubenv', 'medio', 'ocupado', 'pedido', 'base', 'estado', 'falhou'];
 const ehLado = (s: string | undefined): s is LadoOS => s === 'live' || s === 'live-b';
 
 /** Lê a resposta do `estado` (`null` se ela não chegou ao `fim`). */
@@ -284,7 +309,14 @@ export function lerEstadoBoot(texto: string): EstadoBoot | null {
     else if (c[0] === 'reserva' && ehLado(c[1])) e.reserva = { lado: c[1], versao: c[2] || '?' };
     else if (c[0] === 'novo' && ehLado(c[1])) e.novo = { lado: c[1], versao: c[2] || '?', tentativas: numero(c[3]) };
     else if (c[0] === 'falhou' && ehLado(c[1])) e.falhou = { lado: c[1], versao: c[2] || '?' };
-    else if (c[0] === 'fim') fim = true;
+    else if (c[0] === 'app') {
+      const app = e.app ?? { versao: null, situacao: 'imagem', novo: null, falhou: null };
+      if ((c[2] === 'tentando' || c[2] === 'confirmado') && VERSAO_DO_PEDIDO.test(c[1] ?? '')) e.app = { ...app, versao: c[1]!, situacao: c[2] };
+      else e.app = { ...app, versao: null, situacao: 'imagem' };
+    } else if ((c[0] === 'app-novo' || c[0] === 'app-falhou') && VERSAO_DO_PEDIDO.test(c[1] ?? '')) {
+      const app = e.app ?? { versao: null, situacao: 'imagem', novo: null, falhou: null };
+      e.app = c[0] === 'app-novo' ? { ...app, novo: c[1]! } : { ...app, falhou: c[1]! };
+    } else if (c[0] === 'fim') fim = true;
   }
   return fim ? e : null;
 }
@@ -297,6 +329,9 @@ export function lerLinhaAplicar(linha: string): { passo: PassoAtualizar; feito: 
   if (c[0] === 'erro') return { ok: false, erro: (ERROS_APLICAR as readonly string[]).includes(c[1] ?? '') ? (c[1] as ErroAplicar) : 'falhou' };
   return null;
 }
+
+/** O nome da chave da passagem no chaveiro do kernel (`guardarPassagem`). */
+export const CHAVE_DA_PASSAGEM = 'ekfrase-reabrir';
 
 /** A versão no pedido do `aplicar` (a mesma expressão do `ekfrase-atualizar.sh`). */
 export const VERSAO_DO_PEDIDO = /^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(-teste\.[0-9]{1,6})?$/;
@@ -763,6 +798,70 @@ export class SistemaLinux implements Sistema {
     return ok;
   }
 
+  base(): string | null {
+    try {
+      const b = readFileSync('/etc/ekfrase/base', 'utf8').trim();
+      return /^[0-9a-f]{64}$/.test(b) ? b : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async aplicarApp(versao: string, aoPasso: (passo: PassoAtualizar, feito: number, total: number) => void): Promise<{ ok: true } | { ok: false; erro: ErroAplicar }> {
+    if (!VERSAO_DO_PEDIDO.test(versao)) return { ok: false, erro: 'pedido' };
+    let fim: { ok: true } | { ok: false; erro: ErroAplicar } = { ok: false, erro: 'falhou' };
+    await pedirAoInstalador(
+      join(this.caminhos.run, 'atualizar.sock'),
+      `aplicar-app ${versao}`,
+      (l) => {
+        const r = lerLinhaAplicar(l);
+        if (!r) return;
+        if ('passo' in r) aoPasso(r.passo, r.feito, r.total);
+        else fim = r;
+      },
+      5 * 60 * 1000,
+    );
+    return fim;
+  }
+
+  async confirmarApp(): Promise<boolean> {
+    let ok = false;
+    await pedirAoInstalador(join(this.caminhos.run, 'atualizar.sock'), 'confirmar-app', (l) => (ok ||= l.replace(/\r$/, '') === 'ok'), 40000);
+    return ok;
+  }
+
+  // a passagem: uma chave `user` no chaveiro da SESSÃO (o do ekfrase-sessao.service, que o Cage e as duas cascas herdam),
+  // só para quem a possui (0x3f000000: nem o próprio usuário a lê por fora da sessão) e que some sozinha em 60 s. Os
+  // renderers do Chromium não chegam a ela (o seccomp deles barra o keyctl). Nunca vai a arquivo.
+  async guardarPassagem(dados: string): Promise<boolean> {
+    const r = await rodarComEntrada('keyctl', ['padd', 'user', CHAVE_DA_PASSAGEM, '@s'], dados, 5000);
+    const id = r.out.trim();
+    if (!r.ok || !/^[0-9]{1,12}$/.test(id)) return false;
+    const p = await rodar('keyctl', ['setperm', id, '0x3f000000'], 5000);
+    const t = await rodar('keyctl', ['timeout', id, '60'], 5000);
+    if (p.ok && t.ok) return true;
+    await rodar('keyctl', ['revoke', id], 5000);
+    return false;
+  }
+
+  async tirarPassagem(): Promise<string | null> {
+    const s = await rodar('keyctl', ['search', '@s', 'user', CHAVE_DA_PASSAGEM], 5000);
+    const id = s.out.trim();
+    if (!s.ok || !/^[0-9]{1,12}$/.test(id)) return null;
+    const r = await rodar('keyctl', ['pipe', id], 5000);
+    await rodar('keyctl', ['revoke', id], 5000);
+    await rodar('keyctl', ['unlink', id, '@s'], 5000);
+    return r.ok && r.out ? r.out : null;
+  }
+
+  pedirReabrir(): void {
+    try {
+      writeFileSync(join(this.caminhos.run, 'sessao', 'reabrir'), '');
+    } catch {
+      // sem a pasta da sessão, vale o código de saída
+    }
+  }
+
   canal(): 'estavel' | 'teste' {
     try {
       return readFileSync('/etc/ekfrase/canal', 'utf8').trim() === 'teste' ? 'teste' : 'estavel';
@@ -1110,6 +1209,12 @@ export class SistemaSimulado implements Sistema {
     if (!this.boot) {
       const voltou = process.env['EKFRASE_CASCA_OS_VOLTOU'];
       this.boot = { lado: 'live', versao: this.versao(), atual: 'live', reserva: voltou ? { lado: 'live-b', versao: voltou } : null, novo: null, falhou: voltou ? { lado: 'live-b', versao: voltou } : null };
+      // só o app (U3): `EKFRASE_CASCA_OS_APP=<versão> tentando|confirmado` (o pacote no lugar) e `_APP_FALHOU=<versão>`
+      const [v, sit] = (process.env['EKFRASE_CASCA_OS_APP'] ?? '').split(' ');
+      const noLugar = v && VERSAO_DO_PEDIDO.test(v) && (sit === 'tentando' || sit === 'confirmado');
+      const falhou = process.env['EKFRASE_CASCA_OS_APP_FALHOU'];
+      // como o serviço: o app em teste é também o novo do estado (até confirmar)
+      this.boot.app = { versao: noLugar ? v : null, situacao: noLugar ? sit : 'imagem', novo: noLugar && sit === 'tentando' ? v : null, falhou: falhou && VERSAO_DO_PEDIDO.test(falhou) ? falhou : null };
     }
     return this.boot;
   }
@@ -1142,6 +1247,57 @@ export class SistemaSimulado implements Sistema {
   async confirmarBoot(): Promise<boolean> {
     this.confirmou = true;
     return true;
+  }
+
+  /** Só o app (U3) simulado: `EKFRASE_CASCA_OS_BASE` (padrão 64 `a`; `nenhuma` = a imagem de antes da U3). */
+  base(): string | null {
+    const b = process.env['EKFRASE_CASCA_OS_BASE'] ?? 'a'.repeat(64);
+    return /^[0-9a-f]{64}$/.test(b) ? b : null;
+  }
+
+  /** Para os testes: os apps que o `aplicar-app` simulado gravou, se a casca confirmou e se pediu para reabrir. */
+  appsAplicados: string[] = [];
+  confirmouApp = false;
+  pediuReabrir = false;
+
+  async aplicarApp(versao: string, aoPasso: (passo: PassoAtualizar, feito: number, total: number) => void): Promise<{ ok: true } | { ok: false; erro: ErroAplicar }> {
+    if (!VERSAO_DO_PEDIDO.test(versao)) return { ok: false, erro: 'pedido' };
+    const pasta = join(this.caminhos.dados, 'Ekfrase Writer', '.atualizacao', `app-${versao}`);
+    if (!existsSync(join(pasta, `ekfrase-writer-os-${versao}.app.json.minisig`))) return { ok: false, erro: 'arquivos' };
+    aoPasso('copiar', 0, 1);
+    await new Promise((ok) => setTimeout(ok, 50));
+    aoPasso('copiar', 1, 1);
+    aoPasso('conferir', 0, 0);
+    const b = this.bootSimulado();
+    b.app = { ...(b.app ?? { versao: null, situacao: 'imagem', novo: null, falhou: null }), novo: versao };
+    this.appsAplicados.push(versao);
+    return { ok: true };
+  }
+
+  async confirmarApp(): Promise<boolean> {
+    this.confirmouApp = true;
+    // como o serviço: o app em teste passa a ser o atual
+    const a = this.bootSimulado().app;
+    if (a?.situacao === 'tentando' && a.versao) this.boot!.app = { ...a, situacao: 'confirmado', novo: null };
+    return true;
+  }
+
+  // a passagem simulada: um arquivo na pasta do sistema simulado (o chaveiro do kernel só existe no Linux de verdade)
+  async guardarPassagem(dados: string): Promise<boolean> {
+    writeFileSync(join(this.caminhos.run, 'passagem'), dados);
+    return true;
+  }
+
+  async tirarPassagem(): Promise<string | null> {
+    const f = join(this.caminhos.run, 'passagem');
+    if (!existsSync(f)) return null;
+    const d = readFileSync(f, 'utf8');
+    rmSync(f, { force: true });
+    return d;
+  }
+
+  pedirReabrir(): void {
+    this.pediuReabrir = true;
   }
 
   canal(): 'estavel' | 'teste' {

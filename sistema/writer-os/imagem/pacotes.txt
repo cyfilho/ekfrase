@@ -68,6 +68,8 @@ gdisk
 efibootmgr
 # as atualizações (docs/ATUALIZACOES.md §4): o lacre do manifesto (minisign) e a leitura dele (jq), no ekfrase-atualizar.sh
 minisign
+# só o app, sem reiniciar (docs/ATUALIZACOES.md §8, U3): a senha passa de um Writer ao outro pelo chaveiro do kernel (keyctl)
+keyutils
 jq
 upower
 ca-certificates
