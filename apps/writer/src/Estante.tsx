@@ -19,7 +19,7 @@ import { IconeAviso, IconeLampada, IconeMais } from './icones.tsx';
 import { pedir, recuperarNuvemAgora, useFaltaramNaRecuperacao, useRecuperando } from './pedidos.ts';
 import { ir } from './rotas.ts';
 import { diaEHora, haQuanto, palavras, t, textoDaRecuperacao, textoDoErro } from './textos.ts';
-import { BarraDaRecuperacao, ConfirmacaoDaRecuperacao } from './Nuvem.tsx';
+import { BarraDaRecuperacao, ChavesDaNuvem, ConfirmacaoDaRecuperacao } from './Nuvem.tsx';
 import { MenuAcoes, avisar, confirmar } from './ui.tsx';
 
 interface DadosEstante {
@@ -150,6 +150,7 @@ export function Estante() {
             {t(noOS ? 'writer.estante.sem-conta.os' : 'writer.estante.sem-conta')}
           </p>
         )}
+        <ChavesDaNuvem />
         {s.conta && (s.motivoEspera === 'aparelho-revogado' || faltaram > 0) && (
           <div class="aviso-caixa" role="alert" data-teste="aviso-recuperar-nuvem">
             {confirmandoRecuperar ? (

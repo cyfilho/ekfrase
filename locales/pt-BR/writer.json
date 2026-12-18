@@ -1051,5 +1051,6 @@
   "computador.esqueci.palavra": "APAGAR",
   "computador.esqueci.digite": "Para confirmar, digite {palavra}",
   "computador.esqueci.apagar": "Apagar e começar de novo",
-  "computador.esqueci.erro": "Não deu para apagar os textos desta pasta. Tente de novo."
+  "computador.esqueci.erro": "Não deu para apagar os textos desta pasta. Tente de novo.",
+  "topo.menu": "Menu"
 }

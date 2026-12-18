@@ -296,8 +296,11 @@ async function abrirNoNucleo(conta: Conta | null, dono: string, o: AoAbrir, porT
   }
   if (o.sinal?.aborted) return { pendente: true, motivo: 'cancelado' };
   if (!porta) {
-    if (conta) registrarDiagnostico({ passo: porTras ? 'porTras:porta' : 'abrir:porta', resultado: 'fechada', motivo: 'porta-fechada' });
-    return conta ? { pendente: false, motivo: 'porta-fechada' } : null;
+    // FB-0067: a conta aberta sem as chaves dela NESTE aparelho (o app instalado no iPhone leva só a sessão do Safari) não é
+    // a porta fechada: a nuvem espera a senha, e a Estante e o painel da nuvem a pedem ali mesmo (`ChavesDaNuvem`)
+    const motivo = conta && !chaves.aparelhoParaDocumentos() ? 'sem-chaves' : 'porta-fechada';
+    if (conta) registrarDiagnostico({ passo: porTras ? 'porTras:porta' : 'abrir:porta', resultado: 'fechada', motivo });
+    return conta ? { pendente: false, motivo } : null;
   }
   o.aoAndamento?.(0.2);
 

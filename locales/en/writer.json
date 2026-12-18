@@ -1051,5 +1051,6 @@
   "computador.esqueci.palavra": "DELETE",
   "computador.esqueci.digite": "To confirm, type {palavra}",
   "computador.esqueci.apagar": "Delete and start over",
-  "computador.esqueci.erro": "Could not delete the texts in this folder. Try again."
+  "computador.esqueci.erro": "Could not delete the texts in this folder. Try again.",
+  "topo.menu": "Menu"
 }
