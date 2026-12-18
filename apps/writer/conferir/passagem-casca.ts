@@ -15,6 +15,10 @@
  *   node apps/writer/conferir/passagem-casca.ts [--sem-montar]
  *   node apps/writer/conferir/passagem-casca.ts --conta-ja-passou [--sem-montar] [--conta=perfil@exemplo.local]
  *
+ * Com `--conta-ja-passou` (o Writer OS simulado, a ponte e o MariaDB de verdade): um navegador passa a conta ao núcleo; o OS
+ * entra nela e abre a estante; Sair pelo menu da engrenagem deixa a história em "sem conta" (FB-0065); aberto de novo, a
+ * tela da senha tem Desligar, Reiniciar e "Esqueci a senha", que apaga os textos e volta a "Crie a senha" (FB-0064).
+ *
  * Precisa do Electron da casca (`npm ci` em sistema/writer-os/casca). Sai com 0 se tudo aconteceu; 1 senão.
  */
 import { spawnSync, type ChildProcess } from 'node:child_process';
@@ -309,6 +313,28 @@ DELETE FROM id_aparelhos WHERE conta_id = ${id};
       if (suspeitas.length > 20) console.log(`  ... (+${suspeitas.length - 20})`);
       const semQuery = suspeitas.filter((l) => !l.includes('?'));
       if (semQuery.length) console.log(`! ACHADO (suspeita 4): ${semQuery.length} pedido(s) docs/* chegaram SEM query string!`);
+
+      // 3. FB-0065: sair da conta pelo menu da engrenagem deixa os textos em "sem conta" (antes, a estante abria vazia)
+      if (estanteAbriu) {
+        await p.waitForTimeout(1500);
+        await r.tecla('Control+Alt+s');
+        r.ok(await r.esperar('os-conta-sair', 10000), 'menu do sistema tem Sair');
+        await p.click('[data-teste="os-conta-sair"]');
+        const semConta = await p
+          .waitForFunction(
+            () => {
+              const e = document.querySelector('[data-teste="tela-estante"]');
+              return Boolean(e && document.querySelector('[data-teste="aviso-sem-conta"]') && (e.textContent ?? '').includes('O farol do fim do mundo'));
+            },
+            undefined,
+            { timeout: 60_000 },
+          )
+          .then(
+            () => true,
+            () => false,
+          );
+        ok(semConta, 'FB-0065: depois de Sair pelo menu da engrenagem, a estante de sem conta tem "O farol do fim do mundo"');
+      }
     } finally {
       contar(r);
       if (app) {
@@ -316,6 +342,36 @@ DELETE FROM id_aparelhos WHERE conta_id = ${id};
         await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close()).catch(() => undefined);
         await Promise.race([saiu, new Promise((rOk) => setTimeout(rOk, 15000))]);
       }
+    }
+    // 4. FB-0064: aberto de novo, a tela da senha tem Desligar e Reiniciar (antes, nenhuma saída) e "Esqueci a senha", que
+    //    apaga os textos desta pasta (com a palavra digitada) e volta a "Crie a senha"
+    app = await _electron.launch({ executablePath: electron(), args: [join(RAIZ, 'sistema', 'writer-os', 'casca')], env });
+    const p2 = await app.firstWindow();
+    await p2.waitForLoadState('domcontentloaded');
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setIgnoreMouseEvents(true));
+    p2.on('pageerror', (e) => erros.push(e.message));
+    const r2 = new Roteiro(p2, console.log);
+    try {
+      r2.ok(await r2.esperar('casca-abrir', 20000), 'OS aberto de novo: pede a senha');
+      r2.ok((await r2.esperar('os-senha-desligar', 5000)) && (await r2.esperar('os-senha-reiniciar', 5000)), 'FB-0064: a tela da senha tem Desligar e Reiniciar');
+      r2.ok(await r2.esperar('casca-esqueci', 5000), 'FB-0064: a tela da senha tem "Esqueci a senha"');
+      await p2.focus('[data-teste="casca-esqueci"]');
+      await r2.passo('Esqueci a senha: foco no botão');
+      await r2.tecla('Enter');
+      r2.ok(await r2.esperar('casca-esqueci-tela', 5000), 'FB-0064: a tela "Esqueceu a senha?" abriu');
+      await r2.passo('Esqueceu a senha?: foco na palavra');
+      // sem a palavra, o botão de apagar fica desligado
+      r2.ok(await p2.isDisabled('[data-teste="casca-esqueci-apagar"]'), 'apagar desligado antes de digitar a palavra');
+      await p2.keyboard.type('APAGAR');
+      await r2.tecla('Enter');
+      r2.ok(await r2.esperar('casca-criar-senha', 15000), 'FB-0064: depois de apagar, a tela volta a "Crie a senha"');
+      const sobrou = arquivos(join(dadosOS, 'dados')).filter((f) => /\.db$/.test(f));
+      r2.ok(sobrou.length === 0, `os textos cifrados desta pasta saíram (${sobrou.length} .db)`);
+    } finally {
+      contar(r2);
+      const saiu = new Promise<void>((rOk) => app!.once('close', () => rOk()));
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close()).catch(() => undefined);
+      await Promise.race([saiu, new Promise((rOk) => setTimeout(rOk, 15000))]);
     }
     if (erros.length) falhas.push(`erros na página: ${erros.join(' | ')}`);
   } catch (e) {

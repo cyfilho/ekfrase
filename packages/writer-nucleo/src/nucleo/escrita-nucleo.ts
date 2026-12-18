@@ -682,9 +682,20 @@ export class EscritaNoNucleo {
    * Devolve, como o `sincronizarTudo`, se a estante (com as ideias) ficou em dia e as histórias da pessoa que NÃO ficaram
    * (RA-3/B3): quem chama diz quantas faltaram e oferece tentar de novo. Só faz base do que baixou em dia e do documento que
    * tem algo no aparelho (RA-3/B5): a base de um documento que não chegou não cobre nada e ocupa a vaga deste aparelho.
+   *
+   * `aoAndamento(feitos, total)` (FB-0063): a estante conta 1 e cada história da pessoa conta 1; chamado no começo (0) e a
+   * cada parte que acaba, dê certo ou não (a tela mostra "Recuperando textos… 2 de 5").
    */
-  async reassinarTudoParaAparelhoAtual(): Promise<{ readonly estante: boolean; readonly historias: string[] }> {
+  async reassinarTudoParaAparelhoAtual(o: { readonly aoAndamento?: (feitos: number, total: number) => void } = {}): Promise<{ readonly estante: boolean; readonly historias: string[] }> {
     this.#vivo();
+    const andar = (feitos: number, total: number) => {
+      try {
+        o.aoAndamento?.(feitos, total);
+      } catch {
+        // quem ouve não derruba a recuperação
+      }
+    };
+    andar(0, 1 + this.#entradas().filter((e) => e.dono === this.pessoa).length);
     await this.descarregar();
     // as esperas da recuperação, com a `esperaDaNuvem` como teto quando dada (os testes)
     const ate = (ms: number) => Math.min(ms, this.#d.esperaDaNuvem ?? ms);
@@ -705,27 +716,26 @@ export class EscritaNoNucleo {
       if (!subiu?.estante) estante = false;
     }
     const faltam: string[] = [];
-    for (const e of this.#entradas()) {
-      if (e.dono !== this.pessoa) continue;
-      if (this.#fechado) {
-        faltam.push(e.id);
-        continue;
-      }
-      if (!(await this.#visitarHistoria(e.id, ['baixar'], ate(15_000)).catch(() => false))) {
-        faltam.push(e.id);
-        continue;
-      }
-      const h = await this.#historia(e.id).catch(() => null);
-      if (!h) {
-        faltam.push(e.id);
-        continue;
-      }
+    // a estante baixada agora pode ter mais histórias do que a de antes: o total é refeito aqui
+    const minhas = this.#entradas().filter((e) => e.dono === this.pessoa);
+    const total = 1 + minhas.length;
+    andar(1, total);
+    let feitos = 1;
+    const umaHistoria = async (id: string): Promise<boolean> => {
+      if (this.#fechado) return false;
+      if (!(await this.#visitarHistoria(id, ['baixar'], ate(15_000)).catch(() => false))) return false;
+      const h = await this.#historia(id).catch(() => null);
+      if (!h) return false;
       let todas = true;
       for (const docId of this.#docsDaHistoria(h)) {
         const doc = docId === h.doc.id ? h.doc : await this.#paraReceberNaHistoria(h, docId).catch(() => null);
         if (!(await baseSeTem(doc))) todas = false;
       }
-      if (!(await this.#visitarHistoria(e.id, ['subir'], ate(20_000)).catch(() => false)) || !todas) faltam.push(e.id);
+      return (await this.#visitarHistoria(id, ['subir'], ate(20_000)).catch(() => false)) && todas;
+    };
+    for (const e of minhas) {
+      if (!(await umaHistoria(e.id))) faltam.push(e.id);
+      andar(++feitos, total);
     }
     if (!this.#fechado) await this.descarregar();
     return { estante, historias: faltam };

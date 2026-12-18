@@ -61,6 +61,7 @@ export function PortaoOS({ children }: { children: ComponentChildren }) {
         nova={!estado.temSenha}
         pasta={estado.pasta}
         aviso={t('writer.os.senha.aviso')}
+        energia={<EnergiaNaSenha />}
         {...(estado.destino === 'pendrive' ? {} : { trocar: () => setEscolhendo(true) })}
       />
     );
@@ -72,6 +73,23 @@ export function PortaoOS({ children }: { children: ComponentChildren }) {
       {estado.destino === 'ram' && <FaixaMemoria />}
       {children}
     </>
+  );
+}
+
+/**
+ * FB-0064: Desligar e Reiniciar na tela da senha (antes, ela não tinha saída nenhuma). Os textos ainda estão fechados:
+ * não há o que gravar, então não pergunta nada.
+ */
+function EnergiaNaSenha() {
+  return (
+    <div class="acoes-linha energia-senha" role="group" aria-label={t('writer.os.menu.titulo')} data-teste="os-senha-energia">
+      <button type="button" class="botao" onClick={() => void os.desligar()} data-teste="os-senha-desligar">
+        <IconeLigar tamanho={16} /> {t('writer.os.desligar')}
+      </button>
+      <button type="button" class="botao" onClick={() => void os.reiniciar()} data-teste="os-senha-reiniciar">
+        {t('writer.os.reiniciar')}
+      </button>
+    </div>
   );
 }
 
@@ -628,6 +646,21 @@ export async function desligarOS(reiniciar: boolean, recado?: (texto: string) =>
 }
 
 /**
+ * Sai da conta no Writer OS (FB-0065): passa antes pelo `podeSair`, como o Sair do topo, para a sessão guardar em "sem
+ * conta" a cópia dos textos da pessoa (`guardarCopiaLocalAoSair`, `estado.ts`). Antes, os dois Sair do Writer OS (o menu
+ * da engrenagem e "Servidor e conta") chamavam o `ponte.sair()` direto: a cópia não era feita e a estante de sem conta
+ * abria vazia (os textos continuavam no armazém da conta, e voltam ao entrar de novo).
+ */
+export async function sairDaContaOS(recado?: (texto: string) => void): Promise<void> {
+  recado?.(t('writer.os.menu.saindo'));
+  try {
+    if (await ponte.podeSair()) await ponte.sair();
+  } finally {
+    recado?.('');
+  }
+}
+
+/**
  * O botão do menu do sistema (só no Writer OS): a engrenagem no topo de todas as telas, no lugar do antigo botão
  * de ligar (pedido do Alcy em 18/11). Abre o `MenuSistema` (Ctrl+Alt+S também).
  */
@@ -1128,7 +1161,7 @@ export function MenuSistema({ fechar, semAjustes = false, secaoInicial = null }:
             <div class="menu-sistema-conta" role="group" aria-label={t('writer.os.menu.conta-titulo')} data-teste="os-menu-conta">
               <p>{conta ? t('writer.os.menu.conta', { nome: conta.nome }) : t('writer.os.menu.sem-conta')}</p>
               {conta ? (
-                <button type="button" role="menuitem" class="item-menu-os" onClick={() => void ponte.sair()} {...foco('os-conta-sair')} data-teste="os-conta-sair">
+                <button type="button" role="menuitem" class="item-menu-os" onClick={() => void sairDaContaOS(setRecado)} {...foco('os-conta-sair')} data-teste="os-conta-sair">
                   <span>{t('nucleo.conta.sair')}</span>
                 </button>
               ) : (
@@ -1203,6 +1236,15 @@ export function MenuSistema({ fechar, semAjustes = false, secaoInicial = null }:
  */
 function ContaNoServidor() {
   const { conta } = useConta();
+  const [saindo, setSaindo] = useState(false);
+  const sairAgora = async () => {
+    setSaindo(true);
+    try {
+      await sairDaContaOS();
+    } finally {
+      setSaindo(false);
+    }
+  };
   return (
     <div class="conta-servidor" role="group" aria-label={t('writer.os.menu.conta-titulo')} data-teste="os-servidor-conta">
       <h3>{t('writer.os.menu.conta-titulo')}</h3>
@@ -1212,7 +1254,7 @@ function ContaNoServidor() {
           <EscolhaServidor />
           <p>{t('writer.os.menu.conta', { nome: conta.nome })}</p>
           <div class="acoes-linha">
-            <button type="button" class="botao" onClick={() => void ponte.sair()} data-teste="os-servidor-sair">
+            <button type="button" class="botao" disabled={saindo} aria-busy={saindo} onClick={() => void sairAgora()} data-teste="os-servidor-sair">
               {t('nucleo.conta.sair')}
             </button>
           </div>

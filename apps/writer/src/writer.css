@@ -312,6 +312,26 @@ textarea {
   margin-top: 0.4rem;
 }
 
+/* FB-0064: Desligar e Reiniciar na tela da senha do Writer OS */
+.energia-senha {
+  margin-top: 1rem;
+  justify-content: center;
+}
+
+/* FB-0063: o andamento de "Recuperar textos da nuvem" */
+.recuperar-andamento {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.4rem 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.recuperar-andamento progress {
+  width: 100%;
+  height: 0.6rem;
+  accent-color: var(--destaque, currentColor);
+}
+
 /* RA-3/B4: os aparelhos revogados na pergunta de "Recuperar textos da nuvem" */
 [data-teste='recuperar-confirmacao'] p {
   margin: 0.3rem 0;

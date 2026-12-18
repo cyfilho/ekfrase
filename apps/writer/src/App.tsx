@@ -163,11 +163,11 @@ function AppDoWriter() {
   contaRef.current = conta;
   useEffect(() => {
     if (dono === null || dono === DONO_LOCAL) return;
-    definirRecuperarNuvem(async () => {
+    definirRecuperarNuvem(async (aoAndamento) => {
       // RA-6/M3: espera a tentativa por trás que já roda (as duas mexeriam no mesmo armazém); o `pedidos.ts` tenta de novo no fim
       await esperarTentativaEmCurso();
       const c = contaRef.current;
-      const r = c ? await recuperarDeRevogado(c).catch(() => null) : null;
+      const r = c ? await recuperarDeRevogado(c, aoAndamento).catch(() => null) : null;
       return r ?? { ok: false, estante: false, faltaram: 0 };
     });
     return () => definirRecuperarNuvem(null);

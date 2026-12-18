@@ -72,6 +72,12 @@ export interface PonteCasca {
   abrir(senha: string): Promise<RespostaCasca>;
   /** Fecha os textos (para trocar de pasta). */
   trancar(): Promise<EstadoCasca>;
+  /**
+   * "Esqueci a senha" (FB-0064), só com os textos fechados: apaga os textos cifrados desta pasta (e os feedbacks selados
+   * com a chave dela) e volta a "Crie a senha"; a cópia em Markdown fica, renomeada. Opcional: a casca de antes da 0.3.15
+   * não tem.
+   */
+  esquecerSenha?(): Promise<RespostaCasca>;
   /** A resposta à pergunta do espelho `.md` (sim / sempre neste / não). */
   responderEspelho(escolha: EscolhaEspelho): Promise<EstadoCasca>;
 

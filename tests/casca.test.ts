@@ -196,6 +196,48 @@ describe('dados do Writer: pasta → senha → espelho', { timeout: 60_000 }, ()
     await d.trancar();
   });
 
+  it('FB-0064: "Esqueci a senha" apaga os textos cifrados, guarda a cópia .md à parte e volta a criar a senha', async () => {
+    const base = temp();
+    const d = novo(base);
+    await d.usarPasta(join(base, 'Documentos'));
+    await d.criarSenha('senha esquecida');
+    await d.responderEspelho('sempre');
+    const alca = await d.abrirArmazem(DONO_LOCAL);
+    const armazem = (d as unknown as { abertos: Map<string, { armazem: Parameters<typeof servirArmazem>[0] }> }).abertos.get(DONO_LOCAL)!.armazem;
+    const e = new Escrita(armazem);
+    const h = await e.criarHistoria({ titulo: 'O farol' });
+    await e.gravarTexto((await e.criarCena(h.id)).id, 'A luz girava sobre o mar.');
+    await d.descarregar();
+    d.fecharAlca(alca);
+    const pasta = d.pastaDoApp!;
+    mkdirSync(join(pasta, 'feedbacks'), { recursive: true });
+    writeFileSync(join(pasta, 'feedbacks', 'feedback-1.json'), 'selado com a chave antiga');
+
+    // com os textos abertos, não apaga (quem está dentro sabe a senha)
+    expect(await d.esquecerSenha()).toEqual({ ok: false, erro: 'nao-abre' });
+    expect(existsSync(join(pasta, 'dados', 'cofre.db'))).toBe(true);
+    await d.trancar();
+
+    const r = await d.esquecerSenha();
+    expect(r).toMatchObject({ ok: true, estado: { temSenha: false, aberta: false, pasta } });
+    expect(existsSync(join(pasta, 'dados'))).toBe(false);
+    expect(existsSync(join(pasta, 'feedbacks'))).toBe(false);
+    // a cópia em Markdown (não cifrada) fica, com outro nome: o espelho novo não escreve por cima
+    expect(existsSync(join(pasta, 'espelho'))).toBe(false);
+    const antes = readdirSync(pasta).filter((n) => n.startsWith('espelho-antes-'));
+    expect(antes).toHaveLength(1);
+    expect(todos(join(pasta, antes[0]!)).some((f) => f.endsWith('.md') && readFileSync(f, 'utf8').includes('A luz girava sobre o mar.'))).toBe(true);
+    expect(lerMarcador(pasta)?.espelho).toBeNull();
+
+    // começa de novo com outra senha; a antiga não abre nada
+    expect(await d.abrir('senha esquecida')).toMatchObject({ ok: false });
+    expect(await d.criarSenha('senha nova aqui')).toMatchObject({ ok: true, estado: { aberta: true, espelho: 'perguntar' } });
+    await d.abrirArmazem(DONO_LOCAL);
+    const e2 = new Escrita((d as unknown as { abertos: Map<string, { armazem: Parameters<typeof servirArmazem>[0] }> }).abertos.get(DONO_LOCAL)!.armazem);
+    expect(await e2.historias()).toEqual([]);
+    await d.trancar();
+  });
+
   it('uma pasta que não dá para gravar é recusada', async () => {
     const base = temp();
     const arquivo = join(base, 'nao-e-pasta');

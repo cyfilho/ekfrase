@@ -562,11 +562,21 @@ export interface ResultadoDaRecuperacao {
 const NAO_RECUPEROU: ResultadoDaRecuperacao = { ok: false, estante: false, faltaram: 0 };
 
 /**
+ * Onde a recuperação está (FB-0063): `total` 0 = ainda baixando a estante da nuvem (não se sabe quantas histórias há);
+ * depois, a estante conta 1 e cada história da pessoa conta 1 (`feitos` de `total`).
+ */
+export interface AndamentoDaRecuperacao {
+  readonly feitos: number;
+  readonly total: number;
+}
+
+/**
  * Recuperação explícita pelo dono (FB-0058): quando toda a estante na nuvem veio só de aparelhos já revogados,
  * baixa os envelopes históricos ainda assinados e cifrados pela própria pessoa (sem relaxar assinatura nem chave),
  * marca os aparelhos revogados como sem cobertura e grava bases novas assinadas por este aparelho ativo.
  */
-export async function recuperarContaDeRevogado(dono: string, local: LocalDoAparelho): Promise<ResultadoDaRecuperacao> {
+export async function recuperarContaDeRevogado(dono: string, local: LocalDoAparelho, aoAndamento?: (a: AndamentoDaRecuperacao) => void): Promise<ResultadoDaRecuperacao> {
+  aoAndamento?.({ feitos: 0, total: 0 });
   const ap = chaves.aparelhoParaDocumentos();
   if (!ap) return NAO_RECUPEROU;
   const estado = await arbitroDaPonte().ver().catch(() => null);
@@ -624,7 +634,7 @@ export async function recuperarContaDeRevogado(dono: string, local: LocalDoApare
       const rv = conferirRevogacao(r);
       if (rv && rv.pessoa === ap.pessoa) await armazem.tirarCobertura(rv.aparelho, 'revogado');
     }
-    const r = await w.reassinarTudoParaAparelhoAtual();
+    const r = await w.reassinarTudoParaAparelhoAtual(aoAndamento ? { aoAndamento: (feitos, total) => aoAndamento({ feitos, total }) } : {});
     // a estante em dia é o que deixa este aparelho abrir; as histórias que faltaram a tela oferece de novo
     if (r.estante) marcarQuePassou(ap.pessoa);
     return { ok: r.estante && r.historias.length === 0, estante: r.estante, faltaram: r.historias.length };

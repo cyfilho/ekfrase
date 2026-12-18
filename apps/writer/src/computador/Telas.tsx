@@ -126,12 +126,18 @@ function EscolherPasta({ aoEscolher, voltar }: { aoEscolher: () => void; voltar?
   );
 }
 
-export function Senha({ nova, pasta, trocar, aviso }: { nova: boolean; pasta: string; trocar?: () => void; aviso?: string }) {
+/**
+ * A senha dos textos: criar (pasta nova) ou abrir. Ao abrir, "Esqueci a senha" (FB-0064) leva a `EsqueciASenha`. `energia`
+ * (só no Writer OS): Desligar e Reiniciar, para a tela da senha nunca ser um beco sem saída.
+ */
+export function Senha({ nova, pasta, trocar, aviso, energia }: { nova: boolean; pasta: string; trocar?: () => void; aviso?: string; energia?: ComponentChildren }) {
   const [senha, setSenha] = useState('');
   const [repetir, setRepetir] = useState('');
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const [esqueci, setEsqueci] = useState(false);
   if (!casca) return null;
+  if (esqueci && !nova) return <EsqueciASenha pasta={pasta} voltar={() => setEsqueci(false)} energia={energia} />;
   const enviar = async (e: Event) => {
     e.preventDefault();
     setErro(null);
@@ -190,8 +196,66 @@ export function Senha({ nova, pasta, trocar, aviso }: { nova: boolean; pasta: st
               {t('writer.computador.trocar-pasta')}
             </button>
           )}
+          {!nova && casca.esquecerSenha && (
+            <button type="button" class="botao" onClick={() => setEsqueci(true)} data-teste="casca-esqueci">
+              {t('writer.computador.esqueci.botao')}
+            </button>
+          )}
         </div>
       </form>
+      {energia}
+    </Moldura>
+  );
+}
+
+/**
+ * "Esqueci a senha" (FB-0064): sem a senha os textos cifrados desta pasta nunca mais abrem; a pessoa pode apagá-los e
+ * começar de novo. Diz o que se perde (o que só estava aqui) e o que volta (o da nuvem, ao entrar na conta), e só apaga
+ * com a palavra digitada (como "Apagar o disco inteiro" pede o nome do disco).
+ */
+function EsqueciASenha({ pasta, voltar, energia }: { pasta: string; voltar: () => void; energia?: ComponentChildren }) {
+  const [digitado, setDigitado] = useState('');
+  const [erro, setErro] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  if (!casca?.esquecerSenha) return null;
+  const palavra = t('writer.computador.esqueci.palavra');
+  const confere = digitado.trim().toLocaleUpperCase() === palavra.toLocaleUpperCase();
+  const apagar = async (e: Event) => {
+    e.preventDefault();
+    if (!confere || !casca.esquecerSenha) return;
+    setOcupado(true);
+    setErro(null);
+    const r = await casca.esquecerSenha();
+    setOcupado(false);
+    if (!r.ok) return setErro(t('writer.computador.esqueci.erro'));
+    mudarEstado(r.estado);
+  };
+  return (
+    <Moldura titulo={t('writer.computador.esqueci.titulo')} teste="casca-esqueci-tela" foco="esqueci">
+      <p>{t('writer.computador.esqueci.texto')}</p>
+      <p class="aviso-casca">{t('writer.computador.esqueci.perde')}</p>
+      <p>{t('writer.computador.esqueci.nuvem')}</p>
+      <p class="dica pasta-casca">{t('writer.computador.pasta.em-uso', { pasta })}</p>
+      <form class="form-casca" onSubmit={(e) => void apagar(e)} noValidate>
+        <label class="campo">
+          <span>{t('writer.computador.esqueci.digite', { palavra })}</span>
+          <input type="text" autoComplete="off" spellcheck={false} value={digitado} onInput={(e) => setDigitado(e.currentTarget.value)} data-foco-inicial data-teste="casca-esqueci-palavra" />
+        </label>
+        {erro && (
+          <p class="ekf-erro" role="alert">
+            {erro}
+          </p>
+        )}
+        <div class="acoes-coluna">
+          <button type="submit" class="botao perigo" disabled={!confere || ocupado} aria-busy={ocupado} data-teste="casca-esqueci-apagar">
+            {t('writer.computador.esqueci.apagar')}
+          </button>
+          <button type="button" class="botao" disabled={ocupado} onClick={voltar} data-teste="casca-esqueci-voltar">
+            {t('writer.baixar.voltar')}
+          </button>
+        </div>
+      </form>
+      {energia}
     </Moldura>
   );
 }

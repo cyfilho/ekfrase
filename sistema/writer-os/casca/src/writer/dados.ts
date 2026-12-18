@@ -19,7 +19,7 @@
 import { Escrita, servirArmazem, type DestinoOS, type EscolhaEspelho, type EstadoCasca, type MetodoArmazem, type Mudanca, type RespostaArmazem, type RespostaCasca, type SituacaoEspelho, SENHA_MINIMA, DONO_LOCAL } from '@ekfrase/writer-nucleo';
 import { lerNucleo } from '@ekfrase/writer-nucleo/nucleo';
 import { ArmazemSQL, servirArmazemDeDocs, type RespostaDocs } from '@ekfrase/sincronia';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { abrirBanco, ErroDoBanco, type Banco } from '../motor/banco.ts';
 import { bancoSQL } from '../motor/banco-sql.ts';
@@ -205,6 +205,37 @@ export class DadosDoWriter {
       await this.o.aoAbrirCofre?.(cofre);
     } catch {
       // falha ao restaurar segredos opcionais não bloqueia o cofre
+    }
+    return { ok: true, estado: this.estado() };
+  }
+
+  /**
+   * "Esqueci a senha" (FB-0064): sem a senha, nada desta pasta abre de novo; então apaga os textos cifrados dela (a pasta
+   * `dados/`: o cofre, os bancos de cada dono e os documentos do núcleo, com as redes e a sessão guardadas no cofre) e os
+   * feedbacks selados com a chave dela (`feedbacks/`), e a tela volta a "Crie a senha". Só com os textos FECHADOS (é a
+   * tela da senha que pede; aberta, a pessoa sabe a senha). A cópia em Markdown (o espelho, que não é cifrado) não é
+   * apagada: cada pasta `espelho*` ganha o sufixo `-antes-<data>`, para o espelho novo não escrever por cima dela. O que
+   * estava na nuvem volta ao entrar na conta.
+   */
+  async esquecerSenha(): Promise<RespostaCasca> {
+    if (!this.pasta) return { ok: false, erro: 'pasta' };
+    if (this.cofre?.aberto) return { ok: false, erro: 'nao-abre' };
+    await this.trancar();
+    const pasta = this.pasta;
+    try {
+      rmSync(join(pasta, 'dados'), { recursive: true, force: true });
+      rmSync(join(pasta, 'feedbacks'), { recursive: true, force: true });
+      const dia = new Date().toISOString().slice(0, 10);
+      for (const nome of readdirSync(pasta)) {
+        if (!/^espelho(-conta-[A-Za-z0-9_.-]+)?$/.test(nome) || !ehPasta(join(pasta, nome))) continue;
+        let destino = join(pasta, `${nome}-antes-${dia}`);
+        for (let n = 2; existsSync(destino); n++) destino = join(pasta, `${nome}-antes-${dia}-${n}`);
+        renameSync(join(pasta, nome), destino);
+      }
+      const m = lerMarcador(pasta);
+      gravarMarcador(pasta, { ...(m ?? { formato: FORMATO, app: APP }), espelho: null });
+    } catch {
+      return { ok: false, erro: 'pasta' };
     }
     return { ok: true, estado: this.estado() };
   }
