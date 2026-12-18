@@ -13,8 +13,8 @@
 import { lerNotasDoEkfr, tituloDe, type NotasNoNucleo } from '@ekfrase/notas';
 import { levarParaAConta, ligarDaConta, ligarSemConta, temNotasSemConta, type NotasLigadas, type OpcoesDoNavegador } from '@ekfrase/notas/navegador';
 import { TelaDasNotas, type AcoesDaNota, type Vista } from '@ekfrase/notas/tela';
-import { noApp } from '@ekfrase/interface';
-import { useEffect, useState } from 'preact/hooks';
+import { ChavesNesteAparelho, chaves, noApp } from '@ekfrase/interface';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { useComandos } from './comandos.ts';
 import { cofreDaCasca, docsDaCasca } from './computador/casca.ts';
 import { correioDoWriter, pedirIdeia, usarEscrita } from './correio.ts';
@@ -75,15 +75,32 @@ export function fecharNotas(): void {
 function useCaderno(): { ligado: NotasLigadas | null; falhou: boolean; levadas: number } {
   const s = useSessao();
   const [estado, setEstado] = useState<{ ligado: NotasLigadas | null; falhou: boolean; levadas: number }>({ ligado: null, falhou: false, levadas: 0 });
+  // as chaves deste aparelho mudaram (abriram, chegaram gerações novas, o aparelho saiu): o caderno abre de novo (FB-0066/0070)
+  const [vez, setVez] = useState(0);
+  const vezAberta = useRef(0);
+  const ligado = estado.ligado;
+  useEffect(() => {
+    if (!s.conta || !ligado) return;
+    const geracoes = chaves.geracoesDesteAparelho().size;
+    return chaves.aoMudarChaves(() => {
+      const ap = chaves.aparelhoParaDocumentos();
+      const ligar = ligado.onde === 'sem-conta' ? ap !== null : ap === null || chaves.geracoesDesteAparelho().size !== geracoes;
+      if (ligar) setVez((n) => n + 1);
+    });
+  }, [s.conta?.id, ligado]);
   useEffect(() => {
     let vivo = true;
+    if (vezAberta.current !== vez) {
+      vezAberta.current = vez;
+      fecharNotas();
+    }
     const c = cadernoDe(s);
     setEstado({ ligado: null, falhou: false, levadas: 0 });
     void c.pronto.then((l) => vivo && setEstado({ ligado: l, falhou: l === null, levadas: c.levadas }));
     return () => {
       vivo = false;
     };
-  }, [s.dono]);
+  }, [s.dono, vez]);
   return estado;
 }
 
@@ -118,10 +135,15 @@ export function Notas({ id }: { id?: string }) {
 
   useComandos(() => (acoes?.virarIdeia ? [{ id: 'virar-ideia', rotulo: t('notas.ideia.virar'), fazer: acoes.virarIdeia }] : []));
 
+  // com a conta e sem as chaves aqui, o aviso diz o que fazer e abre ali mesmo (FB-0066)
   const aviso =
-    ligado && ligado.onde !== 'nuvem' ? (
+    s.conta && ligado?.onde === 'sem-conta' ? (
+      <div class="nt-aviso" role="note">
+        <ChavesNesteAparelho t={t} idioma={tr.idioma()} />
+      </div>
+    ) : ligado && ligado.onde !== 'nuvem' ? (
       <p class="nt-aviso" role="note">
-        {t(ligado.onde === 'aparelho' ? 'notas.aviso.aparelho' : s.conta ? 'notas.aviso.chaves' : 'writer.notas.aviso.sem-conta')}
+        {t(ligado.onde === 'aparelho' ? 'notas.aviso.aparelho' : 'writer.notas.aviso.sem-conta')}
       </p>
     ) : null;
 

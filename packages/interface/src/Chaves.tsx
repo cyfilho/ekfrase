@@ -18,7 +18,9 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   abrirComCopia,
   abrirComKit,
+  abrirNesteAparelho,
   aoMudarChaves,
+  chavesAqui,
   aprovarPedido,
   cancelarRedefinicao,
   comecarPessoaNova,
@@ -38,6 +40,7 @@ import {
   type Aparelho,
   type AparelhoDoAviso,
   type AvisoDoAparelho,
+  type ChavesAqui,
   type EstadoDasChaves,
   type KitParaMostrar,
   type PedidoAberto,
@@ -146,6 +149,88 @@ export function mostrarSituacao(t: T, s: Situacao, idioma: string = idiomaDaTela
   if (s.tipo === 'aberto' && s.kit) mostrarKit(t, s.kit);
   else if (s.tipo === 'trancado')
     abrirJanela(t, t('nucleo.chaves.trancado.titulo'), (fechar) => <CofreTrancado t={t} idioma={idioma} temCopia={s.temCopia} aoAbrir={() => undefined} fechar={fechar} />);
+}
+
+// ---------- as chaves neste aparelho (FB-0066 e FB-0070) ----------
+
+/**
+ * O aviso que diz o que fazer quando a conta está aberta mas as chaves dela não estão NESTE aparelho (o app instalado no
+ * iPhone, que leva só a sessão do Safari; o navegador que apagou os dados; o aparelho tirado da conta), ou quando faltam
+ * aqui chaves mais novas (`motivo="atualizar"`: o que veio da conta não abriu). Pede a senha e abre ali mesmo
+ * (`abrirNesteAparelho`); com o cofre trancado, leva às saídas dele (o kit, outro aparelho). O app liga os documentos
+ * pelo `aoMudarChaves`. Quem chama põe a moldura (a faixa do app).
+ */
+export function ChavesNesteAparelho({ t, idioma = idiomaDaTela(), motivo = 'sem-aparelho' }: { t: T; idioma?: string; motivo?: 'sem-aparelho' | 'atualizar' }) {
+  const [aqui, setAqui] = useState<ChavesAqui>(() => chavesAqui());
+  const [senha, setSenha] = useState('');
+  const [erro, setErro] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const [progresso, setProgresso] = useState<number | null>(null);
+  const vivo = useRef(true);
+  useEffect(() => {
+    vivo.current = true;
+    const parar = aoMudarChaves(() => setAqui(chavesAqui()));
+    void verChaves().then(() => vivo.current && setAqui(chavesAqui()));
+    return () => {
+      vivo.current = false;
+      parar();
+    };
+  }, []);
+
+  if (aqui === 'trancado') {
+    return (
+      <div class="ekf-chaves-aqui" data-ekf-chaves-aqui="trancado">
+        <p>{t('nucleo.chaves.aqui.trancado')}</p>
+        <div class="ekf-linha">
+          <button type="button" class="ekf-botao principal" onClick={() => mostrarSituacao(t, { tipo: 'trancado', temCopia: temCopiaDesteAparelho() }, idioma)}>
+            {t('nucleo.chaves.aqui.trancado.botao')}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  async function abrir() {
+    if (!senha) return setErro(textoDoErro(t, 'senha_atual'));
+    setErro('');
+    setOcupado(true);
+    const r = await abrirNesteAparelho(senha, { idioma, aoProgredir: setProgresso });
+    if (!vivo.current) return;
+    setOcupado(false);
+    setProgresso(null);
+    if (r.ok) setSenha('');
+    else if (r.erro === 'trancado') setAqui('trancado');
+    else setErro(textoDoErro(t, r.erro, r));
+  }
+
+  return (
+    <form
+      class="ekf-chaves-aqui ekf-form"
+      data-ekf-chaves-aqui={motivo}
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void abrir();
+      }}
+    >
+      <p>{t(motivo === 'atualizar' ? 'nucleo.chaves.aqui.atualizar' : 'nucleo.chaves.aqui.sem-aparelho')}</p>
+      <div class="ekf-chaves-aqui-linha">
+        <label class="ekf-campo">
+          <span>{t('nucleo.chaves.aqui.senha')}</span>
+          <input type="password" autoComplete="current-password" value={senha} disabled={ocupado} onInput={(e) => setSenha(e.currentTarget.value)} />
+        </label>
+        <button type="submit" class="ekf-botao principal" disabled={ocupado} aria-busy={ocupado}>
+          {t('nucleo.chaves.aqui.abrir')}
+        </button>
+      </div>
+      <BarraDaSenha t={t} fracao={progresso} />
+      {erro && (
+        <p class="ekf-erro" role="alert">
+          {erro}
+        </p>
+      )}
+    </form>
+  );
 }
 
 // ---------- o cofre trancado ----------

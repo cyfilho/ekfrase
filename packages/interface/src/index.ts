@@ -11,7 +11,7 @@ export { BotaoFeedback, definirDetalhesDoFeedback } from './Feedback.tsx';
 export { BarraDaSenha, FormConta, FormRedefinir, chaveDoErro, definirAntesDoEntrar, textoDoErro, type ModoConta } from './Conta.tsx';
 export { ConfirmarEmail, PassosDoCadastro, TelaDoCadastro, erroDoCadastro } from './Cadastro.tsx';
 export { TelaDoKit } from './Kit.tsx';
-export { ChavesDaConta, CofreTrancado, mostrarKit, mostrarSituacao } from './Chaves.tsx';
+export { ChavesDaConta, ChavesNesteAparelho, CofreTrancado, mostrarKit, mostrarSituacao } from './Chaves.tsx';
 export { conferirRede, RedeEAparelhos, type OpcoesDaRede } from './Rede.tsx';
 export { PluginsDaConta } from './Plugins.tsx';
 export { aoMudarPlugins, CHAVE_DOS_PLUGINS, desinstalarPlugin, guardarPlugin, ligarPluginsGuardados, pluginsInstalados, tirarPermissao, type PluginInstalado } from './plugins.ts';

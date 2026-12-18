@@ -25,7 +25,7 @@
  *   antes de apagá-la (`#resgatar`, pelo `vetor`). Nada some.
  */
 import { chaveiroDaPessoa, doBase64url, indiceDaPessoa, lerCofre, paraBase64url, type Cofre, type Identidade, type OpcoesDaSenha } from '@ekfrase/identidade';
-import { Documento, nomeDasAbas, refazerBaseSeRevogado, temAparelhoRevogado, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
+import { Documento, nomeDasAbas, refazerBaseSeRevogado, temAparelhoRevogado, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type MotivoDaRecusa, type Porteiro } from '@ekfrase/sincronia';
 import { esperarBaixar, nomeDoEspaco, Sincronizador, TransporteAparelho, type EstadoDaRede, type Espaco, type Resumo, type Transporte } from '@ekfrase/transporte';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
@@ -79,6 +79,11 @@ export interface Dependencias {
   readonly rico?: boolean;
   /** Quanto a conversão de uma nota de antes espera ficar em dia com a nuvem (ms; 3 s). Sem ficar, abre a de antes. */
   readonly esperaDaConversao?: number;
+  /**
+   * Só para olhar (FB-0070): cada envelope de fora que o caderno ou uma nota recusou, com o motivo (`sem-chave` = falta
+   * aqui a chave daquela geração). O app conta, avisa e põe no diagnóstico do feedback.
+   */
+  readonly aoRecusar?: (motivo: MotivoDaRecusa) => void;
 }
 
 export interface NotaNoCaderno {
@@ -267,6 +272,7 @@ export class NotasNoNucleo {
       chaveiro: chaveiroDaPessoa(doc, d.geracoes()),
       porteiro: d.porteiro,
       canal: d.canal,
+      ...(d.aoRecusar ? { aoRecusar: d.aoRecusar } : {}),
     });
     const n = new NotasNoNucleo(d, caderno, { nome, sal });
     await n.#ligarRede();
@@ -1407,6 +1413,7 @@ export class NotasNoNucleo {
         chaveiro: chaveiroDaPessoa(id, this.#d.geracoes()),
         porteiro: this.#d.porteiro,
         canal: this.#d.canal,
+        ...(this.#d.aoRecusar ? { aoRecusar: this.#d.aoRecusar } : {}),
       });
       this.#abertas.set(id, { doc, usado: this.#agora(), parar: this.#sinc ? this.#sinc.vigiar(doc) : () => undefined });
       this.#podar();

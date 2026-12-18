@@ -258,6 +258,28 @@
   gap: 0.5rem;
 }
 
+/* as chaves neste aparelho (FB-0066): o aviso, a senha e o botão na mesma linha quando cabe */
+.ekf-chaves-aqui {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.ekf-chaves-aqui > p {
+  margin: 0;
+}
+
+.ekf-chaves-aqui-linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.ekf-chaves-aqui-linha .ekf-campo {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
 /* ---------- janela ---------- */
 .ekf-fundo {
   position: fixed;

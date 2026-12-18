@@ -326,7 +326,73 @@ export async function verChaves(): Promise<Resposta<{ chaves: EstadoDasChaves }>
   if (!e) return falha('servidor');
   adotarPendente(e);
   mudar(e);
-  return { ok: true, chaves: e };
+  await ficarEmDia(e);
+  return { ok: true, chaves: estadoAtual ?? e };
+}
+
+/** A maior geração da chave de caixa que um aparelho guardado tem (0 = nenhuma). */
+function maiorGeracao(a: AparelhoGuardado): number {
+  let g = 0;
+  for (const k of Object.keys(a.caixas)) if (Number(k) > g) g = Number(k);
+  return g;
+}
+
+let ficando: Promise<void> | null = null;
+
+/**
+ * FB-0070: este aparelho fica em dia com a conta sem precisar entrar de novo. Com o "manter conectado" (FB-0059) a sessão
+ * volta sozinha e o `ligarAparelho` (que lê a caixa de entrada) não roda: a geração nova da chave de caixa, a que nasce
+ * quando outro aparelho é tirado, ficava esperando na caixa, e o que os outros aparelhos escreveram depois não abria aqui
+ * (a nota do computador que não aparecia no celular). A cada `verChaves`:
+ * - a sessão não está ligada a este aparelho: liga de novo (o certificado e a prova); o aparelho revogado perde as chaves
+ *   daqui, e o app pede a senha (`abrirNesteAparelho`);
+ * - falta aqui a geração de agora: lê a caixa.
+ * Nunca no meio de entrar (`preparando`, o aparelho novo); uma vez por vez. Nada quebra sem rede.
+ */
+function ficarEmDia(e: EstadoDasChaves): Promise<void> {
+  if (preparo || pedindoAparelho > 0 || e.trancado || e.antiga || !e.pessoa) return Promise.resolve();
+  ficando ??= (async () => {
+    const pessoa = e.pessoa!.endereco;
+    const local = lerAparelho(pessoa);
+    const ap = local ? sementeDoAparelho(local) : null;
+    if (!local || !ap) return;
+    if (e.aparelho !== ap.endereco) {
+      const r = await pedir<{ chaves: unknown }>('POST', 'chaves/aparelhos', { certificado: local.certificado, prova: provarSessao(ap, e.desafio) });
+      if (!r.ok) {
+        if (r.erro === 'revogado' || r.erro === 'outra_pessoa' || r.erro === 'aparelho_alheio') {
+          apagarAparelho(pessoa);
+          mudar(estadoAtual);
+        }
+        return;
+      }
+      mudar(lerEstado(r.chaves) ?? e);
+    }
+    const antes = maiorGeracao(local);
+    if (antes >= (estadoAtual?.geracao ?? 0)) return;
+    await lerCaixaDeEntrada();
+    const depois = lerAparelho(pessoa);
+    if (depois && maiorGeracao(depois) > antes) mudar(estadoAtual);
+  })()
+    .catch(() => undefined)
+    .finally(() => (ficando = null));
+  return ficando;
+}
+
+/** Como estão as chaves da conta NESTE aparelho (o app escolhe o aviso): sem a pessoa, trancado, sem o aparelho ou aberto. */
+export type ChavesAqui = 'sem-pessoa' | 'trancado' | 'sem-aparelho' | 'aberto';
+
+export function chavesAqui(): ChavesAqui {
+  const e = estadoAtual;
+  if (!e?.pessoa || e.antiga) return 'sem-pessoa';
+  if (e.trancado) return 'trancado';
+  return aparelhoParaDocumentos() ? 'aberto' : 'sem-aparelho';
+}
+
+/** Este aparelho tem a geração de agora da chave de caixa (`false` = o que os outros escreveram depois não abre aqui)? */
+export function temAGeracaoDeAgora(): boolean {
+  const p = estadoAtual?.pessoa?.endereco;
+  const local = p ? lerAparelho(p) : null;
+  return local !== null && maiorGeracao(local) >= (estadoAtual?.geracao ?? 0);
 }
 
 /** Um aparelho novo está indo à ponte nesta página (o pendente dele é deste pedido, não de uma página que saiu). */
@@ -954,6 +1020,26 @@ async function abrirComSenhaAtual(senha: string, o: Opcoes): Promise<Resposta<{ 
     return falha('senha_atual'); // a senha errada não abre o cofre
   }
   return { ok: true, estado: e, senha: k, semente };
+}
+
+/**
+ * FB-0066: a conta está aberta, mas este aparelho não tem as chaves dela (o app instalado no iPhone leva só a sessão do
+ * Safari; o navegador que apagou os dados; o aparelho que foi tirado da conta): abre o cofre com a senha e liga este
+ * aparelho, com todas as gerações da chave de caixa (também o que faltava aqui, FB-0070). Os ouvintes do
+ * `aoMudarChaves` ficam sabendo (o app liga os documentos). Com o cofre trancado: `trancado` (o kit ou outro aparelho).
+ */
+export async function abrirNesteAparelho(senha: string, o: Opcoes = {}): Promise<Resposta<{ chaves: EstadoDasChaves }>> {
+  if (!senha) return falha('vazio');
+  const a = await abrirComSenhaAtual(senha, o);
+  if (!a.ok) return a;
+  try {
+    if (a.estado.trancado || !a.semente) return falha('trancado');
+    const semente = a.semente;
+    return await preparando(() => ligarAparelho(semente, a.estado));
+  } finally {
+    if (a.semente) apagar(a.semente);
+    apagar(a.senha.entrar, a.senha.cofre);
+  }
 }
 
 /**
