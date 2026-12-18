@@ -9,6 +9,7 @@
  * do texto que a migração ou o "por cima" deixaram: se o texto ainda tem essa marca, ninguém o mexeu no núcleo).
  */
 import { FORMATO_RICO, formatoDoY, gravarRico, lerRico, markdownParaRico, ricoParaMarkdown, textoPlano } from '@ekfrase/rico';
+import { doBase64url, paraBase64url } from '@ekfrase/identidade';
 import { Y, type Documento } from '@ekfrase/sincronia';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 import { maiorHlc, montarHlc } from '../hlc.ts';
@@ -195,6 +196,8 @@ export function copiarItem(origem: Y.Map<unknown>, destino: Y.Map<unknown>, camp
     if (val !== undefined) destino.set(c, paraFora(val));
   }
   if (itemRico(origem)) destino.set(FORMATO_DO_ITEM, FORMATO_RICO);
+  // W2: a conversão e as tentativas vão junto (quem escreveu no documento de antes ainda reconcilia depois de mover)
+  for (const [k, v] of origem.entries()) if (k === CONVERSAO_DO_ITEM || k.startsWith(TENTATIVA_DO_ITEM)) destino.set(k, paraFora(v));
   destino.set('apagado', origem.get('apagado') === true);
   porVersoes(destino, versoesDoItem(origem));
 }
@@ -264,9 +267,136 @@ export function iniciarCenaRica(doc: Documento, markdown: string, aviso: string)
     if (avisoLimpo && t.length === 0) {
       t.insert(0, avisoLimpo);
       y.getMap('meta').set('aviso', marcaDoTexto(avisoLimpo));
+      // W2: o texto do aviso, para tirar dele o que um app antigo escreveu em volta
+      y.getMap('meta').set('avisoTexto', avisoLimpo);
     }
   });
   return textoDe(doc);
+}
+
+/**
+ * O que um app antigo escreveu no `Y.Text` de uma cena rica, em volta do aviso (W2, §16.3): `null` se o `Y.Text` ainda é o
+ * aviso (ou está vazio sem aviso nenhum); senão, o texto sem o aviso (pode dar `''`, quando só apagaram um pedaço dele).
+ */
+export function escritoEmVoltaDoAviso(y: Y.Doc): string | null {
+  if (formatoDoY(y) !== FORMATO_RICO) return null;
+  const t = y.getText('texto').toString();
+  const meta = y.getMap('meta');
+  const marca = meta.get('aviso');
+  if (typeof marca === 'string' ? marcaDoTexto(t) === marca : t === '') return null;
+  const aviso = meta.get('avisoTexto');
+  const sem = typeof aviso === 'string' && aviso !== '' && t.includes(aviso) ? t.replace(aviso, '') : t;
+  return sem.trim();
+}
+
+/**
+ * Devolve o `Y.Text` da cena rica ao aviso (depois de guardar o que o app antigo escreveu). `reserva`: o aviso de agora, para a
+ * cena rica sem o `meta.avisoTexto` (as de antes da W2). Chamar dentro de `doc.mudar`.
+ */
+export function reporAviso(y: Y.Doc, reserva?: string): void {
+  const t = y.getText('texto');
+  const meta = y.getMap('meta');
+  const aviso = meta.get('avisoTexto');
+  const texto = typeof aviso === 'string' ? aviso : (reserva ?? '').trim();
+  if (typeof aviso !== 'string' && texto) meta.set('avisoTexto', texto);
+  if (t.toString() === texto) return;
+  if (t.length > 0) t.delete(0, t.length);
+  if (texto) t.insert(0, texto);
+  meta.set('aviso', marcaDoTexto(texto));
+}
+
+// ---------- a conversão das cenas de antes (W2, 18/12/2026; `docs/writer/PLANO.md` §16.3) ----------
+// A cena de formato 1 vira rica num documento NOVO. O item guarda, num valor só (`_rico`, gravado de uma vez: dois aparelhos
+// que convertem juntos nunca misturam os campos de um com os do outro), o documento novo e o de antes, a marca do texto de
+// antes e do de depois e o `vetor` (o vetor de estado do Yjs que a conversão viu no documento de antes: quem escreveu nele
+// sem internet sabe se tem algo além). E cada conversão deixa a sua tentativa (`_conv.<doc novo>`, uma chave por documento,
+// sem conflito), com o vetor do documento novo logo depois de convertido: a que perdeu (dois aparelhos ao mesmo tempo) é
+// achada e resolvida por quem a tem no aparelho.
+
+/** A conversão que vale, no item da cena (um valor só). */
+export const CONVERSAO_DO_ITEM = '_rico';
+/** O começo da chave de cada tentativa de conversão (`_conv.<doc novo>`). */
+export const TENTATIVA_DO_ITEM = '_conv.';
+
+export interface ConversaoDaCena {
+  /** O documento novo (rico) desta conversão. */
+  readonly doc: string;
+  /** O documento de antes (formato 1). */
+  readonly de: string;
+  /** A marca do texto de antes, como a conversão o viu. */
+  readonly t: string;
+  /** O vetor de estado do documento de antes, como a conversão o viu (base64url). */
+  readonly vetor: string;
+  /** A marca do texto do documento novo logo depois da conversão (o Markdown normalizado). */
+  readonly tNovo: string;
+  readonly em: number;
+  /** O documento de antes já saiu da nuvem (30 dias depois). */
+  readonly limpo?: boolean;
+}
+
+export interface TentativaDeConversao {
+  readonly doc: string;
+  /** O vetor de estado do documento novo logo depois de convertido (base64url). */
+  readonly vetor: string;
+  /** A marca do texto do documento novo logo depois de convertido (duas tentativas que partiram do mesmo texto têm a mesma). */
+  readonly tNovo?: string;
+  readonly em: number;
+}
+
+const ehTexto = (v: unknown): v is string => typeof v === 'string';
+
+/** A conversão que vale da cena; `null` se ela nunca foi convertida (ou o valor veio estragado). */
+export function lerConversao(m: Y.Map<unknown>): ConversaoDaCena | null {
+  const v = m.get(CONVERSAO_DO_ITEM);
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
+  const c = v as Record<string, unknown>;
+  if (!ehTexto(c['doc']) || !ehDocDeCena(c['doc']) || !ehTexto(c['de']) || !ehDocDeCena(c['de']) || !ehTexto(c['t']) || !ehTexto(c['vetor']) || !ehTexto(c['tNovo'])) return null;
+  const em = typeof c['em'] === 'number' && Number.isFinite(c['em']) ? c['em'] : 0;
+  return { doc: c['doc'], de: c['de'], t: c['t'], vetor: c['vetor'], tNovo: c['tNovo'], em, ...(c['limpo'] === true ? { limpo: true } : {}) };
+}
+
+/** As tentativas de conversão da cena (a que vale e as que perderam). */
+export function tentativasDe(m: Y.Map<unknown>): TentativaDeConversao[] {
+  const saida: TentativaDeConversao[] = [];
+  for (const [k, v] of m.entries()) {
+    if (!k.startsWith(TENTATIVA_DO_ITEM)) continue;
+    const doc = k.slice(TENTATIVA_DO_ITEM.length);
+    if (!ehDocDeCena(doc) || typeof v !== 'object' || v === null) continue;
+    const r = v as Record<string, unknown>;
+    if (!ehTexto(r['vetor'])) continue;
+    saida.push({ doc, vetor: r['vetor'], ...(ehTexto(r['tNovo']) ? { tNovo: r['tNovo'] } : {}), em: typeof r['em'] === 'number' ? r['em'] : 0 });
+  }
+  return saida;
+}
+
+/** O vetor de estado do Yjs de um documento (o que este aparelho tem dele), em base64url. */
+export function vetorDe(y: Y.Doc): string {
+  return paraBase64url(Y.encodeStateVector(y));
+}
+
+/**
+ * O documento comparado com um vetor de estado: `alem` = tem algo que o vetor não tinha (alguém escreveu depois); `falta` = o
+ * vetor tinha algo que este documento ainda não tem (este aparelho está atrasado). O vetor estragado conta como vazio.
+ */
+export function compararComVetor(y: Y.Doc, vetor: string): { readonly alem: boolean; readonly falta: boolean } {
+  let deles: Map<number, number>;
+  try {
+    deles = Y.decodeStateVector(doBase64url(vetor) ?? new Uint8Array());
+  } catch {
+    deles = new Map();
+  }
+  const meu = Y.decodeStateVector(Y.encodeStateVector(y));
+  const alem = [...meu].some(([c, n]) => n > (deles.get(c) ?? 0));
+  const falta = [...deles].some(([c, n]) => n > (meu.get(c) ?? 0));
+  return { alem, falta };
+}
+
+/** O id de um documento novo de cena no mesmo lugar do `antigo` (o mesmo capítulo; solta; ou o UUID da história só do dono). */
+export function docNovoDaCenaComo(antigo: string, sorteado: string): string {
+  const k = DOC_CAP_OU_CENA.exec(antigo);
+  if (k) return docDeCenaNoCapitulo(k[1]!, sorteado);
+  if (DOC_PLAN_OU_SOLTA.test(antigo)) return docDeCenaSolta(sorteado);
+  return sorteado;
 }
 
 /**
@@ -282,11 +412,13 @@ export function levarTexto(de: Y.Doc, para: Documento): void {
   const y = para.y;
   const aviso = de.getText('texto').toString();
   const marca = de.getMap('meta').get('aviso');
+  const avisoTexto = de.getMap('meta').get('avisoTexto');
   para.mudar(() => {
     gravarRico(y, lerRico(de));
     const t = y.getText('texto');
     if (aviso && t.length === 0) t.insert(0, aviso);
     if (typeof marca === 'string') y.getMap('meta').set('aviso', marca);
+    if (typeof avisoTexto === 'string') y.getMap('meta').set('avisoTexto', avisoTexto);
   });
 }
 
