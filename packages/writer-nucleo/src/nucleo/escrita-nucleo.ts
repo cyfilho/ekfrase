@@ -23,7 +23,7 @@
  *   (`ligarHistoria`) também; as outras são visitadas por um passeio de fundo, uma de cada vez (ao ligar e a cada 10 min), e
  *   uma história mexida sem estar ligada é visitada logo depois (o que mudou sobe).
  */
-import { FORMATO_RICO } from '@ekfrase/rico';
+import { FORMATO_RICO, gravarRico, lerRico } from '@ekfrase/rico';
 import { Chaveiro, chaveiroDaPessoa, conferirCertificado, epocaSeguinte, geracaoDaEpoca, indiceDaPessoa, paraBase64url, publicaDaGeracao, publicasParaJson, type ChavesPublicasJson, type Identidade } from '@ekfrase/identidade';
 import {
   chaveiroDoEspaco,
@@ -100,6 +100,7 @@ import {
   MAX_TEXTO_COMENTARIO,
   MAX_TEXTO_MENSAGEM,
   mensagemApagada,
+  recolocarFio,
   resolverAncora,
   trocarNaCena,
   type ConferenciaDosComentarios,
@@ -111,8 +112,19 @@ import {
 import {
   camposDoItem,
   cenaRica,
+  compararComVetor,
+  CONVERSAO_DO_ITEM,
   copiarItem,
   docDaCena,
+  docNovoDaCenaComo,
+  escritoEmVoltaDoAviso,
+  lerConversao,
+  reporAviso,
+  TENTATIVA_DO_ITEM,
+  tentativasDe,
+  vetorDe,
+  type ConversaoDaCena,
+  type TentativaDeConversao,
   docDeCapitulo,
   docDeCenaNoCapitulo,
   docDeCenaSolta,
@@ -257,6 +269,8 @@ export interface DependenciasDoWriter {
   readonly rico?: boolean;
   /** O aviso que a cena rica guarda no `Y.Text` para o app antigo (§16.3; no idioma do aparelho, vem do app). */
   readonly avisoDaCenaRica?: string;
+  /** Quanto esperar a cena ficar em dia com a nuvem antes de convertê-la (W2; 3 s). Sem resposta, ela espera a próxima vez. */
+  readonly esperaDaConversao?: number;
 }
 
 export type CodigoDoNucleo =
@@ -343,6 +357,11 @@ interface HistoriaNaMemoria {
   reconciliarDeNovo: boolean;
   /** RA-2/B3: os capítulos (`cap:<tag>`) que esta pessoa perdeu e que já saíram do aparelho nesta sessão. */
   readonly esquecidos: Set<string>;
+  /** W2: a conversão das cenas desta história em andamento (uma por vez). */
+  convertendo: Promise<ResultadoDaConversao> | null;
+  /** W2: a reconciliação das cenas ricas em andamento, e se pediram outra enquanto ela rodava. */
+  ricas: Promise<void> | null;
+  ricasDeNovo: boolean;
 }
 
 interface Aberto {
@@ -404,6 +423,39 @@ export interface ProgressoDaNuvem {
   readonly historiasTotal: number;
   readonly passeando: boolean;
   readonly ultimaVez: number | null;
+}
+
+/**
+ * O maior estado (em bytes) de uma cena convertida para o texto rico (W2, §16.6): o mesmo teto do texto de uma cena que se
+ * importa (`MAX_TEXTO_CENA`, 4 MB, do `importar.ts`, que o núcleo não puxa). A cena que passaria dele fica no formato de antes.
+ */
+export const MAX_ESTADO_DA_CENA_RICA = 4 * 1024 * 1024;
+
+/** Como ficou a tentativa de converter uma cena (W2). */
+export type SituacaoDaConversao =
+  /** Convertida agora, por este aparelho. */
+  | 'convertida'
+  /** Já era rica. */
+  | 'rica'
+  /** Sem `rico` (até a W5). */
+  | 'desligada'
+  /** Não deu agora (sem resposta da nuvem, o texto ainda não chegou, a cena mudou no meio): tenta de novo depois. */
+  | 'espera'
+  /** A folha de antes está nela (converte quando fechar). */
+  | 'aberta'
+  /** Quem não escreve nela (ou não lê os comentários dela) não converte. */
+  | 'sem-permissao'
+  /** Passaria do limite: fica no formato de antes. */
+  | 'grande';
+
+/** O que a conversão das cenas de uma história fez (W2). */
+export interface ResultadoDaConversao {
+  readonly convertidas: number;
+  readonly ricas: number;
+  /** As que ficaram no formato de antes (por agora: sem rede, abertas, sem permissão; ou para sempre: `grandes`). */
+  readonly faltam: number;
+  /** As cenas que passariam do limite (ficam no formato de antes, com aviso na tela). */
+  readonly grandes: readonly string[];
 }
 
 /** Um UUID v4 (o id de um documento novo). */
@@ -510,6 +562,12 @@ export class EscritaNoNucleo {
   readonly #abertos = new Map<string, Aberto>();
   readonly #abrindo = new Map<string, Promise<Documento>>();
   readonly #presas = new Map<string, number>();
+  /** W2: a conversão de cada cena em andamento (abrir e o passeio de fundo não convertem a mesma duas vezes). */
+  readonly #convertendo = new Map<string, Promise<SituacaoDaConversao>>();
+  /** W2: as cenas que passariam do limite se convertidas (ficam no formato de antes). */
+  readonly #grandes = new Set<string>();
+  /** W2: os documentos de antes que este aparelho já viu que não tem (a reconciliação não pergunta ao armazém de novo). */
+  readonly #foraDoAparelho = new Set<string>();
   readonly #ligacoes = new Map<string, Ligacao>();
   #indice: Ligacao | null = null;
   #ligada: string | null = null;
@@ -1263,6 +1321,9 @@ export class EscritaNoNucleo {
         reconciliando: false,
         reconciliarDeNovo: false,
         esquecidos: new Set(),
+        convertendo: null,
+        ricas: null,
+        ricasDeNovo: false,
       };
       const guardada = lerListaDaPonte(this.#lerGuardadoLista(e.espaco.nome));
       if (guardada) this.#usarLista(h, guardada);
@@ -1407,6 +1468,7 @@ export class EscritaNoNucleo {
           if (nome === 'cenas') {
             this.#refazerHistoria(h);
             if (!tr.local) void this.#reconciliarFormato2(h);
+            if (!tr.local) void this.#reconciliarRicas(h);
           }
         }
         avisar([...ids], tr);
@@ -1441,6 +1503,8 @@ export class EscritaNoNucleo {
         if (nome === 'cenas') {
           if (!tr.local) this.#tocarResumo(h.id, false);
           this.#refazerHistoria(h);
+          // W2: uma conversão de outro aparelho (a reconciliação do que este tem do documento de antes)
+          if (!tr.local && !this.#ehV2(h)) void this.#reconciliarRicas(h);
         }
         if (nome === 'capitulos' && !tr.local && this.#ehV2(h)) {
           void this.#sincronizarSubdocs(h).catch(() => undefined);
@@ -1620,6 +1684,11 @@ export class EscritaNoNucleo {
           });
           void this.#reconciliarFormato2(h);
         }
+        // W2: um app antigo que escreve no `Y.Text` da cena rica, em volta do aviso
+        d.y.getText('texto').observe((_e, tr) => {
+          if (!tr.local && cenaRica(d)) void this.#reconciliarRicas(h);
+        });
+        if (escritoEmVoltaDoAviso(d.y) !== null) void this.#reconciliarRicas(h);
       },
       h.porteiro,
     );
@@ -1838,6 +1907,8 @@ export class EscritaNoNucleo {
     const vigiar = this.#d.vigiarLista ?? 60_000;
     if (vigiar > 0 && this.#d.membros && !h.vigia) h.vigia = setInterval(() => void this.#atualizarLista(h), vigiar);
     if (this.#ehV2(h)) void this.#reconciliarFormato2(h);
+    // W2: a história inteira vira rica em segundo plano (com `rico`); a reconciliação das ricas roda sempre
+    void this.#converterHistoria(h).catch(() => undefined);
   }
 
   /** Nenhuma história aberta na tela. */
@@ -2177,6 +2248,8 @@ export class EscritaNoNucleo {
       }
     }
     await Promise.all([this.#passeando, this.#visitando].map((p) => p?.catch(() => undefined)));
+    // W2: a conversão e a reconciliação que estavam no meio terminam antes de os documentos fecharem
+    await Promise.all([...this.#convertendo.values(), ...[...this.#historias.values()].flatMap((h) => [h.convertendo, h.ricas])].map((p) => p?.catch(() => undefined)));
     await Promise.all([...this.#abrindo.values(), ...this.#abrindoHistoria.values()].map((p) => p.catch(() => undefined)));
     for (const l of [...this.#ligacoes.values()]) await this.#desligar(l);
     for (const id of [...this.#abertos.keys()]) await this.#fecharDoc(id);
@@ -2878,6 +2951,8 @@ export class EscritaNoNucleo {
    * dela fica ligada à rede.
    */
   async abrirCena(id: string): Promise<Documento> {
+    // W2: com `rico`, a cena de antes vira rica antes de abrir (se der agora: em dia com a nuvem, quem escreve nela)
+    if (this.#d.rico === true) await this.#converterCena(id).catch(() => undefined);
     const a = await this.#um('cenas', id, true);
     const doc = await this.#docDaCena(a.h!, id, a.m);
     this.#presas.set(doc.id, (this.#presas.get(doc.id) ?? 0) + 1);
@@ -4167,8 +4242,10 @@ export class EscritaNoNucleo {
           }
           continue;
         }
-        const pos = resolverAncora(yAntigo, f);
-        const anc = pos ? ancorarTrecho(yNovo, pos.de, pos.ate) : { de: f.de, ate: f.ate };
+        // W2: do Markdown ao rico, pela linha e pelas letras visíveis (`recolocarFio`); a âncora que não vale fica como estava,
+        // e a que não vale num documento de outro formato fica recolhida ("Trecho apagado ou alterado")
+        const outroFormato = cenaRica(yAntigo) !== cenaRica(yNovo);
+        const anc = recolocarFio(yAntigo, yNovo, f) ?? (outroFormato ? ancorarTrecho(yNovo, 0, 0) : { de: f.de, ate: f.ate });
         const fm = copia(fonte, new Set(['de', 'ate', 'respostas']));
         fm.set('de', anc.de);
         fm.set('ate', anc.ate);
@@ -4181,6 +4258,477 @@ export class EscritaNoNucleo {
         mapaFios.set(f.id, fm);
       }
     });
+  }
+
+  // ---------- a conversão das cenas de antes para o texto rico (W2, 18/12/2026; `docs/writer/PLANO.md` §16.3) ----------
+  //
+  // Atrás de `rico: true` (desligado até a W5). A cena de formato 1 vira rica num documento NOVO (`#tentarConverter`): o texto
+  // convertido e o aviso para o app antigo, as versões deste aparelho, os comentários com a âncora recolocada; no item, de uma
+  // vez, o `doc` novo, o `_formato: 2`, a conversão (`_rico`: o de antes, as marcas e o `vetor`) e a tentativa (`_conv.<doc>`).
+  // Quem converte: só quem escreve na cena, com ela em dia com a nuvem (até 3 s). Quando: a cena aberta, na hora (`abrirCena`),
+  // e a história inteira em segundo plano quando alguém que escreve a abre (`ligarHistoria`, uma cena de cada vez). Depois,
+  // em todo aparelho (com ou sem `rico`), `#reconciliarRicas`: o que este aparelho escreveu no documento de antes sem saber
+  // (pelo `vetor`), a conversão que perdeu (dois aparelhos ao mesmo tempo) e o que um app antigo escreveu em volta do aviso.
+  // Nada some: o que não entra na cena vira cópia de conflito.
+
+  /** Converte a cena, se der agora (uma conversão por cena de cada vez neste aparelho). */
+  #converterCena(id: string): Promise<SituacaoDaConversao> {
+    const ja = this.#convertendo.get(id);
+    if (ja) return ja;
+    const p = this.#tentarConverter(id)
+      .catch((): SituacaoDaConversao => 'espera')
+      .finally(() => this.#convertendo.delete(id));
+    this.#convertendo.set(id, p);
+    return p;
+  }
+
+  /** A cena (e os comentários dela) em dia com a nuvem: sem nuvem, sim; sem resposta em `esperaDaConversao` (3 s), não. */
+  async #emDiaParaConverter(h: HistoriaNaMemoria, docs: readonly string[]): Promise<boolean> {
+    if (!this.#d.nuvem) return true;
+    return this.#visitarHistoria(h.id, ['baixar'], this.#d.esperaDaConversao ?? 3000, undefined, docs).catch(() => false);
+  }
+
+  /** Fecha e tira do armazém deste aparelho (nunca da nuvem) um documento de cena ou de comentários. */
+  async #tirarDoAparelho(h: HistoriaNaMemoria, doc: string): Promise<void> {
+    await this.#fecharDoc(doc);
+    h.comentariosDocs.delete(doc);
+    await this.#d.armazem.apagarDocumento(doc).catch(() => undefined);
+    this.#foraDoAparelho.add(doc);
+  }
+
+  /** Tira um documento deste aparelho e da nuvem (o documento novo de uma conversão desistida, a tentativa que perdeu). */
+  async #tirarDeTodoLugar(h: HistoriaNaMemoria, doc: string): Promise<void> {
+    await this.#tirarDoAparelho(h, doc);
+    if (this.#d.apagarDoc && (this.#comRede || this.#d.nuvem)) await this.#d.apagarDoc(h.espaco.nome, doc).catch(() => false);
+  }
+
+  async #tentarConverter(id: string): Promise<SituacaoDaConversao> {
+    if (this.#d.rico !== true || this.#fechado) return 'desligada';
+    const a = await this.#achar('cenas', id);
+    if (!a?.h) return 'espera';
+    const h = a.h;
+    if (itemRico(a.m)) return 'rica';
+    if (!a.doc.podeEscrever) return 'sem-permissao';
+    const antigo = docDaCena(id, a.m);
+    // a folha de antes está nela agora: converte quando ela fechar (ou na próxima vez que a cena abrir)
+    if (this.#presas.has(antigo)) return 'aberta';
+    const comAntigo = ehDocDeCapitulo(antigo) || ehDocDePlanejamento(antigo) ? docDeComentarios(antigo) : null;
+    if (!(await this.#emDiaParaConverter(h, comAntigo ? [antigo, comAntigo] : [antigo]))) return 'espera';
+
+    // enquanto esperava, a cena pode ter mudado (outro aparelho converteu, ela foi movida, apagada ou aberta)
+    const b = await this.#achar('cenas', id);
+    if (!b?.h || b.h !== h) return 'espera';
+    if (itemRico(b.m)) return 'rica';
+    if (docDaCena(id, b.m) !== antigo || !b.doc.podeEscrever || this.#presas.has(antigo)) return 'espera';
+    const velho = await this.#docDaCena(h, id, b.m);
+    if (cenaRica(velho)) {
+      // o documento já é rico (o item é que não sabia)
+      this.#mudar(b.doc, h, () => b.m.set(FORMATO_DO_ITEM, FORMATO_RICO), false);
+      return 'rica';
+    }
+    if (!velho.podeEscrever) return 'sem-permissao';
+    const texto = textoDe(velho);
+    // o texto que o item conhece ainda não chegou: converter agora faria uma cena vazia
+    const palavrasDoItem = b.m.get('palavras');
+    if (texto.trim() === '' && typeof palavrasDoItem === 'number' && palavrasDoItem > 0) return 'espera';
+    // a cena que passaria do limite fica no formato de antes (§16.6)
+    if (estadoDeTexto(texto, true).length > MAX_ESTADO_DA_CENA_RICA) {
+      this.#grandes.add(id);
+      return 'grande';
+    }
+    this.#grandes.delete(id);
+
+    const vetorDoAntigo = vetorDe(velho.y);
+    const novoId = docNovoDaCenaComo(antigo, idDeDocumento());
+    const novoCom = comAntigo ? docDeComentarios(novoId) : null;
+    const desistir = async (): Promise<void> => {
+      for (const d of novoCom ? [novoId, novoCom] : [novoId]) await this.#tirarDeTodoLugar(h, d);
+    };
+    let ficou = '';
+    let vetorNovo = '';
+    try {
+      const novo = await this.#abrirDoc(novoId, TIPO_CENA, h.espaco.nome, this.#chaveiroDe(h, novoId), id, undefined, h.porteiro);
+      if (!novo.podeEscrever) {
+        await desistir();
+        return 'sem-permissao';
+      }
+      ficou = iniciarCenaRica(novo, texto, this.#d.avisoDaCenaRica ?? '');
+      novo.semVersaoDoQueMudou();
+      // as versões deste aparelho vão junto (o histórico lê os dois formatos)
+      for (const vs of await velho.versoes()) {
+        const yv = await velho.abrirVersao(vs.id);
+        if (yv) {
+          await novo.guardarVersaoDe(Y.encodeStateAsUpdate(yv), { motivo: vs.motivo, quando: vs.quando });
+          yv.destroy();
+        }
+      }
+      // os comentários, com a âncora recolocada no texto rico (os selos vão como estão: não assinam a âncora)
+      if (comAntigo && novoCom && (h.comentariosDocs.has(comAntigo) || (await this.#d.armazem.pedacos(comAntigo)).length > 0)) {
+        const papel = this.#papelEm(h, comAntigo);
+        if (papel === null || !PAPEIS_QUE_COMENTAM.has(papel)) {
+          // quem não lê os comentários não os leva: não converte
+          await desistir();
+          return 'sem-permissao';
+        }
+        const oldCom = await this.#abrirDocComentarios(h, id, antigo);
+        const fios = lerFios(oldCom.y, id, this.#conferencia(h, comAntigo, antigo));
+        if (fios.length > 0) {
+          const newCom = await this.#abrirDocComentarios(h, id, novoId);
+          if (!newCom.podeEscrever) {
+            await desistir();
+            return 'sem-permissao';
+          }
+          this.#copiarFios(newCom, oldCom.y, fios, velho.y, novo.y);
+          if (newCom.podeFazerBase) await newCom.fazerBase().catch(() => undefined);
+          await newCom.descarregar().catch(() => undefined);
+        }
+      }
+      if (novo.podeFazerBase) await novo.fazerBase().catch(() => undefined);
+      await novo.descarregar().catch(() => undefined);
+      vetorNovo = vetorDe(novo.y);
+
+      // a troca no item, se a cena ainda é a de antes (senão, outro aparelho converteu, ou alguém escreveu no meio)
+      const c = await this.#achar('cenas', id);
+      if (!c?.h || c.h !== h || itemRico(c.m) || docDaCena(id, c.m) !== antigo || !c.doc.podeEscrever || textoDe(velho) !== texto || this.#presas.has(antigo)) {
+        await desistir();
+        return c && itemRico(c.m) ? 'rica' : 'espera';
+      }
+      const agora = this.#agora();
+      const tAntes = marcaDoTexto(texto);
+      const tNovo = marcaDoTexto(ficou);
+      const conversao: ConversaoDaCena = { doc: novoId, de: antigo, t: tAntes, vetor: vetorDoAntigo, tNovo, em: agora };
+      const palavras = palavrasDe(novo);
+      this.#mudar(
+        c.doc,
+        h,
+        () => {
+          const m = c.m;
+          m.set(TENTATIVA_DO_ITEM + novoId, { vetor: vetorNovo, tNovo, em: agora });
+          m.set(CONVERSAO_DO_ITEM, { ...conversao });
+          m.set('doc', novoId);
+          m.set(FORMATO_DO_ITEM, FORMATO_RICO);
+          // a `_t` (o texto que a migração ou o "por cima" deixaram) é recalculada só se ninguém mexeu nele depois
+          if (m.get('_t') === tAntes) m.set('_t', tNovo);
+          if (m.get('palavras') !== palavras) gravarNoItem(m, { palavras }, this.#carimbo(m));
+        },
+        false,
+      );
+    } catch (e) {
+      await desistir();
+      throw e;
+    }
+    this.#refazerHistoria(h);
+    // o de antes sai deste aparelho; na nuvem fica 30 dias (quem escreveu nele sem internet ainda reconcilia)
+    await this.#tirarDoAparelho(h, antigo);
+    if (comAntigo) await this.#tirarDoAparelho(h, comAntigo);
+    return 'convertida';
+  }
+
+  /** Os itens de cena de uma história que estão na memória (o mapa da X8, ou o planejamento e os capítulos abertos). */
+  #itensDeCena(h: HistoriaNaMemoria): Array<{ readonly contDoc: Documento; readonly cenaId: string; readonly m: Y.Map<unknown> }> {
+    const saida: Array<{ contDoc: Documento; cenaId: string; m: Y.Map<unknown> }> = [];
+    const conts = this.#ehV2(h) ? [...(h.planDoc ? [h.planDoc] : []), ...h.capDocs.values()] : [h.doc];
+    for (const contDoc of conts) {
+      for (const [cenaId, m] of contDoc.y.getMap<Y.Map<unknown>>('cenas').entries()) if (m instanceof Y.Map) saida.push({ contDoc, cenaId, m });
+    }
+    return saida;
+  }
+
+  /**
+   * Converte as cenas de antes de uma história (W2), uma de cada vez: o que a W5 liga quando alguém que escreve abre a
+   * história. As que não dão agora (sem rede, abertas na folha de antes, sem permissão) ficam para a próxima vez.
+   */
+  async converterCenas(historia: string): Promise<ResultadoDaConversao> {
+    this.#pronto();
+    const h = await this.#historia(historia);
+    return this.#converterHistoria(h);
+  }
+
+  #converterHistoria(h: HistoriaNaMemoria): Promise<ResultadoDaConversao> {
+    if (h.convertendo) return h.convertendo;
+    const p = (async (): Promise<ResultadoDaConversao> => {
+      let convertidas = 0;
+      let ricas = 0;
+      let faltam = 0;
+      const grandes: string[] = [];
+      if (this.#d.rico === true) {
+        for (const c of await this.#lista('cenas', h, false, false)) {
+          if (this.#fechado) break;
+          const s = await this.#converterCena(c.id);
+          if (s === 'convertida') convertidas++;
+          else if (s === 'rica') ricas++;
+          else {
+            faltam++;
+            if (s === 'grande') grandes.push(c.id);
+          }
+        }
+      }
+      await this.#reconciliarRicas(h).catch(() => undefined);
+      return { convertidas, ricas, faltam, grandes };
+    })().finally(() => (h.convertendo = null));
+    h.convertendo = p;
+    return p;
+  }
+
+  /** A reconciliação das cenas ricas (W2) de uma história: roda de novo no fim se pediram enquanto rodava. */
+  #reconciliarRicas(h: HistoriaNaMemoria): Promise<void> {
+    if (this.#fechado) return Promise.resolve();
+    if (h.ricas) {
+      h.ricasDeNovo = true;
+      return h.ricas;
+    }
+    const p = (async () => {
+      do {
+        h.ricasDeNovo = false;
+        await this.#reconciliarRicasUmaVez(h).catch(() => undefined);
+      } while (h.ricasDeNovo && !this.#fechado);
+    })().finally(() => (h.ricas = null));
+    h.ricas = p;
+    return p;
+  }
+
+  async #reconciliarRicasUmaVez(h: HistoriaNaMemoria): Promise<void> {
+    const itens = this.#itensDeCena(h).filter((x) => itemRico(x.m) || lerConversao(x.m) !== null || tentativasDe(x.m).length > 0);
+    if (itens.length === 0) return;
+    let noAparelho: Set<string> | null = null;
+    const tem = async (doc: string): Promise<boolean> => {
+      if (this.#abertos.has(doc)) return true;
+      if (this.#foraDoAparelho.has(doc)) return false;
+      noAparelho ??= new Set((await this.#d.armazem.documentos().catch(() => [])).map((i) => i.id));
+      if (noAparelho.has(doc)) return true;
+      this.#foraDoAparelho.add(doc);
+      return false;
+    };
+    for (const { contDoc, cenaId, m } of itens) {
+      if (this.#fechado) return;
+      const conv = lerConversao(m);
+      if (conv && conv.de !== docDaCena(cenaId, m)) {
+        const comDe = ehDocDeCapitulo(conv.de) || ehDocDePlanejamento(conv.de) ? docDeComentarios(conv.de) : null;
+        if ((await tem(conv.de)) || (comDe !== null && (await tem(comDe)))) await this.#reconciliarAntesDoRico(h, cenaId, conv).catch(() => undefined);
+      }
+      for (const t of tentativasDe(m)) {
+        if (this.#fechado) return;
+        if (t.doc !== docDaCena(cenaId, m) && (await tem(t.doc))) await this.#resolverTentativa(h, cenaId, t).catch(() => undefined);
+      }
+      if (itemRico(m)) {
+        const aberto = this.#abertos.get(docDaCena(cenaId, m));
+        if (aberto && escritoEmVoltaDoAviso(aberto.doc.y) !== null) await this.#guardarOQueOAppAntigoEscreveu(h, cenaId, aberto.doc).catch(() => undefined);
+      }
+      void contDoc;
+    }
+    await this.#limparConversoes(h).catch(() => undefined);
+  }
+
+  /** O documento como este aparelho o tem (o aberto, ou lido do armazém sem abrir); `null` se não está aqui. */
+  async #yDoAparelho(doc: string): Promise<{ readonly y: Y.Doc; readonly fim: () => void } | null> {
+    const aberto = this.#abertos.get(doc);
+    if (aberto) return { y: aberto.doc.y, fim: () => undefined };
+    const pedacos = await this.#d.armazem.pedacos(doc).catch(() => []);
+    if (pedacos.length === 0) return null;
+    const y = yDoEstado(pedacos.map((p) => p.bytes));
+    return y ? { y, fim: () => y.destroy() } : null;
+  }
+
+  /**
+   * Leva para a cena um texto que este aparelho tem num documento que saiu dela: entra na cena se `pode(docDaCena)` (ninguém
+   * mexeu na cena de um jeito que o texto apagaria); senão, vira cópia de conflito ao lado dela. `rico`: o mesmo texto já rico
+   * (vai sem passar pelo Markdown). Devolve se terminou (`false`: tentar de novo depois, com a cena em dia).
+   */
+  async #levarParaACena(h: HistoriaNaMemoria, cenaId: string, texto: string, rico: Y.Doc | null, pode: (doc: Documento) => boolean): Promise<boolean> {
+    const a = await this.#achar('cenas', cenaId);
+    if (!a?.h) return true;
+    const doc = await this.#docDaCena(h, cenaId, a.m);
+    if (!(await this.#emDiaParaConverter(h, [doc.id]))) return false;
+    const b = await this.#achar('cenas', cenaId);
+    if (!b?.h || docDaCena(cenaId, b.m) !== doc.id) return false;
+    // a cena rica que ainda não chegou a este aparelho (quem converteu ainda não subiu o documento): espera por ela (o
+    // observador do texto chama a reconciliação de novo quando chegar), em vez de comparar com um documento vazio
+    if (itemRico(b.m) && !cenaRica(doc)) return false;
+    const atual = textoDe(doc);
+    if (atual === textoNormalizado(texto, cenaRica(doc))) return true;
+    if (pode(doc) && doc.podeEscrever && b.doc.podeEscrever) {
+      if (rico && cenaRica(rico) && cenaRica(doc)) doc.mudar(() => gravarRico(doc.y, lerRico(rico)));
+      else mudarTexto(doc, texto);
+      const palavras = palavrasDe(doc);
+      const ficou = textoDe(doc);
+      this.#mudar(b.doc, h, () => {
+        const v = this.#carimbo(b.m);
+        gravarNoItem(b.m, { palavras }, v);
+        b.m.set('_t', marcaDoTexto(ficou));
+        porVersoes(b.m, { texto: v });
+      });
+      return true;
+    }
+    if (texto.trim() === '') return true;
+    return this.#copiaDeTexto(h, b.doc, cenaId, b.m, texto);
+  }
+
+  /**
+   * Uma cópia de conflito da cena com `texto` (ao lado dela). Com versão nova (não colide com outra cópia da mesma cena); a
+   * cópia com o mesmo texto que já existe não se repete (a reconciliação que roda de novo depois de cair no meio).
+   */
+  async #copiaDeTexto(h: HistoriaNaMemoria, contDoc: Documento, cenaId: string, m: Y.Map<unknown>, texto: string): Promise<boolean> {
+    const rico = this.#d.rico === true;
+    const alvo = textoNormalizado(texto, rico);
+    for (const [id, x] of contDoc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
+      if (x instanceof Y.Map && x.get('conflito_de') === cenaId && x.get('apagado') !== true) {
+        const t = await this.#texto(h, id, x).catch(() => null);
+        if (t !== null && textoNormalizado(t, rico) === alvo) return true;
+      }
+    }
+    const capId = typeof m.get('capitulo') === 'string' ? (m.get('capitulo') as string) : null;
+    const cena = entidadeDoItem('cenas', cenaId, m, this.dono, texto);
+    const ts = this.#carimbo(m);
+    const perdedor: Registro = {
+      id: cenaId,
+      colecao: 'cenas',
+      versao: ts,
+      apagado: false,
+      dados: { ...this.#camposDaCena(cena), capitulo: capId, texto, _v: { ...versoesDoItem(m), texto: ts } },
+    };
+    const copia = copiaDeConflito(perdedor);
+    try {
+      await this.#gravarCenaNova(h, copia.id, { ...padroes('cenas'), ...copia.dados, capitulo: capId, apagado: false } as Dados, texto, copia.versao, versoesDe(copia.dados));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Este aparelho tem o documento de antes de uma cena que outro converteu (escreveu nele sem internet, ou não chegou a saber
+   * da conversão). Pelo `vetor` da conversão: o que ele tem além do que a conversão viu entra na cena se ele tem também tudo o
+   * que ela viu e ninguém mexeu na cena rica desde então; senão, vira cópia de conflito. Os comentários que faltam vão para os
+   * da cena. Só depois disso o de antes sai do aparelho.
+   */
+  async #reconciliarAntesDoRico(h: HistoriaNaMemoria, cenaId: string, conv: ConversaoDaCena): Promise<void> {
+    if (this.#presas.has(conv.de)) return; // a folha de antes ainda está nele
+    const comDe = ehDocDeCapitulo(conv.de) || ehDocDePlanejamento(conv.de) ? docDeComentarios(conv.de) : null;
+    const velho = await this.#yDoAparelho(conv.de);
+    try {
+      let textoFeito = true;
+      if (velho) {
+        const cmp = compararComVetor(velho.y, conv.vetor);
+        const local = bemFormado(textoDe(velho.y));
+        if (cmp.alem && marcaDoTexto(local) !== conv.t) {
+          textoFeito = await this.#levarParaACena(h, cenaId, local, null, (doc) => !cmp.falta && marcaDoTexto(textoDe(doc)) === conv.tNovo);
+        }
+      }
+      let comFeito = true;
+      if (comDe) {
+        const velhoCom = await this.#yDoAparelho(comDe);
+        if (velhoCom) {
+          try {
+            comFeito = await this.#levarFios(h, cenaId, velhoCom.y, comDe, conv.de, velho?.y ?? null);
+          } finally {
+            velhoCom.fim();
+          }
+        }
+      }
+      if (!textoFeito || !comFeito) return;
+    } finally {
+      velho?.fim();
+    }
+    await this.#tirarDoAparelho(h, conv.de);
+    if (comDe) await this.#tirarDoAparelho(h, comDe);
+  }
+
+  /** Os fios (e as respostas) de um documento de comentários que saiu que faltam nos da cena. Devolve se terminou. */
+  async #levarFios(h: HistoriaNaMemoria, cenaId: string, yCom: Y.Doc, docCom: string, docCenaDeles: string, yCenaDeles: Y.Doc | null): Promise<boolean> {
+    const fios = lerFios(yCom, cenaId, this.#conferencia(h, docCom, docCenaDeles));
+    if (fios.length === 0) return true;
+    const a = await this.#achar('cenas', cenaId);
+    if (!a?.h) return true;
+    const docAtual = docDaCena(cenaId, a.m);
+    const papel = this.#papelEm(h, docDeComentarios(docAtual));
+    if (papel === null || !PAPEIS_QUE_COMENTAM.has(papel)) return false;
+    const cenaAtual = await this.#docDaCena(h, cenaId, a.m);
+    const com = await this.#abrirDocComentarios(h, cenaId, docAtual);
+    if (!com.podeEscrever) return this.#faltamFios(com, fios).length === 0;
+    const yCena = yCenaDeles ?? new Y.Doc();
+    try {
+      this.#copiarFios(com, yCom, fios, yCena, cenaAtual.y);
+    } finally {
+      if (!yCenaDeles) yCena.destroy();
+    }
+    return true;
+  }
+
+  /**
+   * Uma conversão que perdeu (dois aparelhos converteram a mesma cena ao mesmo tempo; o item ficou com a outra), e este
+   * aparelho tem o documento dela. Se tem o mesmo texto da cena, ou nada além do que a conversão pôs (partindo do mesmo texto
+   * de antes), sai. Se alguém escreveu nela e ninguém mexeu na que ficou (as duas partindo do mesmo texto), o escrito entra na
+   * que ficou. Senão, vira cópia de conflito. Depois sai deste aparelho e da nuvem (com os comentários, que vão para a cena).
+   */
+  async #resolverTentativa(h: HistoriaNaMemoria, cenaId: string, t: TentativaDeConversao): Promise<void> {
+    if (this.#presas.has(t.doc)) return;
+    const a = await this.#achar('cenas', cenaId);
+    if (!a?.h || docDaCena(cenaId, a.m) === t.doc) return;
+    const perdeu = await this.#yDoAparelho(t.doc);
+    if (!perdeu) return;
+    try {
+      const vencedor = docDaCena(cenaId, a.m);
+      const tVencedor = tentativasDe(a.m).find((x) => x.doc === vencedor);
+      // as duas partiram do mesmo texto de antes (a marca do texto logo depois de convertido)
+      const mesmoComeco = t.tNovo !== undefined && t.tNovo === tVencedor?.tNovo;
+      const texto = textoDe(perdeu.y);
+      const semNada = !compararComVetor(perdeu.y, t.vetor).alem;
+      let feito = true;
+      if (!(semNada && mesmoComeco)) {
+        feito = await this.#levarParaACena(h, cenaId, texto, perdeu.y, (doc) => mesmoComeco && tVencedor !== undefined && !compararComVetor(doc.y, tVencedor.vetor).alem);
+      }
+      const comDela = ehDocDeCapitulo(t.doc) || ehDocDePlanejamento(t.doc) ? docDeComentarios(t.doc) : null;
+      if (comDela) {
+        const yCom = await this.#yDoAparelho(comDela);
+        if (yCom) {
+          try {
+            if (!(await this.#levarFios(h, cenaId, yCom.y, comDela, t.doc, perdeu.y))) feito = false;
+          } finally {
+            yCom.fim();
+          }
+        }
+      }
+      if (!feito) return;
+    } finally {
+      perdeu.fim();
+    }
+    await this.#tirarDeTodoLugar(h, t.doc);
+    const comDela = ehDocDeCapitulo(t.doc) || ehDocDePlanejamento(t.doc) ? docDeComentarios(t.doc) : null;
+    if (comDela) await this.#tirarDeTodoLugar(h, comDela);
+  }
+
+  /**
+   * Um app antigo (que não conhece a cena rica) escreveu no `Y.Text` dela, em volta do aviso: o que ele escreveu vira cópia de
+   * conflito (sem o aviso) e o `Y.Text` volta ao aviso.
+   */
+  async #guardarOQueOAppAntigoEscreveu(h: HistoriaNaMemoria, cenaId: string, doc: Documento): Promise<void> {
+    const escrito = escritoEmVoltaDoAviso(doc.y);
+    if (escrito === null || !doc.podeEscrever) return;
+    const a = await this.#achar('cenas', cenaId);
+    if (!a?.h || docDaCena(cenaId, a.m) !== doc.id || !a.doc.podeEscrever) return;
+    if (escrito !== '' && !(await this.#copiaDeTexto(h, a.doc, cenaId, a.m, escrito))) return;
+    doc.mudar(() => reporAviso(doc.y, this.#d.avisoDaCenaRica));
+  }
+
+  /**
+   * Um aparelho do dono, 30 dias depois da conversão, tira da nuvem o documento de antes (e os comentários dele) e marca a
+   * conversão `limpo`; 90 dias depois, as tentativas que perderam saem do item (como o `vetor` das notas convertidas).
+   */
+  async #limparConversoes(h: HistoriaNaMemoria): Promise<void> {
+    if (h.dono !== this.pessoa || this.#fechado) return;
+    const agora = this.#agora();
+    for (const { contDoc, cenaId, m } of this.#itensDeCena(h)) {
+      if (this.#fechado || !contDoc.podeEscrever) return;
+      const conv = lerConversao(m);
+      if (conv && !conv.limpo && agora - conv.em >= 30 * DIA && this.#d.apagarDoc && (this.#comRede || this.#d.nuvem)) {
+        const comDe = ehDocDeCapitulo(conv.de) || ehDocDePlanejamento(conv.de) ? docDeComentarios(conv.de) : null;
+        let todos = true;
+        for (const d of comDe ? [conv.de, comDe] : [conv.de]) if (!(await this.#d.apagarDoc(h.espaco.nome, d).catch(() => false))) todos = false;
+        if (todos && !this.#fechado && lerConversao(m)?.doc === conv.doc) this.#mudar(contDoc, h, () => m.set(CONVERSAO_DO_ITEM, { ...conv, limpo: true }), false);
+      }
+      const velhas = tentativasDe(m).filter((t) => t.doc !== docDaCena(cenaId, m) && agora - t.em >= 90 * DIA);
+      if (velhas.length > 0) this.#mudar(contDoc, h, () => velhas.forEach((t) => m.delete(TENTATIVA_DO_ITEM + t.doc)), false);
+    }
   }
 
   /**

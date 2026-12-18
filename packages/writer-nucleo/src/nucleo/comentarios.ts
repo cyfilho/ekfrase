@@ -4,7 +4,7 @@
  * COMENTÁRIOS, SUGESTÕES ANCORADAS (`Y.RelativePosition`) E CONVERSA DOS AUTORES (X9-2; `docs/writer/PLANO.md` §15.4, §15.5).
  */
 import { assinar, conferirAssinatura, conferirCertificado, doBase64url, paraBase64url, type Identidade } from '@ekfrase/identidade';
-import { gravarRico, intervaloNoDoc, lerRico, posicaoAbsoluta, posicaoRelativa, textoEntre, trocarTrecho } from '@ekfrase/rico';
+import { gravarRico, intervaloNoDoc, lerRico, limparMarkdown, posicaoAbsoluta, posicaoRelativa, recolocarDoMarkdown, textoEntre, trocarTrecho } from '@ekfrase/rico';
 import { Y, type Papel } from '@ekfrase/sincronia';
 import { cenaRica } from './itens.ts';
 
@@ -297,7 +297,9 @@ export function resolverAncora(yCena: Y.Doc, fio: Pick<FioDeComentario, 'de' | '
       const [de, ate] = intervaloNoDoc(doc, pa, pb);
       const textoAtual = textoEntre(doc, de, ate);
       const apagado = fio.trecho.length > 0 && de === ate;
-      return { de, ate, textoAtual, igual: !apagado && textoAtual === fio.trecho, apagado };
+      // W2: o fio que veio de uma cena de antes guarda o trecho em Markdown (o selo o assina como está): vale o texto visível dele
+      const igual = !apagado && (textoAtual === fio.trecho || textoAtual === limparMarkdown(fio.trecho));
+      return { de, ate, textoAtual, igual, apagado };
     }
     const absDe = Y.createAbsolutePositionFromRelativePosition(relDe, yCena);
     const absAte = Y.createAbsolutePositionFromRelativePosition(relAte, yCena);
@@ -311,6 +313,24 @@ export function resolverAncora(yCena: Y.Doc, fio: Pick<FioDeComentario, 'de' | '
   } catch {
     return null;
   }
+}
+
+/**
+ * A âncora de um fio levada de um documento da cena (`yAntigo`) a outro (`yNovo`): mover de capítulo, compartilhar, a
+ * reconciliação e a conversão (W2, §16.3). No mesmo formato, as mesmas posições (o texto é o mesmo). Do Markdown ao rico, a
+ * posição passa pela linha e pelas letras visíveis (`recolocarDoMarkdown`); o trecho que não se acha no texto rico fica
+ * recolhido no começo (o fio mostra "Trecho apagado ou alterado", com a citação de antes). `null`: a âncora de antes não vale.
+ */
+export function recolocarFio(yAntigo: Y.Doc, yNovo: Y.Doc, fio: Pick<FioDeComentario, 'de' | 'ate' | 'trecho'>): { readonly de: string; readonly ate: string } | null {
+  const pos = resolverAncora(yAntigo, fio);
+  if (!pos) return null;
+  if (!cenaRica(yAntigo) && cenaRica(yNovo)) {
+    const p = recolocarDoMarkdown(yAntigo.getText('texto').toString(), pos.de, pos.ate, lerRico(yNovo));
+    const a = ancorarTrecho(yNovo, p ? p.de : 0, p ? p.ate : 0);
+    return { de: a.de, ate: a.ate };
+  }
+  const a = ancorarTrecho(yNovo, pos.de, pos.ate);
+  return { de: a.de, ate: a.ate };
 }
 
 /**
