@@ -26,7 +26,7 @@ import {
   type OpcoesDaSenha,
 } from '@ekfrase/identidade';
 import { randomBytes } from '@noble/hashes/utils.js';
-import { docDeJson, type No } from './rico/esquema.ts';
+import { docDeJson, type No } from '@ekfrase/rico';
 
 const CONTEXTO = 'ekfrase/notas/trancada/v1';
 /** A nota trancada rica (N1, §11.4): o cifrado é `{ formato: 2, doc }`, com outro contexto (um não abre no lugar do outro). */

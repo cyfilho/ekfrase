@@ -30,9 +30,7 @@ import { esperarBaixar, nomeDoEspaco, Sincronizador, TransporteAparelho, type Es
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 import { lerNotasDoEkfr, notasParaEkfr, type NotaNoArquivo, type PastaNoArquivo } from './arquivo.ts';
-import { docDeJson, docVazio, textoPlano, type JsonDoRico, type No } from './rico/esquema.ts';
-import { markdownParaRico, ricoParaMarkdown } from './rico/markdown.ts';
-import { formatoDoY, gravarRico, lerRico } from './rico/nota.ts';
+import { docDeJson, docVazio, formatoDoY, gravarRico, lerRico, markdownParaRico, ricoParaMarkdown, textoPlano, type JsonDoRico, type No } from '@ekfrase/rico';
 import { casa, previaDe, previaDoPlano, TEXTO_MAX, tituloDe, tituloDoPlano } from './texto.ts';
 import { abrirTranca, apagarChave, cifrarNota, cifrarNotaRica, criarTranca, decifrarConteudo, trocarSenhaDaTranca, type ConteudoTrancado } from './tranca.ts';
 

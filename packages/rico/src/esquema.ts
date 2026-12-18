@@ -3,7 +3,8 @@
 /**
  * O ESQUEMA DO TEXTO RICO DAS NOTAS (N1; `docs/notas/PLANO.md` §11.2, DEC-P091). ProseMirror, sem tela: o núcleo o usa para
  * ler e gravar a nota `formato: 2` (o `Y.XmlFragment` `rico`, no formato do `y-prosemirror`), e a tela (N2) monta o editor
- * em cima dele.
+ * em cima dele. Desde a W1 (18/12/2026, `docs/writer/PLANO.md` §16.2) mora no pacote comum `@ekfrase/rico`: é também o
+ * esquema da cena rica do Writer (`esquemaRico` é o mesmo esquema).
  *
  * - Blocos: `paragrafo` (Corpo), `titulo` (`nivel` 1 a 3: Título, Cabeçalho, Subtítulo), `fixo` (Largura fixa: um bloco de
  *   código, sem destaque de linguagem; o `info` só guarda o que vinha depois das crases), `lista` (`tipo` `marcadores` |
@@ -148,6 +149,8 @@ const marcas: Record<string, MarkSpec> = {
 
 /** O esquema das notas ricas. */
 export const esquemaDasNotas = new Schema({ nodes: nos, marks: marcas });
+/** O mesmo esquema, pelo nome do pacote comum (a nota rica e a cena rica do Writer). */
+export const esquemaRico = esquemaDasNotas;
 
 /** A nota vazia: um parágrafo sem nada (o que a nota nova guarda, para dois aparelhos não criarem dois). */
 export function docVazio(): No {

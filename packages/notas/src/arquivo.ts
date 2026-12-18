@@ -20,8 +20,7 @@
  */
 import { gravarEkfr, lerEkfr, type ArquivoEkfr } from '@ekfrase/arquivo/ekfr';
 import { strFromU8, strToU8 } from 'fflate';
-import { docDeJson, textoPlano, type JsonDoRico } from './rico/esquema.ts';
-import { ricoParaMarkdown } from './rico/markdown.ts';
+import { docDeJson, ricoParaMarkdown, textoPlano, type JsonDoRico } from '@ekfrase/rico';
 import { TEXTO_MAX } from './texto.ts';
 
 export const APP_NOTAS = 'notas';

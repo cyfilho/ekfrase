@@ -21,8 +21,7 @@
 import { ChangeSet, Text } from '@codemirror/state';
 import type { Documento } from '@ekfrase/sincronia';
 import { ErroDasNotas, mudarRico, mudarTexto } from '../caderno.ts';
-import { markdownParaRico, ricoParaMarkdown } from '../rico/markdown.ts';
-import { formatoDoY, lerRico } from '../rico/nota.ts';
+import { formatoDoY, lerRico, markdownParaRico, ricoParaMarkdown } from '@ekfrase/rico';
 import { TEXTO_MAX } from '../texto.ts';
 import { diferencas } from './puro.ts';
 

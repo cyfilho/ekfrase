@@ -11,7 +11,7 @@ import { Menu } from '@ekfrase/interface/Menu.tsx';
 import type { T } from '@ekfrase/interface/tipos.ts';
 import type { ComponentChildren } from 'preact';
 import type { Command } from 'prosemirror-state';
-import { ALINHAMENTOS } from '../rico/esquema.ts';
+import { ALINHAMENTOS } from '@ekfrase/rico';
 import { IconeAvancar, IconeItalico, IconeMarcadores, IconeNegrito, IconeNumerada, IconeRecuar, IconeRiscado, IconeSublinhado, IconeTabela, IconeTracos } from './icones.tsx';
 import { alinhamentoDe, alinhar, avancar, ESTILOS, estilo, lista, marca, recuar, tabela, type EditorRico, type EstadoDaSelecao, type Marca } from './rico.ts';
 
