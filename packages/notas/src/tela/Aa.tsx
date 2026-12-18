@@ -23,13 +23,13 @@ const ICONE_DA_MARCA: Record<Marca, () => ComponentChildren> = {
 };
 
 /** Um botão que não tira o foco do texto (o mousedown não leva o foco). */
-export function BotaoIcone({ rotulo, desligado, ligado, f, teste, children }: { rotulo: string; desligado?: boolean; ligado?: boolean; f: () => void; teste?: string; children: ComponentChildren }) {
+export function BotaoIcone({ rotulo, desligado, motivo, ligado, f, teste, children }: { rotulo: string; desligado?: boolean; motivo?: string; ligado?: boolean; f: () => void; teste?: string; children: ComponentChildren }) {
   return (
     <button
       type="button"
       class="ekf-icone"
-      title={rotulo}
-      aria-label={rotulo}
+      title={desligado && motivo ? `${rotulo} (${motivo})` : rotulo}
+      aria-label={desligado && motivo ? `${rotulo} (${motivo})` : rotulo}
       {...(ligado === undefined ? {} : { 'aria-pressed': ligado })}
       disabled={desligado}
       data-teste={teste}
@@ -82,10 +82,10 @@ export function PainelAa({ t, editor, sel, fechar }: { t: T; editor: EditorRico;
           <BotaoIcone rotulo={t('notas.aa.numerada')} ligado={sel?.lista === 'numerada'} f={rodar(lista('numerada'))} teste="aa-numerada">
             <IconeNumerada />
           </BotaoIcone>
-          <BotaoIcone rotulo={t('notas.aa.recuar')} desligado={!sel?.podeRecuar} f={rodar(recuar)}>
+          <BotaoIcone rotulo={t('notas.aa.recuar')} desligado={!sel?.podeRecuar} motivo={t('notas.aa.so-em-lista')} f={rodar(recuar)}>
             <IconeRecuar />
           </BotaoIcone>
-          <BotaoIcone rotulo={t('notas.aa.avancar')} desligado={!sel?.podeAvancar} f={rodar(avancar)}>
+          <BotaoIcone rotulo={t('notas.aa.avancar')} desligado={!sel?.podeAvancar} motivo={t('notas.aa.so-em-lista')} f={rodar(avancar)}>
             <IconeAvancar />
           </BotaoIcone>
         </span>
