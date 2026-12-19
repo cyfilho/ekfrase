@@ -8,7 +8,9 @@ type T = (chave: string, params?: Record<string, string | number>) => string;
  * A página "Conferir este site" (`/conferir`): só o passo a passo de conferir o ekfrase.com pelos repositórios
  * públicos (clonar, `npm ci`, `npm run conferir-site`). Não confere nada dentro do navegador, de propósito (S1,
  * 10/12/2026): uma conferência que vem do próprio site depende do próprio site. A ferramenta que confere é
- * `scripts/conferir-site.ts`; o CI do público (`site.yml`) faz o mesmo todo dia.
+ * `scripts/conferir-site.ts`; o CI do público (`site.yml`) faz o mesmo todo dia. A seção "O que a conferência não
+ * pega" (19/12/2026) diz os limites provados com um proxy adulterado: os arquivos do servidor (`api/`, `.htaccess`),
+ * página fora da lista e servidor que entrega uma coisa a quem confere e outra aos demais.
  */
 export function ConferirSite({ t }: { t: T }) {
   const repositorio = LINKS.codigo;
@@ -47,6 +49,16 @@ export function ConferirSite({ t }: { t: T }) {
         <h3>{t('castelo.conferir.resultado.t')}</h3>
         <p>{t('castelo.conferir.resultado.p')}</p>
         <p>{t('castelo.conferir.montagem')}</p>
+      </section>
+
+      <section>
+        <h2>{t('castelo.conferir.nao.t')}</h2>
+        <p>{t('castelo.conferir.nao.p')}</p>
+        <ul>
+          {[1, 2, 3, 4].map((n) => (
+            <li key={n}>{t(`castelo.conferir.nao.${n}`)}</li>
+          ))}
+        </ul>
       </section>
 
       <section>
