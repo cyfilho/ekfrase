@@ -149,7 +149,7 @@
   "inicio.fecho.t": "Where to start?",
   "entrada.como": "How would you like to come in?",
   "entrada.passear": "Game mode",
-  "entrada.passear.texto": "Walk around the castle and go into the rooms to open each app. Next time, you pick up where you left off.",
+  "entrada.passear.texto": "Walk around the castle and go into the rooms to open each app.",
   "entrada.lista": "Normal mode",
   "entrada.lista.texto": "A simple page with all the apps.",
   "entrada.lembrada": "The mode you used last time is already selected, and it is the one you will land in next time. To switch, use the footprints button at the top of the screen.",
