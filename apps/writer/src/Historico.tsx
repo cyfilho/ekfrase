@@ -4,11 +4,15 @@
  * O HISTÓRICO DA CENA (PLANO §2.1 item 7): as versões guardadas sozinhas (a cada 5 minutos com
  * mudança e ao sair da cena), para ver e voltar. Voltar não apaga nada: o texto de agora vira uma
  * versão também, e dá para desfazer.
+ *
+ * W3 (`docs/writer/PLANO.md` §16.4): com o texto rico ligado, ou na cena rica, a versão aparece já formatada
+ * (`versao-formatada.ts`, sob demanda), nos dois formatos. Voltar continua sendo "a versão vira o texto" (o `mudarTexto`).
  */
 import type { TargetedKeyboardEvent } from 'preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { useMembros, useSessao, useVivo } from './estado.ts';
 import { useHistoriaDeAgora } from './pedidos.ts';
+import { ricoLigado } from './rico-ligado.ts';
 import { ir } from './rotas.ts';
 import { diaEHora, haQuanto, palavras, t, textoDoErro } from './textos.ts';
 import { avisar, confirmar } from './ui.tsx';
@@ -16,7 +20,14 @@ import { noApp } from '@ekfrase/interface';
 
 export function Historico({ cena: id }: { cena: string }) {
   const s = useSessao();
-  const dados = useVivo(async (x) => ({ cena: await x.escrita.cena(id), versoes: await x.escrita.historicoDaCena(id) }), [id]);
+  const dados = useVivo(
+    async (x) => ({
+      cena: await x.escrita.cena(id),
+      versoes: await x.escrita.historicoDaCena(id),
+      formatado: ricoLigado() || (x.nucleo ? (await x.nucleo.formatoDaCena(id).catch(() => 1)) === 2 : false),
+    }),
+    [id],
+  );
   const membros = useMembros(dados?.cena.historia);
   useHistoriaDeAgora(dados?.cena.historia);
   const [escolhida, setEscolhida] = useState<string | null>(null);
@@ -24,7 +35,7 @@ export function Historico({ cena: id }: { cena: string }) {
 
   if (dados === null) return <p class="vazio">{t('writer.cena.nao-existe')}</p>;
   if (!dados) return <p class="carregando">{t('writer.carregando')}</p>;
-  const { cena, versoes } = dados;
+  const { cena, versoes, formatado } = dados;
   const versao = versoes.find((v) => v.id === escolhida) ?? null;
   const texto = versao ? versao.texto : cena.texto;
 
@@ -78,7 +89,7 @@ export function Historico({ cena: id }: { cena: string }) {
           {versoes.length === 0 && <li class="dica">{t('writer.historico.vazio')}</li>}
         </ul>
         <section class="versao-texto" aria-label={t('writer.historico.texto')}>
-          <pre data-teste="texto-versao">{texto || t('writer.historico.texto-vazio')}</pre>
+          {formatado && texto ? <VersaoFormatada texto={texto} /> : <pre data-teste="texto-versao">{texto || t('writer.historico.texto-vazio')}</pre>}
           {versao && podeEscrever && (
             <button type="button" class="botao principal" onClick={() => void voltar()} data-teste="voltar-versao">
               {t('writer.historico.voltar')}
@@ -88,4 +99,24 @@ export function Historico({ cena: id }: { cena: string }) {
       </div>
     </div>
   );
+}
+
+/** A versão como a folha rica a mostra (carrega o esquema só aqui). */
+function VersaoFormatada({ texto }: { texto: string }) {
+  const lugar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let vivo = true;
+    void import('./versao-formatada.ts').then(
+      (m) => {
+        if (vivo && lugar.current) m.pintarVersao(lugar.current, texto);
+      },
+      () => {
+        if (vivo && lugar.current) lugar.current.textContent = texto;
+      },
+    );
+    return () => {
+      vivo = false;
+    };
+  }, [texto]);
+  return <div ref={lugar} class="fl-rico fl-versao" data-teste="texto-versao" />;
 }

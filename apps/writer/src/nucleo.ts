@@ -38,6 +38,8 @@ import {
   type PonteDosMembros,
 } from '@ekfrase/writer-nucleo/nucleo';
 import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils.js';
+import { ricoLigado } from './rico-ligado.ts';
+import { t } from './textos.ts';
 
 const NUCLEO = 'ekfrase.writer.nucleo.';
 const SEM_CONTA = 'sem-conta';
@@ -89,6 +91,13 @@ const ler = (chave: string): string | null => guarda.ler(chave);
 const gravar = (chave: string, valor: string | null): void => guarda.gravar(chave, valor);
 
 // ---------- X9-3: lista de membros na ponte e convite em sessionStorage ----------
+
+/**
+ * O texto rico no núcleo (W3, `docs/writer/PLANO.md` §16.9): só com o `ricoLigado` (o `npm run dev` e o build dos testes; no
+ * site, na W5). Com ele, a cena nova nasce rica, a de antes é convertida, e a cena rica guarda o aviso para o app antigo no
+ * idioma deste aparelho.
+ */
+const doRico = () => (ricoLigado() ? { rico: true, avisoDaCenaRica: t('writer.rico.aviso') } : {});
 
 const CONVITE_SESSAO = 'ekfrase.writer.convite';
 
@@ -505,6 +514,7 @@ export async function ligarDaConta(dono: string, local: LocalDoAparelho): Promis
     certificado: ap.certificado,
     membros: membrosDaPonte,
     guardado: guardadoDeMembros,
+    ...doRico(),
   });
   return w;
 }
@@ -705,6 +715,7 @@ export async function ligarSemConta(dono: string, local: LocalDoAparelho): Promi
     lider: (nome) => new Lider(nome),
     local,
     dono,
+    ...doRico(),
   });
 }
 

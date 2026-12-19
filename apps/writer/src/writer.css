@@ -1290,6 +1290,272 @@ a.linha-titulo:hover {
   padding-bottom: 50vh;
 }
 
+/* ---------- a folha rica (W3, PLANO §16.4: o editor rico na cena de formato 2; o essencial do prosemirror-view/style) ---------- */
+.folha.rica {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.fl-rico {
+  position: relative;
+  box-sizing: border-box;
+  min-height: 100%;
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: calc(var(--altura-topo, 56px) + 1.25rem) 1.25rem 40vh;
+  outline: none;
+  color: var(--tinta);
+  caret-color: var(--destaque);
+  font-family: var(--fonte-texto);
+  font-size: var(--letra-folha, 19px);
+  line-height: 1.75;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+  white-space: break-spaces;
+  font-variant-ligatures: none;
+  font-feature-settings: 'liga' 0;
+}
+
+.folha-fundo.somente-leitura .fl-rico {
+  padding-top: 1.5rem;
+}
+
+.fl-rico.modo-maquina {
+  padding-top: 45vh;
+  padding-bottom: 50vh;
+}
+
+.fl-rico ::selection {
+  background: var(--frio-claro);
+}
+
+.fl-rico.ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+
+.fl-rico.ProseMirror-hideselection {
+  caret-color: transparent;
+}
+
+.fl-rico .ProseMirror-selectednode {
+  outline: 2px solid var(--foco);
+}
+
+.fl-rico img.ProseMirror-separator {
+  display: inline !important;
+  border: none !important;
+  margin: 0 !important;
+}
+
+/* uma linha, um bloco: o parágrafo vazio é a linha em branco */
+.fl-rico p {
+  margin: 0;
+}
+
+/* os títulos só chegam de fora (um .md importado, um texto colado): a folha não os cria */
+.fl-rico h1,
+.fl-rico h2,
+.fl-rico h3 {
+  margin: 0.35em 0 0.1em;
+  font-family: var(--fonte-titulo);
+  font-weight: 700;
+  line-height: 1.25;
+}
+.fl-rico h1 {
+  font-size: 1.7em;
+}
+.fl-rico h2 {
+  font-size: 1.4em;
+}
+.fl-rico h3 {
+  font-size: 1.2em;
+}
+
+.fl-rico pre,
+.fl-rico code {
+  font-family: ui-monospace, 'Cascadia Mono', 'DejaVu Sans Mono', Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.fl-rico pre {
+  margin: 0.3rem 0;
+  white-space: pre-wrap;
+}
+
+.fl-rico blockquote {
+  margin: 0;
+  padding-left: 1rem;
+  border-left: 3px solid var(--tinta-suave);
+  color: var(--tinta-suave);
+  font-style: italic;
+}
+
+/* a quebra de cena: o "#" centrado, como no manuscrito (o .docx faz o mesmo) */
+.fl-rico hr {
+  height: auto;
+  margin: 0.4em 0;
+  border: 0;
+  text-align: center;
+  line-height: 1.75;
+}
+
+.fl-rico hr::after {
+  content: '#';
+  color: var(--tinta-suave);
+}
+
+.fl-rico a {
+  color: var(--destaque);
+}
+
+.fl-rico ul,
+.fl-rico ol {
+  margin: 0;
+  padding-left: 1.6em;
+}
+
+.fl-rico li {
+  position: relative;
+}
+
+.fl-rico ul[data-tipo='marcadores'] {
+  list-style: disc;
+}
+
+.fl-rico ul[data-tipo='tracos'] {
+  list-style: none;
+}
+
+.fl-rico ul[data-tipo='tracos'] > li::before {
+  content: '\2013';
+  position: absolute;
+  left: -1.1em;
+  color: var(--tinta-suave);
+}
+
+.fl-rico li[data-caixa]::marker {
+  content: '\2610  ';
+}
+
+.fl-rico li[data-caixa='feita']::marker {
+  content: '\2611  ';
+}
+
+.fl-rico table {
+  border-collapse: collapse;
+  margin: 0.4rem 0;
+}
+
+.fl-rico td,
+.fl-rico th {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--borda);
+  vertical-align: top;
+  text-align: left;
+}
+
+.fl-rico .fl-vazio::before {
+  content: attr(data-dica);
+  float: left;
+  height: 0;
+  color: var(--tinta-suave);
+  font-style: italic;
+  pointer-events: none;
+}
+
+/* o modo foco: o bloco do cursor em destaque, o resto apagado */
+.fl-rico.modo-foco :is(p, h1, h2, h3, pre, hr, td, th) {
+  opacity: 0.32;
+  transition: opacity 0.2s;
+}
+
+.fl-rico.modo-foco .fl-atual {
+  opacity: 1;
+}
+
+/* o cursor entre dois blocos (antes e depois de uma quebra de cena) */
+.fl-rico .ProseMirror-gapcursor {
+  display: none;
+  position: absolute;
+  pointer-events: none;
+}
+
+.fl-rico .ProseMirror-gapcursor::after {
+  content: '';
+  display: block;
+  position: absolute;
+  top: -2px;
+  width: 20px;
+  border-top: 2px solid var(--destaque);
+}
+
+.fl-rico.ProseMirror-focused .ProseMirror-gapcursor {
+  display: block;
+}
+
+/* o painel Aa da folha: embaixo, no meio, acima do rodapé */
+.fl-aa {
+  position: fixed;
+  left: 50%;
+  bottom: calc(2.75rem + env(safe-area-inset-bottom));
+  z-index: 16;
+  transform: translateX(-50%);
+  width: min(26rem, calc(100% - 1rem));
+  padding: 0.4rem;
+  background: var(--topo);
+  color: var(--topo-texto);
+  border: var(--px) solid var(--topo-filete);
+  box-shadow: 3px 3px 0 0 var(--sombra);
+}
+
+.fl-aa-estilos {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  margin-bottom: 0.3rem;
+}
+
+.fl-aa-estilo {
+  min-height: 2.4rem;
+  padding: 0.2rem 0.4rem;
+  background: transparent;
+  color: var(--topo-texto);
+  border: 1px solid var(--topo-filete);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.fl-aa-citacao {
+  font-style: italic;
+}
+
+.fl-aa-estilo[aria-pressed='true'],
+.fl-aa .ekf-icone[aria-pressed='true'],
+.menu-selecao button[aria-pressed='true'] {
+  background: var(--topo-filete);
+  color: var(--topo);
+}
+
+.fl-aa-linha {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.3rem;
+}
+
+.fl-aa-grupo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.fl-aa .ekf-icone:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .menu-selecao {
   position: absolute;
   z-index: 15;
@@ -1916,6 +2182,17 @@ a.linha-titulo:hover {
   padding: 1rem;
   background: var(--folha);
   border: var(--px) solid var(--borda);
+}
+
+.versao-texto .fl-versao {
+  min-height: 0;
+  max-width: none;
+  max-height: 60vh;
+  margin: 0 0 1rem;
+  padding: 0;
+  overflow-y: auto;
+  font-size: 1rem;
+  line-height: 1.7;
 }
 
 .versao-texto pre {
