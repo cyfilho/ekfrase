@@ -2,7 +2,9 @@
 # O ekfrase.com é este código? (docs/ARQUITETURA.md §13.6)
 # 1) Monta o site a partir deste repositório e compara, byte a byte, com o manifesto ASSINADO da publicação do mesmo
 #    código (o ramo `publicacoes`, achado pelo `.ekfrase-fonte`). 2) Baixa o ekfrase.com de agora e confere cada arquivo
-#    contra o manifesto assinado que o site serve. 3) Procura segredos (gitleaks) em todo o histórico.
+#    contra o manifesto assinado que o site serve, que tem de ser o último do ramo `publicacoes`, como navegador e
+#    como ferramenta, com os cabeçalhos de segurança e as rotas limpas (a cada 6 horas). 3) Procura segredos
+#    (gitleaks) em todo o histórico.
 name: Site
 
 on:
@@ -10,7 +12,8 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    - cron: '17 6 * * *'
+    - cron: '17 6 * * *' # tudo
+    - cron: '17 0,12,18 * * *' # só o site no ar
   workflow_dispatch:
 
 permissions:
@@ -19,6 +22,7 @@ permissions:
 jobs:
   montagem:
     name: a montagem dá os mesmos bytes
+    if: github.event.schedule != '17 0,12,18 * * *'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -67,9 +71,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run conferir-site
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   segredos:
     name: nenhum segredo (gitleaks)
+    if: github.event.schedule != '17 0,12,18 * * *'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

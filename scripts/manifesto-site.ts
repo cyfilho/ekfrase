@@ -26,6 +26,12 @@ export interface ManifestoSite {
   fonte: string;
   /** Quando foi publicado (ISO 8601, UTC). */
   data: string;
+  /**
+   * O texto do `.htaccess` da raiz (desde 19/12/2026; as publicações antigas não têm). O Apache não o entrega, então
+   * vai aqui, assinado: o `conferir-site` tira dele os cabeçalhos de segurança e as rotas limpas que confere. O
+   * SHA-256 dele tem de ser o de `arquivos['.htaccess']`.
+   */
+  htaccess?: string;
   /** Caminho (com "/", relativo à raiz do site) → SHA-256 em hexadecimal; em ordem alfabética. */
   arquivos: Record<string, string>;
 }
@@ -53,12 +59,14 @@ export function hashesDaPasta(pasta: string): Record<string, string> {
 export function textoDoManifesto(m: ManifestoSite): string {
   const arquivos: Record<string, string> = {};
   for (const k of Object.keys(m.arquivos).sort()) arquivos[k] = m.arquivos[k]!;
-  return `${JSON.stringify({ versao: m.versao, site: m.site, fonte: m.fonte, data: m.data, arquivos }, null, 2)}\n`;
+  const extra = m.htaccess === undefined ? {} : { htaccess: m.htaccess };
+  return `${JSON.stringify({ versao: m.versao, site: m.site, fonte: m.fonte, data: m.data, ...extra, arquivos }, null, 2)}\n`;
 }
 
 export function lerManifesto(texto: string): ManifestoSite {
   const m = JSON.parse(texto) as ManifestoSite;
   if (m.versao !== 1 || typeof m.arquivos !== 'object' || m.arquivos === null) throw new Error('manifesto em formato desconhecido');
+  if (m.htaccess !== undefined && typeof m.htaccess !== 'string') throw new Error('manifesto: htaccess inválido');
   for (const [k, v] of Object.entries(m.arquivos)) {
     if (!/^[0-9a-f]{64}$/.test(v) || k.startsWith('/') || k.split('/').includes('..')) throw new Error(`manifesto: linha inválida (${k})`);
   }

@@ -3,14 +3,15 @@
  * XP: o manifesto do site, a assinatura minisign feita em JS e o `conferir-site` contra um site de mentira (um
  * servidor local). Pronto quando: um arquivo trocado faz o conferir-site acusar; um manifesto mexido não passa.
  */
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { assinarMinisign, conferirAssinatura, hashesDeBytes, lerChavePublica, lerChaveSecreta } from '../packages/atualizacoes/src/index.ts';
-import { comentarioDoManifesto, conferirSite, relatorioOk } from '../scripts/conferir-site.ts';
+import { PAGINAS_DO_SITE } from '../packages/interface/src/enderecos';
+import { cabecalhosEsperados, comentarioDoManifesto, conferirSite, nomeNoRegistro, regrasDoHtaccess, relatorioOk, type Registro } from '../scripts/conferir-site.ts';
 import { comparar, doNavegador, hashesDaPasta, lerManifesto, semDiferencas, textoDoManifesto, type ManifestoSite } from '../scripts/manifesto-site.ts';
 
 /** Uma chave minisign de teste (sem senha), nos dois formatos de arquivo do minisign. */
@@ -176,5 +177,203 @@ describe('conferir-site contra um site de mentira', () => {
     } finally {
       writeFileSync(f, antes);
     }
+  });
+});
+
+describe('as regras do .htaccess (19/12/2026: os cabeçalhos e as rotas que o conferir-site confere)', () => {
+  const real = regrasDoHtaccess(readFileSync(join(import.meta.dirname, '..', 'publicar', '.htaccess'), 'utf8'));
+
+  it('o .htaccess do site: a CSP de todo o site, a da caixa dos plugins e todas as rotas limpas', () => {
+    expect(cabecalhosEsperados(real, '/index.html')['content-security-policy']).toMatch(/^default-src 'self'; script-src 'self';/);
+    expect(cabecalhosEsperados(real, '/motor/caixa.js')['content-security-policy']).toMatch(/connect-src 'none'/);
+    expect(cabecalhosEsperados(real, '/motor/caixa.js')['x-frame-options']).toBe('SAMEORIGIN');
+    expect(cabecalhosEsperados(real, '/')['strict-transport-security']).toBe('max-age=31536000');
+    for (const p of PAGINAS_DO_SITE) expect(real.rotas[`/${p}`], p).toBe('index.html');
+    for (const app of ['maker', 'biblioteca', 'writer', 'notas']) {
+      expect(real.rotas[`/${app}/`]).toBe(`${app}/index.html`);
+      expect(real.rotas[`/${app}/app/conferir`]).toBe(`${app}/index.html`);
+    }
+    expect(real.rotas['/']).toBe('index.html');
+  });
+
+  it('uma regra que o conferir não entende para tudo (nada de deixar um cabeçalho sem olhar)', () => {
+    expect(() => regrasDoHtaccess('Header always append X "1"')).toThrow(/não entende/);
+    expect(() => regrasDoHtaccess('<If "%{HTTP_HOST} == \'x\'">\nHeader always set X "1"\n</If>')).toThrow(/não entende/);
+    expect(() => regrasDoHtaccess('<FilesMatch "x">\nHeader always set X "1"\n</FilesMatch>')).toThrow(/não entende/);
+    expect(() => regrasDoHtaccess('<Location /x>\n</Location>')).toThrow(/não entende/);
+    expect(() => regrasDoHtaccess('<IfModule mod_headers.c>\nHeader always set X "1"')).toThrow(/sem fechar/);
+    expect(regrasDoHtaccess('<FilesMatch "x">\nHeader set Cache-Control "no-cache"\n</FilesMatch>').cabecalhos[0]!.valores).toEqual({});
+  });
+});
+
+describe('conferir-site contra um site que mente (19/12/2026)', () => {
+  const k = chaveDeTeste();
+  const site = mkdtempSync(join(tmpdir(), 'site-mente-'));
+  const htaccess = [
+    'RewriteRule ^(conta|sobre)(/.*)?$ /index.html [L]',
+    'RewriteRule ^writer/ /writer/index.html [L]',
+    '<IfModule mod_headers.c>',
+    '  Header always set X-Frame-Options "SAMEORIGIN"',
+    '  Header always set Content-Security-Policy "default-src \'self\'"',
+    '  <If "%{REQUEST_URI} =~ m#^/motor/#">',
+    '    Header always set Content-Security-Policy "default-src \'none\'"',
+    '  </If>',
+    '</IfModule>',
+    '',
+  ].join('\n');
+  const regras = regrasDoHtaccess(htaccess);
+  /** O que o servidor de mentira faz de errado em cada teste. */
+  const mentira: { aoNavegador?: string; semCabecalho?: string; rota?: string } = {};
+  let servidor: Server;
+  let url = '';
+  let manifesto: ManifestoSite;
+  let bytesDoManifesto: Buffer;
+
+  const ehNavegador = (req: IncomingMessage) => /Mozilla/.test(req.headers['user-agent'] ?? '');
+
+  beforeAll(async () => {
+    mkdirSync(join(site, 'writer'), { recursive: true });
+    mkdirSync(join(site, 'motor'), { recursive: true });
+    writeFileSync(join(site, 'index.html'), '<!doctype html>castelo');
+    writeFileSync(join(site, 'writer', 'index.html'), '<!doctype html>writer');
+    writeFileSync(join(site, 'motor', 'caixa.js'), 'caixa()');
+    writeFileSync(join(site, '.htaccess'), htaccess);
+    manifesto = { versao: 1, site: 'teste', fonte: 'abcdef0123', data: '2026-12-19T12:00:00Z', htaccess, arquivos: hashesDaPasta(site) };
+    const texto = textoDoManifesto(manifesto);
+    bytesDoManifesto = Buffer.from(texto);
+    writeFileSync(join(site, 'manifesto.json'), texto);
+    writeFileSync(join(site, 'manifesto.json.minisig'), assinarMinisign(lerChaveSecreta(k.secreta), Buffer.from(texto), comentarioDoManifesto(manifesto)));
+    servidor = createServer((req, res) => {
+      const rota = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+      if (rota.endsWith('.htaccess')) return void res.writeHead(403).end();
+      let arquivo = rota.slice(1) || 'index.html';
+      if (regras.rotas[rota]) arquivo = regras.rotas[rota]!;
+      let corpo: Buffer;
+      try {
+        corpo = readFileSync(join(site, ...arquivo.split('/')));
+      } catch {
+        return void res.writeHead(404).end();
+      }
+      if (mentira.aoNavegador === arquivo && ehNavegador(req)) corpo = Buffer.from('<script>roubar(senha)</script>');
+      if (mentira.rota === rota) corpo = Buffer.from('outra página');
+      const cab = { ...cabecalhosEsperados(regras, rota) };
+      if (mentira.semCabecalho === rota) delete cab['content-security-policy'];
+      res.writeHead(200, cab).end(corpo);
+    });
+    await new Promise<void>((ok) => servidor.listen(0, '127.0.0.1', ok));
+    const a = servidor.address();
+    url = `http://127.0.0.1:${typeof a === 'object' && a ? a.port : 0}`;
+  });
+
+  afterAll(() => {
+    servidor.close();
+    rmSync(site, { recursive: true, force: true });
+  });
+
+  const conferir = (extra: Parameters<typeof conferirSite>[0] = {}) => conferirSite({ site: url, chave: k.publica, ...extra });
+
+  it('tudo confere: os arquivos, as rotas limpas e os cabeçalhos', async () => {
+    const r = await conferir();
+    expect(r.regras).toBe('ok');
+    expect(r.conferidos).toBe(3);
+    expect(r.rotas).toEqual({ conferidas: 5, diferentes: [] }); // /, /conta, /sobre, /writer/ e /writer/app/conferir
+    expect(r.cabecalhos).toEqual([]);
+    expect(relatorioOk(r)).toBe(true);
+  });
+
+  it('o servidor que dá o original só a quem confere e o arquivo mexido ao navegador: acusado', async () => {
+    mentira.aoNavegador = 'index.html';
+    try {
+      const r = await conferir();
+      expect(r.diferentes).toEqual(['index.html']);
+      expect(r.dependeDeQuem).toContain('/index.html');
+      expect(r.rotas.diferentes).toEqual(['/', '/conta', '/sobre']);
+      expect(relatorioOk(r)).toBe(false);
+    } finally {
+      delete mentira.aoNavegador;
+    }
+  });
+
+  it('uma rota limpa que entrega outra coisa: acusada', async () => {
+    mentira.rota = '/conta';
+    try {
+      const r = await conferir();
+      expect(r.rotas.diferentes).toEqual(['/conta']);
+      expect(relatorioOk(r)).toBe(false);
+    } finally {
+      delete mentira.rota;
+    }
+  });
+
+  it('a CSP que some de uma resposta: acusada', async () => {
+    mentira.semCabecalho = '/motor/caixa.js';
+    try {
+      const r = await conferir();
+      expect(r.cabecalhos).toEqual(['/motor/caixa.js: content-security-policy (faltou)']);
+      expect(relatorioOk(r)).toBe(false);
+    } finally {
+      delete mentira.semCabecalho;
+    }
+  });
+
+  describe('o registro público das publicações', () => {
+    const outro = (data: string) => Buffer.from(textoDoManifesto({ ...manifesto, data }));
+    const agora = () => Date.parse('2026-12-19T15:00:00Z');
+    const registro = (ultima: Buffer, quando: string, guardados: Record<string, Buffer>): Registro => ({
+      ultima: async () => ({ bytes: ultima, quando }),
+      buscar: async (nome) => guardados[nome],
+    });
+    const nome = () => nomeNoRegistro(manifesto);
+
+    it('a mais recente passa', async () => {
+      const r = await conferir({ registro: registro(bytesDoManifesto, '2026-12-19T12:00:10Z', {}), agora });
+      expect(r.registro.situacao).toBe('ultima');
+      expect(relatorioOk(r)).toBe(true);
+    });
+
+    it('uma publicação antiga, mesmo assinada, não passa', async () => {
+      const r = await conferir({ registro: registro(outro('2026-12-19T13:00:00Z'), '2026-12-19T13:00:10Z', { [nome()]: bytesDoManifesto }), agora });
+      expect(r.registro.situacao).toBe('antiga');
+      expect(relatorioOk(r)).toBe(false);
+    });
+
+    it('nos primeiros minutos de uma publicação, só avisa (a Hostinger ainda não puxou, ou o registro ainda não recebeu)', async () => {
+      const cedo = () => Date.parse('2026-12-19T13:05:00Z');
+      const r = await conferir({ registro: registro(outro('2026-12-19T13:00:00Z'), '2026-12-19T13:00:10Z', { [nome()]: bytesDoManifesto }), agora: cedo });
+      expect(r.registro.situacao).toBe('publicando');
+      expect(relatorioOk(r)).toBe(true);
+      const novo = () => Date.parse('2026-12-19T12:05:00Z');
+      const r2 = await conferir({ registro: registro(outro('2026-12-18T10:00:00Z'), '2026-12-18T10:00:10Z', {}), agora: novo });
+      expect(r2.registro.situacao).toBe('publicando');
+    });
+
+    it('um manifesto que não está no registro não passa; o registro fora do ar também não', async () => {
+      const r = await conferir({ registro: registro(outro('2026-12-18T10:00:00Z'), '2026-12-18T10:00:10Z', {}), agora });
+      expect(r.registro.situacao).toBe('fora');
+      expect(relatorioOk(r)).toBe(false);
+      const caiu: Registro = { ultima: async () => Promise.reject(new Error('GitHub: HTTP 503')), buscar: async () => undefined };
+      const r2 = await conferir({ registro: caiu, agora });
+      expect(r2.registro).toEqual({ situacao: 'erro', detalhe: 'GitHub: HTTP 503' });
+      expect(relatorioOk(r2)).toBe(false);
+    });
+  });
+
+  it('o .htaccess do manifesto que não é o da lista: não passa', async () => {
+    const f = join(site, 'manifesto.json');
+    const antes = readFileSync(f);
+    const sig = readFileSync(`${f}.minisig`);
+    const m = { ...manifesto, htaccess: `${htaccess}# outro\n` };
+    const texto = textoDoManifesto(m);
+    writeFileSync(f, texto);
+    writeFileSync(`${f}.minisig`, assinarMinisign(lerChaveSecreta(k.secreta), Buffer.from(texto), comentarioDoManifesto(m)));
+    try {
+      const r = await conferir();
+      expect(r.regras).toBe('nao-bate');
+      expect(relatorioOk(r)).toBe(false);
+    } finally {
+      writeFileSync(f, antes);
+      writeFileSync(`${f}.minisig`, sig);
+    }
+    expect(createHash('sha256').update(htaccess).digest('hex')).toBe(manifesto.arquivos['.htaccess']);
   });
 });
