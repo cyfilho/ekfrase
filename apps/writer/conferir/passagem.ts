@@ -230,7 +230,7 @@ try {
 } catch {
   viuPassando = false;
 }
-conferir(viuPassando, 'A mostrou a tela "Passando os seus textos para o formato novo"');
+conferir(viuPassando, 'A mostrou a tela "Passando seus textos para o formato novo"');
 soltar();
 await a.waitForSelector('[data-teste="tela-estante"]', { timeout: 180_000 });
 let doA = (await a.textContent('[data-teste="tela-estante"]')) ?? '';
