@@ -22,13 +22,14 @@
  *   dica do texto vazio (`dica`). Colar texto puro lê o Markdown (`markdownParaRico`); copiar dá o Markdown como texto puro.
  */
 import type { Documento } from '@ekfrase/sincronia';
-import { baseKeymap, exitCode, setBlockType, toggleMark } from 'prosemirror-commands';
+import { baseKeymap, exitCode, setBlockType, toggleMark, wrapIn } from 'prosemirror-commands';
 import { history, redo as refazerComum, undo as desfazerComum } from 'prosemirror-history';
 import { InputRule, inputRules, textblockTypeInputRule, wrappingInputRule } from 'prosemirror-inputrules';
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, Slice, type MarkType, type Node as No, type ResolvedPos } from 'prosemirror-model';
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from 'prosemirror-schema-list';
 import { EditorState, Plugin, Selection, TextSelection, type Command, type Transaction } from 'prosemirror-state';
+import { liftTarget } from 'prosemirror-transform';
 import { addColumnAfter, addRowAfter, deleteColumn, deleteRow, deleteTable, isInTable, selectedRect } from 'prosemirror-tables';
 import { Decoration, DecorationSet, EditorView, type NodeView, type NodeViewConstructor } from 'prosemirror-view';
 import { initProseMirrorDoc, redoCommand, undoCommand, ySyncPlugin, ySyncPluginKey, yUndoPlugin } from 'y-prosemirror';
@@ -361,12 +362,24 @@ const regraDaCaixa = new InputRule(/^\[( |x|X)?\]\s$/, (state, m, start, end) =>
 
 const mesmaLista = (tipo: TipoDeLista) => (_m: RegExpMatchArray, n: No) => n.attrs['tipo'] === tipo;
 
-/** As regras do Markdown ao digitar (as do Notas, §11.3 de lá): o título, o bloco fixo, as listas, a caixinha, a citação e as marcas. */
-export function regrasDoMarkdown(): InputRule[] {
+/** O que as regras do Markdown ao digitar deixam de fora (a folha do Writer não cria título, bloco fixo, caixinha nem código). */
+export interface OpcoesDasRegras {
+  readonly titulos?: boolean;
+  readonly fixo?: boolean;
+  readonly caixas?: boolean;
+  readonly codigo?: boolean;
+}
+
+/**
+ * As regras do Markdown ao digitar (as do Notas, §11.3 de lá): o título, o bloco fixo, as listas, a caixinha, a citação e as
+ * marcas. Sem opções, todas (o Notas); a folha do Writer (W3) tira o título, o bloco fixo, a caixinha e o código.
+ */
+export function regrasDoMarkdown(o: OpcoesDasRegras = {}): InputRule[] {
   const l = s.nodes['lista']!;
+  const com = <T,>(sim: boolean | undefined, r: T): T[] => (sim === false ? [] : [r]);
   return [
-    textblockTypeInputRule(/^(#{1,3})\s$/, s.nodes['titulo']!, (m) => ({ nivel: m[1]!.length })),
-    textblockTypeInputRule(/^```$/, s.nodes['fixo']!),
+    ...com(o.titulos, textblockTypeInputRule(/^(#{1,3})\s$/, s.nodes['titulo']!, (m) => ({ nivel: m[1]!.length }))),
+    ...com(o.fixo, textblockTypeInputRule(/^```$/, s.nodes['fixo']!)),
     wrappingInputRule(/^\s*([-])\s$/, l, { tipo: 'tracos' }, mesmaLista('tracos')),
     wrappingInputRule(/^\s*([*+])\s$/, l, { tipo: 'marcadores' }, mesmaLista('marcadores')),
     wrappingInputRule(
@@ -375,15 +388,93 @@ export function regrasDoMarkdown(): InputRule[] {
       (m) => ({ tipo: 'numerada', inicio: Number(m[1]) }),
       (m, n) => n.attrs['tipo'] === 'numerada' && n.childCount + (n.attrs['inicio'] as number) === Number(m[1]),
     ),
-    regraDaCaixa,
+    ...com(o.caixas, regraDaCaixa),
     wrappingInputRule(/^\s*>\s$/, s.nodes['citacao']!),
     regraDeMarca(/(^|[^*])\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/, s.marks['negrito']!),
     regraDeMarca(/(^|[^*])\*([^*\s](?:[^*]*[^*\s])?)\*$/, s.marks['italico']!),
     regraDeMarca(/(^|[^_\p{L}\p{N}])_([^_\s](?:[^_]*[^_\s])?)_$/u, s.marks['italico']!),
     regraDeMarca(/(^|[^~])~~([^~\s](?:[^~]*[^~\s])?)~~$/, s.marks['riscado']!),
-    regraDeMarca(/(^|[^`])`([^`\s](?:[^`]*[^`\s])?)`$/, s.marks['codigo']!),
+    ...com(o.codigo, regraDeMarca(/(^|[^`])`([^`\s](?:[^`]*[^`\s])?)`$/, s.marks['codigo']!)),
   ];
 }
+
+// ---------- a citação e a quebra de cena (a folha do Writer, W3) ----------
+
+/** A profundidade da citação mais de fora em volta da seleção (0: fora de citação). */
+function fundoDaCitacao($p: ResolvedPos): number {
+  for (let d = 1; d <= $p.depth; d++) if ($p.node(d).type === s.nodes['citacao']) return d;
+  return 0;
+}
+
+/** O cursor está numa citação? */
+export const naCitacao = (state: EditorState): boolean => fundoDaCitacao(state.selection.$from) > 0;
+
+/** Tira da citação os blocos da seleção (tudo o que ela tinha volta ao nível de fora). */
+const tirarDaCitacao: Command = (state, dispatch) => {
+  const { $from, $to } = state.selection;
+  const d = fundoDaCitacao($from);
+  if (!d) return false;
+  const range = $from.blockRange($to, (n) => n.type === s.nodes['citacao']);
+  const alvo = range ? liftTarget(range) : null;
+  if (!range || alvo === null) return false;
+  dispatch?.(state.tr.lift(range, alvo).scrollIntoView());
+  return true;
+};
+
+/** A citação: os blocos da seleção entram numa (ou saem dela, se já estão). */
+export const alternarCitacao: Command = (state, dispatch) => (naCitacao(state) ? tirarDaCitacao(state, dispatch) : wrapIn(s.nodes['citacao']!)(state, dispatch));
+
+/** O Corpo da folha: fora da citação (se estava) e o bloco como parágrafo (um título que veio de fora volta a ser texto). */
+export const corpo: Command = (state, dispatch) => {
+  let st = state;
+  const tr = state.tr;
+  if (naCitacao(st) && tirarDaCitacao(st, (t) => t.steps.forEach((p) => tr.step(p)))) st = state.apply(tr);
+  estilo('corpo', false)(st, (t) => {
+    t.steps.forEach((p) => tr.step(p));
+    st = state.apply(tr);
+  });
+  if (!tr.docChanged) return estadoDe(state).estilo === 'corpo';
+  dispatch?.(tr.scrollIntoView());
+  return true;
+};
+
+/**
+ * A quebra de cena (a `regua`, `---` no Markdown) depois do bloco do cursor; o bloco vazio dá lugar a ela. Sempre há um
+ * parágrafo depois, onde o cursor fica (continuar escrevendo a cena seguinte).
+ */
+export const inserirRegua: Command = (state, dispatch) => {
+  const { $from } = state.selection;
+  if (!$from.parent.isTextblock || $from.parent.type.spec.code || isInTable(state)) return false;
+  if (!dispatch) return true;
+  const tr = state.tr;
+  const vazio = $from.parent.type === s.nodes['paragrafo'] && $from.parent.content.size === 0;
+  const em = vazio ? $from.before() : $from.after();
+  const depois = tr.doc.resolve(vazio ? $from.after() : em).nodeAfter;
+  const pedacos = depois && depois.type === s.nodes['paragrafo'] ? [s.node('regua')] : [s.node('regua'), s.node('paragrafo')];
+  if (vazio) tr.replaceWith(em, $from.after(), pedacos);
+  else tr.insert(em, pedacos);
+  tr.setSelection(TextSelection.near(tr.doc.resolve(em + 1 + 1)));
+  dispatch(tr.scrollIntoView());
+  return true;
+};
+
+/** O texto de uma linha que vira quebra de cena ao apertar Enter: `***`, `* * *`, `___`, `---` (ou `—-`, depois do travessão). */
+const LINHA_DE_QUEBRA = /^(?:(?:\*\s*){3,}|(?:_\s*){3,}|(?:-\s*){3,}|—-+)$/;
+
+/** Enter numa linha que é só `***` (ou `---`, `___`), no primeiro nível: a linha vira a quebra de cena. */
+export const reguaAoEnter: Command = (state, dispatch) => {
+  const { $from, empty } = state.selection;
+  if (!empty || $from.depth !== 1 || $from.parent.type !== s.nodes['paragrafo'] || !LINHA_DE_QUEBRA.test($from.parent.textContent.trim())) return false;
+  if (!dispatch) return true;
+  const em = $from.before();
+  const fim = $from.after();
+  const depois = state.doc.resolve(fim).nodeAfter;
+  const pedacos = depois && depois.type === s.nodes['paragrafo'] && depois.content.size === 0 ? [s.node('regua')] : [s.node('regua'), s.node('paragrafo')];
+  const tr = state.tr.replaceWith(em, fim, pedacos);
+  tr.setSelection(TextSelection.near(tr.doc.resolve(em + 2)));
+  dispatch(tr.scrollIntoView());
+  return true;
+};
 
 // ---------- as peças da tela ----------
 

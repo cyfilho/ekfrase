@@ -11,6 +11,10 @@
  *   npm run teclado -- --so-writer  (só o Writer no Chromium sem tela: a casca e o Writer OS simulado abrem janelas de
  *                                   verdade na tela; tarefa que não mexe na casca roda assim)
  *
+ * Depois do roteiro de sempre, a FOLHA RICA (W3, `tests/teclado-rico.spec.ts`): um segundo build do Writer com
+ * `VITE_WRITER_RICO=1` (o texto rico ligado, que o site ainda não tem) em `apps/writer/dist-rico`, no seu próprio
+ * `vite preview`.
+ *
  * O navegador: o Chromium do Playwright (`npx playwright install chromium`). Se o download não
  * der certo neste computador, PLAYWRIGHT_DIR=<pasta com node_modules/playwright> usa outro (como o
  * de ~/.persis-teste/playwright do scripts/ver.ts).
@@ -22,6 +26,7 @@ import type { BrowserType } from 'playwright';
 import { build, preview } from 'vite';
 import { abrirComElectron, percorrerCascaOS } from '../tests/casca-os.spec.ts';
 import { percorrerCasca } from '../tests/casca.spec.ts';
+import { percorrerFolhaRica } from '../tests/teclado-rico.spec.ts';
 import { percorrer } from '../tests/teclado.spec.ts';
 import { RAIZ } from './raiz.ts';
 
@@ -74,6 +79,29 @@ if (!soCasca) {
     }
   } finally {
     await servidor.close();
+  }
+
+  // ---- a folha rica (W3): o build com o texto rico ligado, à parte do de sempre
+  console.log('\nBuild do Writer com o texto rico (VITE_WRITER_RICO=1)…');
+  process.env['VITE_WRITER_RICO'] = '1';
+  try {
+    await build({ root: APP, logLevel: 'warn', build: { outDir: 'dist-rico', emptyOutDir: true } });
+  } finally {
+    delete process.env['VITE_WRITER_RICO'];
+  }
+  const portaRica = await portaLivre();
+  const servidorRico = await preview({ root: APP, logLevel: 'warn', build: { outDir: 'dist-rico' }, preview: { host: '127.0.0.1', port: portaRica, strictPort: true, proxy: {} } });
+  try {
+    const nav = await (await navegador()).launch();
+    try {
+      const r = await percorrerFolhaRica(nav, `http://127.0.0.1:${portaRica}/writer/`, falar);
+      falhas += r.falhas.length;
+      console.log(r.falhas.length ? `\n${r.falhas.length} de ${r.passos} passos da folha rica falharam.` : `\nFolha rica: ${r.passos} passos, tudo certo, sem nenhum evento de mouse.`);
+    } finally {
+      await nav.close();
+    }
+  } finally {
+    await servidorRico.close();
   }
 }
 
