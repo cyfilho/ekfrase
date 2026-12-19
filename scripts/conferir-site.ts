@@ -237,10 +237,37 @@ const FERRAMENTA = { 'user-agent': 'ekfrase-conferir-site' };
 
 const urlDe = (site: string, caminho: string) => `${site.replace(/\/+$/, '')}/${caminho.split('/').map(encodeURIComponent).join('/')}`;
 
-async function baixar(url: string, cabecalhos: Record<string, string> = FERRAMENTA): Promise<{ bytes: Uint8Array; cabecalhos: Headers }> {
-  const r = await fetch(url, { cache: 'no-store', redirect: 'error', headers: cabecalhos });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  return { bytes: new Uint8Array(await r.arrayBuffer()), cabecalhos: r.headers };
+/**
+ * As esperas antes de tentar de novo quando a REDE falha (a conexão não abre, cai ou demora): de vez em quando a
+ * Hostinger não responde a um computador do GitHub, e o CI caía na primeira conexão (18 e 19/12/2026). Só a rede se
+ * tenta de novo: um arquivo que chega diferente, um HTTP de erro ou um redirecionamento falham na hora.
+ */
+export const ESPERAS_DE_REDE = [5_000, 20_000, 60_000];
+
+/** O código do erro de rede por trás de um `fetch failed` (ETIMEDOUT, ECONNRESET…), ou `undefined` se não é de rede. */
+export function erroDeRede(e: unknown): string | undefined {
+  const causa = (e as { cause?: unknown }).cause as { code?: unknown; errors?: { code?: unknown }[] } | undefined;
+  const codigo = causa?.code ?? causa?.errors?.find((x) => typeof x.code === 'string')?.code;
+  return typeof codigo === 'string' && /^(E[A-Z]+|UND_ERR_[A-Z_]+)$/.test(codigo) ? codigo : undefined;
+}
+
+async function baixar(url: string, cabecalhos: Record<string, string> = FERRAMENTA, esperas = ESPERAS_DE_REDE): Promise<{ bytes: Uint8Array; cabecalhos: Headers }> {
+  for (let i = 0; ; i++) {
+    let r: Response;
+    let bytes: Uint8Array;
+    try {
+      r = await fetch(url, { cache: 'no-store', redirect: 'error', headers: cabecalhos });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      bytes = new Uint8Array(await r.arrayBuffer());
+    } catch (e) {
+      const rede = erroDeRede(e);
+      if (!rede) throw e;
+      if (i >= esperas.length) throw new Error(`rede: ${rede}`);
+      await new Promise((ok) => setTimeout(ok, esperas[i]));
+      continue;
+    }
+    return { bytes, cabecalhos: r.headers };
+  }
 }
 
 const sha256 = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
@@ -404,6 +431,10 @@ async function principal(): Promise<void> {
     montagem: valor('--montagem'),
     semLivros: args.includes('--sem-livros'),
     ...(args.includes('--sem-registro') ? { registro: false as const } : {}),
+  }).catch((e: unknown) => {
+    // o manifesto não veio: sem ele não há o que conferir
+    console.log(`FALHOU: não deu para baixar o manifesto.json do site (${(e as Error).message}).`);
+    process.exit(1);
   });
   if (r.assinatura !== 'ok') {
     console.log('FALHOU: a assinatura do manifesto.json não confere com a chave da Ekfrase.');
