@@ -59,8 +59,12 @@ export function abrirSelado(privada: string, selado: string): Buffer | null {
     if (j.v !== 1 || typeof j.efemera !== 'string' || typeof j.iv !== 'string' || typeof j.tag !== 'string' || typeof j.dados !== 'string') return null;
     const efemera = Buffer.from(j.efemera, 'base64');
     const chave = chaveDe(diffieHellman({ privateKey: privadaDe(privada), publicKey: publicaDe(j.efemera) }), efemera);
-    const d = createDecipheriv('aes-256-gcm', chave, Buffer.from(j.iv, 'base64'));
-    d.setAuthTag(Buffer.from(j.tag, 'base64'));
+    // A etiqueta tem sempre 16 bytes: sem o `authTagLength`, o Node aceita uma etiqueta cortada e confere só o começo
+    // (4 bytes bastavam; achado do Semgrep, `gcm-no-tag-length`, 19/12/2026).
+    const tag = Buffer.from(j.tag, 'base64');
+    if (tag.length !== 16) return null;
+    const d = createDecipheriv('aes-256-gcm', chave, Buffer.from(j.iv, 'base64'), { authTagLength: 16 });
+    d.setAuthTag(tag);
     return Buffer.concat([d.update(Buffer.from(j.dados, 'base64')), d.final()]);
   } catch {
     return null;

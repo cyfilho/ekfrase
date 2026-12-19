@@ -560,6 +560,8 @@ final class Feedback
             $nomes = [];
             foreach ($it['imagens'] as $n => $img) {
                 $disco = Arquivos::pasta() . '/' . $img['caminho'];
+                // Semgrep: falso positivo, o caminho foi escrito pela própria ponte (Arquivos::paraDisco) ao guardar o print
+                // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename
                 if (!is_file($disco)) {
                     continue;
                 }

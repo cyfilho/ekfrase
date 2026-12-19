@@ -785,6 +785,17 @@ describe('Writer OS: o feedback guardado sem internet fica selado (Bloco F, segu
     expect(abrirSelado(par.privada, 'lixo')).toBeNull();
     expect(publicaDaPrivada(par.privada)).toBe(par.publica);
   });
+
+  it('o selo: a etiqueta cortada não abre (só a de 16 bytes; Semgrep gcm-no-tag-length, 19/12/2026)', () => {
+    const par = novoPar();
+    const j = JSON.parse(selar(par.publica, Buffer.from(PRINT))) as { tag: string };
+    const tag = Buffer.from(j.tag, 'base64');
+    expect(tag.length).toBe(16);
+    // o começo da etiqueta certa: sem o tamanho fixo, o GCM do Node conferia só esses bytes e abria
+    for (const n of [4, 8, 12]) {
+      expect(abrirSelado(par.privada, JSON.stringify({ ...j, tag: tag.subarray(0, n).toString('base64') }))).toBeNull();
+    }
+  });
 });
 
 describe('Writer OS: a janela do portal cativo (PLANO §7, W4)', () => {

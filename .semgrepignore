@@ -1,0 +1,11 @@
+# O que o Semgrep não olha (.github/workflows/seguranca.yml). Os testes e os roteiros de conferência
+# fazem de propósito o que um app não pode fazer (entradas mexidas, servidores de mentira).
+node_modules/
+dist/
+dist-rico/
+publicacao/
+biblioteca/
+tests/
+**/test/
+**/conferir/
+*.min.js

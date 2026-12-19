@@ -93,6 +93,8 @@ final class Painel
         $apps = [];
         if ($linhas) {
             $ids = implode(',', array_map(static fn (array $l): int => (int) $l['id'], $linhas));
+            // Semgrep: falso positivo, os ids vêm do banco e passam por (int) antes do implode
+            // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string
             foreach (Banco::linhas("SELECT conta_id, app FROM conta_apps WHERE conta_id IN ($ids) ORDER BY conta_id, ordem DESC") as $a) {
                 $apps[(int) $a['conta_id']][] = (string) $a['app'];
             }

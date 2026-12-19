@@ -89,5 +89,7 @@
     };
     porta.postMessage({ t: 'pronta' });
   });
+  // Semgrep: de propósito, a caixa é um iframe sandbox sem origem (opaca), então o destino só pode ser '*'; o site confere e.source e a mensagem não leva segredo
+  // nosemgrep: javascript.browser.security.wildcard-postmessage-configuration.wildcard-postmessage-configuration
   parent.postMessage({ ekfrase: 'caixa-pronta' }, '*');
 })();
