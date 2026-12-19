@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { gravarEkfr, identificar, lerEkfr } from '../packages/arquivo/src/index.ts';
 import {
   ArmazemMemoria,
+  corridasDe,
   Escrita,
   FORMATO_EKFR,
   cenaEmMd,
@@ -35,10 +36,10 @@ import {
   lerPasta,
   nomeSeguro,
   tituloDoNome,
-  trechos,
   type HistoriaCompleta,
   type HistoriaImportada,
 } from '../packages/writer-nucleo/src/index.ts';
+import { markdownParaRico } from '../packages/rico/src/index.ts';
 
 const T0 = 1794480000000;
 
@@ -260,8 +261,9 @@ async function exemploDeCena(): Promise<Awaited<ReturnType<Escrita['criarCena']>
 }
 
 describe('exportar .docx (manuscrito padrão)', () => {
-  it('trechos: itálico e negrito do Markdown', () => {
-    const t = (linha: string): [string, string][] => trechos(linha).map((x) => [x.texto, `${x.italico ? 'i' : ''}${x.negrito ? 'b' : ''}`]);
+  it('as corridas: as marcas do texto rico (W5), juntando as iguais', () => {
+    const t = (linha: string): [string, string][] =>
+      corridasDe(markdownParaRico(linha).firstChild!).map((x) => [x.texto, `${x.italico ? 'i' : ''}${x.negrito ? 'b' : ''}${x.sublinhado ? 'u' : ''}${x.riscado ? 'r' : ''}${x.codigo ? 'c' : ''}${x.link ? `→${x.link}` : ''}`]);
     expect(t('simples')).toEqual([['simples', '']]);
     expect(t('um *dois* três')).toEqual([['um ', ''], ['dois', 'i'], [' três', '']]);
     expect(t('um _dois_ **três** __quatro__')).toEqual([['um ', ''], ['dois', 'i'], [' ', ''], ['três', 'b'], [' ', ''], ['quatro', 'b']]);
@@ -269,7 +271,74 @@ describe('exportar .docx (manuscrito padrão)', () => {
     expect(t('**negrito com *itálico* dentro**')).toEqual([['negrito com ', 'b'], ['itálico', 'ib'], [' dentro', 'b']]);
     expect(t('nome_de_arquivo e 2 * 3 * 4')).toEqual([['nome_de_arquivo e 2 * 3 * 4', '']]);
     expect(t('asterisco \\*de verdade\\* e sobra *sem par')).toEqual([['asterisco *de verdade* e sobra *sem par', '']]);
-    expect(t('')).toEqual([]);
+    expect(t('<u>sub</u> ~~ris~~ `fixo` [ir](https://ekfrase.com/)')).toEqual([['sub', 'u'], [' ', ''], ['ris', 'r'], [' ', ''], ['fixo', 'c'], [' ', ''], ['ir', '→https://ekfrase.com/']]);
+  });
+
+  it('a estrutura do texto rico: sublinhado, riscado, citação, listas, largura fixa, tabela, link e a quebra de cena (W5)', async () => {
+    const e = nova();
+    const h = await e.criarHistoria({ titulo: 'Estrutura' });
+    const md = [
+      'Um <u>sublinhado</u>, um ~~riscado~~, um `fixo` e um [link](https://ekfrase.com/a?b=1&c=2).',
+      '',
+      '> Uma citação recuada.',
+      '- primeiro item',
+      '- segundo item',
+      '* um marcador',
+      '3. três',
+      '4. quatro',
+      '---',
+      '```',
+      'linha 1',
+      '  linha 2',
+      '```',
+      '| A | B |',
+      '|:-:|--:|',
+      '| 1 | 2 |',
+      '— Diálogo com travessão.',
+    ].join('\n');
+    await e.criarCena(h.id, { texto: md });
+    const completa = await e.completa(h.id);
+    const doc = documentoXml(completa);
+    expect(doc).toContain('<w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">sublinhado</w:t></w:r>');
+    expect(doc).toContain('<w:r><w:rPr><w:strike/></w:rPr><w:t xml:space="preserve">riscado</w:t></w:r>');
+    expect(doc).toContain('<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:eastAsia="Courier New" w:cs="Courier New"/></w:rPr><w:t xml:space="preserve">fixo</w:t>');
+    // o link de verdade, com o endereço nas relações (o `&` escapado)
+    expect(doc).toContain('<w:hyperlink r:id="rId2"><w:r><w:t xml:space="preserve">link</w:t></w:r></w:hyperlink>');
+    const rels = strFromU8(unzipSync(exportarDocx(completa))['word/_rels/document.xml.rels']!);
+    expect(rels).toContain('<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://ekfrase.com/a?b=1&amp;c=2" TargetMode="External"/>');
+    // a citação recuada dos dois lados, sem o recuo da primeira linha
+    expect(doc).toContain('<w:p><w:pPr><w:ind w:left="720" w:right="720" w:firstLine="0"/></w:pPr><w:r><w:t xml:space="preserve">Uma citação recuada.</w:t></w:r></w:p>');
+    // as listas: o traço, o marcador e o número de começo, com o recuo pendurado e a tabulação
+    const item = (marca: string, texto: string) => `<w:p><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:r><w:t xml:space="preserve">${marca}</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space="preserve">${texto}</w:t></w:r></w:p>`;
+    expect(doc).toContain(item('–', 'primeiro item') + item('–', 'segundo item') + item('•', 'um marcador') + item('3.', 'três') + item('4.', 'quatro'));
+    // a régua é a quebra de cena
+    expect(doc).toContain('<w:p><w:pPr><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr><w:r><w:t xml:space="preserve">#</w:t></w:r></w:p>');
+    // a largura fixa: uma linha por parágrafo, em Courier New, com os espaços do começo
+    expect(doc).toContain('<w:t xml:space="preserve">  linha 2</w:t>');
+    // a tabela: duas colunas iguais, o cabeçalho em negrito, o alinhamento das colunas
+    expect(doc.split('<w:gridCol w:w="4513"/>').length - 1).toBe(2);
+    expect(doc).toContain('<w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">A</w:t>');
+    expect(doc).toContain('<w:jc w:val="right"/></w:pPr><w:r><w:t xml:space="preserve">2</w:t>');
+    // o diálogo segue um parágrafo de sempre (com o recuo do estilo)
+    expect(doc).toContain('<w:p><w:r><w:t xml:space="preserve">— Diálogo com travessão.</w:t></w:r></w:p>');
+    // nada de símbolo do Markdown, e o XML bem formado
+    expect(doc).not.toMatch(/\*\*|~~|<u>|```|\]\(/);
+    const pilha: string[] = [];
+    for (const m of doc.matchAll(/<(\/?)([\w:]+)[^>]*?(\/?)>/g)) {
+      if (m[3] === '/') continue;
+      if (m[1] === '/') expect(pilha.pop()).toBe(m[2]);
+      else pilha.push(m[2]!);
+    }
+    expect(pilha).toEqual([]);
+  });
+
+  it('a cena que termina numa tabela deixa um parágrafo depois dela, e a primeira tabela das soltas abre a página', async () => {
+    const e = nova();
+    const h = await e.criarHistoria({ titulo: 'Tabela' });
+    await e.criarCena(h.id, { texto: '| A | B |\n|---|---|\n| 1 | 2 |' });
+    const doc = documentoXml(await e.completa(h.id));
+    expect(doc).toContain('<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p><w:tbl>');
+    expect(doc).toContain('</w:tbl><w:p/><w:sectPr>');
   });
 
   it('o arquivo: Times New Roman 12, espaço duplo, página nova por capítulo', async () => {
@@ -315,7 +384,7 @@ describe('exportar .docx (manuscrito padrão)', () => {
     expect(doc).not.toContain('\u0001');
     expect(doc).toContain('Primeira cena.');
     // "***" e a troca de cena viram "#" centrado
-    expect(doc.split('<w:jc w:val="center"/><w:ind w:firstLine="0"/></w:pPr><w:r><w:t xml:space="preserve">#</w:t>').length - 1).toBe(2);
+    expect(doc.split('<w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr><w:r><w:t xml:space="preserve">#</w:t>').length - 1).toBe(2);
     expect(doc.split('<w:pageBreakBefore/>').length - 1).toBe(1);
   });
 });

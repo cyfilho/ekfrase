@@ -1207,11 +1207,11 @@ describe('X8-3: o Writer no núcleo, no SQLite cifrado da pasta', { timeout: 120
     const alca = await d.abrirArmazem(DONO_LOCAL);
     return new ArmazemPonte(DONO_LOCAL, { chamar: async (m, a) => structuredClone(await d.chamar(alca, m, structuredClone(a))), aoMudar: () => () => undefined, fechar: () => d.fecharAlca(alca) });
   };
-  const ligar = async (d: DadosDoWriter) => {
+  const ligar = async (d: DadosDoWriter, extras: { rico?: boolean; avisoDaCenaRica?: string } = {}) => {
     const porteiro = new PorteiroSimples();
     porteiro.apresentar(apresentarAparelho(pessoa, aparelho, 'local'));
     porteiro.definirPapel(pessoa.endereco, 'dono');
-    return EscritaNoNucleo.ligar({ pessoa: pessoa.endereco, identidade: aparelho, geracoes: () => geracoes, armazem: await docsDe(d), porteiro, canal: null, caminhos: () => [], lider: () => null, local: new LocalNaMemoria(), dono: DONO_LOCAL, passeioACada: 0 });
+    return EscritaNoNucleo.ligar({ pessoa: pessoa.endereco, identidade: aparelho, geracoes: () => geracoes, armazem: await docsDe(d), porteiro, canal: null, caminhos: () => [], lider: () => null, local: new LocalNaMemoria(), dono: DONO_LOCAL, passeioACada: 0, ...extras });
   };
   /** O que está na pasta do espelho (só os arquivos que o espelho escreve). */
   const naPasta = (pasta: string, nomes: readonly string[]) => Object.fromEntries(nomes.map((n) => [n, existsSync(join(pasta, n)) ? readFileSync(join(pasta, n), 'utf8') : null]));
@@ -1279,6 +1279,45 @@ describe('X8-3: o Writer no núcleo, no SQLite cifrado da pasta', { timeout: 120
     await d2.espelharDoNucleo('../fora', DONO_LOCAL, w.estante.id);
     await d2.espelharDoNucleo(pessoa.endereco, DONO_LOCAL, 'não é id');
     await d2.trancar();
+  });
+
+  it('W5: a casca nova converte a cena de antes na pasta, a cópia .md segue o texto (só a quebra de cena muda) e a cena nova nasce rica', async () => {
+    const base = temp();
+    const d = novo(base);
+    await d.usarPasta(d.estado().sugerida);
+    await d.criarSenha('senha dos testes');
+    await d.responderEspelho('sim');
+    // o Writer de antes na pasta, passado ao núcleo sem o texto rico (como a casca 0.3.19)
+    const v1 = await v1De(d);
+    const antes = new Escrita(v1);
+    const h = await antes.criarHistoria({ titulo: 'O farol' });
+    const c = await antes.criarCena(h.id, { titulo: 'O barco', texto: 'Era uma **noite** 🌊.\n***\n— Quem está aí?' });
+    const w = await ligar(d);
+    expect(await migrar({ escrita: w, v1: { armazem: v1, sincronizar: async () => true, puxar: async () => true }, arbitro: null, local: new LocalNaMemoria() })).toMatchObject({ resultado: 'migrou' });
+    expect(await w.formatoDaCena(c.id)).toBe(1);
+    await w.descarregar();
+    await w.fechar();
+
+    // a casca nova (o rico ligado, W5): a história vira rica, e a cena nova já nasce rica
+    const w2 = await ligar(d, { rico: true, avisoDaCenaRica: 'Atualize o app.' });
+    expect(await w2.converterCenas(h.id)).toMatchObject({ convertidas: 1, faltam: 0 });
+    expect(await w2.formatoDaCena(c.id)).toBe(2);
+    const nova = await w2.criarCena(h.id, { titulo: 'A ilha', texto: 'Uma cena *nova*, com <u>sublinhado</u>.' });
+    expect(await w2.formatoDaCena(nova.id)).toBe(2);
+    await w2.descarregar();
+    await d.espelharDoNucleo(pessoa.endereco, DONO_LOCAL, w2.estante.id);
+    await d.descarregar();
+    // o espelho lido do núcleo (o processo principal, sem as chaves) é o da escrita, e fala Markdown
+    const doNucleo = await arquivosDoEspelho(w2);
+    expect(naPasta(join(d.pastaDoApp!, 'espelho'), Object.keys(doNucleo))).toEqual(doNucleo);
+    const textos = Object.values(doNucleo).join('\n');
+    expect(textos).toContain('Era uma **noite** 🌊.\n---\n— Quem está aí?');
+    expect(textos).toContain('Uma cena *nova*, com <u>sublinhado</u>.');
+    expect(textos).not.toContain('Atualize o app.');
+    // nada em claro no disco
+    await w2.fechar();
+    await d.trancar();
+    for (const f of todos(join(d.pastaDoApp!, 'dados'))) expect(readFileSync(f).includes(Buffer.from('Quem está aí')), f).toBe(false);
   });
 
   it('X9-4: espelho .md em história compartilhada omite comentários/conversa e capítulos fechados ausentes', async () => {

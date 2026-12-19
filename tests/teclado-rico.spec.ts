@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 /**
  * A FOLHA RICA SÓ PELO TECLADO (W3, `docs/writer/PLANO.md` §16.4 e §16.7). NÃO é do Vitest: roda no `npm run teclado`, depois
- * do roteiro de sempre, contra um build do Writer feito com `VITE_WRITER_RICO=1` (o texto rico ligado, que o site ainda não tem).
- * Sem a ponte: a `escrita/servidor` responde que o núcleo está aberto (o resto da `/api` dá 404), então o app escreve sem conta
- * no núcleo e a cena nova nasce rica.
+ * do roteiro de sempre, no mesmo build do Writer (desde a W5, 19/12/2026, o texto rico está ligado no site). Sem a ponte: a
+ * `escrita/servidor` responde que o núcleo está aberto (o resto da `/api` dá 404), então o app escreve sem conta no núcleo e a
+ * cena nova nasce rica.
  *
  * O caminho: escrever sem conta → história, capítulo e cena → a folha rica (o editor rico, não o CodeMirror) → o travessão, a
  * quebra de cena pelo Enter numa linha com `***`, a lista pelo `- `, Ctrl+B e Ctrl+E, o menu de seleção, o painel Aa pela
@@ -11,7 +11,7 @@
  * o texto que fica depois de recarregar a página, o histórico formatado e a cena nova pelo Ctrl+Enter. Nenhum evento de mouse.
  * `EKFRASE_PRINTS_TECLADO=<pasta>` guarda os prints (PC e celular, claro e escuro).
  *
- * Sozinho, com o build rico no ar: `node tests/teclado-rico.spec.ts <url-do-writer>`.
+ * Sozinho, com o build no ar: `node tests/teclado-rico.spec.ts <url-do-writer>`.
  */
 import type { Browser, Page } from 'playwright';
 import { Roteiro, type Resultado } from './teclado.spec.ts';

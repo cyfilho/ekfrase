@@ -93,8 +93,8 @@ const gravar = (chave: string, valor: string | null): void => guarda.gravar(chav
 // ---------- X9-3: lista de membros na ponte e convite em sessionStorage ----------
 
 /**
- * O texto rico no núcleo (W3, `docs/writer/PLANO.md` §16.9): só com o `ricoLigado` (o `npm run dev` e o build dos testes; no
- * site, na W5). Com ele, a cena nova nasce rica, a de antes é convertida, e a cena rica guarda o aviso para o app antigo no
+ * O texto rico no núcleo (`docs/writer/PLANO.md` §16.9): pelo `ricoLigado`, que desde a W5 vale no site, no computador e no
+ * Writer OS. Com ele, a cena nova nasce rica, a de antes é convertida, e a cena rica guarda o aviso para o app antigo no
  * idioma deste aparelho.
  */
 const doRico = () => (ricoLigado() ? { rico: true, avisoDaCenaRica: t('writer.rico.aviso') } : {});
