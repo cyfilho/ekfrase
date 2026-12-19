@@ -16,6 +16,11 @@
  * o menu de seleção e a paleta pelas ações da folha; a de antes no CodeMirror de sempre (as duas convivem até as cenas de uma
  * história estarem convertidas). Na rica, o rascunho de emergência guarda o Markdown do documento (que volta pelo `mudarTexto`,
  * que entende o rico); o Markdown só é feito quando precisa (a página sumindo), não a cada tecla.
+ *
+ * **A folha rica a dois (W4, §16.4):** na cena rica, o comentador, o leitor e quem saiu andam pelo texto e selecionam com o
+ * teclado (o só leitura navegável do editor comum), os cursores dos coautores e os destaques dos fios abertos aparecem
+ * (`folha-rica-junto.ts`, com a mesma presença e as mesmas classes da folha de antes) e Comentar e Sugerir (o menu da seleção,
+ * Alt+C, Alt+S, a paleta) mandam ao núcleo as posições do ProseMirror e o trecho visível.
  */
 import { AcoesTopo, noApp } from '@ekfrase/interface';
 import { Y, type Documento } from '@ekfrase/sincronia';
@@ -232,6 +237,7 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
   useEffect(() => {
     const d = destaquesAtuais();
     editor.current?.destaques(d.lista, d.ativo);
+    rico.current?.destaques(d.lista, d.ativo);
   }, [fios, fioAtivo, podeComentar]);
 
   // anuncia presença nesta cena quando a história é compartilhada (sem vazar capítulo fechado)
@@ -421,7 +427,12 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
         })
       : () => undefined;
 
-    const presenca = doc && !mod ? presencaDaFolha(doc) : undefined;
+    const presenca = doc ? presencaDaFolha(doc) : undefined;
+    const abrirFio = (fid: string) => {
+      setFioAtivo(fid);
+      setNovoFio(null);
+      setComentariosAberto(true);
+    };
     const leituraInicial = Boolean((doc && !doc.podeEscrever) || somenteLeituraRef.current);
     let ed: Editor | null = null;
     let fr: FolhaRica | null = null;
@@ -473,10 +484,15 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
         aoSair: () => void gravarRef.current(),
         aoIdeia: () => pedir('ideia'),
         aoNovaCena: () => void novaCenaRef.current(),
+        ...(presenca ? { presenca } : {}),
+        cursores,
+        aoAbrirComentario: abrirFio,
       });
       rico.current = fr;
       leituraDaMontagem.current = leituraInicial;
       setEstadoRico(fr.estado());
+      const dIniciais = destaquesAtuais();
+      fr.destaques(dIniciais.lista, dIniciais.ativo);
       fr.view.focus();
     } else {
     ed = criarEditor({
@@ -486,11 +502,7 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       ...(presenca ? { presenca } : {}),
       somenteLeitura: leituraInicial,
       cursores,
-      aoAbrirComentario: (fid) => {
-        setFioAtivo(fid);
-        setNovoFio(null);
-        setComentariosAberto(true);
-      },
+      aoAbrirComentario: abrirFio,
       aoChegar: (texto) => {
         const n = contarPalavras(texto);
         palavrasNaFolha.current = n;
@@ -596,10 +608,17 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
   useEffect(() => {
     editor.current?.modos({ maquina, foco, somenteLeitura, cursores });
     rico.current?.modos({ maquina, foco });
+    rico.current?.cursores(cursores);
   }, [maquina, foco, somenteLeitura, cursores]);
-  // a folha rica que abriu escrevendo e agora só lê (ou o contrário: o papel mudou) monta de novo, no outro modo
+  // o papel mudou: na folha rica, quem escrevia e passa a só ler fica no mesmo editor (W4: o só leitura navegável liga ali,
+  // sem fechar e abrir a cena); voltar a escrever numa folha que abriu só lendo monta de novo, no outro modo
   useEffect(() => {
-    if (rico.current && leituraDaMontagem.current !== null && leituraDaMontagem.current !== somenteLeitura) setRecarregar((n) => n + 1);
+    const fr = rico.current;
+    if (!fr || leituraDaMontagem.current === null || leituraDaMontagem.current === somenteLeitura) return;
+    if (fr.somenteLeitura(somenteLeitura)) {
+      leituraDaMontagem.current = somenteLeitura;
+      setSelecao(null);
+    } else setRecarregar((n) => n + 1);
   }, [somenteLeitura]);
   const focarTexto = () => (rico.current ? rico.current.view.focus() : editor.current?.view.focus());
   /** Uma ação da folha rica (o Aa, o menu de seleção, a paleta). */
@@ -655,11 +674,24 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
   }, []);
 
   const voltarAoTexto = () => focarTexto();
-  /** Comentar e sugerir pela seleção: na folha de antes (na rica, é a W4). */
-  const comentaNaFolha = podeComentar && !rica;
+  /** Comentar e sugerir pela seleção, nas duas folhas (na rica desde a W4). */
+  const comentaNaFolha = podeComentar;
 
   const abrirNovoComentario = (modo: 'comentario' | 'sugestao') => {
     if (!podeComentar) return;
+    // a folha rica (W4): as posições do ProseMirror e o texto visível, que o `ancorarTrecho` do núcleo recebe na cena rica
+    const fr = rico.current;
+    if (fr) {
+      const r = fr.selecao();
+      if (modo === 'comentario' && r.vazia && fios.length > 0) {
+        setNovoFio(null);
+        setComentariosAberto(true);
+        return;
+      }
+      setNovoFio({ modo, de: r.de, ate: r.ate, trecho: r.trecho });
+      setComentariosAberto(true);
+      return;
+    }
     const v = editor.current?.view;
     if (!v) return;
     const r = v.state.selection.main;
@@ -880,17 +912,31 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       )}
 
       <main class={`folha${rica ? ' rica' : ''}`} ref={lugar} data-teste="folha">
-        {selecao && rica && !somenteLeitura && (
+        {selecao && rica && (!somenteLeitura || podeComentar) && (
           <div class="menu-selecao" style={{ left: `${selecao.x}px`, top: `${Math.max(0, selecao.y - 48)}px` }} role="toolbar" aria-label={t('writer.selecao.rotulo')} data-teste="menu-selecao">
-            <button type="button" aria-pressed={estadoRico?.marcas.has('negrito') ?? false} onMouseDown={(e) => e.preventDefault()} onClick={() => fazer('negrito')} title={t('writer.cmd.negrito')} data-teste="selecao-negrito">
-              <strong>{t('writer.selecao.negrito')}</strong>
-            </button>
-            <button type="button" aria-pressed={estadoRico?.marcas.has('italico') ?? false} onMouseDown={(e) => e.preventDefault()} onClick={() => fazer('italico')} title={t('writer.cmd.italico')} data-teste="selecao-italico">
-              <em>{t('writer.selecao.italico')}</em>
-            </button>
-            <button type="button" aria-pressed={estadoRico?.marcas.has('sublinhado') ?? false} onMouseDown={(e) => e.preventDefault()} onClick={() => fazer('sublinhado')} title={t('writer.cmd.sublinhado')} data-teste="selecao-sublinhado">
-              <u>{t('writer.selecao.sublinhado')}</u>
-            </button>
+            {!somenteLeitura && (
+              <>
+                <button type="button" aria-pressed={estadoRico?.marcas.has('negrito') ?? false} onMouseDown={(e) => e.preventDefault()} onClick={() => fazer('negrito')} title={t('writer.cmd.negrito')} data-teste="selecao-negrito">
+                  <strong>{t('writer.selecao.negrito')}</strong>
+                </button>
+                <button type="button" aria-pressed={estadoRico?.marcas.has('italico') ?? false} onMouseDown={(e) => e.preventDefault()} onClick={() => fazer('italico')} title={t('writer.cmd.italico')} data-teste="selecao-italico">
+                  <em>{t('writer.selecao.italico')}</em>
+                </button>
+                <button type="button" aria-pressed={estadoRico?.marcas.has('sublinhado') ?? false} onMouseDown={(e) => e.preventDefault()} onClick={() => fazer('sublinhado')} title={t('writer.cmd.sublinhado')} data-teste="selecao-sublinhado">
+                  <u>{t('writer.selecao.sublinhado')}</u>
+                </button>
+              </>
+            )}
+            {podeComentar && (
+              <>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => abrirNovoComentario('comentario')} title={`${t('writer.cmd.comentar')} (Alt+C)`} data-teste="selecao-comentar">
+                  {t('writer.selecao.comentar')}
+                </button>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => abrirNovoComentario('sugestao')} title={`${t('writer.cmd.sugerir')} (Alt+S)`} data-teste="selecao-sugerir">
+                  {t('writer.selecao.sugerir')}
+                </button>
+              </>
+            )}
           </div>
         )}
         {selecao && !rica && (!somenteLeitura || podeComentar) && (

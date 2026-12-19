@@ -184,12 +184,14 @@ export interface CursorRemoto {
   readonly id: string;
   readonly nome: string;
   readonly corIndice: number;
+  /** Em que folha o cursor está: 1, a de antes (o `Y.Text`); 2, a rica (W4: o `Y.XmlFragment` `rico`). */
+  readonly formato: 1 | 2;
   readonly anchor: unknown;
   readonly head: unknown;
 }
 
 export interface PresencaDaFolha {
-  publicar(cursor: { readonly anchor: unknown; readonly head: unknown } | null): void;
+  publicar(cursor: { readonly formato?: 2; readonly anchor: unknown; readonly head: unknown } | null): void;
   outros(): CursorRemoto[];
   aoMudar(f: () => void): () => void;
 }
@@ -326,6 +328,8 @@ function cursoresRemotos(ytexto: Y.Text, presenca: PresencaDaFolha) {
         let proximoVencimento = 0;
 
         for (const c of presenca.outros()) {
+          // o cursor da folha rica (W4) não é deste texto
+          if (c.formato !== 1) continue;
           const anchor = resolverPosicao(ytexto, c.anchor, limite);
           const head = resolverPosicao(ytexto, c.head, limite);
           if (anchor === null || head === null) continue;

@@ -14,6 +14,10 @@
  *   não escreve, ou o texto com algo que este esquema não conhece: o leitor do `y-prosemirror` apagaria isso do documento,
  *   então o editor mostra o que `ler` devolve e refaz a cada mudança); e `trancada` (sem o Yjs: o documento vem de fora e
  *   volta pelo `aoMudar`). `modoDe` escolhe o modo pelo documento.
+ * - **O só leitura navegável pelo teclado** (W4, a folha do Writer; `navegavel`): no modo `leitura` o editor continua
+ *   editável para o navegador (há cursor, Shift+Setas seleciona, dá para copiar), e `soLeituraNavegavel` recusa toda mudança no
+ *   texto que venha desta pessoa; o que chega de fora entra. Sem `navegavel` (o Notas), o só leitura é o `editable: false`. A
+ *   mudança que chega no modo `leitura` troca só o pedaço que mudou (`trocarPelaDiferenca`): a seleção de quem lê fica.
  * - **Os comandos** da barra e do painel Aa (`estilo`, `marca`, `lista`, `caixas`, `recuar`, `avancar`, a tabela) e
  *   `estadoDe` (o que o painel mostra ligado); as peças dos atalhos (`enterNoItem`, `sairDoFixo`, `enterNaTabela`,
  *   `recuarDeDentro`, `marcarCaixa`); **o jeito do Markdown ao digitar** (`regrasDoMarkdown`: `# `, `- `, `* `, `1. `, `[] `,
@@ -28,7 +32,7 @@ import { InputRule, inputRules, textblockTypeInputRule, wrappingInputRule } from
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, Slice, type MarkType, type Node as No, type ResolvedPos } from 'prosemirror-model';
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from 'prosemirror-schema-list';
-import { EditorState, Plugin, Selection, TextSelection, type Command, type Transaction } from 'prosemirror-state';
+import { EditorState, Plugin, PluginKey, Selection, TextSelection, type Command, type Transaction } from 'prosemirror-state';
 import { liftTarget } from 'prosemirror-transform';
 import { addColumnAfter, addRowAfter, deleteColumn, deleteRow, deleteTable, isInTable, selectedRect } from 'prosemirror-tables';
 import { Decoration, DecorationSet, EditorView, type NodeView, type NodeViewConstructor } from 'prosemirror-view';
@@ -598,6 +602,78 @@ export function colarTexto(texto: string, $ctx: ResolvedPos): Slice {
   return Slice.maxOpen(markdownParaRico(texto).content);
 }
 
+// ---------- o só leitura navegável (W4) ----------
+
+/**
+ * O só leitura que deixa navegar (W4, `docs/writer/PLANO.md` §16.4): toda transação que muda o texto é recusada, menos a
+ * que chega do Yjs (o `y-prosemirror`) ou de fora (`DE_FORA`: o documento relido no modo `leitura`). A seleção anda. As
+ * entradas do navegador que mexeriam no texto (digitar, colar, soltar, recortar) nem chegam a virar transação; o que
+ * escapar (uma composição do teclado do celular) vira uma transação recusada, e o ProseMirror redesenha o que o navegador
+ * mudou.
+ *
+ * Liga e desliga sem montar o editor de novo (`ligarSoLeitura`): quem escrevia e passou a só ler (o papel mudou) continua no
+ * mesmo editor, com o mesmo cursor; `lendo(state)` diz se está ligado.
+ */
+export function soLeituraNavegavel(ligado = true): Plugin<boolean> {
+  const engolir = (v: EditorView, e: Event): boolean => {
+    if (!lendo(v.state)) return false;
+    if (e.cancelable) e.preventDefault();
+    return true;
+  };
+  return new Plugin<boolean>({
+    key: chaveDaLeitura,
+    state: {
+      init: () => ligado,
+      apply: (tr, v) => (tr.getMeta(chaveDaLeitura) as boolean | undefined) ?? v,
+    },
+    filterTransaction: (tr, state) => !tr.docChanged || veioDeFora(tr) || !lendo(state),
+    props: {
+      handleTextInput: (v) => lendo(v.state),
+      handlePaste: (v) => lendo(v.state),
+      handleDrop: (v) => lendo(v.state),
+      handleDOMEvents: { beforeinput: engolir, cut: engolir, dragstart: engolir },
+    },
+  });
+}
+
+const chaveDaLeitura = new PluginKey<boolean>('so-leitura-navegavel');
+
+/** O só leitura navegável está ligado neste estado? */
+export const lendo = (state: EditorState): boolean => chaveDaLeitura.getState(state) === true;
+
+/** A transação que liga ou desliga o só leitura navegável. */
+export const ligarSoLeitura = (state: EditorState, ligado: boolean): Transaction => state.tr.setMeta(chaveDaLeitura, ligado).setMeta('addToHistory', false);
+
+/**
+ * A transação que leva o documento de `state` a `novo` trocando só o pedaço que difere (o começo e o fim iguais ficam), para
+ * a seleção e os enfeites seguirem pelo mapeamento. `null` se nada mudou. Se a troca do meio não der o mesmo documento (um
+ * pedaço que não se encaixa), troca tudo.
+ */
+export function trocarPelaDiferenca(state: EditorState, novo: No): Transaction | null {
+  const velho = state.doc;
+  const inicio = velho.content.findDiffStart(novo.content);
+  if (inicio === null) return null;
+  const tr = state.tr;
+  try {
+    const fim = velho.content.findDiffEnd(novo.content);
+    if (!fim) throw new Error('sem fim');
+    let { a: fimA, b: fimB } = fim;
+    // o começo e o fim iguais se cruzam (uma letra repetida): recua o fim
+    const sobra = inicio - Math.min(fimA, fimB);
+    if (sobra > 0) {
+      fimA += sobra;
+      fimB += sobra;
+    }
+    tr.replace(inicio, fimA, novo.slice(inicio, fimB));
+    if (!tr.doc.eq(novo)) throw new Error('não deu o mesmo');
+  } catch {
+    const todo = state.tr.replaceWith(0, velho.content.size, novo.content);
+    const cabe = Math.min(state.selection.head, todo.doc.content.size);
+    return todo.setSelection(Selection.near(todo.doc.resolve(cabe)));
+  }
+  return tr;
+}
+
 // ---------- montar ----------
 
 /**
@@ -649,6 +725,11 @@ export interface OpcoesDoEditorRico {
   readonly plugins?: readonly Plugin[];
   /** As vistas dos nós (a caixinha, a tabela). */
   readonly vistas?: Readonly<Record<string, NodeViewConstructor>>;
+  /**
+   * W4: no só leitura (o modo `leitura`, ou a trancada que só lê), deixar navegar pelo teclado e selecionar
+   * (`soLeituraNavegavel`) em vez do `editable: false`. O Writer usa (o comentador seleciona para comentar); o Notas não.
+   */
+  readonly navegavel?: boolean;
   /** Os atributos do elemento que se edita (a classe, o `role`, o rótulo…); o `aria-readonly` é posto aqui. */
   readonly atributos: Readonly<Record<string, string>>;
   /** O documento mudou (`daqui`: esta pessoa, aqui; senão, chegou de fora). */
@@ -664,11 +745,19 @@ export interface EditorRico {
   rodar(c: Command): boolean;
   /** Grava agora o que falta (o modo `markdown`). */
   gravar(): void;
+  /**
+   * W4: liga ou desliga o só leitura navegável sem montar de novo (só com `navegavel`). Devolve `false` quando não dá: sem
+   * `navegavel`, ou para voltar a escrever num editor que abriu no modo `leitura` (sem o `y-prosemirror`: monte de novo).
+   */
+  somenteLeitura(sim: boolean): boolean;
   destruir(): void;
 }
 
 /** A mudança que veio de fora (o documento refeito do Yjs): não volta a ele nem conta como digitação. */
 export const DE_FORA = 'ekfrase:de-fora';
+
+/** A transação chegou de fora (W4): do Yjs pelo `y-prosemirror`, ou o documento relido no modo `leitura` (`DE_FORA`). */
+export const veioDeFora = (tr: Transaction): boolean => tr.getMeta(ySyncPluginKey) !== undefined || tr.getMeta(DE_FORA) === true;
 
 export function criarEditorRico(o: OpcoesDoEditorRico): EditorRico {
   const { modo } = o;
@@ -678,9 +767,11 @@ export function criarEditorRico(o: OpcoesDoEditorRico): EditorRico {
   // o texto rico cujo conteúdo ainda não chegou abre com um parágrafo vazio (o que se escrever junta com o que chegar)
   const docInicial = inicio ? (s.topNodeType.createAndFill(null, inicio.doc.content) ?? s.node('doc', null, [s.node('paragrafo')])) : doc ? o.ler(doc) : (o.inicial ?? s.node('doc', null, [s.node('paragrafo')]));
   const soLeitura = modo === 'leitura' || (modo === 'trancada' && o.somenteLeitura === true);
+  const navegavel = soLeitura && o.navegavel === true;
 
-  const desfazer: Command = modo === 'y' ? undoCommand : desfazerComum;
-  const refazer: Command = modo === 'y' ? redoCommand : refazerComum;
+  // só lendo, o desfazer não roda (o do `y-prosemirror` mexe no Yjs direto, por fora das transações)
+  const desfazer: Command = (st, d, v) => (lendo(st) ? true : (modo === 'y' ? undoCommand : desfazerComum)(st, d, v));
+  const refazer: Command = (st, d, v) => (lendo(st) ? true : (modo === 'y' ? redoCommand : refazerComum)(st, d, v));
 
   /** O texto não passa do `limite` (o tamanho do documento conta um pouco a mais que o texto: segura antes). */
   const limite = new Plugin({
@@ -695,6 +786,8 @@ export function criarEditorRico(o: OpcoesDoEditorRico): EditorRico {
     keymap(baseKeymap),
     ...(o.plugins ?? []),
     limite,
+    // com `navegavel`, o só leitura fica sempre à mão (desligado para quem escreve), para ligar sem montar de novo
+    ...(o.navegavel === true ? [soLeituraNavegavel(soLeitura)] : []),
   ];
 
   // o modo `markdown`: o que se escreve volta ao `Y.Text` numa pausa curta
@@ -716,8 +809,12 @@ export function criarEditorRico(o: OpcoesDoEditorRico): EditorRico {
 
   const view: EditorView = new EditorView(o.pai, {
     state: EditorState.create({ doc: docInicial, plugins, selection: Selection.atEnd(docInicial) }),
-    editable: () => !soLeitura,
-    attributes: { ...o.atributos, 'aria-readonly': String(soLeitura) },
+    editable: () => !soLeitura || navegavel,
+    // navegável só lendo: o teclado do celular não abre ao tocar no texto
+    attributes: (st) => {
+      const so = soLeitura && !navegavel ? true : lendo(st);
+      return { ...o.atributos, 'aria-readonly': String(so), ...(so && o.navegavel === true ? { inputmode: 'none' } : {}) };
+    },
     nodeViews: { ...(o.vistas ?? {}) },
     clipboardTextParser: (texto, $ctx) => colarTexto(texto, $ctx),
     clipboardTextSerializer: (slice) => markdownDoTrecho(slice),
@@ -746,12 +843,10 @@ export function criarEditorRico(o: OpcoesDoEditorRico): EditorRico {
         quadro = 0;
         if (pausa) gravar();
         const novo = o.ler(doc);
-        if (novo.eq(view.state.doc)) return;
-        const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, novo.content);
-        tr.setMeta(DE_FORA, true).setMeta('addToHistory', false);
-        const cabe = Math.min(view.state.selection.head, tr.doc.content.size);
-        tr.setSelection(Selection.near(tr.doc.resolve(cabe)));
-        view.dispatch(tr);
+        // só o pedaço que mudou: a seleção de quem lê (e os enfeites: cursores, comentários) segue o mapeamento
+        const tr = trocarPelaDiferenca(view.state, novo);
+        if (!tr) return;
+        view.dispatch(tr.setMeta(DE_FORA, true).setMeta('addToHistory', false));
       });
     };
     doc.y.on('update', ouvir);
@@ -765,12 +860,17 @@ export function criarEditorRico(o: OpcoesDoEditorRico): EditorRico {
     view,
     modo,
     rodar(c) {
-      if (soLeitura) return false;
+      if (soLeitura || lendo(view.state)) return false;
       const ok = c(view.state, view.dispatch, view);
       view.focus();
       return ok;
     },
     gravar,
+    somenteLeitura(sim) {
+      if (o.navegavel !== true || (!sim && soLeitura)) return false;
+      if (lendo(view.state) !== sim) view.dispatch(ligarSoLeitura(view.state, sim));
+      return true;
+    },
     destruir() {
       gravar();
       parar?.();

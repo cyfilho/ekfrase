@@ -21,8 +21,14 @@
  * 9. A cria 2ª história, B usa "Entrar com convite", A tira B (`Tirar`, só pelo teclado com as outras ações do Compartilhar:
  *    `percorrerAcoesDoCompartilhar`, o foco depois de cada uma, RA-4/B4) e B usa "Sair da história".
  *
+ *
+ * W4 (19/12/2026, `docs/writer/PLANO.md` §16.4): o mesmo roteiro serve às duas folhas. Por padrão as cenas nascem ricas (o
+ * `?rico=1` do `npm run writer`) e tudo acima acontece na folha rica (o só leitura navegável, os cursores com
+ * `formato: 2`, os destaques no `rico`); `--formato=1` abre com `?rico=0` e confere a folha de antes. O texto e a seleção
+ * são lidos pelo DOM (sem o CodeMirror), menos o cursor e a etiqueta dos outros.
+ *
  *   node scripts/abrir.ts writer --sem-abrir
- *   node apps/writer/conferir/colaboracao.ts <pasta-dos-prints>
+ *   node apps/writer/conferir/colaboracao.ts <pasta-dos-prints> [--formato=1]
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -33,6 +39,10 @@ const BASE = 'http://127.0.0.1:5350/writer/';
 const saida = process.argv[2] ?? 'prints-x9-4';
 const contaA = process.argv.find((a) => a.startsWith('--a='))?.slice(4) ?? 'perfil@exemplo.local';
 const contaB = process.argv.find((a) => a.startsWith('--b='))?.slice(4) ?? 'outra@exemplo.local';
+/** A folha das cenas novas: 2, a rica (W4); 1, a de antes. */
+const FORMATO = process.argv.includes('--formato=1') ? 1 : 2;
+/** O texto da cena, nas duas folhas. */
+const EDITOR = '[data-teste="tela-escrever"] [data-teste="editor"]';
 mkdirSync(saida, { recursive: true });
 
 // ---------- o banco ----------
@@ -91,7 +101,8 @@ async function entrar(ctx: BrowserContext, email: string): Promise<Page> {
   await p.fill('form input[type="password"]', 'vernakula');
   await p.press('form input[type="password"]', 'Enter');
   await p.waitForFunction(() => !document.querySelector('form input[name="email"]'), undefined, { timeout: 60_000 });
-  await p.goto(`${BASE}app`, { waitUntil: 'load', timeout: 120_000 });
+  // a folha das cenas novas (o `rico-ligado.ts` lembra a escolha neste navegador)
+  await p.goto(`${BASE}app?rico=${FORMATO === 2 ? 1 : 0}`, { waitUntil: 'load', timeout: 120_000 });
   await p.waitForSelector('[data-teste="tela-estante"]', { timeout: 120_000 });
   return p;
 }
@@ -112,22 +123,25 @@ async function prints(p: Page, nome: string, antes?: () => Promise<void>): Promi
   await p.emulateMedia({ colorScheme: 'light' });
 }
 
-const textoDaFolha = (p: Page) =>
-  p.evaluate(() => {
-    const el = document.querySelector('[data-teste="tela-escrever"] .cm-content') as (HTMLElement & { cmTile?: { root?: { view?: { state: { doc: { toString(): string } } } } } }) | null;
-    return el?.cmTile?.root?.view?.state.doc.toString() ?? el?.innerText ?? '';
-  });
+/**
+ * O texto da folha, nas duas: o do CodeMirror (a folha de antes) ou os blocos da folha rica um por linha, sem o cursor e a
+ * etiqueta dos outros (que moram no meio do texto, como enfeite).
+ */
+function lerFolha(): string {
+  const el = document.querySelector('[data-teste="tela-escrever"] [data-teste="editor"]') as (HTMLElement & { cmTile?: { root?: { view?: { state: { doc: { toString(): string } } } } } }) | null;
+  if (!el) return '';
+  const cm = el.cmTile?.root?.view?.state.doc.toString();
+  if (cm !== undefined) return cm;
+  const copia = el.cloneNode(true) as HTMLElement;
+  for (const w of copia.querySelectorAll('[data-teste="cursor-remoto"]')) w.remove();
+  return [...copia.children].map((b) => b.textContent ?? '').join('\n');
+}
+
+const textoDaFolha = (p: Page) => p.evaluate(lerFolha);
 
 async function esperarNaFolha(p: Page, trecho: string, ms = 60_000): Promise<boolean> {
   try {
-    await p.waitForFunction(
-      (t) => {
-        const el = document.querySelector('[data-teste="tela-escrever"] .cm-content') as (HTMLElement & { cmTile?: { root?: { view?: { state: { doc: { toString(): string } } } } } }) | null;
-        return (el?.cmTile?.root?.view?.state.doc.toString() ?? el?.innerText ?? '').includes(t);
-      },
-      trecho,
-      { timeout: ms, polling: 400 },
-    );
+    await p.waitForFunction(`(${lerFolha.toString()})().includes(${JSON.stringify(trecho)})`, undefined, { timeout: ms, polling: 400 });
     return true;
   } catch {
     return false;
@@ -144,17 +158,45 @@ async function mostrarTopo(p: Page): Promise<void> {
 
 async function selecionarNoEditor(p: Page, alvo: string): Promise<void> {
   const okSel = await p.evaluate((t) => {
-    const el = document.querySelector('[data-teste="tela-escrever"] .cm-content') as (HTMLElement & { cmTile?: { root?: { view?: { state: { doc: { toString(): string } }; dispatch(tr: unknown): void; focus(): void } } } }) | null;
-    const view = el?.cmTile?.root?.view;
-    if (!view) return false;
-    const txt = view.state.doc.toString();
-    const i = txt.indexOf(t);
-    if (i < 0) return false;
-    view.focus();
-    view.dispatch({ selection: { anchor: i, head: i + t.length } });
-    return true;
+    const el = document.querySelector('[data-teste="tela-escrever"] [data-teste="editor"]') as (HTMLElement & { cmTile?: { root?: { view?: { state: { doc: { toString(): string } }; dispatch(tr: unknown): void; focus(): void } } } }) | null;
+    if (!el) return false;
+    const view = el.cmTile?.root?.view;
+    if (view) {
+      const txt = view.state.doc.toString();
+      const i = txt.indexOf(t);
+      if (i < 0) return false;
+      view.focus();
+      view.dispatch({ selection: { anchor: i, head: i + t.length } });
+      return true;
+    }
+    // a folha rica: a seleção pelo DOM (o ProseMirror a lê), bloco a bloco, sem o cursor dos outros
+    el.focus();
+    for (const bloco of el.children) {
+      const nos: Text[] = [];
+      const andar = document.createTreeWalker(bloco, NodeFilter.SHOW_TEXT);
+      for (let n = andar.nextNode(); n; n = andar.nextNode()) if (!n.parentElement?.closest('[data-teste="cursor-remoto"]')) nos.push(n as Text);
+      const junto = nos.map((n) => n.data).join('');
+      const i = junto.indexOf(t);
+      if (i < 0) continue;
+      const onde = (alvoPos: number): [Text, number] => {
+        let resto = alvoPos;
+        for (const n of nos) {
+          if (resto <= n.data.length) return [n, resto];
+          resto -= n.data.length;
+        }
+        const ultimo = nos[nos.length - 1]!;
+        return [ultimo, ultimo.data.length];
+      };
+      const [a, oa] = onde(i);
+      const [b, ob] = onde(i + t.length);
+      getSelection()?.setBaseAndExtent(a, oa, b, ob);
+      return true;
+    }
+    return false;
   }, alvo);
   if (!okSel) throw new Error(`Trecho "${alvo}" não encontrado no editor`);
+  // o ProseMirror lê a seleção do DOM no `selectionchange`
+  await p.waitForTimeout(150);
 }
 
 async function selecionarPorTeclado(p: Page, alvo: string): Promise<void> {
@@ -221,14 +263,14 @@ try {
   await a.waitForTimeout(600);
 
   await a.goto(`${BASE}app/escrever/${cena2Id}`, { waitUntil: 'load' });
-  await a.waitForSelector('[data-teste="tela-escrever"] .cm-content', { timeout: 30_000 });
-  await a.click('[data-teste="tela-escrever"] .cm-content');
+  await a.waitForSelector(EDITOR, { timeout: 30_000 });
+  await a.click(EDITOR);
   await a.keyboard.type('Segredo absoluto do capitulo dois.', { delay: 10 });
   await a.waitForTimeout(700);
 
   await a.goto(`${BASE}app/escrever/${cena1Id}`, { waitUntil: 'load' });
-  await a.waitForSelector('[data-teste="tela-escrever"] .cm-content', { timeout: 30_000 });
-  await a.click('[data-teste="tela-escrever"] .cm-content');
+  await a.waitForSelector(EDITOR, { timeout: 30_000 });
+  await a.click(EDITOR);
   await a.keyboard.type('Texto inicial aberto.', { delay: 10 });
   await a.waitForTimeout(700);
 
@@ -287,8 +329,10 @@ try {
   // ---------- 3. A e B na mesma cena: cursores remotos seguros (R2e B4) + presença na árvore ----------
 
   await b.goto(`${BASE}app/escrever/${cena1Id}`, { waitUntil: 'load' });
-  await b.waitForSelector('[data-teste="tela-escrever"] .cm-content', { timeout: 30_000 });
-  await b.waitForFunction((t) => (document.querySelector('[data-teste="tela-escrever"] .cm-content')?.textContent ?? '').includes(t), 'Texto inicial aberto.', { timeout: 45_000 });
+  await b.waitForSelector(EDITOR, { timeout: 30_000 });
+  await b.waitForFunction((t) => (document.querySelector('[data-teste="tela-escrever"] [data-teste="editor"]')?.textContent ?? '').includes(t), 'Texto inicial aberto.', { timeout: 45_000 });
+  const folhaDeB = await b.getAttribute(EDITOR, 'class');
+  conferir(FORMATO === 2 ? (folhaDeB ?? '').includes('fl-rico') : (folhaDeB ?? '').includes('cm-content'), `B abriu a Cena 1 na folha ${FORMATO === 2 ? 'rica (W4)' : 'de antes'}`);
 
   await a.goto(urlHistoriaA, { waitUntil: 'load' });
   await a.waitForSelector('[data-teste="presenca-cena"]', { timeout: 30_000 });
@@ -296,14 +340,14 @@ try {
   conferir(Boolean(presencaArvoreA?.trim()), `Árvore de A mostra quem está na Cena 1 ("${presencaArvoreA?.trim()}")`);
 
   await a.goto(`${BASE}app/escrever/${cena1Id}`, { waitUntil: 'load' });
-  await a.waitForSelector('[data-teste="tela-escrever"] .cm-content', { timeout: 30_000 });
+  await a.waitForSelector(EDITOR, { timeout: 30_000 });
 
-  await a.click('[data-teste="tela-escrever"] .cm-content');
+  await a.click(EDITOR);
   await a.keyboard.press('End');
   await a.keyboard.type(' Nova frase de A.', { delay: 10 });
   conferir(await esperarNaFolha(b, 'Nova frase de A.', 45_000), 'Texto digitado por A chegou ao vivo na folha de B');
 
-  await b.click('[data-teste="tela-escrever"] .cm-content');
+  await b.click(EDITOR);
   await b.keyboard.press('Home');
   for (let i = 0; i < 5; i++) await b.keyboard.press('Shift+ArrowRight');
 
@@ -348,8 +392,11 @@ try {
 
   await b.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await b.waitForSelector('[data-teste="faixa-leitura"]', { timeout: 30_000 });
+  // o papel chega aos poucos (a faixa pode aparecer antes do papel novo): espera o só leitura no editor e a faixa do comentador
+  await b.waitForFunction(() => document.querySelector('[data-teste="tela-escrever"] [data-teste="editor"]')?.getAttribute('aria-readonly') === 'true' && /coment/.test(document.querySelector('[data-teste="faixa-leitura"]')?.textContent ?? ''), undefined, { timeout: 15_000 }).catch(() => undefined);
   const faixaComentador = (await b.textContent('[data-teste="faixa-leitura"]')) ?? '';
-  conferir(faixaComentador.includes('comentário') && (await b.getAttribute('[data-teste="editor"]', 'aria-readonly')) === 'true', 'Comentador entra em só leitura com seleção por teclado liberada');
+  const leituraComentador = await b.getAttribute('[data-teste="editor"]', 'aria-readonly');
+  conferir(/coment/.test(faixaComentador) && leituraComentador === 'true', `Comentador entra em só leitura com seleção por teclado liberada (faixa "${faixaComentador.trim()}", aria-readonly="${leituraComentador}")`);
 
   // B seleciona "inicial" pelo teclado (Shift+Setas) e confere .menu-selecao só com Comentar/Sugerir
   await selecionarPorTeclado(b, 'inicial');
@@ -625,6 +672,16 @@ try {
   conferir(true, '"Sair da história" removeu a história da estante de B');
 } catch (err) {
   console.error('FALHA NO ROTEIRO:', err);
+  for (const [nome, pg] of [['A', a], ['B', b]] as const) {
+    const ed = await pg?.evaluate(() => {
+      const e = document.querySelector('[data-teste="tela-escrever"] [data-teste="editor"]');
+      return e ? `${e.tagName} class="${e.getAttribute('class')}" aria-readonly="${e.getAttribute('aria-readonly')}" contenteditable="${e.getAttribute('contenteditable')}" foco=${document.activeElement === e}` : 'sem editor';
+    }).catch(() => 'sem página');
+    console.error(`EDITOR ${nome}:`, ed);
+    console.error(`FOLHA ${nome}:`, JSON.stringify(await pg?.evaluate(lerFolha).catch(() => '')));
+    console.error(`COMENTARIOS ${nome}:`, await pg?.evaluate(() => document.querySelector('[data-teste="comentarios-contador"]')?.textContent ?? '-').catch(() => '-'),
+      'destaques:', await pg?.evaluate(() => [...document.querySelectorAll('[data-fio]')].map((e) => `${e.getAttribute('data-teste')}:${e.textContent}`)).catch(() => []));
+  }
   console.error('URL A:', a?.url?.(), 'TESTES A:', await a?.evaluate(() => [...document.querySelectorAll('[data-teste]')].map((e) => e.getAttribute('data-teste'))).catch(() => []));
   console.error('URL B:', b?.url?.(), 'TESTES B:', await b?.evaluate(() => [...document.querySelectorAll('[data-teste]')].map((e) => e.getAttribute('data-teste'))).catch(() => []));
   ok = false;
@@ -633,5 +690,5 @@ try {
 await nav.close();
 for (const e of erros) console.log(`  erro: ${e}`);
 conferir(erros.length === 0, 'nenhum erro no console nem rolagem lateral');
-console.log(ok ? 'Colaboração X9-3 + X9-4: tudo certo.' : 'Colaboração X9-3 + X9-4: algo falhou.');
+console.log(`Colaboração X9-3 + X9-4 na folha ${FORMATO === 2 ? 'rica (W4)' : 'de antes'}: ${ok ? 'tudo certo.' : 'algo falhou.'}`);
 process.exit(ok ? 0 : 1);

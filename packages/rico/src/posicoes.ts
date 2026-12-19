@@ -40,21 +40,43 @@ function tamanhos(f: Y.XmlFragment): Mapeamento {
   return mapa as unknown as Mapeamento;
 }
 
+/** As posições do fragmento `rico` de um documento como ele está agora, medido uma vez (W4: muitos cursores e destaques). */
+export interface PosicoesDoRico {
+  /** A posição `pos` (do documento rico) como posição relativa no fragmento. */
+  relativa(pos: number): Y.RelativePosition;
+  /** A posição de agora de uma posição relativa; `null` se ela não é do fragmento `rico` deste documento. */
+  absoluta(rel: Y.RelativePosition): number | null;
+}
+
+/**
+ * Mede o fragmento `rico` de `y` uma vez e devolve as duas contas. Vale enquanto o documento não muda: a folha (W4) mede de
+ * novo a cada mudança que chega, e com uma medida só resolve todos os cursores e destaques (o `posicaoAbsoluta` mede a cada
+ * chamada).
+ */
+export function medirPosicoes(y: Y.Doc): PosicoesDoRico {
+  const f = y.getXmlFragment('rico');
+  const mapa = tamanhos(f);
+  return {
+    relativa: (pos) => absolutePositionToRelativePosition(Math.max(0, Math.floor(pos)), f, mapa) as Y.RelativePosition,
+    absoluta(rel) {
+      try {
+        const p = relativePositionToAbsolutePosition(y, f, rel, mapa);
+        return typeof p === 'number' && Number.isFinite(p) ? Math.max(0, p) : null;
+      } catch {
+        return null;
+      }
+    },
+  };
+}
+
 /** A posição `pos` (do documento rico) como posição relativa no fragmento `rico` de `y`. */
 export function posicaoRelativa(y: Y.Doc, pos: number): Y.RelativePosition {
-  const f = y.getXmlFragment('rico');
-  return absolutePositionToRelativePosition(Math.max(0, Math.floor(pos)), f, tamanhos(f)) as Y.RelativePosition;
+  return medirPosicoes(y).relativa(pos);
 }
 
 /** A posição (no documento rico de agora) de uma posição relativa; `null` se ela não é do fragmento `rico` de `y`. */
 export function posicaoAbsoluta(y: Y.Doc, rel: Y.RelativePosition): number | null {
-  const f = y.getXmlFragment('rico');
-  try {
-    const p = relativePositionToAbsolutePosition(y, f, rel, tamanhos(f));
-    return typeof p === 'number' && Number.isFinite(p) ? Math.max(0, p) : null;
-  } catch {
-    return null;
-  }
+  return medirPosicoes(y).absoluta(rel);
 }
 
 /** `[de, ate]` em ordem, dentro do documento. */
@@ -100,4 +122,61 @@ export function trocarTrecho(doc: No, de: number, ate: number, texto: string): N
     else if (b > a) t.delete(a, b);
     return t.doc;
   }
+}
+
+/**
+ * O trecho que a âncora perdeu, procurado perto de onde ela se fechou (W4, `docs/writer/PLANO.md` §16.4). O `y-prosemirror`
+ * grava o Enter no meio de um parágrafo como a parte de depois num texto novo, e o Backspace que junta dois parágrafos como o
+ * de baixo reescrito no de cima: as âncoras de um comentário naquela parte apontam para o texto que saiu. No Enter elas se
+ * fecham num ponto só (`pos`, o fim do bloco de cima), e o texto foi para o próximo bloco com letras (pulando os vazios: dois
+ * Enters seguidos); no Backspace o bloco delas sumiu (`pos` é `null`).
+ *
+ * Com `pos`: a primeira vez que `trecho` aparece a partir de `pos`, até o fim do próximo bloco com letras; senão, a última que
+ * termina até `pos`, desde o começo do bloco com letras de antes. Sem `pos`: só se `trecho` aparece uma vez na cena inteira.
+ * Só o trecho de um bloco (sem quebra de linha) e com 2 letras ou mais; `null` se não está ali (aí ele foi apagado mesmo).
+ */
+export function acharTrechoPerto(doc: No, pos: number | null, trecho: string): readonly [number, number] | null {
+  if (trecho.length < 2 || trecho.includes('\n')) return null;
+  const blocos: { readonly de: number; readonly texto: string }[] = [];
+  doc.descendants((n, p) => {
+    if (!n.isTextblock) return true;
+    // só os blocos cujo conteúdo é todo texto: aí a letra i do texto é a posição de + i
+    let soTexto = true;
+    n.forEach((f) => {
+      if (!f.isText) soTexto = false;
+    });
+    if (soTexto && n.content.size > 0) blocos.push({ de: p + 1, texto: n.textContent });
+    return false;
+  });
+  const achado = (b: { de: number }, j: number): readonly [number, number] => [b.de + j, b.de + j + trecho.length];
+  if (pos === null) {
+    let unico: readonly [number, number] | null = null;
+    for (const b of blocos) {
+      let j = b.texto.indexOf(trecho);
+      while (j >= 0) {
+        if (unico) return null;
+        unico = achado(b, j);
+        j = b.texto.indexOf(trecho, j + 1);
+      }
+    }
+    return unico;
+  }
+  // o primeiro bloco com letras que termina em `pos` ou depois (o da âncora, ou o seguinte)
+  let i = blocos.findIndex((b) => pos <= b.de + b.texto.length);
+  if (i < 0) i = blocos.length;
+  for (const k of [i, i + 1]) {
+    const b = blocos[k];
+    if (!b) continue;
+    const j = b.texto.indexOf(trecho, Math.max(0, pos - b.de));
+    if (j >= 0) return achado(b, j);
+  }
+  for (const k of [i, i - 1]) {
+    const b = blocos[k];
+    if (!b) continue;
+    const ate = Math.min(b.texto.length, pos - b.de) - trecho.length;
+    if (ate < 0) continue;
+    const j = b.texto.lastIndexOf(trecho, ate);
+    if (j >= 0) return achado(b, j);
+  }
+  return null;
 }

@@ -24,7 +24,7 @@ export {
 } from './esquema.ts';
 export { markdownParaRico, ricoParaMarkdown } from './markdown.ts';
 export { FORMATO_RICO, formatoDoY, gravarRico, lerRico, ricoServe } from './yjs.ts';
-export { intervaloNoDoc, posicaoAbsoluta, posicaoRelativa, textoEntre, trocarTrecho } from './posicoes.ts';
+export { acharTrechoPerto, intervaloNoDoc, medirPosicoes, posicaoAbsoluta, posicaoRelativa, textoEntre, trocarTrecho, type PosicoesDoRico } from './posicoes.ts';
 export { limparMarkdown, recolocarDoMarkdown } from './conversao.ts';
 export {
   acharTabelas,
