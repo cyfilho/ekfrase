@@ -105,7 +105,14 @@ export function Paleta({ fechar }: { fechar: () => void }) {
 const FIXOS: readonly [atalho: string, chave: string][] = [
   ['Ctrl+B', 'writer.atalho.negrito'],
   ['Ctrl+E', 'writer.atalho.italico'],
+  // os da folha rica (W5: toda cena nova é rica; a folha de antes só tem o negrito e o itálico)
+  ['Ctrl+U', 'writer.atalho.sublinhado'],
+  ['Ctrl+Shift+X', 'writer.atalho.riscado'],
+  ['Ctrl+Alt+0', 'writer.atalho.corpo'],
+  ['Ctrl+Shift+7 8 9', 'writer.atalho.listas'],
+  ['Ctrl+] [', 'writer.atalho.item'],
   ['--', 'writer.atalho.travessao'],
+  ['*** Enter', 'writer.atalho.quebra'],
   ['Ctrl+Z', 'writer.atalho.desfazer'],
   ['Ctrl+Y', 'writer.atalho.refazer'],
   ['Tab', 'writer.atalho.tab'],

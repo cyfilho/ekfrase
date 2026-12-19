@@ -11,9 +11,9 @@
  *   npm run teclado -- --so-writer  (só o Writer no Chromium sem tela: a casca e o Writer OS simulado abrem janelas de
  *                                   verdade na tela; tarefa que não mexe na casca roda assim)
  *
- * Depois do roteiro de sempre, a FOLHA RICA (W3, `tests/teclado-rico.spec.ts`): um segundo build do Writer com
- * `VITE_WRITER_RICO=1` (o texto rico ligado, que o site ainda não tem) em `apps/writer/dist-rico`, no seu próprio
- * `vite preview`.
+ * Depois do roteiro de sempre, a FOLHA RICA (W3, `tests/teclado-rico.spec.ts`), no mesmo build: desde a W5 (19/12/2026) o
+ * texto rico está ligado no site. O roteiro de sempre escreve sem a ponte, no formato de antes (o `escrita/servidor` dá 404),
+ * e por isso segue passando pela folha de antes; o da folha rica finge o núcleo aberto e a cena nasce rica.
  *
  * O navegador: o Chromium do Playwright (`npx playwright install chromium`). Se o download não
  * der certo neste computador, PLAYWRIGHT_DIR=<pasta com node_modules/playwright> usa outro (como o
@@ -81,16 +81,9 @@ if (!soCasca) {
     await servidor.close();
   }
 
-  // ---- a folha rica (W3): o build com o texto rico ligado, à parte do de sempre
-  console.log('\nBuild do Writer com o texto rico (VITE_WRITER_RICO=1)…');
-  process.env['VITE_WRITER_RICO'] = '1';
-  try {
-    await build({ root: APP, logLevel: 'warn', build: { outDir: 'dist-rico', emptyOutDir: true } });
-  } finally {
-    delete process.env['VITE_WRITER_RICO'];
-  }
+  // ---- a folha rica (W3): no mesmo build (o rico ligado desde a W5), noutro `vite preview`
   const portaRica = await portaLivre();
-  const servidorRico = await preview({ root: APP, logLevel: 'warn', build: { outDir: 'dist-rico' }, preview: { host: '127.0.0.1', port: portaRica, strictPort: true, proxy: {} } });
+  const servidorRico = await preview({ root: APP, logLevel: 'warn', preview: { host: '127.0.0.1', port: portaRica, strictPort: true, proxy: {} } });
   try {
     const nav = await (await navegador()).launch();
     try {

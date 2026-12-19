@@ -9,7 +9,6 @@
 # Node / build
 node_modules/
 dist/
-dist-rico/
 publicacao/
 coverage/
 test-results/
