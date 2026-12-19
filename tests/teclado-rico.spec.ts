@@ -136,6 +136,19 @@ export async function percorrerFolhaRica(nav: Browser, base: string, falar: (lin
       r.ok(await r.focoChega('editor'), 'rico: Esc volta o foco ao texto');
     }
 
+    // ---- Esc no texto mostra e esconde o topo (o ProseMirror não fica com ele; W4)
+    {
+      const escondido = () => p.evaluate(() => document.querySelector('.folha-topo')?.classList.contains('escondido') ?? null);
+      const antes = await escondido();
+      await r.tecla('Escape');
+      await p.waitForTimeout(150);
+      r.ok(antes !== null && (await escondido()) === !antes, 'rico: Esc no texto alterna o topo');
+      await r.tecla('Escape');
+      await p.waitForTimeout(150);
+      r.ok((await escondido()) === antes, 'rico: Esc de novo volta como estava');
+      if (!(await r.focoEm('editor'))) await r.comando('voltar-texto');
+    }
+
     // ---- Tab sai do texto (fora de lista)
     await r.tecla('Tab');
     r.ok(!(await r.focoEm('editor')), 'rico: Tab sai do texto');

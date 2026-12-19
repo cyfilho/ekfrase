@@ -4,7 +4,7 @@
  * COMENTÁRIOS, SUGESTÕES ANCORADAS (`Y.RelativePosition`) E CONVERSA DOS AUTORES (X9-2; `docs/writer/PLANO.md` §15.4, §15.5).
  */
 import { assinar, conferirAssinatura, conferirCertificado, doBase64url, paraBase64url, type Identidade } from '@ekfrase/identidade';
-import { gravarRico, intervaloNoDoc, lerRico, limparMarkdown, posicaoAbsoluta, posicaoRelativa, recolocarDoMarkdown, textoEntre, trocarTrecho } from '@ekfrase/rico';
+import { acharTrechoPerto, gravarRico, intervaloNoDoc, lerRico, limparMarkdown, posicaoAbsoluta, posicaoRelativa, recolocarDoMarkdown, textoEntre, trocarTrecho } from '@ekfrase/rico';
 import { Y, type Papel } from '@ekfrase/sincronia';
 import { cenaRica } from './itens.ts';
 
@@ -292,9 +292,17 @@ export function resolverAncora(yCena: Y.Doc, fio: Pick<FioDeComentario, 'de' | '
     if (cenaRica(yCena)) {
       const pa = posicaoAbsoluta(yCena, relDe);
       const pb = posicaoAbsoluta(yCena, relAte);
-      if (pa === null || pb === null) return null;
       const doc = lerRico(yCena);
-      const [de, ate] = intervaloNoDoc(doc, pa, pb);
+      const perdida = pa === null || pb === null;
+      let [de, ate] = perdida ? [0, 0] : intervaloNoDoc(doc, pa, pb);
+      // W4: o Enter ou o Backspace na folha rica levaram o trecho a um texto novo (o `y-prosemirror` reescreve a parte que
+      // muda de bloco): a âncora fechou num ponto ou sumiu; o trecho é procurado ali perto (`acharTrechoPerto`)
+      if (fio.trecho && (perdida || de === ate)) {
+        const onde = perdida ? null : de;
+        const achado = acharTrechoPerto(doc, onde, fio.trecho) ?? acharTrechoPerto(doc, onde, limparMarkdown(fio.trecho));
+        if (achado) [de, ate] = achado;
+        else if (perdida) return null;
+      } else if (perdida) return null;
       const textoAtual = textoEntre(doc, de, ate);
       const apagado = fio.trecho.length > 0 && de === ate;
       // W2: o fio que veio de uma cena de antes guarda o trecho em Markdown (o selo o assina como está): vale o texto visível dele

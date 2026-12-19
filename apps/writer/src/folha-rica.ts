@@ -14,11 +14,14 @@
  * - **os modos máquina de escrever e foco** (`modosDaFolha`): a linha do cursor no meio da tela e o bloco atual em destaque;
  * - **o desfazer** do `y-prosemirror` (só o que esta pessoa fez).
  *
- * O só leitura navegável pelo teclado, os cursores dos coautores e os comentários na cena rica são a W4: aqui, quem não
- * escreve abre no modo `leitura` do editor comum. Este arquivo só é carregado quando a cena é rica (o `Escrever.tsx` o
- * importa sob demanda), para a folha de antes não levar o ProseMirror.
+ * A folha a dois (W4): **o só leitura navegável pelo teclado** (o comentador, o leitor, quem saiu: o modo `leitura` com
+ * `navegavel`, em que há cursor, Shift+Setas seleciona e nada que a pessoa faça muda o texto), **os cursores dos coautores**
+ * e **os destaques dos comentários e das sugestões** (`folha-rica-junto.ts`), e a seleção para comentar e sugerir
+ * (`selecao()`: as posições do ProseMirror e o trecho visível, as que o `ancorarTrecho` do núcleo recebe na cena rica).
+ * Este arquivo só é carregado quando a cena é rica (o `Escrever.tsx` o importa sob demanda), para a folha de antes não levar
+ * o ProseMirror.
  */
-import { lerRico, ricoParaMarkdown, textoPlano, type No } from '@ekfrase/rico';
+import { lerRico, ricoParaMarkdown, textoEntre, textoPlano, type No } from '@ekfrase/rico';
 import {
   alternarCitacao,
   avancar,
@@ -47,6 +50,8 @@ import { gapCursor } from 'prosemirror-gapcursor';
 import { InputRule, undoInputRule } from 'prosemirror-inputrules';
 import { Plugin, PluginKey, TextSelection, type Command, type EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
+import type { DestaqueDeComentario, PresencaDaFolha } from './editor.ts';
+import { cursoresNaFolhaRica, destaquesNaFolhaRica } from './folha-rica-junto.ts';
 
 /** O que o painel Aa, o menu de seleção e a paleta pedem à folha (pelo nome: quem pede não carrega o ProseMirror). */
 export type AcaoDaFolha = 'corpo' | 'citacao' | 'quebra' | 'negrito' | 'italico' | 'sublinhado' | 'riscado' | 'marcadores' | 'tracos' | 'numerada' | 'recuar' | 'avancar';
@@ -102,6 +107,19 @@ function centrar(view: EditorView, rolagem: HTMLElement): void {
   const delta = (c.top + c.bottom) / 2 - meio;
   if (Math.abs(delta) > 2) rolagem.scrollTop += delta;
 }
+
+/**
+ * O Esc é da página (mostrar e esconder o topo, `atalho: 'Escape'` no `Escrever.tsx`). O ProseMirror marca todo Esc como
+ * tratado (`preventDefault`), e o despachante do `App.tsx` pula tecla tratada: este plugin tira o Esc do ProseMirror (fora
+ * de uma composição do teclado, em que o Esc é do IME).
+ */
+const escDaPagina = new Plugin({
+  props: {
+    handleDOMEvents: {
+      keydown: (_v, e) => e.key === 'Escape' && !e.isComposing,
+    },
+  },
+});
 
 function modosDaFolha(inicial: Modos, rolagem: HTMLElement): Plugin<Modos> {
   return new Plugin<Modos>({
@@ -165,6 +183,20 @@ export interface OpcoesDaFolhaRica {
   readonly aoSair: () => void;
   readonly aoIdeia: () => void;
   readonly aoNovaCena: () => void;
+  /** W4: os cursores de quem está na cena (a história compartilhada). */
+  readonly presenca?: PresencaDaFolha;
+  /** W4: mostrar os cursores dos outros (a escolha da pessoa, `prefs.cursores`). */
+  readonly cursores: boolean;
+  /** W4: abrir o fio ao clicar num trecho destacado. */
+  readonly aoAbrirComentario?: (id: string) => void;
+}
+
+/** A seleção para comentar ou sugerir: as posições do ProseMirror (as do `ancorarTrecho` na cena rica) e o texto visível. */
+export interface SelecaoDaFolha {
+  readonly de: number;
+  readonly ate: number;
+  readonly trecho: string;
+  readonly vazia: boolean;
 }
 
 export interface FolhaRica {
@@ -178,6 +210,17 @@ export interface FolhaRica {
   estado(): EstadoDaFolha;
   /** Seleciona um trecho (as posições do ProseMirror) e centra na tela. */
   irPara(de: number, ate: number): void;
+  /** W4: a seleção de agora (comentar, sugerir). */
+  selecao(): SelecaoDaFolha;
+  /** W4: os destaques dos fios abertos (vazio para o leitor). */
+  destaques(lista: readonly DestaqueDeComentario[], ativo: string | null): void;
+  /** W4: mostrar ou não os cursores dos outros. */
+  cursores(ligado: boolean): void;
+  /**
+   * W4: o papel mudou. Quem escrevia e passa a só ler fica no mesmo editor (o só leitura navegável liga ali); `false` quando
+   * precisa montar de novo (voltar a escrever numa folha que abriu só lendo, sem o `y-prosemirror`).
+   */
+  somenteLeitura(sim: boolean): boolean;
   destruir(): void;
 }
 
@@ -192,6 +235,8 @@ const LIMITE = Math.floor(MAX_TEXTO_CENA * 0.85);
 
 export function criarFolhaRica(o: OpcoesDaFolhaRica): FolhaRica {
   const { modo } = modoDe({ doc: o.doc, rica: true, somenteLeitura: o.somenteLeitura });
+  const cursores = o.presenca ? cursoresNaFolhaRica(o.doc, o.presenca, o.cursores) : null;
+  const destaques = destaquesNaFolhaRica(o.doc, o.aoAbrirComentario);
   const novaCena: Command = () => {
     if (editor.modo !== 'y') return false;
     o.aoNovaCena();
@@ -204,6 +249,8 @@ export function criarFolhaRica(o: OpcoesDaFolhaRica): FolhaRica {
     ler: (d) => lerRico(d.y),
     gravarMarkdown: (d, texto) => mudarTexto(d, texto),
     limite: LIMITE,
+    // o comentador e o leitor andam pelo texto e selecionam com o teclado (W4)
+    navegavel: true,
     atalhos: ({ desfazer, refazer }) => ({
       'Mod-z': desfazer,
       'Mod-y': refazer,
@@ -227,7 +274,7 @@ export function criarFolhaRica(o: OpcoesDaFolhaRica): FolhaRica {
       Backspace: undoInputRule,
     }),
     regras: [travessao, ...regrasDoMarkdown({ titulos: false, fixo: false, caixas: false, codigo: false })],
-    plugins: [gapCursor(), dica(o.dica, 'fl-vazio'), modosDaFolha({ maquina: o.maquina, foco: o.foco }, o.pai)],
+    plugins: [escDaPagina, gapCursor(), dica(o.dica, 'fl-vazio'), modosDaFolha({ maquina: o.maquina, foco: o.foco }, o.pai), destaques.plugin, ...(cursores ? [cursores.plugin] : [])],
     atributos: {
       class: 'fl-rico',
       role: 'textbox',
@@ -268,6 +315,13 @@ export function criarFolhaRica(o: OpcoesDaFolhaRica): FolhaRica {
       view.focus();
       requestAnimationFrame(() => centrar(view, o.pai));
     },
+    selecao() {
+      const { from, to, empty } = view.state.selection;
+      return { de: from, ate: to, trecho: textoEntre(view.state.doc, from, to), vazia: empty };
+    },
+    destaques: (lista, ativo) => destaques.mostrar(view, lista, ativo),
+    cursores: (ligado) => cursores?.ligar(view, ligado),
+    somenteLeitura: (sim) => editor.somenteLeitura(sim),
     destruir() {
       view.dom.removeEventListener('blur', sair);
       editor.destruir();

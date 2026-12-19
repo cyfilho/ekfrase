@@ -31,12 +31,14 @@ export function cursoresDosOutros(
     if (!ident) continue;
     const cur = p.estado['cursor'];
     if (!cur || typeof cur !== 'object') continue;
-    const c = cur as { anchor?: unknown; head?: unknown };
+    const c = cur as { formato?: unknown; anchor?: unknown; head?: unknown };
     if (!c.anchor || !c.head) continue;
     lista.push({
       id: `${ident.pessoa}:${p.cliente}`,
       nome: (ident.nome || semNome).slice(0, 60),
       corIndice: cor(ident.pessoa),
+      // W4: a folha rica marca o cursor com `formato: 2` (posições no `rico`); sem a marca, é a folha de antes
+      formato: c.formato === 2 ? 2 : 1,
       anchor: c.anchor,
       head: c.head,
     });
