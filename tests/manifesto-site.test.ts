@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { assinarMinisign, conferirAssinatura, hashesDeBytes, lerChavePublica, lerChaveSecreta } from '../packages/atualizacoes/src/index.ts';
 import { PAGINAS_DO_SITE } from '../packages/interface/src/enderecos';
-import { cabecalhosEsperados, comentarioDoManifesto, conferirSite, nomeNoRegistro, regrasDoHtaccess, relatorioOk, type Registro } from '../scripts/conferir-site.ts';
+import { cabecalhosEsperados, comentarioDoManifesto, conferirSite, erroDeRede, nomeNoRegistro, regrasDoHtaccess, relatorioOk, type Registro } from '../scripts/conferir-site.ts';
 import { comparar, doNavegador, hashesDaPasta, lerManifesto, semDiferencas, textoDoManifesto, type ManifestoSite } from '../scripts/manifesto-site.ts';
 
 /** Uma chave minisign de teste (sem senha), nos dois formatos de arquivo do minisign. */
@@ -375,5 +375,26 @@ describe('conferir-site contra um site que mente (19/12/2026)', () => {
       writeFileSync(`${f}.minisig`, sig);
     }
     expect(createHash('sha256').update(htaccess).digest('hex')).toBe(manifesto.arquivos['.htaccess']);
+  });
+});
+
+describe('a rede que falha (o CI do público caía na primeira conexão, 18 e 19/12/2026)', () => {
+  it('só a falha de rede se tenta de novo: uma porta fechada sim, um redirecionamento não', async () => {
+    const fechado = createServer();
+    await new Promise<void>((ok) => fechado.listen(0, '127.0.0.1', ok));
+    const a = fechado.address();
+    const porta = typeof a === 'object' && a ? a.port : 0;
+    await new Promise<void>((ok) => fechado.close(() => ok()));
+    const e1 = await fetch(`http://127.0.0.1:${porta}/`).catch((e: unknown) => e);
+    expect(erroDeRede(e1)).toBe('ECONNREFUSED');
+
+    const desvio = createServer((_req, res) => res.writeHead(302, { location: '/outro' }).end());
+    await new Promise<void>((ok) => desvio.listen(0, '127.0.0.1', ok));
+    const b = desvio.address();
+    const e2 = await fetch(`http://127.0.0.1:${typeof b === 'object' && b ? b.port : 0}/`, { redirect: 'error' }).catch((e: unknown) => e);
+    desvio.close();
+    expect(e2).toBeInstanceOf(TypeError);
+    expect(erroDeRede(e2)).toBeUndefined();
+    expect(erroDeRede(new Error('HTTP 404'))).toBeUndefined();
   });
 });
