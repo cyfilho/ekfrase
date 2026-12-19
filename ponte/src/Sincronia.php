@@ -897,6 +897,8 @@ final class Docs
         // o retrato do contador primeiro: tudo até ele já está gravado (o contador e a linha entram juntos)
         $agora = (int) Banco::valor('SELECT seq FROM doc_espacos WHERE id = :e', ['e' => $esp['id']]);
         $st = Banco::executar(
+            // Semgrep: falso positivo, o LIMIT é um inteiro já conferido por self::inteiro e os valores vão como parâmetros
+            // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string
             'SELECT seq, doc, aparelho, aseq, id, tamanho, partes, bytes FROM doc_envelopes WHERE espaco_id = :e AND seq > :d AND seq <= :a ORDER BY seq LIMIT ' . ($limite + 1),
             ['e' => $esp['id'], 'd' => $desde, 'a' => $agora]
         );
@@ -960,6 +962,8 @@ final class Docs
         [$fe, $pfe] = self::filtroDeVisao($esp['papel'], $esp['escopos'], $esp['fechados'], 'doc', 'e');
         [$fb, $pfb] = self::filtroDeVisao($esp['papel'], $esp['escopos'], $esp['fechados'], 'b.doc', 'b');
         $linhasNomes = Banco::linhas(
+            // Semgrep: falso positivo, $fe e $fb saem de filtroDeVisao (texto do código, valores como parâmetros) e $n é constante
+            // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string
             "(SELECT doc FROM doc_envelopes WHERE espaco_id = :ne AND doc > :nde AND $fe GROUP BY doc ORDER BY doc LIMIT $n)
              UNION (SELECT b.doc FROM doc_bases b WHERE b.espaco_id = :nb AND b.doc > :ndb AND $fb AND " . self::BASE_VIVA . " GROUP BY b.doc ORDER BY b.doc LIMIT $n)
              ORDER BY doc LIMIT $n",
@@ -979,6 +983,8 @@ final class Docs
             $visiveis = array_flip($nomes);
             $ultimo = (string) end($nomes);
             [$sql, $p] = self::cadeias($e, $depois, $ultimo, 'g');
+            // Semgrep: falso positivo, $sql sai de cadeias (texto do código, valores como parâmetros)
+            // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string
             $grupos = Banco::linhas('SELECT doc, aparelho, MAX(aseq) AS ate, COUNT(*) AS n FROM (' . $sql . ') t GROUP BY doc, aparelho ORDER BY doc, aparelho', $p);
             // a página fecha antes se os números listados passam de FRONTEIRA_SEQS (o primeiro documento vai sempre)
             $listados = 0;
@@ -1008,6 +1014,8 @@ final class Docs
                 [$sqlT, $pT] = self::cadeias($e, $depois, $ultimo, 't');
                 [$sqlQ, $pQ] = self::cadeias($e, $depois, $ultimo, 'q');
                 $linhas = Banco::linhas(
+                    // Semgrep: falso positivo, $sqlT e $sqlQ saem de cadeias (texto do código, valores como parâmetros)
+                    // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string
                     'SELECT t.doc, t.aparelho, t.aseq FROM (' . $sqlT . ') t JOIN (
                        SELECT doc, aparelho FROM (' . $sqlQ . ') q GROUP BY doc, aparelho
                        HAVING COUNT(*) <> MAX(aseq) AND COUNT(*) <= ' . self::SEQS_LISTADAS . '
@@ -1289,6 +1297,8 @@ final class Docs
         $lista = [];
         // RA-1/B6: o filtro de quem vê e o LIMIT na consulta; o `podeVerDoc` fica como segunda trava
         [$f, $pf] = self::filtroDeVisao($esp['papel'], $esp['escopos'], $esp['fechados'], 'doc', 'p');
+        // Semgrep: falso positivo, $f sai de filtroDeVisao (texto do código, valores como parâmetros) e o LIMIT é constante
+        // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string
         $sql = "SELECT doc, aparelho, bytes FROM doc_presenca WHERE espaco_id = :e AND expira_em >= NOW() AND $f ORDER BY doc, aparelho LIMIT " . self::PRESENCA_LISTA;
         foreach (Banco::linhas($sql, ['e' => $esp['id']] + $pf) as $l) {
             if (self::podeVerDoc((string) $l['doc'], $esp['papel'], $esp['escopos'], $esp['fechados'])) {

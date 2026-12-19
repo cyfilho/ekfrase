@@ -19,6 +19,7 @@
     "castelo": "npm run dev -w @ekfrase/castelo",
     "publicar": "npm run build && node scripts/montar-publicacao.ts",
     "conferir-site": "node scripts/conferir-site.ts",
+    "auditar": "node scripts/auditar.ts",
     "teclado": "node scripts/teclado.ts",
     "casca": "node sistema/writer-os/casca/scripts/montar.ts",
     "casca:instalador": "node sistema/writer-os/casca/scripts/montar.ts --instalador --sem-abrir",
@@ -39,7 +40,7 @@
     "better-sqlite3-multiple-ciphers": "13.0.3",
     "playwright": "1.64.1",
     "typescript": "^7.0.2",
-    "vite": "^8.3.5",
+    "vite": "~8.3.8",
     "vitest": "^5.1.0",
     "xz-decompress": "0.2.3"
   }

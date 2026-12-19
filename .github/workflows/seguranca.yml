@@ -1,0 +1,215 @@
+# SPDX-License-Identifier: MPL-2.0
+# Testes de segurança automáticos, só com ferramentas de graça:
+# 1) em todo PR e push no main: o Semgrep (regras de TypeScript, JavaScript e PHP) e o `npm run auditar` (o npm audit
+#    da raiz, da casca e do Gravador, com as exceções comentadas em scripts/auditar.ts);
+# 2) no main, toda segunda, à mão e no PR com a etiqueta `varrer-site`: o site montado (`npm run publicar`) num Apache
+#    de verdade, com o .htaccess (a CSP e o resto dos cabeçalhos), HTTPS e a ponte sobre um MariaDB descartável, e
+#    contra ele o OWASP ZAP (o passivo e o ativo, com o spider de JavaScript) e o Nuclei. Os relatórios ficam como
+#    artefato. O ZAP só derruba o job nas regras marcadas FAIL em .github/seguranca/zap-regras.tsv; o Nuclei, em
+#    achado alto ou crítico.
+name: Segurança
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '41 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  semgrep:
+    name: Semgrep
+    if: github.event.action != 'labeled'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -q semgrep==1.190.0
+      # Falso positivo vira um `nosemgrep: <regra>` na linha, com o motivo no comentário de cima (nunca uma regra
+      # desligada para o repositório inteiro). O que não se olha: .semgrepignore.
+      - run: semgrep scan --config p/typescript --config p/javascript --config p/php --metrics=off --error --sarif-output=semgrep.sarif
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: semgrep
+          path: semgrep.sarif
+
+  pacotes:
+    name: os pacotes (npm audit)
+    if: github.event.action != 'labeled'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+      # Só lê os package-lock.json (sem npm ci). A ponte PHP não tem dependências (nenhum composer.json): não há
+      # composer audit a fazer.
+      - run: npm run auditar
+
+  varrer-site:
+    name: o site montado contra o ZAP e o Nuclei
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'varrer-site') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'varrer-site'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run publicar
+
+      - name: Apache com PHP e HTTPS, como na hospedagem
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq apache2 libapache2-mod-php php-mysql php-mbstring php-zip php-gd ssl-cert
+          sudo a2enmod -q rewrite headers ssl
+          # O site fica em public_html e os segredos uma pasta acima, como na Hostinger (a ponte os acha subindo pastas).
+          sudo mkdir -p /var/www/ekfrase/arquivos /var/www/ekfrase/emails
+          sudo cp -a publicacao /var/www/ekfrase/public_html
+          sudo tee /var/www/ekfrase/ekfrase_segredos.php > /dev/null <<'PHP'
+          <?php
+          // Só deste job: banco descartável do service do Actions; os e-mails viram arquivos.
+          return [
+            'banco' => ['host' => '127.0.0.1', 'porta' => 3306, 'nome' => 'ekfrase_teste', 'usuario' => 'root', 'senha' => 'root'],
+            'arquivos' => '/var/www/ekfrase/arquivos',
+            'email_pasta' => '/var/www/ekfrase/emails',
+            'site' => 'https://localhost',
+          ];
+          PHP
+          sudo chgrp www-data /var/www/ekfrase/ekfrase_segredos.php
+          sudo chmod 640 /var/www/ekfrase/ekfrase_segredos.php
+          sudo chown -R www-data /var/www/ekfrase/arquivos /var/www/ekfrase/emails
+          sudo tee /etc/apache2/sites-available/ekfrase.conf > /dev/null <<'CONF'
+          <Directory /var/www/ekfrase/public_html>
+            AllowOverride All
+            Require all granted
+          </Directory>
+          <VirtualHost *:80>
+            ServerName localhost
+            DocumentRoot /var/www/ekfrase/public_html
+          </VirtualHost>
+          <VirtualHost *:443>
+            ServerName localhost
+            DocumentRoot /var/www/ekfrase/public_html
+            SSLEngine on
+            SSLCertificateFile /etc/ssl/certs/ssl-cert-snakeoil.pem
+            SSLCertificateKeyFile /etc/ssl/private/ssl-cert-snakeoil.key
+          </VirtualHost>
+          CONF
+          sudo a2dissite -q 000-default
+          sudo a2ensite -q ekfrase
+          sudo systemctl restart apache2
+
+      - name: o banco da ponte (com as contas de exemplo)
+        run: sudo env EKFRASE_SEGREDOS=/var/www/ekfrase/ekfrase_segredos.php php ponte/ferramentas/instalar.php --recriar --exemplo
+
+      - name: o site responde e o que nunca pode ser servido não é
+        run: |
+          set -e
+          curl -fsS -o /dev/null -w 'http → %{http_code} %{redirect_url}\n' http://localhost/ || true
+          curl -fsSk https://localhost/api/v1/saude
+          echo
+          curl -fsSkI https://localhost/ | grep -i '^content-security-policy:'
+          curl -fsSkI https://localhost/ | grep -i '^strict-transport-security:'
+          for c in /api/_ponte/src/Nucleo.php /api/_ponte/sql/esquema.sql /api/_ponte/ferramentas/instalar.php /.htaccess /api/.htaccess; do
+            s=$(curl -sk -o /dev/null -w '%{http_code}' "https://localhost$c")
+            echo "$c → $s"
+            if [ "$s" = 200 ]; then echo "::error::$c foi servido"; exit 1; fi
+          done
+
+      - name: OWASP ZAP (passivo e ativo)
+        id: zap
+        run: |
+          mkdir -p zap && chmod 777 zap
+          cp .github/seguranca/zap-regras.tsv zap/
+          set +e
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-full-scan.py -t https://localhost/ -j -m 5 -c zap-regras.tsv -I \
+            -r zap.html -J zap.json -w zap.md \
+            -z "-config scanner.maxScanDurationInMins=45 -config scanner.threadPerHost=4"
+          echo "saida=$?" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Nuclei
+        id: nuclei
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R projectdiscovery/nuclei --pattern 'nuclei_*_linux_amd64.zip' -O nuclei.zip
+          unzip -q nuclei.zip nuclei
+          ./nuclei -version
+          cat > alvos.txt <<'TXT'
+          https://localhost/
+          https://localhost/writer/
+          https://localhost/notas/
+          https://localhost/maker/
+          https://localhost/biblioteca/
+          https://localhost/conta
+          https://localhost/motor/caixa.html
+          https://localhost/api/v1/saude
+          https://localhost/api/v1/conta/eu
+          https://localhost/api/v1/conta/parametros
+          TXT
+          ./nuclei -l alvos.txt -severity low,medium,high,critical -exclude-tags dos,intrusive -rate-limit 50 \
+            -no-interactsh -disable-update-check -jsonl -o nuclei.jsonl -silent || true
+          touch nuclei.jsonl
+          graves=$(jq -s '[.[] | select(.info.severity == "high" or .info.severity == "critical")] | length' nuclei.jsonl)
+          echo "graves=$graves" >> "$GITHUB_OUTPUT"
+
+      - name: resumo
+        if: always()
+        run: |
+          {
+            echo "## ZAP"
+            if [ -f zap/zap.json ]; then
+              jq -r '[.site[].alerts[]] | group_by(.riskdesc) | map("- \(.[0].riskdesc): \(length) (\(map(.name) | unique | join("; ")))") | .[]' zap/zap.json
+            else
+              echo "sem relatório"
+            fi
+            echo "## Nuclei"
+            if [ -s nuclei.jsonl ]; then
+              jq -r '"- \(.info.severity): \(.info.name) em \(.matched-at)"' nuclei.jsonl | sort | uniq
+            else
+              echo "nada acima de informativo"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: varredura-do-site
+          path: |
+            zap/zap.html
+            zap/zap.json
+            zap/zap.md
+            nuclei.jsonl
+
+      - name: o veredito
+        run: |
+          z="${{ steps.zap.outputs.saida }}"
+          n="${{ steps.nuclei.outputs.graves }}"
+          echo "ZAP saiu com $z (0 = nada em FAIL; 1 = regra em FAIL; 3 = o ZAP falhou). Nuclei: $n achado(s) alto(s) ou crítico(s)."
+          [ "$z" = 0 ] && [ "$n" = 0 ]

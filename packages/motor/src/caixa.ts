@@ -79,6 +79,8 @@ export class Caixa {
           clearTimeout(relogio);
           resolver(new Caixa(quem, iframe, canal.port1, correio, opcoes.tempoMaximo ?? 10_000));
         };
+        // Semgrep: de propósito, o iframe da caixa não tem origem (sandbox sem allow-same-origin), então o destino só pode ser '*'; o código do plugin não é segredo e a resposta vem pelo MessageChannel
+        // nosemgrep: javascript.browser.security.wildcard-postmessage-configuration.wildcard-postmessage-configuration
         iframe.contentWindow!.postMessage({ ekfrase: 'caixa-iniciar', id: plugin.id, codigo }, '*', [canal.port2]);
       };
       addEventListener('message', aoAbrir);
