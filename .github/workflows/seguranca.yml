@@ -101,14 +101,18 @@ jobs:
           sudo chgrp www-data /var/www/ekfrase/ekfrase_segredos.php
           sudo chmod 640 /var/www/ekfrase/ekfrase_segredos.php
           sudo chown -R www-data /var/www/ekfrase/arquivos /var/www/ekfrase/emails
+          # Como o CDN da Hostinger na frente do site: Server sem versão, sem TRACE e o http indo para o https (301).
           sudo tee /etc/apache2/sites-available/ekfrase.conf > /dev/null <<'CONF'
+          ServerTokens Prod
+          ServerSignature Off
+          TraceEnable Off
           <Directory /var/www/ekfrase/public_html>
             AllowOverride All
             Require all granted
           </Directory>
           <VirtualHost *:80>
             ServerName localhost
-            DocumentRoot /var/www/ekfrase/public_html
+            Redirect permanent / https://localhost/
           </VirtualHost>
           <VirtualHost *:443>
             ServerName localhost

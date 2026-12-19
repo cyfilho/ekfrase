@@ -1,6 +1,8 @@
 # As regras do ZAP no seguranca.yml (formato do zap-full-scan.py: id<TAB>IGNORE|WARN|FAIL<TAB>(nome)).
 # FAIL derruba o job; WARN só vai ao relatório; IGNORE some, e só com o motivo numa linha # logo acima.
 # Sem linha aqui, a regra é WARN.
+# OUTOFSCOPE tira uma regra (ou * para todas) só dos endereços que casam com a regex (do começo do endereço),
+# também só com o motivo logo acima. A regra continua valendo no resto do site.
 # As injeções: qualquer uma derruba.
 40018	FAIL	(SQL Injection)
 40019	FAIL	(SQL Injection - MySQL)
@@ -17,3 +19,40 @@
 20019	FAIL	(External Redirect)
 40008	FAIL	(Parameter Tampering)
 10045	FAIL	(Source Code Disclosure - /WEB-INF Folder)
+#
+# Primeira varredura (19/12/2026, execução 50547802831), falsos positivos:
+# O `pagina` do POST visita passa só pela regex Visitas::PAGINA e vai ao banco, nunca abre arquivo. O ZAP marcou porque
+# "/visita" (válido) responde ok e o texto aleatório responde erro de dados.
+6	OUTOFSCOPE	https://localhost/api/v1/visita$
+# O mesmo caso do Path Traversal acima.
+43	OUTOFSCOPE	https://localhost/api/v1/visita$
+# O navegador do ZAP (Firefox) abre endereços do Google sozinho: não são do site.
+*	OUTOFSCOPE	https://(ssl\.gstatic|mail\.google)\.com/
+# O Apache não lê o x-original-url, e "/pasta%20/" cai na regra de reescrita, que devolve o index.html do app (conferido
+# em ekfrase.com/biblioteca/acervo%20/). Nenhuma pasta é listada.
+40038	IGNORE	(Bypassing 403)
+# Decisão da revisão (docs/revisao/seguranca-chaves.md, A3): o React e o editor rico usam style="" no HTML. O script-src
+# continua só 'self', então um CSS injetado não roda código nem manda nada para fora (connect-src e img-src fechados).
+10055	IGNORE	(CSP: style-src unsafe-inline)
+# Na hospedagem o servidor da frente é o CDN da Hostinger (Server: hcdn), sem proxy no meio que o site controle. No
+# Apache do teste o TRACE fica desligado; o ZAP ainda acharia o "Apache" pelo cabeçalho Server.
+40025	IGNORE	(Proxy Disclosure)
+# O site não usa SharedArrayBuffer nem precisa de isolamento entre origens. O Cross-Origin-Resource-Policy bloquearia
+# as imagens no Writer do computador e no Writer OS, que carregam de outra origem.
+90004	IGNORE	(Cross-Origin-Embedder/Opener/Resource-Policy)
+# Números de 10 dígitos dentro do JS montado (constantes do SHA-256 e de bibliotecas), não datas do servidor.
+10096	IGNORE	(Timestamp Disclosure - Unix)
+# O padrão é \bTODO\b sem caixa e pega o "todo" do português ("todo app Ekfrase"). Pendência no código fica no COMECAR.md.
+10027	IGNORE	(Information Disclosure - Suspicious Comments)
+# O localStorage guarda só a posição no castelo, o passeio e o diagnóstico do Writer; o sessionStorage, a marca da
+# visita. As chaves ficam no IndexedDB, cifradas (docs/revisao/seguranca-chaves.md).
+120000	IGNORE	(Information Disclosure - Information in Browser localStorage/sessionStorage)
+# Informativos do ZAP sobre o próprio funcionamento do site, sem falha: o cookie da sessão aparece (10112), páginas
+# estáticas respondem igual sem os cookies (90027), o cache-control das páginas é no-cache e o da API é no-store
+# (10015, 10049), o site é um app de JS (10109), o ZAP troca o navegador (10104).
+10112	IGNORE	(Session Management Response Identified)
+90027	IGNORE	(Cookie Slack Detector)
+10015	IGNORE	(Re-examine Cache-control Directives)
+10049	IGNORE	(Storable and Cacheable Content)
+10109	IGNORE	(Modern Web Application)
+10104	IGNORE	(User Agent Fuzzer)
