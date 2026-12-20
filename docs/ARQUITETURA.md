@@ -662,7 +662,9 @@ instalador do Writer e o Writer OS seguem como estão até a X12-5), e cada part
 2. **X12-2, o esqueleto do `sistema/motor`** (Electron): nasce da casca usando o `src/motor/` dela (a janela travada, o
    `servir.ts`, as teclas), sem mexer na casca; a pasta dos apps instalados (`apps/<id>/<versão>/`, só o que o pacote
    conferido trouxe), o `app://<id>/` servido de lá, instalar de uma pasta (`Ekfrase/pacotes/` com o catálogo e o `.minisig`)
-   e tirar; as regras num `gerenciador.ts` sem Electron, com testes, e um roteiro no Electron.
+   e tirar; as regras num `gerenciador.ts` sem Electron, com testes, e um roteiro no Electron. **Feita em 19/12/2026**
+   (`sistema/motor`, `tests/motor-gerenciador.test.ts`, `npm run motor:roteiro`): uma sessão `persist:app-<id>` por app, o
+   `/api/` falhando como rede desligada até a X12-5, sem instalador; o roteiro roda também no CI do público.
 3. **X12-3, o castelo offline:** o castelo como pacote, aberto pelo Motor, com a lista dos apps instalados (só os
    manifestos, pelo preload); no castelo, só aparecem os instalados, e os que estão na pasta ou no catálogo mostram o balcão
    "Instalar". No site nada muda (o castelo só lê a lista quando roda no Motor).

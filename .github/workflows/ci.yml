@@ -31,6 +31,29 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # o Motor desktop (sistema/motor, X12-2): instalar, abrir, atualizar e tirar apps de mentira no Electron de verdade,
+  # com o catálogo assinado por uma chave de teste (nenhuma chave de verdade aqui)
+  motor:
+    name: Roteiro do Motor no Electron (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm ci
+        working-directory: sistema/motor
+      - name: Electron no Linux
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run motor:roteiro
+
   dco:
     name: DCO (Signed-off-by)
     if: github.event_name == 'pull_request'

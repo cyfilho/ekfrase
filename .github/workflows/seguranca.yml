@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # Testes de segurança automáticos, só com ferramentas de graça:
 # 1) em todo PR e push no main: o Semgrep (regras de TypeScript, JavaScript e PHP) e o `npm run auditar` (o npm audit
-#    da raiz, da casca e do Gravador, com as exceções comentadas em scripts/auditar.ts);
+#    da raiz, da casca, do Gravador e do Motor, com as exceções comentadas em scripts/auditar.ts);
 # 2) no main, toda segunda, à mão e no PR com a etiqueta `varrer-site`: o site montado (`npm run publicar`) num Apache
 #    de verdade, com o .htaccess (a CSP e o resto dos cabeçalhos), HTTPS e a ponte sobre um MariaDB descartável, e
 #    contra ele o OWASP ZAP (o passivo e o ativo, com o spider de JavaScript) e o Nuclei. Os relatórios ficam como

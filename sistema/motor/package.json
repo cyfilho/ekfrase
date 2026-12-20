@@ -1,0 +1,15 @@
+{
+  "name": "ekfrase-motor",
+  "productName": "Ekfrase",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "O Motor desktop do Ekfrase: os apps da família instalados de pacotes assinados, sem internet",
+  "license": "MPL-2.0",
+  "author": "Ekfrase",
+  "homepage": "https://ekfrase.com/",
+  "main": "dist/main.cjs",
+  "devDependencies": {
+    "electron": "45.5.0"
+  }
+}

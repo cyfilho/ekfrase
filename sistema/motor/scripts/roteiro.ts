@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: MPL-2.0
+/**
+ * O ROTEIRO DO MOTOR no Electron de verdade (X12-2): `npm run motor:roteiro`.
+ *
+ * Monta pacotes de apps de mentira (uma página e um script por app), uma pasta de pacotes com o catálogo assinado por
+ * uma chave de TESTE (nunca a da Ekfrase), abre o Motor com um perfil novo e confere:
+ *
+ *   1. sem nenhum app, nenhuma janela;
+ *   2. o pacote mexido é recusado e nada vai ao disco;
+ *   3. instalar e abrir: a janela em `app://notas/notas/`, sem Node na página, sem rede, sem janela nova, sem navegar,
+ *      sem as teclas do Chromium, sem ler fora da pasta da versão;
+ *   4. cada app na sua sessão (`persist:app-<id>`): o que um guarda o outro não lê, e um não pede os arquivos do outro;
+ *   5. atualizar guarda a versão de antes e serve a nova;
+ *   6. tirar fecha a janela e apaga a pasta;
+ *   7. abrir de novo: o castelo (montado com `base: '/'`) abre sozinho em `app://castelo/`, e o guardado na sessão ficou.
+ *
+ * Opções: `--sem-montar` (usa o dist/ que existe).
+ */
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { ElectronApplication, Page } from 'playwright';
+import { montarPacote } from '../../../scripts/pacote-app.ts';
+import { assinadorTeste } from '../../../tests/gravador/imagem-teste.ts';
+import { electron, montar, MOTOR } from './montar.ts';
+
+const args = process.argv.slice(2);
+let passos = 0;
+const falhas: string[] = [];
+function ok(cond: unknown, msg: string): void {
+  passos++;
+  if (cond) console.log(`  ok  ${msg}`);
+  else {
+    falhas.push(msg);
+    console.error(`XX    ${msg}`);
+  }
+}
+
+if (!args.includes('--sem-montar')) await montar();
+const trab = mkdtempSync(join(tmpdir(), 'motor-roteiro-'));
+const assinador = assinadorTeste();
+writeFileSync(join(trab, 'chave.pub'), assinador.chave);
+
+// ---- os apps de mentira: a página carrega um script da própria build, que diz qual app e qual versão abriu
+const manifesto = (id: string, versao: string) => ({ v: 1, id, nome: `nucleo.app.${id}`, versao, apiVersion: 1, donoDe: [], oferece: [], emite: [], pede: [], ekfr: [], castelo: id === 'castelo' ? null : id, encaixes: [] });
+function build(id: string, versao: string): string {
+  const pasta = join(trab, `build-${id}-${versao}`);
+  mkdirSync(join(pasta, 'assets'), { recursive: true });
+  const base = id === 'castelo' ? '/' : `/${id}/`;
+  writeFileSync(join(pasta, 'index.html'), `<!doctype html><html><head><meta charset="utf-8"><title>${id} ${versao}</title><script type="module" src="${base}assets/app.js"></script></head><body><main>${id} ${versao}</main></body></html>`);
+  writeFileSync(join(pasta, 'assets', 'app.js'), `document.documentElement.dataset.app = ${JSON.stringify(`${id}@${versao}`)};\n`);
+  return pasta;
+}
+/** Uma pasta de pacotes com o catálogo assinado. `mexer`: o arquivo daquele app tem um byte trocado (o mesmo tamanho). */
+function pastaDePacotes(nome: string, itens: Array<{ id: string; versao: string; mexer?: boolean }>, emitido = '2026-12-20'): string {
+  const pasta = join(trab, nome);
+  mkdirSync(pasta, { recursive: true });
+  const apps = itens.map((i) => {
+    const { bytes, item } = montarPacote(manifesto(i.id, i.versao), build(i.id, i.versao));
+    const gravar = bytes.slice();
+    if (i.mexer) gravar[Math.floor(gravar.length / 2)] = (gravar[Math.floor(gravar.length / 2)] ?? 0) ^ 1;
+    writeFileSync(join(pasta, `${i.id}-${i.versao}.ekfr`), gravar);
+    return item;
+  });
+  const catalogo = Buffer.from(JSON.stringify({ v: 1, emitido, apps }));
+  writeFileSync(join(pasta, 'catalogo-apps.json'), catalogo);
+  writeFileSync(join(pasta, 'catalogo-apps.json.minisig'), assinador.assinar(catalogo, 'timestamp:1766188800'));
+  return pasta;
+}
+
+const perfil = join(trab, 'perfil');
+const pastaDosApps = join(perfil, 'motor', 'apps');
+const { _electron } = await import('playwright');
+const { ELECTRON_RUN_AS_NODE: _comoNode, ...doSistema } = process.env;
+const abrirMotor = (): Promise<ElectronApplication> =>
+  _electron.launch({
+    executablePath: electron(),
+    args: [MOTOR],
+    env: { ...doSistema, EKFRASE_MOTOR_PERFIL: perfil, EKFRASE_MOTOR_CHAVE: join(trab, 'chave.pub'), EKFRASE_MOTOR_TESTE: '1' } as Record<string, string>,
+  });
+
+let app: ElectronApplication = await abrirMotor();
+app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+
+/** Chama o `globalThis.ekfraseMotor` do processo principal (só existe com EKFRASE_MOTOR_TESTE=1, fora do instalador). */
+const motor = <T>(funcao: string, ...a: unknown[]): Promise<T> =>
+  app.evaluate(async (_e, [f, x]) => {
+    const m = (globalThis as unknown as { ekfraseMotor: Record<string, (...y: unknown[]) => unknown> }).ekfraseMotor;
+    return (await m[f as string]!(...(x as unknown[]))) as never;
+  }, [funcao, a] as const) as Promise<T>;
+const pronto = async () => {
+  for (let i = 0; i < 100; i++) {
+    if (await app.evaluate(() => typeof (globalThis as unknown as { ekfraseMotor?: { instalar?: unknown } }).ekfraseMotor?.instalar === 'function')) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error('o Motor não ficou pronto');
+};
+const bloqueados = () => app.evaluate(() => (globalThis as unknown as { ekfraseMotor: { travas: { bloqueado: Array<{ tipo: string; alvo: string }> } } }).ekfraseMotor.travas.bloqueado.map((b) => ({ ...b })));
+const janelas = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+/** Abre um app e espera a página dele dizer que carregou. */
+async function abrirApp(id: string, versao: string): Promise<Page> {
+  const nova = app.waitForEvent('window');
+  ok(await motor<boolean>('abrir', id), `abre o ${id}`);
+  const p = await nova;
+  await p.waitForFunction((x) => document.documentElement.dataset['app'] === x, `${id}@${versao}`, { timeout: 15_000 });
+  return p;
+}
+type Resultado = { ok: boolean; motivo?: string; app?: { versao: string; anterior: string | null } };
+
+try {
+  await pronto();
+  // ① sem nenhum app
+  ok((await janelas()) === 0, 'sem nenhum app instalado, nenhuma janela');
+  ok((await motor<unknown[]>('instalados')).length === 0, 'e a lista dos instalados vazia');
+
+  // ② o pacote mexido (mesmo tamanho, um byte trocado): recusado, nada no disco
+  const r0 = await motor<Resultado>('instalar', pastaDePacotes('mexidos', [{ id: 'notas', versao: '0.1.0', mexer: true }]), 'notas');
+  ok(!r0.ok && r0.motivo === 'pacote-mexido', `o pacote mexido é recusado (${r0.motivo})`);
+  ok(!existsSync(pastaDosApps) || readdirSync(pastaDosApps).length === 0, 'e nada foi gravado na pasta dos apps');
+
+  // ③ instalar e abrir
+  const pacotes1 = pastaDePacotes('pacotes-1', [{ id: 'notas', versao: '0.1.0' }, { id: 'biblioteca', versao: '0.1.0' }, { id: 'castelo', versao: '0.1.0' }]);
+  ok((await motor<Array<{ id: string }>>('naPasta', pacotes1)).map((a) => a.id).sort().join() === 'biblioteca,castelo,notas', 'a pasta oferece os três apps do catálogo');
+  const r1 = await motor<Resultado>('instalar', pacotes1, 'notas');
+  ok(r1.ok && r1.app?.versao === '0.1.0', 'instala o notas 0.1.0');
+  ok(existsSync(join(pastaDosApps, 'notas', '0.1.0', 'assets', 'app.js')), 'os arquivos ficam em apps/notas/0.1.0/');
+  const notas = await abrirApp('notas', '0.1.0');
+  ok(notas.url() === 'app://notas/notas/', `a janela abre em app://notas/notas/ (${notas.url()})`);
+  ok(await notas.evaluate(() => typeof (globalThis as { require?: unknown }).require === 'undefined' && typeof (globalThis as { process?: unknown }).process === 'undefined'), 'a página não tem Node (nem require, nem process)');
+  ok((await notas.evaluate(() => fetch('https://example.com/').then(() => 'chegou', () => 'falhou'))) === 'falhou', 'a página não alcança a internet');
+  ok((await notas.evaluate(() => fetch('/api/v1/conta/eu').then((r) => `status ${r.status}`, () => 'falhou'))) === 'falhou', 'o /api/ falha como rede desligada (a rede vem com o Writer, X12-5)');
+  ok((await notas.evaluate(() => fetch('/notas/..%2f..%2f..%2finstalados.json').then((r) => r.status, () => 0))) === 404, 'um caminho com ../ não sai da pasta da versão (404)');
+  ok((await notas.evaluate(() => fetch('/notas/assets/nao-existe.js').then((r) => r.status, () => 0))) === 404, 'arquivo que não existe = 404');
+  ok((await notas.evaluate(() => fetch('/notas/app/uma-tela').then((r) => r.text()))).includes('notas 0.1.0'), 'uma tela do app (sem extensão) recebe o index.html, como no site');
+  ok((await notas.evaluate(() => window.open('https://example.com/') === null)), 'window.open não abre nada');
+  await notas.evaluate(() => {
+    location.href = 'https://example.com/';
+  });
+  await notas.waitForTimeout(500);
+  ok(notas.url() === 'app://notas/notas/', 'a página não navega para fora');
+  // as teclas entram pelo processo principal, como as de um teclado de verdade (as do Playwright passam por fora do
+  // before-input-event e não provam a trava; ver tests/casca.spec.ts)
+  await notas.evaluate(() => ((window as unknown as { __marca: number }).__marca = 1));
+  await app.evaluate(({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0]?.webContents;
+    const teclas: [string, ('control' | 'shift')[]][] = [['F5', []], ['R', ['control']], ['I', ['control', 'shift']], ['F12', []]];
+    for (const [keyCode, modifiers] of teclas) {
+      wc?.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+      wc?.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+    }
+  });
+  await notas.waitForTimeout(800);
+  const b1 = await bloqueados();
+  ok(b1.some((b) => b.tipo === 'janela'), 'a janela nova ficou anotada nas travas');
+  ok(b1.some((b) => b.tipo === 'navegar' && b.alvo.startsWith('https://example.com')), 'a navegação ficou anotada nas travas');
+  ok(b1.filter((b) => b.tipo === 'tecla').length >= 4, `F5, Ctrl+R, Ctrl+Shift+I e F12 são engolidas (${b1.filter((b) => b.tipo === 'tecla').map((b) => b.alvo).join(', ')})`);
+  ok((await notas.evaluate(() => (window as unknown as { __marca?: number }).__marca)) === 1, 'F5 e Ctrl+R não recarregaram a página');
+  ok(!(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.webContents.isDevToolsOpened()))), 'F12 e Ctrl+Shift+I não abrem o DevTools');
+  await notas.evaluate(() => localStorage.setItem('quem', 'notas'));
+
+  // ④ uma sessão por app
+  ok((await motor<Resultado>('instalar', pacotes1, 'biblioteca')).ok, 'instala a biblioteca 0.1.0');
+  const biblioteca = await abrirApp('biblioteca', '0.1.0');
+  ok((await biblioteca.evaluate(() => localStorage.getItem('quem'))) === null, 'a biblioteca não lê o que o notas guardou');
+  await biblioteca.evaluate(() => localStorage.setItem('quem', 'biblioteca'));
+  ok((await notas.evaluate(() => localStorage.getItem('quem'))) === 'notas', 'e o notas segue com o dele');
+  ok((await biblioteca.evaluate(() => fetch('app://notas/notas/assets/app.js').then(() => 'chegou', () => 'falhou'))) === 'falhou', 'a biblioteca não pede os arquivos do notas');
+  const particoes = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.webContents.session.storagePath ?? ''));
+  ok(particoes.some((s) => s.endsWith('app-notas')) && particoes.some((s) => s.endsWith('app-biblioteca')), 'as sessões são persist:app-notas e persist:app-biblioteca');
+
+  // ⑤ atualizar
+  const pacotes2 = pastaDePacotes('pacotes-2', [{ id: 'notas', versao: '0.2.0' }], '2026-12-21');
+  const r2 = await motor<Resultado>('instalar', pacotes2, 'notas');
+  ok(r2.ok && r2.app?.versao === '0.2.0' && r2.app.anterior === '0.1.0', 'atualiza o notas para 0.2.0 guardando a 0.1.0');
+  ok(readdirSync(join(pastaDosApps, 'notas')).sort().join() === '0.1.0,0.2.0', 'as duas versões ficam na pasta');
+  await notas.reload();
+  const recarregou = await notas.waitForFunction(() => document.documentElement.dataset['app'] === 'notas@0.2.0', null, { timeout: 15_000 }).then(() => true, () => false);
+  ok(recarregou, `ao recarregar, a janela serve a 0.2.0 (${await notas.evaluate(async () => `${document.documentElement.dataset['app']}; ${document.title}; ${await fetch('/notas/assets/app.js', { cache: 'no-store' }).then((r) => r.text())}`)})`);
+  const velho = await motor<Resultado>('instalar', pacotes1, 'notas');
+  ok(!velho.ok && velho.motivo === 'catalogo', `um catálogo mais velho que o guardado não volta (${velho.motivo})`);
+
+  // ⑥ tirar
+  const fechou = notas.waitForEvent('close', { timeout: 10_000 }).then(() => true, () => false);
+  ok(await motor<boolean>('tirar', 'notas'), 'tira o notas');
+  ok(await fechou, 'a janela do notas fecha');
+  ok(!existsSync(join(pastaDosApps, 'notas')), 'a pasta do notas sai do disco');
+  ok((await motor<Array<{ id: string }>>('instalados')).map((a) => a.id).join() === 'biblioteca', 'só a biblioteca fica instalada');
+  ok((await motor<Resultado>('instalar', pastaDePacotes('pacotes-3', [{ id: 'castelo', versao: '0.1.0' }], '2026-12-22'), 'castelo')).ok, 'instala o castelo 0.1.0');
+  ok(JSON.parse(readFileSync(join(perfil, 'motor', 'instalados.json'), 'utf8')).apps.castelo.versao === '0.1.0', 'o registro guarda o castelo');
+
+  // ⑦ abrir de novo
+  await app.close();
+  app = await abrirMotor();
+  const primeira = await app.firstWindow();
+  await primeira.waitForFunction(() => document.documentElement.dataset['app'] !== undefined, null, { timeout: 15_000 });
+  ok((await primeira.evaluate(() => document.documentElement.dataset['app'])) === 'castelo@0.1.0', 'abrindo de novo, o castelo abre sozinho');
+  ok(primeira.url() === 'app://castelo/', `em app://castelo/ (${primeira.url()})`);
+  await pronto();
+  const biblio2 = await abrirApp('biblioteca', '0.1.0');
+  ok((await biblio2.evaluate(() => localStorage.getItem('quem'))) === 'biblioteca', 'o que a biblioteca guardou na sessão dela ficou');
+  ok((await janelas()) === 2, 'duas janelas, uma por app');
+} catch (e) {
+  falhas.push(String(e));
+  console.error(e);
+} finally {
+  await app.close().catch(() => undefined);
+  if (existsSync(trab)) rmSync(trab, { recursive: true, force: true });
+}
+console.log(falhas.length ? `\n${falhas.length} de ${passos} passos do Motor falharam.` : `\nMotor: ${passos} passos, tudo certo.`);
+process.exit(falhas.length ? 1 : 0);
