@@ -25,8 +25,18 @@ export const CANAIS = {
   abrir: 'motor:abrir',
   /** pedido: instalar um app da pasta de pacotes (`id`) → `ResultadoParaOCastelo` */
   instalar: 'motor:instalar',
-  /** aviso do processo principal: a lista mudou (instalou ou tirou um app) */
+  /** aviso do processo principal: a lista mudou (instalou ou tirou um app, ou o estado das atualizações) */
   mudou: 'motor:mudou',
+  /** pedido: o estado das atualizações (`EstadoDasAtualizacoes`, X12-4) */
+  atualizacoes: 'motor:atualizacoes',
+  /** pedido: procurar atualizações agora → `EstadoDasAtualizacoes` */
+  procurar: 'motor:procurar',
+  /** pedido: baixar e instalar a versão nova de um app (`id`) → `ResultadoParaOCastelo` */
+  atualizar: 'motor:atualizar',
+  /** pedido: o modo das atualizações (`automaticas` | `perguntar` | `manual`) → `boolean` */
+  modo: 'motor:modo',
+  /** aviso de QUALQUER app ao processo principal: a página desenhou (a vigia da versão nova, X12-4); não leva nada */
+  abriu: 'motor:abriu',
 } as const;
 
 /** A lista que o castelo recebe: os manifestos dos apps instalados e o que dá para instalar. Nenhum caminho do disco. */
@@ -39,9 +49,9 @@ export interface ListaDoMotor {
  * O resultado de instalar, do jeito que o castelo mostra: `conferencia` (o lacre, o tamanho, o SHA-256, o pacote ou o
  * manifesto não bateu), `sem-pacote` (o catálogo ou o arquivo não está na pasta), `nada-novo`, `disco` ou `id`.
  */
-export type ResultadoParaOCastelo = { readonly ok: true } | { readonly ok: false; readonly motivo: 'conferencia' | 'sem-pacote' | 'nada-novo' | 'disco' | 'id' };
+export type ResultadoParaOCastelo = { readonly ok: true } | { readonly ok: false; readonly motivo: 'conferencia' | 'sem-pacote' | 'nada-novo' | 'disco' | 'id' | 'sem-rede' };
 
-export function resultadoParaOCastelo(r: ResultadoDaInstalacao): ResultadoParaOCastelo {
+export function resultadoParaOCastelo(r: ResultadoDaInstalacao | { readonly ok: false; readonly motivo: 'sem-rede' | 'sem-catalogo' }): ResultadoParaOCastelo {
   if (r.ok) return { ok: true };
   switch (r.motivo) {
     case 'sem-catalogo':
@@ -50,6 +60,7 @@ export function resultadoParaOCastelo(r: ResultadoDaInstalacao): ResultadoParaOC
     case 'nada-novo':
     case 'disco':
     case 'id':
+    case 'sem-rede':
       return { ok: false, motivo: r.motivo };
     default:
       return { ok: false, motivo: 'conferencia' };

@@ -11,7 +11,7 @@
  * instala; só no catálogo ou em nenhum: o texto diz por quê).
  */
 import { PAGINAS_DO_SITE } from '@ekfrase/interface';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 /** Um app que a pasta de pacotes ou o catálogo oferece e que ainda não está instalado. */
 export interface AppOferecido {
@@ -34,7 +34,24 @@ export interface PonteDoMotor {
   apps(): Promise<unknown>;
   abrir(id: string, caminho?: string): Promise<unknown>;
   instalar(id: string): Promise<unknown>;
+  atualizacoes(): Promise<unknown>;
+  procurar(): Promise<unknown>;
+  atualizar(id: string): Promise<unknown>;
+  usarModo(m: string): Promise<unknown>;
   aoMudar(f: () => void): () => void;
+}
+
+export type ModoDoMotor = 'automaticas' | 'perguntar' | 'manual';
+export const MODOS: readonly ModoDoMotor[] = ['automaticas', 'perguntar', 'manual'];
+
+/** O estado das atualizações dos apps no Motor (X12-4; `sistema/motor/src/atualizacoes.ts`). */
+export interface EstadoDasAtualizacoes {
+  readonly modo: ModoDoMotor;
+  readonly procurando: boolean;
+  readonly ultimaBusca: number | null;
+  readonly disponiveis: ReadonlyArray<{ readonly id: string; readonly de: string; readonly para: string }>;
+  readonly erro: 'sem-rede' | 'catalogo' | null;
+  readonly voltas: ReadonlyArray<{ readonly id: string; readonly falhou: string; readonly versao: string }>;
 }
 
 const ID = /^[a-z][a-z0-9-]{1,31}$/;
@@ -43,7 +60,8 @@ const VERSAO = /^\d{1,4}\.\d{1,5}\.\d{1,6}$/;
 /** A ponte do Motor, se o castelo está rodando nele; no site, `null`. */
 export function ponteDoMotor(): PonteDoMotor | null {
   const p = (globalThis as { ekfraseMotor?: Partial<PonteDoMotor> }).ekfraseMotor;
-  return p && typeof p.apps === 'function' && typeof p.abrir === 'function' && typeof p.instalar === 'function' && typeof p.aoMudar === 'function' ? (p as PonteDoMotor) : null;
+  const funcoes = ['apps', 'abrir', 'instalar', 'atualizacoes', 'procurar', 'atualizar', 'usarModo', 'aoMudar'] as const;
+  return p && funcoes.every((f) => typeof p[f] === 'function') ? (p as PonteDoMotor) : null;
 }
 
 /** A lista que chegou do Motor, conferida (o que não tem a forma certa fica de fora). */
@@ -80,6 +98,25 @@ export function appDoEndereco(url: string, ids: ReadonlySet<string>, aqui: strin
   return { id, caminho: caminho + u.search + u.hash };
 }
 
+const versao = (v: unknown): v is string => typeof v === 'string' && VERSAO.test(v);
+const id = (v: unknown): v is string => typeof v === 'string' && ID.test(v);
+
+/** O estado das atualizações que chegou do Motor, conferido; `null` se não tem a forma certa. */
+export function lerEstado(x: unknown): EstadoDasAtualizacoes | null {
+  const o = (x ?? null) as Record<string, unknown> | null;
+  if (!o || !(MODOS as readonly unknown[]).includes(o['modo'])) return null;
+  const disponiveis = (Array.isArray(o['disponiveis']) ? o['disponiveis'] : []).filter((d): d is { id: string; de: string; para: string } => !!d && id(d.id) && versao(d.de) && versao(d.para)).map((d) => ({ id: d.id, de: d.de, para: d.para }));
+  const voltas = (Array.isArray(o['voltas']) ? o['voltas'] : []).filter((d): d is { id: string; falhou: string; versao: string } => !!d && id(d.id) && versao(d.falhou) && versao(d.versao)).map((d) => ({ id: d.id, falhou: d.falhou, versao: d.versao }));
+  return {
+    modo: o['modo'] as ModoDoMotor,
+    procurando: o['procurando'] === true,
+    ultimaBusca: typeof o['ultimaBusca'] === 'number' && Number.isFinite(o['ultimaBusca']) ? o['ultimaBusca'] : null,
+    disponiveis,
+    erro: o['erro'] === 'sem-rede' || o['erro'] === 'catalogo' ? o['erro'] : null,
+    voltas,
+  };
+}
+
 // ---------- o estado (um só, para a casca inteira) ----------
 
 let ponte: PonteDoMotor | null = null;
@@ -91,12 +128,19 @@ const mudou = () => {
   for (const f of ouvintes) f();
 };
 
+let atualizacoes: EstadoDasAtualizacoes | null = null;
+
 async function lerDoMotor(): Promise<void> {
   if (!ponte) return;
   try {
     lista = lerLista(await ponte.apps());
   } catch {
     lista = { instalados: [], oferecidos: [] };
+  }
+  try {
+    atualizacoes = lerEstado(await ponte.atualizacoes());
+  } catch {
+    atualizacoes = null;
   }
   mudou();
 }
@@ -192,7 +236,8 @@ export function BalcaoDoMotor({ t, nome }: { t: T; nome: (id: string) => string 
     setInstalando(false);
     mudou();
   };
-  useEffect(() => {
+  // logo depois de desenhar (não no quadro seguinte): o Esc já vale assim que o balcão aparece
+  useLayoutEffect(() => {
     if (!alvo) return;
     caixa.current?.querySelector<HTMLElement>('button')?.focus();
     const tecla = (e: KeyboardEvent) => {
@@ -247,5 +292,101 @@ export function BalcaoDoMotor({ t, nome }: { t: T; nome: (id: string) => string 
         </div>
       </section>
     </div>
+  );
+}
+
+// ---------- as atualizações (X12-4) ----------
+
+const ERROS_DE_ATUALIZAR: Readonly<Record<string, string>> = { ...ERROS, 'sem-rede': 'castelo.motor.atualizacoes.sem_rede' };
+
+/**
+ * As atualizações dos apps no Motor (na lista `/apps`; no site nunca aparece): os três modos, "Procurar agora", as versões
+ * novas com "Atualizar" e as voltas atrás (a versão que não abriu).
+ */
+export function AtualizacoesNoMotor({ t, nome }: { t: T; nome: (id: string) => string }) {
+  useListaDoMotor();
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const [erro, setErro] = useState('');
+  const [pronto, setPronto] = useState<string | null>(null);
+  const e = atualizacoes;
+  if (!ponte || !e) return null;
+  const p = ponte;
+  const procurando = e.procurando || ocupado === 'procurar';
+  const procurar = async () => {
+    setErro('');
+    setOcupado('procurar');
+    try {
+      await p.procurar();
+    } finally {
+      setOcupado(null);
+      await lerDoMotor();
+    }
+  };
+  const atualizar = async (app: string) => {
+    setErro('');
+    setPronto(null);
+    setOcupado(app);
+    let r: { ok?: unknown; motivo?: unknown } = {};
+    try {
+      r = ((await p.atualizar(app)) ?? {}) as typeof r;
+    } catch {
+      r = { ok: false, motivo: 'id' };
+    }
+    setOcupado(null);
+    await lerDoMotor();
+    if (r.ok === true) return setPronto(app);
+    const chave = typeof r.motivo === 'string' && r.motivo in ERROS_DE_ATUALIZAR ? ERROS_DE_ATUALIZAR[r.motivo]! : ERROS.id;
+    setErro(t(chave, { nome: nome(app) }));
+  };
+  return (
+    <section class="painel atualizacoes-motor" aria-labelledby="atualizacoes-motor-titulo" data-teste="atualizacoes-motor">
+      <h2 id="atualizacoes-motor-titulo">{t('castelo.motor.atualizacoes.titulo')}</h2>
+      <fieldset>
+        <legend class="so-leitor">{t('castelo.motor.atualizacoes.titulo')}</legend>
+        {MODOS.map((m) => (
+          <label key={m} class="modo-motor">
+            <input type="radio" name="modo-motor" value={m} checked={e.modo === m} onChange={() => void p.usarModo(m).then(() => lerDoMotor())} />
+            <span>
+              <strong>{t(`castelo.motor.atualizacoes.${m}`)}</strong>
+              <small>{t(`castelo.motor.atualizacoes.${m}.texto`)}</small>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <div class="acoes">
+        <button type="button" class="botao" disabled={procurando} onClick={() => void procurar()}>
+          {t(procurando ? 'castelo.motor.atualizacoes.procurando' : 'castelo.motor.atualizacoes.procurar')}
+        </button>
+      </div>
+      {!procurando && e.erro && (
+        <p class="erro" role="alert">
+          {t(e.erro === 'catalogo' ? 'castelo.motor.atualizacoes.erro_catalogo' : 'castelo.motor.atualizacoes.sem_rede')}
+        </p>
+      )}
+      {!procurando && !e.erro && e.ultimaBusca !== null && e.disponiveis.length === 0 && <p class="dica">{t('castelo.motor.atualizacoes.em_dia')}</p>}
+      {e.disponiveis.length > 0 && (
+        <ul class="atualizacoes-lista">
+          {e.disponiveis.map((d) => (
+            <li key={d.id}>
+              <span>{t('castelo.motor.atualizacoes.nova', { nome: nome(d.id), para: d.para, de: d.de })}</span>
+              <button type="button" class="botao pequeno principal" disabled={ocupado !== null} onClick={() => void atualizar(d.id)}>
+                {t(ocupado === d.id ? 'castelo.motor.instalando' : 'castelo.motor.atualizacoes.atualizar')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {pronto && <p class="aviso-ok">{t('castelo.motor.atualizacoes.vale', { nome: nome(pronto) })}</p>}
+      {erro && (
+        <p class="erro" role="alert">
+          {erro}
+        </p>
+      )}
+      {e.voltas.map((v) => (
+        <p key={v.id} class="dica" data-teste="volta-motor">
+          {t('castelo.motor.atualizacoes.voltou', { nome: nome(v.id), falhou: v.falhou, versao: v.versao })}
+        </p>
+      ))}
+    </section>
   );
 }

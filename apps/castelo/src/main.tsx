@@ -57,7 +57,7 @@ import { MapaDoCastelo, type QualMapa } from './mapa';
 import { CENAS, TORRES, atualizarBiblioteca, formasDe, hallDe, type Cena, type Objeto, type Ponto } from './mundo';
 import { roupaDoAvatar } from './pessoas';
 import type { PropsDaJanela } from './janela-notas';
-import { BalcaoDoMotor, abrirEndereco, estaInstalado, ligarMotor, noMotor, oferecido, useListaDoMotor } from './motor';
+import { AtualizacoesNoMotor, BalcaoDoMotor, abrirEndereco, estaInstalado, ligarMotor, noMotor, oferecido, useListaDoMotor } from './motor';
 
 const tr = criarTradutor(montarCatalogo(import.meta.glob('../../../locales/*/*.json', { eager: true, import: 'default' })));
 const t = tr.t;
@@ -510,6 +510,7 @@ function ListaApps() {
       <h1>{t('castelo.portal.titulo')}</h1>
       <p class="lema">{t('castelo.portal.lema')}</p>
       {!motor && <AbrirArquivo />}
+      {motor && <AtualizacoesNoMotor t={t} nome={(id) => (TORRES.some((x) => x.id === id) ? nomeTorre(id) : id)} />}
       <ul class="cartoes">
         {TORRES.map((x) => (
           <li key={x.id} class="painel cartao" style={{ borderTopColor: x.bandeira }}>
