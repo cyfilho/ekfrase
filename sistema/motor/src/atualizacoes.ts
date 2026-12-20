@@ -13,6 +13,9 @@
  * - A versão nova vai ao lado da de agora (o gerenciador guarda a anterior) e vale quando o app abrir de novo; se ela não
  *   disser que abriu, o Motor volta à anterior (a `VigiaDaAbertura` e o `voltar` do gerenciador), e as voltas ficam aqui
  *   para o castelo contar.
+ * - As chaves (X12-5; docs/ATUALIZACOES.md §7): antes de conferir o catálogo baixado, os avisos de chave nova do mesmo
+ *   Release passam pela `guarda` (a `GuardaDeChaves`, a mesma do Writer). Um aviso que não fecha a cadeia não entra e
+ *   não derruba a busca; o catálogo só confere com uma chave em que o Motor já confia.
  */
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -71,6 +74,8 @@ export interface OpcoesDasAtualizacoes {
   api?: string;
   repositorio?: string;
   agora?: () => number;
+  /** A confiança nas chaves (a `GuardaDeChaves`): aprende os avisos de chave nova de cada Release antes do catálogo. */
+  guarda?: { doLancamento(l: { arquivos: readonly { nome: string; url: string }[] }, buscar: Buscar): Promise<number> };
 }
 
 export class AtualizacoesDoMotor {
@@ -200,6 +205,8 @@ export class AtualizacoesDoMotor {
         this.#fim(null, []);
         return this.estado();
       }
+      // os avisos de chave nova primeiro (a chave que assinou este catálogo pode ser nova); um aviso ruim fica de fora
+      if (this.#o.guarda) await this.#o.guarda.doLancamento({ arquivos: l.arquivos.filter((a) => this.#urlAceita(a.url)) }, this.#o.buscar).catch(() => 0);
       await rm(this.#baixados, { recursive: true, force: true });
       await mkdir(this.#baixados, { recursive: true });
       for (const nome of [CATALOGO, LACRE]) {

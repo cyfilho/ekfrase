@@ -176,6 +176,20 @@ describe('o gerenciador dos apps: recusa sem gravar nada', () => {
     await recusa(pasta, 'catalogo', 'assinatura');
   });
 
+  it('com várias chaves (X12-5: as que os avisos de chave nova ensinam), vale a que assinou; nenhuma = outra-chave', async () => {
+    const pasta = pastaDePacotes([{ versao: '0.1.0', bytes: pacote('0.1.0') }], '2026-12-20', OUTRA);
+    const g = new Gerenciador(novaPasta('raiz'), () => [T.chave, OUTRA.chave]);
+    await g.abrir();
+    expect(await g.instalar(pasta, 'notas')).toMatchObject({ ok: true, app: { versao: '0.1.0' } });
+    const sem = new Gerenciador(novaPasta('raiz'), () => []);
+    await sem.abrir();
+    expect(await sem.instalar(pasta, 'notas')).toMatchObject({ ok: false, motivo: 'catalogo', detalhe: 'outra-chave' });
+    // a assinatura errada de uma chave conhecida não cai para a próxima
+    const mexida = pastaDePacotes([{ versao: '0.1.0', bytes: pacote('0.1.0') }]);
+    writeFileSync(join(mexida, CATALOGO), readFileSync(join(mexida, CATALOGO), 'utf8').replace('0.1.0', '0.1.1'));
+    expect(await g.instalar(mexida, 'notas')).toMatchObject({ ok: false, motivo: 'catalogo', detalhe: 'assinatura' });
+  });
+
   it('o arquivo que falta, o de outro tamanho e o mexido (mesmo tamanho)', async () => {
     await recusa(pastaDePacotes([{ versao: '0.1.0', bytes: pacote('0.1.0'), foraDaPasta: true }]), 'sem-arquivo');
     const p = pacote('0.1.0');

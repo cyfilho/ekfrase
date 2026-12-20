@@ -37,6 +37,8 @@ export const CANAIS = {
   modo: 'motor:modo',
   /** aviso de QUALQUER app ao processo principal: a página desenhou (a vigia da versão nova, X12-4); não leva nada */
   abriu: 'motor:abriu',
+  /** pedido do Writer (X12-5; o botão do modo jogo): trazer a janela do castelo → `boolean` */
+  casa: 'motor:casa',
 } as const;
 
 /** A lista que o castelo recebe: os manifestos dos apps instalados e o que dá para instalar. Nenhum caminho do disco. */

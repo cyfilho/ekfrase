@@ -25,7 +25,7 @@ import { abrirBanco, ErroDoBanco, type Banco } from '../motor/banco.ts';
 import { bancoSQL } from '../motor/banco-sql.ts';
 import { Cofre } from '../motor/cofre.ts';
 import { EspelhoDePasta } from '../motor/espelho.ts';
-import { ehPasta, FORMATO, gravarLembrado, gravarMarcador, lerLembrado, lerMarcador, pastaDoApp, pastaGravavel, type Lembrado } from '../motor/pastas.ts';
+import { ehPasta, FORMATO, gravarLembrado, gravarMarcador, lerLembrado, lerMarcador, pastaDoApp, pastaGravavel, tomarPasta, type Lembrado, type Tranca } from '../motor/pastas.ts';
 import { ArmazemSQLite, arquivoDoDono } from './armazem-sqlite.ts';
 import { arquivosDoEspelho } from './espelho-md.ts';
 
@@ -50,6 +50,11 @@ export interface OpcoesDados {
   aoAbrirCofre?: (cofre: Cofre) => Promise<void> | void;
   antesDeTrancarCofre?: (cofre: Cofre) => Promise<void> | void;
   depoisDeTrancarCofre?: () => Promise<void> | void;
+  /**
+   * O nome deste programa na marca de pasta em uso (X12-5: `Ekfrase Writer` na casca, `Ekfrase` no Motor). Com outro
+   * programa com a pasta aberta, abrir e criar a senha respondem `em-uso`.
+   */
+  programa?: string;
 }
 
 interface Aberto {
@@ -88,6 +93,8 @@ export class DadosDoWriter {
   private pasta: string | null = null;
   private sumiu: string | null = null;
   private cofre: Cofre | null = null;
+  /** A marca de que esta pasta está aberta aqui (solta ao trancar). */
+  private tranca: Tranca | null = null;
   private espelho: SituacaoEspelho = 'perguntar';
   private readonly abertos = new Map<string, Aberto>();
   private readonly alcas = new Map<string, string>();
@@ -166,17 +173,32 @@ export class DadosDoWriter {
     this.espelho = m?.espelho === 'sempre' ? 'sempre' : 'perguntar';
   }
 
+  /** Marca a pasta como aberta por este programa (já marcada por ele, segue). `false` = outro programa está com ela. */
+  private tomar(): boolean {
+    if (this.tranca) return true;
+    if (!this.pasta) return false;
+    this.tranca = tomarPasta(this.pasta, this.o.programa ?? NOME_DA_PASTA);
+    return this.tranca !== null;
+  }
+
+  private soltar(): void {
+    this.tranca?.soltar();
+    this.tranca = null;
+  }
+
   /** Pasta nova: cria a senha (DEC-P063: obrigatória) e abre. */
   async criarSenha(senha: string): Promise<RespostaCasca> {
     if (!this.pasta) return { ok: false, erro: 'pasta' };
     if (typeof senha !== 'string' || senha.length < SENHA_MINIMA) return { ok: false, erro: 'senha-curta' };
     const cofre = new Cofre(this.pasta, this.o.nativo);
     if (cofre.temSenha) return { ok: false, erro: 'nao-abre' };
+    if (!this.tomar()) return { ok: false, erro: 'em-uso' };
     try {
       cofre.criar(senha);
       gravarMarcador(this.pasta, { formato: FORMATO, app: APP, espelho: null });
     } catch {
       cofre.fechar();
+      this.soltar();
       return { ok: false, erro: 'pasta' };
     }
     this.cofre = cofre;
@@ -192,11 +214,13 @@ export class DadosDoWriter {
   /** Pasta com textos: abre com a senha. */
   async abrir(senha: string): Promise<RespostaCasca> {
     if (!this.pasta) return { ok: false, erro: 'pasta' };
+    if (!this.tomar()) return { ok: false, erro: 'em-uso' };
     const cofre = new Cofre(this.pasta, this.o.nativo);
     try {
       cofre.abrir(typeof senha === 'string' ? senha : '');
     } catch (e) {
       cofre.fechar();
+      this.soltar();
       return { ok: false, erro: e instanceof ErroDoBanco && (e.codigo === 'senha' || e.codigo === 'sem-senha') ? 'senha' : 'nao-abre' };
     }
     this.cofre = cofre;
@@ -261,6 +285,7 @@ export class DadosDoWriter {
     this.fecharDocs();
     this.cofre?.fechar();
     this.cofre = null;
+    this.soltar();
     try {
       await this.o.depoisDeTrancarCofre?.();
     } catch {

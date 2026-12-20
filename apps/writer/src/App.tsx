@@ -12,7 +12,7 @@
  * Teclado: os atalhos de todos os comandos passam por aqui (`comandos.ts`); com uma janela ou gaveta
  * aberta, quem manda é ela.
  */
-import { AcoesTopo, EntradaApp, RodapeEkfrase, chaves, definirAmbienteFechado, entradaDoApp, jogo, noApp, voltarAoModoDoApp } from '@ekfrase/interface';
+import { AcoesTopo, EntradaApp, RodapeEkfrase, computadorDoEkfrase, chaves, definirAmbienteFechado, entradaDoApp, jogo, noApp, voltarAoModoDoApp } from '@ekfrase/interface';
 import { DONO_LOCAL } from '@ekfrase/writer-nucleo';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { Ajustes } from './Ajustes.tsx';
@@ -42,8 +42,9 @@ import { PendriveOS } from './computador/PendriveOS.tsx';
 import { AvisoDeAtualizacao } from './computador/Atualizacoes.tsx';
 import { BotaoSistema, EntrarOS, MenuSistema, PortaoOS, RelogioOS, SistemaForaDoApp, useAvisoDeBrilho } from './computador/SistemaOS.tsx';
 import { BaixarOS } from './computador/BaixarOS.tsx';
-import { Baixar, PortaoDaCasca } from './computador/Telas.tsx';
-import { Hall } from './Hall.tsx';
+import { IrParaOComputador, PortaoDaCasca } from './computador/Telas.tsx';
+import { Hall, passeioDoComputador } from './Hall.tsx';
+import { AvisoDoNovoEkfrase } from './computador/NovoEkfrase.tsx';
 import { carregarNotas, fecharNotasSeAbertas } from './sob-demanda.ts';
 
 // No Writer OS nada leva para fora do app (PLANO §6.5): as peças comuns (rodapé, marca, menu da conta) tiram os links do site
@@ -51,8 +52,6 @@ definirAmbienteFechado(noOS);
 // o CSS do Writer OS (o espaço do relógio no pé das telas)
 if (noOS) document.documentElement.classList.add('no-os');
 
-/** O Writer no computador tem o botão do modo jogo; o castelo só chega lá com o Motor (até lá, o botão avisa). */
-const passeioDoComputador = () => avisar(t('writer.passeio.casca'));
 
 /**
  * No computador, a pasta, a senha e o espelho vêm antes de tudo (`PortaoDaCasca`); no pendrive (Writer
@@ -82,6 +81,8 @@ export function App() {
       </PortaoDaCasca>
       {/* no computador (U2): o mesmo aviso discreto das atualizações (fora da casca, nada aparece) */}
       <AvisoDeAtualizacao />
+      {/* X12-5: o Writer de antes manda baixar o novo Ekfrase (no Motor e no Writer OS, nada aparece) */}
+      <AvisoDoNovoEkfrase />
       <AlertaDeBateria />
     </>
   );
@@ -322,7 +323,7 @@ function AppDoWriter() {
   );
 
   // a página de download do app do computador abre também sem conta (no computador, não há)
-  if (rotaAgora.tela === 'computador' && !naCasca) return <Baixar />;
+  if (rotaAgora.tela === 'computador' && !naCasca) return <IrParaOComputador />;
   if (rotaAgora.tela === 'os' && !naCasca) return <BaixarOS />;
   if (carregando) {
     return (
@@ -352,7 +353,7 @@ function AppDoWriter() {
           descricao={t('writer.entrada.descricao')}
           podeCriar
           arquivos
-          computador={naCasca ? null : { aoEscolher: () => ir({ tela: 'computador' }) }}
+          computador={naCasca ? null : computadorDoEkfrase()}
           pendrive={naCasca ? null : { titulo: t('writer.entrada.os.titulo'), texto: t('writer.entrada.os.texto'), aoEscolher: () => ir({ tela: 'os' }) }}
           aoEntrar={() => undefined}
           outraForma={{

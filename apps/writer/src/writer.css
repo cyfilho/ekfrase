@@ -1754,6 +1754,31 @@ a.linha-titulo:hover {
   margin: 0 0 0.4rem;
 }
 
+/* o aviso do novo Ekfrase (X12-5): só no Writer de antes; à esquerda, para não cobrir o das atualizações */
+.aviso-novo-ekfrase {
+  position: fixed;
+  left: 0.5rem;
+  bottom: 2.6rem;
+  z-index: 59;
+  max-width: min(24rem, calc(100vw - 1rem));
+  padding: 0.5rem 0.75rem;
+  background: var(--papel-forte);
+  color: var(--tinta);
+  border: var(--px) solid var(--borda);
+  box-shadow: 2px 2px 0 var(--sombra);
+  font-size: 0.9rem;
+}
+
+.aviso-novo-ekfrase p {
+  margin: 0 0 0.4rem;
+}
+
+.endereco-novo-ekfrase {
+  font-weight: bold;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
 .escolha-atualizacoes {
   display: grid;
   gap: 0.5rem;

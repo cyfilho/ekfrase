@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: MPL-2.0
+# O instalador do Ekfrase no computador, o Motor (X12-5; npm run motor:instalador; o CI do público gera os dois, motor.yml).
+# Sem certificado de assinatura (DEC-P064): o Windows mostra o aviso do SmartScreen na primeira vez (a página
+# ekfrase.com/computador explica o passo a passo).
+# Leva junto a pasta de pacotes (pacotes/: o catalogo-apps.json assinado, o .minisig e os .ekfr), de onde o castelo e o
+# Writer se instalam na primeira vez, sem internet. O CI a enche com os pacotes do mesmo Release antes de montar.
+appId: com.ekfrase.motor
+productName: Ekfrase
+copyright: Ekfrase (MPL-2.0)
+directories:
+  output: instalador
+files:
+  - package.json
+  - dist/main.cjs
+  - dist/preload.cjs
+extraResources:
+  - from: dist/nativo
+    to: nativo
+  - from: pacotes
+    to: pacotes
+asar: true
+npmRebuild: false
+nodeGypRebuild: false
+publish: null
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: dist/icone-512.png
+  artifactName: Ekfrase-Setup.${ext}
+  signAndEditExecutable: true
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Ekfrase
+  # desinstalar NÃO apaga os apps instalados nem os dados deles (ficam no perfil) nem os textos (na pasta escolhida)
+  deleteAppDataOnUninstall: false
+linux:
+  executableName: ekfrase
+  target:
+    - target: AppImage
+      arch: [x64]
+  icon: dist/icone-512.png
+  category: Office
+  artifactName: Ekfrase.AppImage
+  synopsis: Os apps do Ekfrase no computador, sem internet

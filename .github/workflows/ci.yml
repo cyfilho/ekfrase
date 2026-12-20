@@ -31,7 +31,7 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # o Motor desktop (sistema/motor, X12-2 a X12-4): instalar, abrir, atualizar (com a volta atrás) e tirar apps de mentira e o castelo de verdade
+  # o Motor desktop (sistema/motor, X12-2 a X12-5): instalar, abrir, atualizar (com a volta atrás) e tirar apps de mentira e o castelo de verdade
   # (o roteiro monta a build dele) no Electron de verdade, com o catálogo assinado por uma chave de teste (nenhuma chave de
   # verdade aqui)
   motor:
@@ -54,6 +54,8 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run motor:roteiro
+      # o instalador monta (sem pacotes dentro: os de verdade só existem assinados, na tag)
+      - run: npm run motor:instalador
 
   dco:
     name: DCO (Signed-off-by)

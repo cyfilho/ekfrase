@@ -687,6 +687,22 @@ instalador do Writer e o Writer OS seguem como estão até a X12-5), e cada part
    castelo e a ponte entram no `ENTRA` do espelho (se ainda faltar). Aqui o "instalador só do Writer" passa a ser o Motor com
    o Writer (P9): a troca para quem já usa a casca é decisão do Alcy antes do Merge (o caminho de atualização da casca para
    o Motor, sem perder a pasta dos textos).
+   **A resposta do Alcy (20/12/2026, DEC-P095): opção 2.** A casca continua viva por um tempo e mostra o aviso "Baixe o
+   novo Ekfrase"; cada pessoa instala o Motor de novo. A troca automática (a opção 1) não compensa: "basicamente só eu
+   tenho testado".
+   **Feita em 20/12/2026. Como ficou:** o Writer no Motor (`sistema/motor/src/writer.ts` e `writer-herdar.ts`) usa a mesma
+   pasta, a mesma senha, o mesmo banco cifrado e o mesmo espelho da casca, herda o `casca.json` na primeira vez e entra na
+   conta como um aparelho novo; a rede (`/api/`) vale só para o Writer; o modo jogo dele traz a janela do castelo
+   (`abrirCastelo`). A trava `dados/em-uso.json` (`tomarPasta` em `casca/src/motor/pastas.ts`, erro `em-uso`) não deixa a
+   casca e o Motor abrirem a mesma pasta juntos. O castelo e o Writer se instalam da pasta de pacotes que vai dentro do
+   instalador (`resources/pacotes`). O Motor lê a cadeia dos avisos de chave nova antes de conferir um Release (o
+   `Gerenciador` aceita várias chaves; `confianca.json` no perfil). O instalador sai do `npm run motor:instalador`
+   (electron-builder, `Ekfrase-Setup.exe` e `Ekfrase.AppImage`) e do `motor.yml` do público, com o Release `motor-v0.1.0`.
+   A página `ekfrase.com/computador` (`apps/castelo/src/computador.tsx`) aponta para ele; o "No computador" do Notas, da
+   Biblioteca e do Writer e o balcão do hall levam a ela, e `/writer/computador` virou `/computador`. A casca 0.3.22 mostra o
+   aviso a cada abertura (`apps/writer/src/computador/NovoEkfrase.tsx`; ela não abre links, então mostra e copia o
+   endereço). O Writer OS não mudou. **Fica para a X12-6:** o instalador do Motor ainda não se atualiza sozinho (§11.4; os
+   apps sim).
 
 ---
 

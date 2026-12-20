@@ -10,8 +10,11 @@
  *   instalado, instalar um da pasta de pacotes, as atualizações (o estado, procurar, atualizar um app, o modo) e o aviso
  *   de que algo mudou. O processo principal confere de novo quem pede (`doCastelo` no `main.ts`): esta conferência aqui só
  *   evita pôr a ponte onde ela não serve.
+ * - No Writer (`app://writer/`, X12-5), `window.ekfraseCasca`: a mesma `PonteCasca` da casca de antes (a pasta, a senha,
+ *   os textos cifrados, o espelho), com `motor: true`. Os canais são conferidos de novo no `writer.ts` (`daPagina`).
  */
 import { contextBridge, ipcRenderer } from 'electron';
+import { montarPonte, segurarArrastar, type Transporte } from '../../writer-os/casca/src/writer/ponte-comum.ts';
 import { CANAIS, ehDoCastelo } from './castelo.ts';
 
 const NAO_CONTA = new Set(['SCRIPT', 'NOSCRIPT', 'TEMPLATE', 'STYLE', 'LINK', 'META']);
@@ -54,4 +57,24 @@ if (ehDoCastelo(location.href)) {
       },
     }),
   );
+}
+
+if (location.protocol === 'app:' && location.host === 'writer' && process.argv.includes('--ekfrase-motor=1')) {
+  const transporte: Transporte = {
+    pedir: (canal, ...a) => ipcRenderer.invoke(canal, ...a),
+    sincrono: (canal, ...a) => ipcRenderer.sendSync(canal, ...a),
+    avisar: (canal, ...a) => ipcRenderer.send(canal, ...a),
+    ouvir: (canal, f) => void ipcRenderer.on(canal, (_e, ...a: unknown[]) => f(...a)),
+  };
+  contextBridge.exposeInMainWorld(
+    'ekfraseCasca',
+    montarPonte(transporte, {
+      versao: (process.argv.find((a) => a.startsWith('--ekfrase-versao=')) ?? '').slice('--ekfrase-versao='.length),
+      plataforma: process.platform,
+      os: false,
+      atualizacoes: false,
+      motor: true,
+    }),
+  );
+  segurarArrastar();
 }

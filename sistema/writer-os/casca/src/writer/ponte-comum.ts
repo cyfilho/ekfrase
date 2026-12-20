@@ -28,7 +28,7 @@ const cada = <F extends (...a: never[]) => void>(lista: Iterable<F>, ...a: Param
   }
 };
 
-export function montarPonte(t: Transporte, info: { versao: string; plataforma: string; os: boolean; atualizacoes?: boolean }): PonteCasca {
+export function montarPonte(t: Transporte, info: { versao: string; plataforma: string; os: boolean; atualizacoes?: boolean; motor?: boolean }): PonteCasca {
   const pedir = <T>(canal: string, ...a: unknown[]): Promise<T> => t.pedir(canal, ...a) as Promise<T>;
 
   const ouvintes = new Map<string, Set<(m: Mudanca) => void>>();
@@ -141,6 +141,7 @@ export function montarPonte(t: Transporte, info: { versao: string; plataforma: s
   return {
     versao: info.versao,
     plataforma: info.plataforma,
+    ...(info.motor ? { motor: true, abrirCastelo: () => pedir<boolean>('motor:casa') } : {}),
     estado: () => pedir<EstadoCasca>('casca:estado'),
     escolherPasta: () => pedir<string | null>('casca:escolher-pasta'),
     usarPasta: (c: string) => pedir<RespostaCasca>('casca:usar-pasta', String(c)),

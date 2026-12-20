@@ -33,7 +33,8 @@
 import { app, BrowserWindow, ipcMain, session, type IpcMainInvokeEvent, type Session } from 'electron';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { CHAVE_DO_CATALOGO, ID_APP, lerChaveMinisign, type ChaveMinisign } from '@ekfrase/motor';
+import { GuardaDeChaves } from '@ekfrase/atualizacoes';
+import { ID_APP, lerChaveMinisign, type ChaveMinisign } from '@ekfrase/motor';
 import { anotar, criarJanela, CSP, registrarEsquema, travarApp, travarPermissoes, travas } from '../../writer-os/casca/src/motor/janela.ts';
 import { arquivoDoApp, caminhoDoPedido } from '../../writer-os/casca/src/motor/servir.ts';
 import { baseDoApp, caminhoNoApp, ehDaRede, ESQUEMA, particaoDoApp, pedidoDaPagina } from './enderecos.ts';
@@ -41,6 +42,7 @@ import { Gerenciador, type ResultadoDaInstalacao } from './gerenciador.ts';
 import { CANAIS, CASA, ehDoCastelo, resultadoParaOCastelo, type ListaDoMotor, type ResultadoParaOCastelo } from './castelo.ts';
 import { AtualizacoesDoMotor, type EstadoDasAtualizacoes } from './atualizacoes.ts';
 import { VigiaDaAbertura } from './vigia.ts';
+import { ligarWriter, WRITER, type WriterNoMotor } from './writer.ts';
 
 const empacotado = app.isPackaged;
 const env = (n: string): string | undefined => (empacotado ? undefined : process.env[n] || undefined);
@@ -58,31 +60,49 @@ travarApp(devTools);
 // um Motor só: dois mexeriam na mesma pasta dos apps
 if (!app.requestSingleInstanceLock()) app.quit();
 
-/** A chave do catálogo: a da Ekfrase; fora do instalador, uma de teste se pedida. */
-function chaveDoCatalogo(): ChaveMinisign {
-  const arquivo = env('EKFRASE_MOTOR_CHAVE');
-  const c = lerChaveMinisign(arquivo ? readFileSync(arquivo, 'utf8') : CHAVE_DO_CATALOGO);
-  if (!c) throw new Error(`não é uma chave minisign: ${arquivo ?? 'CHAVE_DO_CATALOGO'}`);
-  return c;
+/**
+ * As chaves do catálogo (X12-5; docs/ATUALIZACOES.md §7): as de lançamentos da cadeia de confiança (a gênese é a chave da
+ * Ekfrase, a `CHAVE_DO_CATALOGO`; os avisos de chave nova que vieram com o Motor e os aprendidos dos Releases, guardados em
+ * `<userData>/motor/confianca.json`). Uma chave que um aviso `vazou` tirou não vale mais. Fora do instalador, mais uma de
+ * teste se pedida.
+ */
+const chaveDeTeste = env('EKFRASE_MOTOR_CHAVE');
+const guarda = new GuardaDeChaves({ arquivo: join(app.getPath('userData'), 'motor', 'confianca.json'), ...(chaveDeTeste ? { extras: [readFileSync(chaveDeTeste, 'utf8')] } : {}) });
+function chavesDoCatalogo(): ChaveMinisign[] {
+  return guarda.chaves('lancamentos').flatMap((t) => {
+    const c = lerChaveMinisign(t);
+    return c ? [c] : [];
+  });
 }
 
-const gerenciador = new Gerenciador(join(app.getPath('userData'), 'motor'), chaveDoCatalogo());
-/** A pasta de pacotes: de onde se instala (o castelo pede pelo id; o caminho nunca vem da página). */
-const pacotes = resolve(env('EKFRASE_MOTOR_PACOTES') ?? join(app.getPath('userData'), 'motor', 'pacotes'));
+const gerenciador = new Gerenciador(join(app.getPath('userData'), 'motor'), chavesDoCatalogo);
+/**
+ * A pasta de pacotes: de onde se instala (o castelo pede pelo id; o caminho nunca vem da página). No instalador (X12-5), a
+ * que vem dentro dele (`resources/pacotes`: o catálogo assinado e os pacotes do Release em que o instalador foi montado).
+ */
+const pacotes = resolve(env('EKFRASE_MOTOR_PACOTES') ?? (empacotado ? join(process.resourcesPath, 'pacotes') : join(app.getPath('userData'), 'motor', 'pacotes')));
+/** Os apps que se instalam sozinhos na primeira vez, se o pacote está na pasta: o castelo (a casa) e o Writer (X12-5). */
+const PRIMEIROS = [CASA, WRITER];
 /** A pasta da versão atual de cada app instalado (o que o `app://<id>/` serve). */
 const pastas = new Map<string, string>();
 const sessoes = new Map<string, Session>();
 const janelas = new Map<string, BrowserWindow>();
+/** A versão instalada de cada app (o Writer mostra a dele nos Ajustes). */
+const versoes = new Map<string, string>();
+/** O Writer (X12-5): o processo principal dele (a pasta, a senha, os textos cifrados, a rede), ligado quando o app fica pronto. */
+let writer: WriterNoMotor | null = null;
 /** Os apps cuja versão de agora chegou por uma atualização e ainda não disse que abriu (X12-4). */
 const pendentes = new Set<string>();
 
 async function lerPastas(): Promise<void> {
   const novas = new Map<string, string>();
   pendentes.clear();
+  versoes.clear();
   for (const a of await gerenciador.instalados()) {
     const p = await gerenciador.pastaDoApp(a.id);
     if (p) novas.set(a.id, p);
     if (a.pendente) pendentes.add(a.id);
+    versoes.set(a.id, a.versao);
   }
   pastas.clear();
   for (const [id, p] of novas) pastas.set(id, p);
@@ -92,6 +112,7 @@ async function lerPastas(): Promise<void> {
 const atualizacoes = new AtualizacoesDoMotor({
   raiz: join(app.getPath('userData'), 'motor'),
   gerenciador,
+  guarda,
   buscar: (url, init) => fetch(url, init),
   ...(env('EKFRASE_MOTOR_API') ? { api: env('EKFRASE_MOTOR_API') as string } : {}),
 });
@@ -132,7 +153,8 @@ function sessaoDoApp(id: string): Session | null {
     if (u.host !== id) return new Response('', { status: 404 });
     const caminho = caminhoDoPedido(u.pathname);
     if (caminho === null) return new Response('', { status: 404 });
-    if (ehDaRede(caminho)) return Response.error();
+    // a rede: só o Writer tem (X12-5), pelo processo principal dele; nos outros apps, como uma rede desligada
+    if (ehDaRede(caminho)) return id === WRITER && writer ? writer.api(pedido, u.pathname.slice('/api/'.length) + u.search) : Response.error();
     // a pasta é lida a cada pedido: depois de tirar o app, nada mais sai dela
     const pasta = pastas.get(id);
     if (!pasta) return new Response('', { status: 404 });
@@ -162,8 +184,19 @@ function abrirApp(id: string, caminho?: unknown): BrowserWindow | null {
   }
   const sessao = sessaoDoApp(id);
   if (!sessao) return null;
-  const janela = criarJanela({ sessao, esquema: ESQUEMA, host: id, inicio, preload: join(__dirname, 'preload.cjs'), titulo: 'Ekfrase', devTools });
+  const comoWriter = id === WRITER && writer ? writer : null;
+  const janela = criarJanela({
+    sessao,
+    esquema: ESQUEMA,
+    host: id,
+    inicio,
+    preload: join(__dirname, 'preload.cjs'),
+    titulo: comoWriter ? 'Ekfrase Writer' : 'Ekfrase',
+    devTools,
+    ...(comoWriter ? { argumentos: comoWriter.argumentos(versoes.get(id) ?? '') } : {}),
+  });
   janelas.set(id, janela);
+  comoWriter?.ligarJanela(janela);
   if (pendentes.has(id)) vigia.vigiar(id);
   // a versão nova também pode chegar com a janela aberta: cada carga da página numa versão pendente é vigiada
   janela.webContents.on('did-start-loading', () => {
@@ -238,6 +271,14 @@ ipcMain.handle(CANAIS.modo, async (e, m: unknown): Promise<boolean> => {
   return ok;
 });
 
+/** O botão do modo jogo do Writer (X12-5): traz o castelo. Só da janela do Writer, do quadro principal, em `app://writer/`. */
+ipcMain.handle(CANAIS.casa, (e): boolean => {
+  const j = janelas.get(WRITER);
+  const quadro = e.senderFrame;
+  if (!j || j.isDestroyed() || e.sender !== j.webContents || !quadro || quadro !== e.sender.mainFrame || !quadro.url.startsWith(`${ESQUEMA}://${WRITER}/`)) return false;
+  return abrirApp(CASA) !== null;
+});
+
 /** O aviso do preload: a página do app desenhou. Só vale da janela daquele app, do quadro principal, no endereço dele. */
 ipcMain.on(CANAIS.abriu, (e) => {
   const quadro = e.senderFrame;
@@ -267,6 +308,8 @@ function agendar(): void {
 
 /** Tira um app: fecha a janela dele, sai do registro, apaga a pasta. Os dados da sessão dele ficam (são da pessoa). */
 async function tirar(id: string): Promise<boolean> {
+  // os textos do Writer trancam antes (a janela sai sem passar pela página)
+  if (id === WRITER) await writer?.fechar();
   const j = janelas.get(id);
   if (j && !j.isDestroyed()) j.destroy();
   janelas.delete(id);
@@ -293,21 +336,34 @@ app.on('window-all-closed', () => {
 });
 
 void app.whenReady().then(async () => {
+  writer = ligarWriter({
+    userData: app.getPath('userData'),
+    appData: app.getPath('appData'),
+    documentos: app.getPath('documents'),
+    nativo: join(empacotado ? process.resourcesPath : __dirname, 'nativo', 'better_sqlite3.node'),
+    env,
+    janela: () => janelas.get(WRITER) ?? null,
+  });
   await gerenciador.abrir();
-  mkdirSync(pacotes, { recursive: true });
+  if (!empacotado) mkdirSync(pacotes, { recursive: true });
   await lerPastas();
-  // o castelo é a casa: se ainda não está instalado e o pacote dele está na pasta, instala antes de abrir
-  if (!pastas.has(CASA) && (await gerenciador.oferecidos(pacotes)).some((a) => a.id === CASA && a.naPasta)) {
-    const r = await gerenciador.instalar(pacotes, CASA);
-    if (!r.ok) console.error(`O castelo não se instalou: ${r.motivo}${r.detalhe ? ` (${r.detalhe})` : ''}`);
-    await lerPastas();
+  // o castelo é a casa e o Writer é o primeiro app: o que ainda não está instalado e tem o pacote na pasta se instala
+  // antes de abrir (só uma vez: depois, quem tira um deles não o vê voltar sozinho)
+  const oferecidos = await gerenciador.oferecidos(pacotes);
+  const primeiraVez = pastas.size === 0;
+  for (const id of PRIMEIROS) {
+    if (pastas.has(id) || !oferecidos.some((a) => a.id === id && a.naPasta)) continue;
+    if (id !== CASA && !primeiraVez) continue;
+    const r = await gerenciador.instalar(pacotes, id);
+    if (!r.ok) console.error(`O ${id} não se instalou: ${r.motivo}${r.detalhe ? ` (${r.detalhe})` : ''}`);
   }
+  await lerPastas();
   await atualizacoes.abrir();
   atualizacoes.aoMudar(avisarOCastelo);
   agendar();
   const pronto = { travas, instalados: () => gerenciador.instalados(), naPasta: (p: string) => gerenciador.naPasta(p) };
   (globalThis as { ekfraseMotor?: unknown }).ekfraseMotor = teste
-    ? { ...pronto, instalar, tirar, abrir: (id: string, caminho?: string) => abrirApp(id, caminho) !== null, oferecidos: () => gerenciador.oferecidos(pacotes), atualizacoes: () => atualizacoes.estado(), ciclo: () => atualizacoes.ciclo(), janelas }
+    ? { ...pronto, instalar, tirar, abrir: (id: string, caminho?: string) => abrirApp(id, caminho) !== null, oferecidos: () => gerenciador.oferecidos(pacotes), atualizacoes: () => atualizacoes.estado(), ciclo: () => atualizacoes.ciclo(), janelas, writer: () => writer }
     : pronto;
   const primeiro = pastas.has(CASA) ? CASA : [...pastas.keys()].sort()[0];
   if (primeiro) abrirApp(primeiro);

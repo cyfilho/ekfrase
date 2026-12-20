@@ -7,14 +7,23 @@
  * hall é a tela inicial (`EntradaApp`, em `App.tsx`), com os mesmos cartões. No Writer OS, a engrenagem
  * do sistema fica no topo (Desligar sem voltar ao app).
  */
-import { EntradaApp } from '@ekfrase/interface';
-import { naCasca, noOS } from './computador/casca.ts';
+import { EntradaApp, computadorDoEkfrase } from '@ekfrase/interface';
+import { casca, naCasca, noOS } from './computador/casca.ts';
 import { BotaoSistema, SistemaForaDoApp } from './computador/SistemaOS.tsx';
 import { IconePena } from './icones.tsx';
 import logo from './img/logo-writer.png';
 import { ir, sairDoHall } from './rotas.ts';
 import { t, tr } from './textos.ts';
 import { avisar } from './ui.tsx';
+
+/**
+ * O Writer no computador tem o botão do modo jogo: dentro do Motor (o novo Ekfrase, X12-5), ele traz a janela do castelo;
+ * na casca de antes, o castelo não existe, e o botão avisa.
+ */
+export const passeioDoComputador = () => {
+  if (casca?.abrirCastelo) void casca.abrirCastelo();
+  else avisar(t('writer.passeio.casca'));
+};
 
 export function Hall() {
   return (
@@ -25,13 +34,13 @@ export function Hall() {
         app="writer"
         semPasseio={noOS}
         {...(noOS ? { depoisNoTopo: <BotaoSistema /> } : {})}
-        {...(naCasca && !noOS ? { aoPasseio: () => avisar(t('writer.passeio.casca')) } : {})}
+        {...(naCasca && !noOS ? { aoPasseio: passeioDoComputador } : {})}
         logo={logo}
         nome={t(noOS ? 'writer.os.nome' : 'writer.nome')}
         descricao={t('writer.entrada.descricao')}
         podeCriar
         arquivos
-        computador={naCasca ? null : { aoEscolher: () => ir({ tela: 'computador' }) }}
+        computador={naCasca ? null : computadorDoEkfrase()}
         pendrive={naCasca ? null : { titulo: t('writer.entrada.os.titulo'), texto: t('writer.entrada.os.texto'), aoEscolher: () => ir({ tela: 'os' }) }}
         aoEntrar={() => undefined}
         emCasa={{
