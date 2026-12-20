@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # O instalador do Ekfrase no computador, o Motor (X12-5; npm run motor:instalador; o CI do público gera os dois, motor.yml).
 # Sem certificado de assinatura (DEC-P064): o Windows mostra o aviso do SmartScreen na primeira vez (a página
-# ekfrase.com/computador explica o passo a passo).
+# ekfrase.com/desktop explica o passo a passo).
 # Leva junto a pasta de pacotes (pacotes/: o catalogo-apps.json assinado, o .minisig e os .ekfr), de onde o castelo e o
 # Writer se instalam na primeira vez, sem internet. O CI a enche com os pacotes do mesmo Release antes de montar.
 appId: com.ekfrase.motor

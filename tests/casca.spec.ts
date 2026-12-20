@@ -229,7 +229,7 @@ export async function percorrerCasca(abrir: Abrir, falar: (linha: string) => voi
 
     // ---- X12-5: o Writer de antes manda baixar o novo Ekfrase (a cada abertura; não pega o foco; copia o endereço)
     r.ok(await r.esperar('aviso-novo-ekfrase', 4000), 'o aviso "Baixe o novo Ekfrase" aparece na casca');
-    r.ok(((await p.textContent('[data-teste="aviso-novo-ekfrase-endereco"]')) ?? '').includes('ekfrase.com/computador'), 'o aviso mostra o endereço da página /computador');
+    r.ok(((await p.textContent('[data-teste="aviso-novo-ekfrase-endereco"]')) ?? '').includes('ekfrase.com/desktop'), 'o aviso mostra o endereço da página /desktop');
     r.ok(!(await r.focoEm('aviso-novo-ekfrase-copiar')) && !(await r.focoEm('aviso-novo-ekfrase-fechar')), 'o aviso não pega o foco');
     const prints = process.env['EKFRASE_CASCA_PRINTS'];
     if (prints) await p.screenshot({ path: join(prints, 'casca-aviso-novo-ekfrase.png') });

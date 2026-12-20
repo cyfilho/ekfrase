@@ -49,7 +49,7 @@ import { SecoesDoInicio } from './inicio';
 import { PAGINAS_LEGAIS, PaginaLegal } from './legal';
 import { ParaOndeVamos } from './futuro';
 import { ConferirSite } from './conferir';
-import { DestaqueDesktop, NoComputador } from './computador';
+import { DestaqueDesktop, NoDesktop } from './desktop';
 import { Jogo, aoMudarPreferenciaDoJogo, gravarOnde, gravarOndeLocal, gravarZoomLocal, ondeEstava, type Encontro } from './jogo';
 import { lembrarNaSemente, ligarPessoalNoNavegador } from './nucleo-pessoal';
 import type { PessoalNoNucleo, PreferenciasPessoais } from './pessoal';
@@ -90,13 +90,13 @@ type Rota =
   | { tipo: 'legal'; pagina: PaginaLegal }
   | { tipo: 'conferir' }
   | { tipo: 'futuro' }
-  | { tipo: 'computador' };
+  | { tipo: 'desktop' };
 
 /**
  * O padrão de endereços (DEC-P070, `docs/ENDERECOS.md`; os nomes vêm de `enderecos.ts` de `@ekfrase/interface`):
  * MODO NORMAL, sem `#`: `/` a entrada · `/apps` a lista · `/conta` (Minha conta Ekfrase; `/conta/inventario`) ·
  * `/equipe` (= `/feedback`), `/equipe/pedidos`, `/equipe/escolas` e `/equipe/painel` (a área da equipe) · `/sobre`, `/contato`,
- * `/privacidade` e `/termos` (as páginas do rodapé, `legal.tsx`) · `/conferir` (Conferir este site, `conferir.tsx`, XP) · `/futuro` (Para onde vamos, `futuro.tsx`) · `/computador` (o Ekfrase no computador, `computador.tsx`, X12-5) · `/redefinir/<código>` (o link do e-mail de senha) ·
+ * `/privacidade` e `/termos` (as páginas do rodapé, `legal.tsx`) · `/conferir` (Conferir este site, `conferir.tsx`, XP) · `/futuro` (Para onde vamos, `futuro.tsx`) · `/desktop` (o Ekfrase Desktop, `desktop.tsx`, X12-5; `/computador` redireciona) · `/redefinir/<código>` (o link do e-mail de senha) ·
  * `/cadastro/<código>` (o link do e-mail de criar conta, confirmar ou trocar o e-mail, de todo app sem tema de e-mail).
  * MODO JOGO, sempre depois do `#`: `/#/patio` os terrenos · `/#/castelo` o Grande Hall · `/#/castelo/<área>` o corredor
  * de uma ala · `/#/castelo/retratos` a Sala dos Retratos · `/#/<app>` o hall do app · `/#/<app>/app` a sala (os apps
@@ -148,7 +148,7 @@ function rotaDoEndereco(): Rota {
   if (legal) return { tipo: 'legal', pagina: legal };
   if (c === 'conferir') return { tipo: 'conferir' };
   if (c === 'futuro') return { tipo: 'futuro' };
-  if (c === 'computador') return { tipo: 'computador' };
+  if (c === 'desktop' || c === 'computador') return { tipo: 'desktop' };
   if (c === 'feedback' || c === 'equipe') return { tipo: 'feedback' };
   if (c === 'equipe/pedidos') return { tipo: 'pedidos' };
   if (c === 'equipe/escolas') return { tipo: 'escolas' };
@@ -448,7 +448,7 @@ function App() {
       {rota.tipo === 'legal' && <PaginaLegal t={t} pagina={rota.pagina} />}
       {rota.tipo === 'conferir' && <ConferirSite t={t} />}
       {rota.tipo === 'futuro' && <ParaOndeVamos t={t} />}
-      {rota.tipo === 'computador' && <NoComputador t={t} />}
+      {rota.tipo === 'desktop' && <NoDesktop t={t} />}
       {rota.tipo !== 'passeio' && <RodapeEkfrase t={t} familia={false} completo />}
       <BalcaoDoMotor t={t} nome={(id) => (TORRES.some((x) => x.id === id) ? nomeTorre(id) : id)} />
     </div>

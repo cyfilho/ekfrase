@@ -9,7 +9,7 @@
 #   4. assina os instaladores e cria o Release.
 # O Motor instalado procura o Release motor-v* estável mais novo, baixa o catálogo e o lacre, confere com a chave da
 # Ekfrase (e com as que os avisos de chave nova do Release ensinam, docs/ATUALIZACOES.md §7) e baixa só os pacotes que
-# mudaram (sistema/motor/src/atualizacoes.ts). A página ekfrase.com/computador baixa o instalador da versão fixa em
+# mudaram (sistema/motor/src/atualizacoes.ts). A página ekfrase.com/desktop baixa o instalador da versão fixa em
 # packages/interface/src/motor.ts (MOTOR_VERSAO).
 name: Motor (o Ekfrase no computador)
 
@@ -171,4 +171,4 @@ jobs:
           versao="${GITHUB_REF_NAME#motor-v}"
           gh release create "$GITHUB_REF_NAME" arquivos/* --repo "$GITHUB_REPOSITORY" \
             --title "Ekfrase $versao no computador" \
-            --notes "Windows: Ekfrase-Setup.exe. Linux: Ekfrase.AppImage. Na primeira vez, o Windows mostra o aviso do SmartScreen (o instalador ainda não tem certificado): Mais informações, Executar assim mesmo. Os apps dentro dele (catalogo-apps.json e os .ekfr) se atualizam pelo próprio programa, que confere o lacre (catalogo-apps.json.minisig) com a chave em sistema/writer-os/imagem/minisign.pub. O lacre de cada instalador (.minisig) confere com a mesma chave. Passo a passo em https://ekfrase.com/computador"
+            --notes "Windows: Ekfrase-Setup.exe. Linux: Ekfrase.AppImage. Na primeira vez, o Windows mostra o aviso do SmartScreen (o instalador ainda não tem certificado): Mais informações, Executar assim mesmo. Os apps dentro dele (catalogo-apps.json e os .ekfr) se atualizam pelo próprio programa, que confere o lacre (catalogo-apps.json.minisig) com a chave em sistema/writer-os/imagem/minisign.pub. O lacre de cada instalador (.minisig) confere com a mesma chave. Passo a passo em https://ekfrase.com/desktop"

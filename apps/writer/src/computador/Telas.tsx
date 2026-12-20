@@ -10,7 +10,7 @@
  * - `EscolhaServidor`: "Servidor: ekfrase.com / Outro…" acima do formulário de entrar (na casca não
  *   há CORS: quem confere é o processo principal).
  * - `AjustesDaCasca`: a pasta, o espelho, "fechar os textos" e as atualizações (U2) dentro dos Ajustes (Ctrl+,).
- * - `IrParaOComputador`: a página de download de antes (`/writer/computador`) leva à `/computador` do site (o
+ * - `IrParaOComputador`: a página de download de antes (`/writer/computador`) leva à `/desktop` do site (o
  *   novo Ekfrase, X12-5).
  */
 import { PAGINA_DO_COMPUTADOR, chaves, definirAntesDoEntrar } from '@ekfrase/interface';
@@ -452,7 +452,7 @@ export function DetalhesTecnicos() {
 
 /**
  * O endereço de antes da página de download (`/writer/computador`): desde a X12-5 o Writer no computador vem dentro do novo
- * Ekfrase (o Motor), e a página é a do site, `ekfrase.com/computador` (o castelo). Links antigos e o favorito de quem já
+ * Ekfrase (o Motor), e a página é a do site, `ekfrase.com/desktop` (o castelo). Links antigos e o favorito de quem já
  * tinha a página caem lá.
  */
 export function IrParaOComputador() {
