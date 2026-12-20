@@ -128,3 +128,47 @@ Cada app do site tem o `apps/<id>/ekfrase.app.json` (vernakula, maker, bibliotec
 são os mesmos do `REGISTRO` do `packages/arquivo` (nos dois sentidos); o lugar existe no `lugares.json` do castelo; os
 encaixes de dados usam esquemas que existem; e o Correio aceita todos juntos (um dono por tipo). Por enquanto nenhum app
 oferece ações ao correio: os manifestos dizem o que cada app é, sem mudar o que ele faz.
+
+## 10. O pacote do app e o catálogo dos apps (X12-1)
+O Motor desktop (ARQUITETURA §11.8) instala cada app de um **pacote**: um `.ekfr` (`docs/formato-ekfr.md`) com
+`app: "motor"`, `tipo: "app"` e `formato: "1.0.0"`. Só o Motor abre esse tipo; ele não entra no `REGISTRO` do
+`packages/arquivo` (que é de documentos de gente). Código: `packages/motor/src/pacote-app.ts`; montar:
+`node scripts/pacote-app.ts <app>`.
+
+**O que vai dentro** (além do `mimetype` e do `ekfr.json`):
+- `app.json`: o manifesto do app (§2 e §9), o mesmo `ekfrase.app.json`, em JSON com as chaves em ordem;
+- `arquivos.json`: `{ "v": 1, "arquivos": { "<caminho>": "<sha256 hex>" } }`, a lista da build inteira;
+- `web/<caminho>`: cada arquivo da lista, e só eles;
+- `preview.png`, se houver.
+
+**O caminho** de cada arquivo é relativo, com `/`, de 1 a 240 caracteres e até 16 pedaços; cada pedaço tem de 1 a 100
+caracteres de `A-Za-z0-9._@~+-`, não começa nem termina com ponto e não é nome de aparelho do Windows (`CON`, `PRN`, `AUX`,
+`NUL`, `COM0` a `COM9`, `LPT0` a `LPT9`, com ou sem extensão). Dois caminhos que só mudam nas maiúsculas não cabem na mesma
+lista. Isso tira `..`, `.`, o oculto, o absoluto, a barra invertida e a
+letra do drive: um caminho aceito nunca sai da pasta em que o Motor grava a versão. A build tem `index.html` na raiz.
+
+**Tetos:** 4096 arquivos e 256 MiB somando a build; quem abre o ZIP passa ao `lerEkfr` os tetos `PACOTE_TETOS_DO_ZIP`
+(4101 entradas, 264 MiB), antes de descompactar tudo.
+
+**Conferir** (`conferirPacoteApp`, nunca lança; nada vai ao disco antes do `ok`), nesta ordem, com o motivo da recusa:
+`nao-e-pacote` (outro `app` ou `tipo`, formato que não é `x.y.z`), `formato-novo` (versão maior acima de 1), `grande`,
+`manifesto` (falta ou não passa no `lerManifestoApp`, com o `onde`), `api` (a `apiVersion` não é a atual nem a anterior),
+`lista` (falta, chaves a mais, `v` diferente, vazia, caminho sujo, SHA-256 malformado), `sem-index`, `entrada-estranha`
+(fora de `app.json`, `arquivos.json`, `preview.png` e `web/`), `arquivo-a-mais`, `arquivo-mexido` (o SHA-256 não bate),
+`arquivo-faltando`. As três últimas e a `entrada-estranha` dizem o caminho em `onde`.
+
+**O catálogo dos apps:** `catalogo-apps.json` = `{ v: 1, emitido: "AAAA-MM-DD", apps: [{ id, versao, apiVersion, sha256,
+tamanho }] }`, campos exatos, `id@versao` sem repetir, até 1 MiB; o `sha256` e o `tamanho` são do arquivo `.ekfr` inteiro
+(até 256 MiB). O lacre é o mesmo do §5 (minisign `ED`, a chave da Ekfrase), num arquivo separado do catálogo dos plugins.
+Recusas: `formato`, `antiga`, `outra-chave`, `assinatura`, `conteudo`, `mais-velho`.
+
+**Instalar do catálogo** (`conferirPacoteNoCatalogo`): antes de abrir o ZIP, o tamanho e o SHA-256 do arquivo baixado são os
+do item (`pacote-mexido`; `fora-do-catalogo` se o item não existe); depois de conferir o pacote, o `id`, a `versao` e a
+`apiVersion` do manifesto são os do item (`manifesto-diferente`). Um byte mexido no ZIP fora dos arquivos (a data, um
+comentário) não muda nenhum arquivo: quem o pega é o SHA-256 do pacote inteiro.
+
+**Qual versão** (`escolherVersao`): a mais nova do catálogo que este Motor atende, mais nova que a instalada (nunca para
+trás) e fora das que já falharam ao abrir neste computador (a volta atrás da X12-4). Nenhuma = nada a fazer.
+
+Testes: `tests/pacote-app.test.ts` (cada recusa acima, o script com a build numa pasta temporária e o catálogo com uma chave
+de teste).

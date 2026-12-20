@@ -62,12 +62,14 @@ export interface ManifestoPlugin {
 
 export type Leitura<T> = { ok: true; valor: T } | { ok: false; erro: string; onde: string };
 
+// sem "parameter properties": o Node roda o `scripts/pacote-app.ts` direto, só tirando os tipos (X12-1)
 class Recusa extends Error {
-  constructor(
-    readonly erro: string,
-    readonly onde: string,
-  ) {
+  readonly erro: string;
+  readonly onde: string;
+  constructor(erro: string, onde: string) {
     super(`${erro} em ${onde}`);
+    this.erro = erro;
+    this.onde = onde;
   }
 }
 
