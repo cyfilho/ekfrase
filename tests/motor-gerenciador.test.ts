@@ -131,6 +131,8 @@ describe('o gerenciador dos apps: instalar', () => {
     await g.instalar(pastaDePacotes([{ versao: '0.1.0', bytes: pacote('0.1.0') }]), 'notas');
     const r2 = await g.instalar(pastaDePacotes([{ versao: '0.2.0', bytes: pacote('0.2.0') }]), 'notas');
     expect(r2).toMatchObject({ ok: true, app: { versao: '0.2.0', anterior: '0.1.0' } });
+    // a 0.2.0 abriu (X12-4: sem isso, a reserva continuaria a 0.1.0)
+    expect(await g.confirmar('notas')).toBe(true);
     const r3 = await g.instalar(pastaDePacotes([{ versao: '0.3.0', bytes: pacote('0.3.0') }]), 'notas');
     expect(r3).toMatchObject({ ok: true, app: { versao: '0.3.0', anterior: '0.2.0' } });
     expect(readdirSync(join(raiz, 'apps', 'notas')).sort()).toEqual(['0.2.0', '0.3.0']);

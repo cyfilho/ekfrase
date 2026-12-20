@@ -1727,3 +1727,47 @@ ul.livros-conversa {
 .balcao-motor h2 {
   margin: 0 0 0.4rem;
 }
+
+/* as atualizações dos apps no Motor (X12-4, motor.tsx; no site nunca aparecem) */
+.atualizacoes-motor {
+  margin: 0 0 1rem;
+}
+
+.atualizacoes-motor h2 {
+  margin: 0 0 0.5rem;
+}
+
+.atualizacoes-motor fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.modo-motor {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.modo-motor span {
+  display: grid;
+}
+
+.atualizacoes-lista {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.atualizacoes-lista li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}

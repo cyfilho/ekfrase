@@ -31,7 +31,7 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # o Motor desktop (sistema/motor, X12-2 e X12-3): instalar, abrir, atualizar e tirar apps de mentira e o castelo de verdade
+  # o Motor desktop (sistema/motor, X12-2 a X12-4): instalar, abrir, atualizar (com a volta atrás) e tirar apps de mentira e o castelo de verdade
   # (o roteiro monta a build dele) no Electron de verdade, com o catálogo assinado por uma chave de teste (nenhuma chave de
   # verdade aqui)
   motor:
