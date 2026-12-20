@@ -31,8 +31,9 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # o Motor desktop (sistema/motor, X12-2): instalar, abrir, atualizar e tirar apps de mentira no Electron de verdade,
-  # com o catálogo assinado por uma chave de teste (nenhuma chave de verdade aqui)
+  # o Motor desktop (sistema/motor, X12-2 e X12-3): instalar, abrir, atualizar e tirar apps de mentira e o castelo de verdade
+  # (o roteiro monta a build dele) no Electron de verdade, com o catálogo assinado por uma chave de teste (nenhuma chave de
+  # verdade aqui)
   motor:
     name: Roteiro do Motor no Electron (${{ matrix.os }})
     strategy:

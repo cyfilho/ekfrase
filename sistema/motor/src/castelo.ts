@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/**
+ * O que o CASTELO recebe do Motor (X12-3; docs/ARQUITETURA.md §11.2 e §11.8), sem Electron, para os testes rodarem no
+ * Vitest e o preload e o processo principal usarem os mesmos nomes.
+ *
+ * O castelo é a casa do Motor: a janela dele (e só ela) ganha, pelo preload, `window.ekfraseMotor` com três pedidos e um
+ * aviso. O processo principal confere cada pedido (a janela do castelo, o quadro principal, em `app://castelo/`) e nunca
+ * aceita da página um caminho do disco: só o id de um app e a tela dentro dele.
+ */
+import type { ManifestoApp } from '@ekfrase/motor';
+import type { AppOferecido, ResultadoDaInstalacao } from './gerenciador.ts';
+
+// o mesmo `ESQUEMA` do `enderecos.ts`, repetido aqui para o preload não levar o `@ekfrase/motor` junto (só tipos daqui)
+const ESQUEMA = 'app';
+
+/** O id do app que é a casa do Motor. */
+export const CASA = 'castelo';
+
+/** Os canais entre o preload do castelo e o processo principal. */
+export const CANAIS = {
+  /** pedido: a lista (`ListaDoMotor`) */
+  apps: 'motor:apps',
+  /** pedido: abrir um app instalado (`id`, a tela opcional) → `boolean` */
+  abrir: 'motor:abrir',
+  /** pedido: instalar um app da pasta de pacotes (`id`) → `ResultadoParaOCastelo` */
+  instalar: 'motor:instalar',
+  /** aviso do processo principal: a lista mudou (instalou ou tirou um app) */
+  mudou: 'motor:mudou',
+} as const;
+
+/** A lista que o castelo recebe: os manifestos dos apps instalados e o que dá para instalar. Nenhum caminho do disco. */
+export interface ListaDoMotor {
+  readonly instalados: readonly ManifestoApp[];
+  readonly oferecidos: readonly AppOferecido[];
+}
+
+/**
+ * O resultado de instalar, do jeito que o castelo mostra: `conferencia` (o lacre, o tamanho, o SHA-256, o pacote ou o
+ * manifesto não bateu), `sem-pacote` (o catálogo ou o arquivo não está na pasta), `nada-novo`, `disco` ou `id`.
+ */
+export type ResultadoParaOCastelo = { readonly ok: true } | { readonly ok: false; readonly motivo: 'conferencia' | 'sem-pacote' | 'nada-novo' | 'disco' | 'id' };
+
+export function resultadoParaOCastelo(r: ResultadoDaInstalacao): ResultadoParaOCastelo {
+  if (r.ok) return { ok: true };
+  switch (r.motivo) {
+    case 'sem-catalogo':
+    case 'sem-arquivo':
+      return { ok: false, motivo: 'sem-pacote' };
+    case 'nada-novo':
+    case 'disco':
+    case 'id':
+      return { ok: false, motivo: r.motivo };
+    default:
+      return { ok: false, motivo: 'conferencia' };
+  }
+}
+
+/** O endereço é o do castelo no Motor (`app://castelo/…`)? */
+export function ehDoCastelo(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === `${ESQUEMA}:` && u.host === CASA;
+  } catch {
+    return false;
+  }
+}

@@ -667,7 +667,11 @@ instalador do Writer e o Writer OS seguem como estão até a X12-5), e cada part
    `/api/` falhando como rede desligada até a X12-5, sem instalador; o roteiro roda também no CI do público.
 3. **X12-3, o castelo offline:** o castelo como pacote, aberto pelo Motor, com a lista dos apps instalados (só os
    manifestos, pelo preload); no castelo, só aparecem os instalados, e os que estão na pasta ou no catálogo mostram o balcão
-   "Instalar". No site nada muda (o castelo só lê a lista quando roda no Motor).
+   "Instalar". No site nada muda (o castelo só lê a lista quando roda no Motor). **Feita em 19/12/2026**
+   (`sistema/motor/src/castelo.ts`, `apps/castelo/src/motor.tsx`, `tests/motor-castelo.test.ts`, o passo ⑧ do
+   `npm run motor:roteiro`): a pasta de pacotes `<userData>/motor/pacotes/`, de onde o castelo se instala ao ligar; a
+   ponte do preload só na janela do castelo, conferida pelo processo principal; todas as torres continuam à vista, só os
+   instalados abrem, e o balcão explica o que falta aos outros.
 4. **X12-4, as atualizações dos pacotes, com volta atrás:** o catálogo dos apps no Release do público e na pasta; baixar,
    conferir, instalar ao lado da versão de agora, abrir a nova e, se ela não disser que abriu em poucos segundos, voltar à
    anterior e não tentar aquela versão de novo; os modos "Automáticas", "Perguntar antes" e "Só quando eu mandar" (§11.4).

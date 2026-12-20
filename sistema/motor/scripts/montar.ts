@@ -4,16 +4,18 @@
  *
  *   npm run motor                  monta e abre (o Electron desta pasta: `npm ci` aqui antes)
  *   npm run motor -- --sem-abrir   só monta (dist/)
+ *   npm run motor -- --castelo     monta, empacota o castelo do site (chave de teste, perfil novo) e abre
  *
  * O que vai para `dist/`:
  *   main.cjs     o processo principal (src/main.ts + o gerenciador + a janela travada da casca)
- *   preload.cjs  o preload dos apps (vazio)
+ *   preload.cjs  o preload (a ponte do Motor só na janela do castelo)
  *
  * Sem instalador ainda: o do Windows e o do Linux vêm com o Writer, na X12-5.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { builtinModules, createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
@@ -59,12 +61,39 @@ export function electron(): string {
   }
 }
 
+/**
+ * `--castelo` (X12-3, só para ver): monta o castelo do site como pacote, numa pasta de pacotes com o catálogo assinado por
+ * uma chave de TESTE nova (nunca a da Ekfrase), e abre o Motor com um perfil novo numa pasta temporária: o castelo se
+ * instala ao ligar. Os outros apps aparecem no balcão "Instalar" (sem pacote).
+ */
+async function pastaComOCastelo(): Promise<Record<string, string>> {
+  const raiz = join(MOTOR, '..', '..');
+  const castelo = join(raiz, 'apps', 'castelo');
+  const r = spawnSync(process.execPath, [join(raiz, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--logLevel', 'warn'], { cwd: castelo, stdio: 'inherit' });
+  if (r.status !== 0) throw new Error('a build do castelo falhou');
+  const { montarPacote } = await import('../../../scripts/pacote-app.ts');
+  const { assinadorTeste } = await import('../../../tests/gravador/imagem-teste.ts');
+  const trab = mkdtempSync(join(tmpdir(), 'motor-castelo-'));
+  const pacotes = join(trab, 'pacotes');
+  mkdirSync(pacotes);
+  const { bytes, item } = montarPacote(JSON.parse(readFileSync(join(castelo, 'ekfrase.app.json'), 'utf8')), join(castelo, 'dist'));
+  writeFileSync(join(pacotes, `${item.id}-${item.versao}.ekfr`), bytes);
+  const a = assinadorTeste();
+  const catalogo = Buffer.from(JSON.stringify({ v: 1, emitido: new Date().toISOString().slice(0, 10), apps: [item] }));
+  writeFileSync(join(pacotes, 'catalogo-apps.json'), catalogo);
+  writeFileSync(join(pacotes, 'catalogo-apps.json.minisig'), a.assinar(catalogo));
+  writeFileSync(join(trab, 'chave.pub'), a.chave);
+  console.log(`Castelo em ${pacotes} (perfil de teste em ${trab})`);
+  return { EKFRASE_MOTOR_PERFIL: join(trab, 'perfil'), EKFRASE_MOTOR_PACOTES: pacotes, EKFRASE_MOTOR_CHAVE: join(trab, 'chave.pub') };
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2);
   await montar();
   if (!args.includes('--sem-abrir')) {
     const { ELECTRON_RUN_AS_NODE: _comoNode, ...env } = process.env;
-    const r = spawnSync(electron(), [MOTOR], { stdio: 'inherit', env });
+    const extra = args.includes('--castelo') ? await pastaComOCastelo() : {};
+    const r = spawnSync(electron(), [MOTOR], { stdio: 'inherit', env: { ...env, ...extra } });
     process.exit(r.status ?? 0);
   }
 }

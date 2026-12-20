@@ -57,6 +57,7 @@ import { MapaDoCastelo, type QualMapa } from './mapa';
 import { CENAS, TORRES, atualizarBiblioteca, formasDe, hallDe, type Cena, type Objeto, type Ponto } from './mundo';
 import { roupaDoAvatar } from './pessoas';
 import type { PropsDaJanela } from './janela-notas';
+import { BalcaoDoMotor, abrirEndereco, estaInstalado, ligarMotor, noMotor, oferecido, useListaDoMotor } from './motor';
 
 const tr = criarTradutor(montarCatalogo(import.meta.glob('../../../locales/*/*.json', { eager: true, import: 'default' })));
 const t = tr.t;
@@ -199,6 +200,8 @@ if (chegouAgora() && !location.hash.replace(/^#\/?/, '') && location.pathname ==
 
 // os links do castelo trocam de página sem recarregar (o desenho do castelo não começa de novo)
 capturarLinks(doCastelo);
+// no Motor desktop (X12-3), os links dos apps vão ao Motor: o instalado abre, o outro mostra o balcão "Instalar" (no site, nada)
+ligarMotor(() => TORRES.map((x) => x.id));
 
 function useRota(): Rota {
   const [r, setR] = useState(rotaDoEndereco());
@@ -443,6 +446,7 @@ function App() {
       {rota.tipo === 'conferir' && <ConferirSite t={t} />}
       {rota.tipo === 'futuro' && <ParaOndeVamos t={t} />}
       {rota.tipo !== 'passeio' && <RodapeEkfrase t={t} familia={false} completo />}
+      <BalcaoDoMotor t={t} nome={(id) => (TORRES.some((x) => x.id === id) ? nomeTorre(id) : id)} />
     </div>
   );
 }
@@ -497,11 +501,15 @@ function Entrada() {
 // ---------- a lista de apps (sem passeio) ----------
 
 function ListaApps() {
+  // no Motor (X12-3): o app que não está instalado e tem pacote diz "Instalar" (o link abre o balcão); o arquivo
+  // .ekfr ainda não abre por aqui (cada app tem a sua sessão: a entrega do site não chega ao outro app)
+  useListaDoMotor();
+  const motor = noMotor();
   return (
     <main class="portal">
       <h1>{t('castelo.portal.titulo')}</h1>
       <p class="lema">{t('castelo.portal.lema')}</p>
-      <AbrirArquivo />
+      {!motor && <AbrirArquivo />}
       <ul class="cartoes">
         {TORRES.map((x) => (
           <li key={x.id} class="painel cartao" style={{ borderTopColor: x.bandeira }}>
@@ -509,7 +517,7 @@ function ListaApps() {
             <p>{t(`castelo.lugar.${x.id}.texto`)}</p>
             {x.estado === 'aberta' ? (
               <a class="botao principal" href={`/${x.id}/`}>
-                {t('castelo.lugares.entrar')}
+                {t(motor && !estaInstalado(x.id) && oferecido(x.id) ? 'castelo.motor.instalar' : 'castelo.lugares.entrar')}
               </a>
             ) : (
               <p class="obras">{t('castelo.estado.obras')}</p>
@@ -820,7 +828,7 @@ function Passeio({ cena, lista, setLista, aoMudarFaixa }: { cena: string; lista:
                 </div>
                 <div class="acoes">
                   {x.estado === 'aberta' && (
-                    <button type="button" class="botao pequeno principal" onClick={() => (setLista(false), x.cena ? irPara(x.cena) : (location.href = x.endereco!))}>
+                    <button type="button" class="botao pequeno principal" onClick={() => (setLista(false), x.cena ? irPara(x.cena) : abrirEndereco(x.endereco!))}>
                       {t('castelo.lugares.entrar')}
                     </button>
                   )}

@@ -679,5 +679,14 @@
   "conferir.nao.1": "Os programas do servidor (a parte em PHP) não chegam ao navegador, então não dá para baixá-los e conferir. A montagem prova que o código público gera esses arquivos, mas não que são eles que estão rodando no servidor. Da configuração do Apache, a conferência vê só o que chega ao navegador, que são os cabeçalhos de segurança e a página que cada endereço entrega.",
   "conferir.nao.2": "Uma página nova, posta no servidor num endereço que não está na lista nem entre as páginas do site, não aparece na conferência.",
   "conferir.nao.3": "Quem controla o servidor pode reconhecer quem está conferindo por algum sinal, como o endereço de internet ou a hora, e só para essa pessoa entregar os arquivos certos. A conferência baixa cada arquivo como um navegador comum e como ela mesma, e acusa se vierem diferentes. Isso pega o servidor que escolhe pelo navegador, mas não o que escolhe pelo endereço ou pela hora.",
-  "conferir.nao.4": "A conferência automática do GitHub roda a cada 6 horas. Uma mudança feita para todo mundo aparece nela em até 6 horas, não na hora."
+  "conferir.nao.4": "A conferência automática do GitHub roda a cada 6 horas. Uma mudança feita para todo mundo aparece nela em até 6 horas, não na hora.",
+  "motor.instalar": "Instalar",
+  "motor.instalando": "Instalando…",
+  "motor.na_pasta": "O {nome} ainda não está instalado neste computador, mas o pacote dele já está aqui. Antes de instalar, o Ekfrase confere se o pacote é exatamente o que a Ekfrase assinou.",
+  "motor.no_catalogo": "O {nome} ainda não está instalado neste computador, e o pacote dele não está na pasta de pacotes do Ekfrase. Copie o arquivo do pacote (.ekfr) para essa pasta e volte aqui.",
+  "motor.sem_pacote": "O {nome} ainda não tem versão para instalar no computador. Por enquanto, ele funciona no site ekfrase.com.",
+  "motor.erro.conferencia": "O pacote do {nome} não passou na conferência e não foi instalado. Nada mudou neste computador.",
+  "motor.erro.sem_pacote": "O pacote do {nome} saiu da pasta antes de a instalação terminar. Nada mudou neste computador.",
+  "motor.erro.disco": "O computador não deixou gravar o {nome} (o disco pode estar cheio). Nada ficou pela metade.",
+  "motor.erro.outro": "Não deu para abrir o {nome} agora. Tente de novo."
 }
