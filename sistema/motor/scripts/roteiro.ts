@@ -41,6 +41,15 @@ function ok(cond: unknown, msg: string): void {
 }
 
 const RAIZ = join(MOTOR, '..', '..');
+/** A versão do Desktop (o `package.json` do Motor): o "Sobre" do menu a mostra (D2). */
+const VERSAO_DO_DESKTOP = (JSON.parse(readFileSync(join(MOTOR, 'package.json'), 'utf8')) as { version: string }).version;
+/** Uma história do Writer em `.ekfr` (cópia da `tests/writer-x8/historia-v1.ekfr`, que não vai ao público), para o "Abrir arquivo .ekfr" (D2). */
+const HISTORIA_EKFR = join(MOTOR, 'scripts', 'historia-teste.ekfr');
+/** O diálogo do sistema no processo principal responde sozinho com este arquivo (null = a pessoa cancelou). */
+const escolherNoDialogo = (a: ElectronApplication, caminho: string | null) =>
+  a.evaluate(({ dialog }, c) => {
+    (dialog as unknown as { showOpenDialog: unknown }).showOpenDialog = async () => (c ? { canceled: false, filePaths: [c] } : { canceled: true, filePaths: [] });
+  }, caminho);
 const CASTELO = join(RAIZ, 'apps', 'castelo');
 const WRITER = join(RAIZ, 'apps', 'writer');
 if (!args.includes('--sem-montar')) {
@@ -249,12 +258,14 @@ try {
   ok(castelo.url() === 'app://castelo/', `o castelo de verdade se instala da pasta ao ligar e abre em app://castelo/ (${castelo.url()})`);
   await pronto();
   ok((await motor<Array<{ id: string }>>('instalados')).map((a) => a.id).join() === 'castelo', 'só o castelo instalado');
+  ok(await castelo.waitForSelector('.entrada [data-teste="motor-abrir-arquivo"]', { timeout: 5_000 }).then(() => true, () => false), 'a entrada do Desktop tem o "Abrir arquivo .ekfr"');
+  ok((await castelo.locator('.inicio').count()) === 0, 'e não tem as seções que contam o site');
   const temPonte = await castelo.evaluate(() => {
     const m = (window as unknown as { ekfraseMotor?: Record<string, unknown> }).ekfraseMotor;
-    const funcoes = ['apps', 'abrir', 'instalar', 'atualizacoes', 'procurar', 'atualizar', 'usarModo', 'aoMudar'];
+    const funcoes = ['apps', 'abrir', 'instalar', 'atualizacoes', 'procurar', 'atualizar', 'usarModo', 'aoMudar', 'abrirArquivo', 'aoMostrarAtualizacoes'];
     return !!m && Object.isFrozen(m) && funcoes.every((k) => typeof m[k] === 'function') && Object.keys(m).length === funcoes.length;
   });
-  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 8 funções da lista e das atualizações, congelado)');
+  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 10 funções da lista, das atualizações e do arquivo, congelado)');
   type Lista = { instalados: Array<{ id: string; versao: string; nome?: string }>; oferecidos: Array<{ id: string; versao: string; naPasta: boolean }> };
   const lista = await castelo.evaluate(() => (window as unknown as { ekfraseMotor: { apps(): Promise<unknown> } }).ekfraseMotor.apps()) as Lista;
   ok(lista.instalados.map((m) => `${m.id}@${m.versao}`).join() === `castelo@${casteloDeVerdade.manifesto.versao}` && lista.instalados[0]?.nome === 'nucleo.app.castelo', 'a lista traz o manifesto do castelo instalado');
@@ -272,13 +283,41 @@ try {
     dispatchEvent(new PopStateEvent('popstate'));
   });
   await castelo.waitForSelector('.cartoes', { timeout: 10_000 });
-  ok(!(await castelo.isVisible('.abrir-arquivo')), 'no Motor, a lista não oferece abrir um arquivo .ekfr (a entrega do site não chega a outro app)');
-  // as atualizações (X12-4): o painel com os três modos; trocar o modo pelo castelo fica guardado no Motor
+  // D2 (FB-0071): cara de app, sem rodapé nem nada do site
+  ok((await castelo.locator('.ekf-rodape').count()) === 0, 'no Desktop, a lista não tem rodapé');
+  ok((await castelo.locator('[data-teste="atualizacoes-motor"]').count()) === 0, 'as atualizações saíram da lista (moram no menu do Desktop)');
+  ok((await castelo.locator('.ekf-topo .ekf-marca[href]').count()) === 0, 'a marca do topo não é link para o site');
+  // o menu do Desktop: o Sobre (a versão e o código) e as atualizações (X12-4: os três modos, guardados no Motor)
+  await castelo.click('[data-teste="menu-desktop"]');
+  await castelo.click('[data-teste="desktop-sobre"]');
+  const sobre = (await castelo.textContent('[data-teste="sobre-desktop"]')) ?? '';
+  ok(sobre.includes(`Ekfrase Desktop ${VERSAO_DO_DESKTOP}`) && sobre.includes('github.com/cyfilho/ekfrase'), `o Sobre do menu diz a versão do Desktop e onde está o código ("${sobre.slice(0, 70)}…")`);
+  await castelo.keyboard.press('Escape');
+  await castelo.click('[data-teste="menu-desktop"]');
+  await castelo.click('[data-teste="desktop-atualizacoes"]');
   await castelo.waitForSelector('[data-teste="atualizacoes-motor"]', { timeout: 5_000 });
-  ok((await castelo.locator('[data-teste="atualizacoes-motor"] input[type="radio"]').count()) === 3, 'a lista mostra as atualizações do Motor, com os três modos');
+  ok((await castelo.locator('[data-teste="atualizacoes-motor"] input[type="radio"]').count()) === 3, 'o menu do Desktop mostra as atualizações, com os três modos');
   await castelo.locator('[data-teste="atualizacoes-motor"] input[value="manual"]').check();
   await castelo.waitForTimeout(300);
-  ok((await motor<{ modo: string }>('atualizacoes')).modo === 'manual', 'escolher "Só quando eu mandar" no castelo muda o modo no Motor');
+  ok((await motor<{ modo: string }>('atualizacoes')).modo === 'manual', 'escolher "Só quando eu mandar" no menu muda o modo no Motor');
+  await castelo.keyboard.press('Escape');
+  // "Abrir arquivo .ekfr" (D2): o diálogo do sistema; cancelar não faz nada, um arquivo de app não instalado é explicado
+  ok(await castelo.isVisible('[data-teste="motor-abrir-arquivo"]'), 'a lista do Desktop tem o "Abrir arquivo .ekfr"');
+  const recadoDoArquivo = async (caminho: string | null): Promise<string> => {
+    await escolherNoDialogo(app, caminho);
+    await castelo.click('[data-teste="motor-abrir-arquivo"]');
+    await castelo.waitForFunction(() => !document.querySelector('[data-teste="motor-abrir-arquivo"]')?.hasAttribute('disabled'), null, { timeout: 5_000 });
+    await castelo.waitForTimeout(200);
+    return ((await castelo.textContent('.abrir-arquivo [role="status"]').catch(() => null)) ?? '').trim();
+  };
+  ok((await recadoDoArquivo(null)) === '', 'cancelar o diálogo não diz nada');
+  const semWriter = await recadoDoArquivo(HISTORIA_EKFR);
+  ok(semWriter.includes('Writer') && (await janelas()) === 1, `uma história do Writer, sem o Writer instalado, é explicada e nada abre ("${semWriter}")`);
+  const qualquer = join(trab, 'nao-e-ekfr.ekfr');
+  writeFileSync(qualquer, 'isto não é um zip');
+  const ruim = await recadoDoArquivo(qualquer);
+  ok(ruim.length > 10 && (await janelas()) === 1, `um arquivo que não é da família é recusado ("${ruim}")`);
+  ok(JSON.stringify(await castelo.evaluate(() => (window as unknown as { ekfraseDesktop: { receber(c: string): Promise<unknown> } }).ekfraseDesktop.receber('00000000-0000-4000-8000-000000000000'))) === 'null', 'receber uma entrega que não existe dá nada');
   ok(JSON.stringify(await pedir('usarModo', 'qualquer')) === 'false', 'um modo que não existe é recusado');
   const rotulo = (id: string) => castelo.textContent(`.cartoes a[href="/${id}/"]`).then((x) => (x ?? '').trim());
   const instalarTxt = await rotulo('notas');
@@ -312,6 +351,15 @@ try {
   await castelo.waitForFunction(() => !document.querySelector('[data-teste="balcao-motor"]'), null, { timeout: 5_000 });
   ok(true, 'o balcão fecha');
   ok((await notasNoCastelo.evaluate(() => typeof (window as unknown as { ekfraseMotor?: unknown }).ekfraseMotor)) === 'undefined', 'o notas não ganha a ponte do Motor (só o castelo)');
+  const desktopNoNotas = await notasNoCastelo.evaluate(() => {
+    const d = (window as unknown as { ekfraseDesktop?: { versao?: string; app?: string; versaoDoApp?: string; abrirArquivo?: unknown } }).ekfraseDesktop;
+    return d ? { versao: d.versao, app: d.app, versaoDoApp: d.versaoDoApp, abrirArquivo: typeof d.abrirArquivo } : null;
+  });
+  ok(desktopNoNotas?.versao === VERSAO_DO_DESKTOP && desktopNoNotas.app === 'notas' && desktopNoNotas.versaoDoApp === '0.1.0' && desktopNoNotas.abrirArquivo === 'undefined', `o notas ganha só a ponte do Desktop, com as versões (${JSON.stringify(desktopNoNotas)})`);
+  // o menu do Desktop de outro app pede as atualizações: o castelo vem com o painel aberto
+  ok((await notasNoCastelo.evaluate(() => (window as unknown as { ekfraseDesktop: { atualizacoes(): Promise<unknown> } }).ekfraseDesktop.atualizacoes())) === true, 'as atualizações pedidas pelo notas vão ao castelo');
+  ok(await castelo.waitForSelector('[data-teste="atualizacoes-motor"]', { timeout: 5_000 }).then(() => true, () => false), 'e o castelo abre o menu do Desktop nas atualizações');
+  await castelo.keyboard.press('Escape');
   await castelo.waitForFunction((t) => document.querySelector('.cartoes a[href="/notas/"]')?.textContent?.trim() !== t, instalarTxt, { timeout: 5_000 }).catch(() => undefined);
   ok((await rotulo('notas')) !== instalarTxt, `depois de instalar, o notas diz "${await rotulo('notas')}"`);
   // de novo: não abre outra janela, traz a do notas para a frente
@@ -432,8 +480,29 @@ try {
   await w.waitForSelector('[data-teste="entrada-outra-forma"]', { timeout: 15_000 });
   ok((await w.$('[data-teste="entrada-computador"]')) === null, 'no Motor, a tela inicial do Writer não oferece baixar o app');
   ok((await w.$('[data-teste="aviso-novo-ekfrase"]')) === null, 'no Motor, nada de "Baixe o novo Ekfrase"');
+  const telaInicial = (await w.textContent('body')) ?? '';
+  ok((await w.locator('.ekf-rodape').count()) === 0 && !/no navegador|na web/i.test(telaInicial), 'a tela inicial do Writer no Desktop não tem rodapé nem fala de navegador ou de web (FB-0071)');
+  ok((await w.locator('[data-teste="menu-desktop"]').count()) === 1, 'e tem o menu do Desktop no topo');
   await w.click('[data-teste="entrada-outra-forma"]');
   ok(await w.waitForSelector('[data-teste="tela-estante"]', { timeout: 20_000 }).then(() => true, () => false), '"escrever sem conta" abre a estante');
+  // D2: o "Abrir arquivo .ekfr" do castelo entrega a história ao Writer, que já está aberto (sem recarregar a página)
+  const casteloDoWriter = app.windows().find((p) => p.url().startsWith('app://castelo/'));
+  if (!casteloDoWriter) ok(false, 'a janela do castelo está aberta');
+  else {
+    await casteloDoWriter.evaluate(() => {
+      history.pushState(null, '', '/apps');
+      dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await casteloDoWriter.waitForSelector('[data-teste="motor-abrir-arquivo"]', { timeout: 10_000 });
+    await escolherNoDialogo(app, HISTORIA_EKFR);
+    await w.evaluate(() => void ((window as unknown as { __mesmaPagina?: boolean }).__mesmaPagina = true));
+    await casteloDoWriter.click('[data-teste="motor-abrir-arquivo"]');
+    const abriu = await w.waitForFunction(() => document.body.textContent?.includes('O farol do fim do mundo'), null, { timeout: 20_000 }).then(() => true, () => false);
+    ok(abriu, 'o arquivo do castelo abre no Writer: a história entra');
+    ok((await w.evaluate(() => (window as unknown as { __mesmaPagina?: boolean }).__mesmaPagina)) === true, 'sem recarregar a página do Writer');
+    const recado = ((await casteloDoWriter.textContent('.abrir-arquivo [role="status"]').catch(() => null)) ?? '').trim();
+    ok(recado.includes('Writer'), `e o castelo diz onde abriu ("${recado}")`);
+  }
   // o botão do modo jogo traz o castelo (a janela dele, que já estava aberta, vem para a frente)
   ok((await w.evaluate(() => (window as unknown as { ekfraseCasca: { abrirCastelo(): Promise<boolean> } }).ekfraseCasca.abrirCastelo())) === true, 'o modo jogo do Writer traz o castelo');
   // fechar a janela do Writer tranca a pasta e solta a marca

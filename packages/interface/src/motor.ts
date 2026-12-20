@@ -30,3 +30,24 @@ export const computadorDoEkfrase = (): { aoEscolher: () => void } | null => (noM
 
 /** O endereço completo da página, para quem está fora do site (o Writer de antes, na casca, mostra e copia; não abre link). */
 export const ENDERECO_DO_COMPUTADOR = `https://ekfrase.com${PAGINA_DO_COMPUTADOR}`;
+
+/**
+ * A PONTE DO EKFRASE DESKTOP (D2): o que o preload do Motor põe em todo app (`window.ekfraseDesktop`): as versões, pedir as
+ * atualizações (a janela do castelo vem com o painel) e receber um `.ekfr` que o Desktop entregou a este app (cada app tem
+ * a sua sessão, então a entrega do site, pelo IndexedDB comum, não chega; o processo principal guarda os bytes).
+ */
+export interface PonteDoDesktop {
+  readonly versao: string;
+  /** O id do app desta janela e a versão instalada dele. */
+  readonly app: string;
+  readonly versaoDoApp: string;
+  atualizacoes(): Promise<unknown>;
+  receber(chave: string): Promise<unknown>;
+}
+
+/** A ponte do Desktop, ou null (no site, ou um preload que não a pôs). */
+export function ponteDoDesktop(): PonteDoDesktop | null {
+  if (!noMotor()) return null;
+  const p = (globalThis as { ekfraseDesktop?: Partial<PonteDoDesktop> }).ekfraseDesktop;
+  return p && typeof p.versao === 'string' && typeof p.atualizacoes === 'function' && typeof p.receber === 'function' ? (p as PonteDoDesktop) : null;
+}

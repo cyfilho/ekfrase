@@ -27,6 +27,7 @@ import {
   capturarLinks,
   chaves,
   chegouAgora,
+  definirAtualizacoesDoDesktop,
   gravarPasseio,
   irPara as irAoEndereco,
   jogo as modoJogo,
@@ -58,13 +59,15 @@ import { MapaDoCastelo, type QualMapa } from './mapa';
 import { CENAS, TORRES, atualizarBiblioteca, formasDe, hallDe, type Cena, type Objeto, type Ponto } from './mundo';
 import { roupaDoAvatar } from './pessoas';
 import type { PropsDaJanela } from './janela-notas';
-import { AtualizacoesNoMotor, BalcaoDoMotor, abrirEndereco, estaInstalado, ligarMotor, noMotor, oferecido, useListaDoMotor } from './motor';
+import { AbrirArquivoNoMotor, AtualizacoesNoMotor, BalcaoDoMotor, abrirEndereco, estaInstalado, ligarMotor, noMotor, oferecido, useListaDoMotor } from './motor';
 
 const tr = criarTradutor(montarCatalogo(import.meta.glob('../../../locales/*/*.json', { eager: true, import: 'default' })));
 const t = tr.t;
 // instalar no celular (DEC-P092): o ícone "Ekfrase" abre o castelo
 ligarAppNoCelular({ app: 'castelo', base: import.meta.env.BASE_URL, producao: import.meta.env.PROD, idioma: () => tr.idioma(), aoTrocarIdioma: (f) => tr.aoTrocar(f) });
 const nomeTorre = (id: string) => t(`castelo.lugar.${id}.nome`);
+/** O nome de um app da lista do Motor: o da torre, se o castelo o conhece; senão, o id. */
+const nomeDoApp = (id: string) => (TORRES.some((x) => x.id === id) ? nomeTorre(id) : id);
 /** O nome de uma cena do castelo central (a faixa do alto). */
 const nomeDaCena = (c: Cena): string =>
   c.id === 'castelo' ? t('castelo.cena.castelo') : c.id === 'castelo-retratos' ? t('castelo.cena.retratos') : c.area ? t(`castelo.area.${c.area}.nome`) : '';
@@ -204,7 +207,8 @@ if (chegouAgora() && !location.hash.replace(/^#\/?/, '') && location.pathname ==
 // os links do castelo trocam de página sem recarregar (o desenho do castelo não começa de novo)
 capturarLinks(doCastelo);
 // no Motor desktop (X12-3), os links dos apps vão ao Motor: o instalado abre, o outro mostra o balcão "Instalar" (no site, nada)
-ligarMotor(() => TORRES.map((x) => x.id));
+// D2: no Motor, as atualizações moram no menu do Desktop (o topo de todo app), e o castelo dá o painel
+if (ligarMotor(() => TORRES.map((x) => x.id))) definirAtualizacoesDoDesktop(() => <AtualizacoesNoMotor t={t} nome={nomeDoApp} />);
 
 function useRota(): Rota {
   const [r, setR] = useState(rotaDoEndereco());
@@ -492,12 +496,15 @@ function Entrada() {
       <section class="entrada-texto">
         <h1>Ekfrase</h1>
         <p class="lema">{t('castelo.entrada.lema')}</p>
-        <p>{t('castelo.entrada.texto')}</p>
+        <p>{t(noMotor() ? 'castelo.entrada.texto_desktop' : 'castelo.entrada.texto')}</p>
         <h2>{t('castelo.entrada.como')}</h2>
         {escolhas}
         {escolha && <p class="dica">{t('castelo.entrada.lembrada')}</p>}
+        {/* no Ekfrase Desktop (D2, pedido do Alcy): abrir um .ekfr logo na entrada, além da lista */}
+        {noMotor() && <AbrirArquivoNoMotor t={t} nome={nomeDoApp} />}
       </section>
-      <SecoesDoInicio t={t} escuro={escuro} nome={nomeTorre} escolhas={escolhas} />
+      {/* no Ekfrase Desktop (D2) a entrada é a de um app: as seções que contam o site ficam no site */}
+      {!noMotor() && <SecoesDoInicio t={t} escuro={escuro} nome={nomeTorre} escolhas={escolhas} />}
     </main>
   );
 }
@@ -505,8 +512,8 @@ function Entrada() {
 // ---------- a lista de apps (sem passeio) ----------
 
 function ListaApps() {
-  // no Motor (X12-3): o app que não está instalado e tem pacote diz "Instalar" (o link abre o balcão); o arquivo
-  // .ekfr ainda não abre por aqui (cada app tem a sua sessão: a entrega do site não chega ao outro app)
+  // no Motor (X12-3): o app que não está instalado e tem pacote diz "Instalar" (o link abre o balcão); o arquivo .ekfr
+  // abre pelo diálogo do sistema e o Motor entrega ao app dono (D2); as atualizações estão no menu do Desktop
   useListaDoMotor();
   const motor = noMotor();
   return (
@@ -515,7 +522,7 @@ function ListaApps() {
       <p class="lema">{t('castelo.portal.lema')}</p>
       {!motor && <DestaqueDesktop t={t} />}
       {!motor && <AbrirArquivo />}
-      {motor && <AtualizacoesNoMotor t={t} nome={(id) => (TORRES.some((x) => x.id === id) ? nomeTorre(id) : id)} />}
+      {motor && <AbrirArquivoNoMotor t={t} nome={nomeDoApp} />}
       <ul class="cartoes">
         {TORRES.map((x) => (
           <li key={x.id} class="painel cartao" style={{ borderTopColor: x.bandeira }}>
@@ -921,6 +928,23 @@ function Conversa({ o, cena, logado, entrar, mapa, fechar }: { o: Objeto; cena: 
               {t('castelo.entrar')}
             </a>
           )}
+          <button type="button" class="botao" onClick={fechar}>
+            {t('castelo.fechar')}
+          </button>
+        </div>
+      </>
+    );
+  }
+  // no Ekfrase Desktop (D2) o balcão não leva ao site: o app abre (ou se instala) pelo Motor
+  if (o.papel === 'baixar' && noMotor()) {
+    return (
+      <>
+        <h2 id="dialogo-titulo">{t('castelo.hall.balcao.nome')}</h2>
+        <p>{t('castelo.motor.balcao.texto', { nome: nomeDoApp(app) })}</p>
+        <div class="acoes">
+          <a class="botao principal" href={`/${app}/`}>
+            {t(estaInstalado(app) ? 'castelo.motor.balcao.abrir' : 'castelo.motor.instalar')}
+          </a>
           <button type="button" class="botao" onClick={fechar}>
             {t('castelo.fechar')}
           </button>

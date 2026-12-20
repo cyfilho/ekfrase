@@ -321,5 +321,15 @@
   "chaves.aqui.trancado": "As chaves da sua conta estão trancadas desde que a senha foi refeita pelo e-mail. Abra-as com o kit de recuperação (as 12 palavras) ou com outro aparelho seu. Depois disso, tudo aparece aqui.",
   "chaves.aqui.trancado.botao": "Abrir as chaves",
   "chaves.aqui.senha": "Senha da conta Ekfrase",
-  "chaves.aqui.abrir": "Abrir as chaves"
+  "chaves.aqui.abrir": "Abrir as chaves",
+  "desktop.nome": "Ekfrase Desktop",
+  "desktop.menu": "Menu do Ekfrase Desktop",
+  "desktop.sobre.titulo": "Sobre",
+  "desktop.atualizacoes": "Atualizações",
+  "desktop.voltar": "Voltar ao menu",
+  "desktop.sobre.o_que": "O Ekfrase Desktop instala os apps da família Ekfrase no seu computador e abre cada um numa janela própria. Tudo funciona sem internet, e o que você cria fica guardado neste computador.",
+  "desktop.sobre.codigo": "Todo o código está no GitHub, em {endereco}. Qualquer pessoa pode ler, colaborar e fazer trabalhos derivados (licenças MPL-2.0 e AGPL-3.0). O nome Ekfrase e o castelo são marca e não entram nas licenças.",
+  "desktop.sobre.quem": "O Ekfrase é um projeto de Alcy Filho.",
+  "entrada.online.texto_desktop": "Entre com sua conta Ekfrase. O que você salva fica neste computador e vai cifrado para a nuvem, por isso aparece em todos os seus aparelhos.",
+  "entrada.arquivos.texto_desktop": "Exporte seu trabalho num arquivo para guardar ou levar para outro lugar, e importe quando quiser."
 }

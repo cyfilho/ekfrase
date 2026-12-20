@@ -58,6 +58,25 @@
   flex: none;
 }
 
+/* o Ekfrase Desktop (D2): "Desktop" depois da marca, na letra dos títulos dos apps (pedido do Alcy) */
+.ekf-marca .ekf-marca-desktop {
+  font-family: var(--fonte-titulo);
+  font-weight: 700;
+  font-size: 1.5rem;
+  letter-spacing: 0.01em;
+}
+
+/* o menu do Ekfrase Desktop (D2): as partes uma embaixo da outra */
+.ekf-menu-desktop {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ekf-sobre-desktop p {
+  margin: 0 0 0.75rem;
+}
+
 .ekf-acoes {
   display: flex;
   align-items: center;

@@ -26,6 +26,7 @@ export { LINKS } from './config.ts';
 export { chegouAgora, entradaPedida, limparEntradaPedida, gravarPasseio, passeioEscolhido, voltarAoModoDoApp, type T } from './tipos.ts';
 export * from './enderecos.ts';
 export * from './motor.ts';
+export { MenuDoDesktop, abrirMenuDoDesktop, definirAtualizacoesDoDesktop, type ParteDoDesktop } from './MenuDoDesktop.tsx';
 export * as ponte from './ponte.ts';
 export * as chaves from './chaves.ts';
 export * as acervo from './acervo.ts';

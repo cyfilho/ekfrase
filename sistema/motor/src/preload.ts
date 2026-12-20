@@ -10,12 +10,16 @@
  *   instalado, instalar um da pasta de pacotes, as atualizações (o estado, procurar, atualizar um app, o modo) e o aviso
  *   de que algo mudou. O processo principal confere de novo quem pede (`doCastelo` no `main.ts`): esta conferência aqui só
  *   evita pôr a ponte onde ela não serve.
+ * - Em todo app (D2), `window.ekfraseDesktop`: as versões (do Desktop e do app, que o processo principal passa nos
+ *   argumentos da janela), pedir as atualizações (o menu do Desktop; a janela do castelo vem com o painel) e receber um
+ *   `.ekfr` entregue a este app. Com a janela já aberta, a entrega chega como um aviso, e o preload leva a página a
+ *   `/<app>/app/abrir/<chave>` sem recarregar (o `popstate` que os roteadores dos apps ouvem).
  * - No Writer (`app://writer/`, X12-5), `window.ekfraseCasca`: a mesma `PonteCasca` da casca de antes (a pasta, a senha,
  *   os textos cifrados, o espelho), com `motor: true`. Os canais são conferidos de novo no `writer.ts` (`daPagina`).
  */
 import { contextBridge, ipcRenderer } from 'electron';
 import { montarPonte, segurarArrastar, type Transporte } from '../../writer-os/casca/src/writer/ponte-comum.ts';
-import { CANAIS, ehDoCastelo } from './castelo.ts';
+import { CANAIS, CHAVE_DA_ENTREGA, ehDoCastelo } from './castelo.ts';
 
 const NAO_CONTA = new Set(['SCRIPT', 'NOSCRIPT', 'TEMPLATE', 'STYLE', 'LINK', 'META']);
 /** A página já desenhou alguma coisa? */
@@ -38,6 +42,28 @@ addEventListener(
   { once: true },
 );
 
+/** Um argumento `--<nome>=<valor>` da janela (o processo principal põe; vazio se não veio). */
+const argumento = (nome: string): string => (process.argv.find((a) => a.startsWith(`--${nome}=`)) ?? '').slice(nome.length + 3);
+
+if (location.protocol === 'app:') {
+  contextBridge.exposeInMainWorld(
+    'ekfraseDesktop',
+    Object.freeze({
+      versao: argumento('ekfrase-desktop'),
+      app: argumento('ekfrase-app'),
+      versaoDoApp: argumento('ekfrase-app-versao'),
+      atualizacoes: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.pedirAtualizacoes),
+      receber: (chave: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.receber, String(chave)),
+    }),
+  );
+  ipcRenderer.on(CANAIS.entrega, (_e, chave: unknown) => {
+    if (typeof chave !== 'string' || !CHAVE_DA_ENTREGA.test(chave)) return;
+    const base = location.host === 'castelo' ? '/' : `/${location.host}/`;
+    history.pushState(null, '', `${base}app/abrir/${chave}`);
+    dispatchEvent(new PopStateEvent('popstate'));
+  });
+}
+
 if (ehDoCastelo(location.href)) {
   contextBridge.exposeInMainWorld(
     'ekfraseMotor',
@@ -49,6 +75,13 @@ if (ehDoCastelo(location.href)) {
       procurar: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.procurar),
       atualizar: (id: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.atualizar, String(id)),
       usarModo: (m: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.modo, String(m)),
+      abrirArquivo: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.abrirArquivo),
+      aoMostrarAtualizacoes: (f: unknown): (() => void) => {
+        if (typeof f !== 'function') return () => undefined;
+        const ouvir = () => void (f as () => void)();
+        ipcRenderer.on(CANAIS.mostrarAtualizacoes, ouvir);
+        return () => void ipcRenderer.removeListener(CANAIS.mostrarAtualizacoes, ouvir);
+      },
       aoMudar: (f: unknown): (() => void) => {
         if (typeof f !== 'function') return () => undefined;
         const ouvir = () => void (f as () => void)();

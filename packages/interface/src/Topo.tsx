@@ -13,6 +13,8 @@ import { FormConta } from './Conta.tsx';
 import { Janela } from './Janela.tsx';
 import { BotaoInstalar, FaixaInstalar } from './InstalarNoCelular.tsx';
 import { ambienteFechado } from './ambiente.ts';
+import { MenuDoDesktop } from './MenuDoDesktop.tsx';
+import { noMotor } from './motor.ts';
 import { site } from './enderecos.ts';
 import { aoMudarConta, aoMudarPerfil, contaAtual, eu, podeSair, sair, verPerfil, type Conta } from './ponte.ts';
 import { SeletorIdioma } from './SeletorIdioma.tsx';
@@ -166,6 +168,7 @@ export function AcoesTopo(p: AcoesTopoProps) {
       <BotaoFeedback t={p.t} app={p.app} />
       {!p.semConta && <BotaoConta t={p.t} {...(p.aoSair ? { aoSair: p.aoSair } : {})} {...(p.entrar ? { comEntrar: true } : {})} />}
       {p.depois}
+      <MenuDoDesktop t={p.t} />
       <FaixaInstalar t={p.t} />
     </div>
   );
@@ -179,6 +182,7 @@ export function TopoEkfrase(p: AcoesTopoProps) {
         <span class="ekf-marca">
           <img src={logoEkfrase} width={48} height={36} alt="" />
           <span>Ekfrase</span>
+          {noMotor() && <span class="ekf-marca-desktop">Desktop</span>}
         </span>
       ) : (
         <a class="ekf-marca" href="/">
