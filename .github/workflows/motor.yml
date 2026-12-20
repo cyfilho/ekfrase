@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: MPL-2.0
+# O CATÁLOGO DOS APPS do Motor desktop (sistema/motor, X12-4; docs/ARQUITETURA.md §11.3, §11.4 e §11.8): quando uma tag
+# motor-v* chega aqui (motor-v<versão de sistema/motor/package.json>), monta os apps, faz o pacote .ekfr de cada um
+# (scripts/pacote-app.ts) e o catalogo-apps.json, assina o catálogo com a chave que já assina os Releases do Writer (o
+# segredo EKFRASE_MINISIGN_CHAVE, só no environment `assinatura`; a chave nunca entra no repositório) e cria o Release.
+# O Motor instalado procura o Release motor-v* estável mais novo, baixa o catálogo e o lacre, confere com a chave da
+# Ekfrase e baixa só os pacotes que mudaram (sistema/motor/src/atualizacoes.ts).
+# Nenhuma tag motor-v* existe ainda: o primeiro Release do Motor, com os instaladores, é da X12-5.
+name: Motor (catálogo dos apps)
+
+on:
+  push:
+    tags: ['motor-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  pacotes:
+    name: Os pacotes dos apps e o catálogo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: A tag é a versão do Motor
+        run: |
+          VERSAO=$(node -p "require('./sistema/motor/package.json').version")
+          [[ "$GITHUB_REF_NAME" == "motor-v$VERSAO" ]] || { echo "A tag ($GITHUB_REF_NAME) não é motor-v$VERSAO"; exit 1; }
+      - run: npm ci
+      - run: npm run build
+      # os apps que já têm versão para o computador (o Writer entra na X12-5; o Maker e o Vernákula, depois)
+      - run: node scripts/pacote-app.ts castelo notas biblioteca --saida pacotes --catalogo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: motor-pacotes
+          path: pacotes/
+          if-no-files-found: error
+
+  release:
+    needs: pacotes
+    runs-on: ubuntu-latest
+    # a chave do lacre vive só no environment `assinatura` (só as tags), como no writer-computador.yml
+    environment: assinatura
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: motor-pacotes
+          path: arquivos
+      - uses: actions/checkout@v5
+        with:
+          path: fonte
+          sparse-checkout: |
+            sistema/writer-os/imagem/minisign.pub
+            packages/atualizacoes/cadeia
+          sparse-checkout-cone-mode: false
+      - name: O lacre do catálogo
+        env:
+          CHAVE: ${{ secrets.EKFRASE_MINISIGN_CHAVE }}
+        run: |
+          test -n "$CHAVE" || { echo "Falta o segredo EKFRASE_MINISIGN_CHAVE."; exit 1; }
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq minisign
+          VERSAO="${GITHUB_REF_NAME#motor-v}"
+          cd arquivos
+          ( umask 077; printf '%s\n' "$CHAVE" > "$RUNNER_TEMP/minisign.key" )
+          minisign -S -s "$RUNNER_TEMP/minisign.key" -m catalogo-apps.json -t "Ekfrase Motor catalogo $VERSAO" < /dev/null
+          rm -f "$RUNNER_TEMP/minisign.key"
+          minisign -V -p "$GITHUB_WORKSPACE/fonte/sistema/writer-os/imagem/minisign.pub" -m catalogo-apps.json
+      # os avisos de chave nova (docs/ATUALIZACOES.md §7) vão em todo Release, como nos do Writer
+      - name: Os avisos de chave nova
+        run: |
+          shopt -s nullglob
+          for f in fonte/packages/atualizacoes/cadeia/ekfrase-chave-*.aviso.json fonte/packages/atualizacoes/cadeia/ekfrase-chave-*.aviso.json.minisig; do cp "$f" arquivos/; done
+          ls arquivos
+      - name: Criar o Release com o catálogo e os pacotes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          versao="${GITHUB_REF_NAME#motor-v}"
+          gh release create "$GITHUB_REF_NAME" arquivos/* --repo "$GITHUB_REPOSITORY" \
+            --title "Ekfrase Motor $versao: o catálogo dos apps" \
+            --notes "O catálogo dos apps do Motor desktop (catalogo-apps.json) e o pacote .ekfr de cada app. O Motor instalado baixa daqui as versões novas e confere o lacre (catalogo-apps.json.minisig) com a chave em sistema/writer-os/imagem/minisign.pub antes de instalar."

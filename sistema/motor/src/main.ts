@@ -16,12 +16,17 @@
  *   que a pasta ou o catálogo oferecem), abrir um app instalado e instalar um da pasta. Os outros apps não ganham nada, e o
  *   processo principal confere quem pede (a janela do castelo, o quadro principal, em `app://castelo/`).
  *
+ * - As atualizações (X12-4, `atualizacoes.ts`): o catálogo do Release `motor-v*` do público, nos três modos; a versão nova
+ *   vale quando o app abrir de novo e, se não disser que abriu (o preload avisa) em `ESPERA`, volta à anterior.
+ *
  * Abre o castelo, se estiver instalado, ou o primeiro app instalado; sem nenhum, fecha.
  *
  * Variáveis para os testes e o desenvolvimento (valem só fora do instalador, menos a do perfil):
  *   EKFRASE_MOTOR_PERFIL=<pasta>   o `userData` fica aqui
  *   EKFRASE_MOTOR_PACOTES=<pasta>  a pasta de pacotes, no lugar de `<userData>/motor/pacotes/`
  *   EKFRASE_MOTOR_CHAVE=<arquivo>  a chave pública (minisign) do catálogo, no lugar da da Ekfrase
+ *   EKFRASE_MOTOR_API=<url>        a API do GitHub (um servidor de teste), no lugar de api.github.com
+ *   EKFRASE_MOTOR_ESPERA=<ms>      quanto a versão nova tem para dizer que abriu (padrão 10 s)
  *   EKFRASE_MOTOR_TESTE=1          o roteiro: fica aberto sem janela e `globalThis.ekfraseMotor` instala, abre e tira
  *   EKFRASE_MOTOR_DEVTOOLS=1       DevTools
  */
@@ -34,6 +39,8 @@ import { arquivoDoApp, caminhoDoPedido } from '../../writer-os/casca/src/motor/s
 import { baseDoApp, caminhoNoApp, ehDaRede, ESQUEMA, particaoDoApp, pedidoDaPagina } from './enderecos.ts';
 import { Gerenciador, type ResultadoDaInstalacao } from './gerenciador.ts';
 import { CANAIS, CASA, ehDoCastelo, resultadoParaOCastelo, type ListaDoMotor, type ResultadoParaOCastelo } from './castelo.ts';
+import { AtualizacoesDoMotor, type EstadoDasAtualizacoes } from './atualizacoes.ts';
+import { VigiaDaAbertura } from './vigia.ts';
 
 const empacotado = app.isPackaged;
 const env = (n: string): string | undefined => (empacotado ? undefined : process.env[n] || undefined);
@@ -66,15 +73,45 @@ const pacotes = resolve(env('EKFRASE_MOTOR_PACOTES') ?? join(app.getPath('userDa
 const pastas = new Map<string, string>();
 const sessoes = new Map<string, Session>();
 const janelas = new Map<string, BrowserWindow>();
+/** Os apps cuja versão de agora chegou por uma atualização e ainda não disse que abriu (X12-4). */
+const pendentes = new Set<string>();
 
 async function lerPastas(): Promise<void> {
   const novas = new Map<string, string>();
+  pendentes.clear();
   for (const a of await gerenciador.instalados()) {
     const p = await gerenciador.pastaDoApp(a.id);
     if (p) novas.set(a.id, p);
+    if (a.pendente) pendentes.add(a.id);
   }
   pastas.clear();
   for (const [id, p] of novas) pastas.set(id, p);
+}
+
+/** As atualizações (X12-4): do Release `motor-v*` do público; fora do instalador, uma API de teste se pedida. */
+const atualizacoes = new AtualizacoesDoMotor({
+  raiz: join(app.getPath('userData'), 'motor'),
+  gerenciador,
+  buscar: (url, init) => fetch(url, init),
+  ...(env('EKFRASE_MOTOR_API') ? { api: env('EKFRASE_MOTOR_API') as string } : {}),
+});
+
+/**
+ * A vigia da versão nova (X12-4): o app que abre numa versão pendente tem alguns segundos para desenhar (o preload avisa,
+ * `motor:abriu`); se não desenhar, volta à anterior, que abre no lugar, e aquela versão nunca mais se tenta.
+ */
+const ESPERA = Number(env('EKFRASE_MOTOR_ESPERA')) > 0 ? Number(env('EKFRASE_MOTOR_ESPERA')) : 10_000;
+const vigia = new VigiaDaAbertura(ESPERA, (id) => void voltarApp(id));
+
+async function voltarApp(id: string): Promise<void> {
+  const v = await gerenciador.voltar(id);
+  await lerPastas();
+  if (!v) return;
+  console.error(`O ${id} ${v.falhou} não abriu; voltou para a ${v.versao}.`);
+  atualizacoes.anotarVolta({ id, ...v });
+  const j = janelas.get(id);
+  if (j && !j.isDestroyed()) void j.loadURL(`${ESQUEMA}://${id}${baseDoApp(id)}`);
+  avisarOCastelo();
 }
 
 /** A sessão de um app: travada (permissões, rede) e servindo só os arquivos dele. Uma por app, criada uma vez. */
@@ -127,8 +164,14 @@ function abrirApp(id: string, caminho?: unknown): BrowserWindow | null {
   if (!sessao) return null;
   const janela = criarJanela({ sessao, esquema: ESQUEMA, host: id, inicio, preload: join(__dirname, 'preload.cjs'), titulo: 'Ekfrase', devTools });
   janelas.set(id, janela);
+  if (pendentes.has(id)) vigia.vigiar(id);
+  // a versão nova também pode chegar com a janela aberta: cada carga da página numa versão pendente é vigiada
+  janela.webContents.on('did-start-loading', () => {
+    if (pendentes.has(id)) vigia.vigiar(id);
+  });
   janela.on('closed', () => {
     if (janelas.get(id) === janela) janelas.delete(id);
+    vigia.parar(id);
   });
   return janela;
 }
@@ -180,6 +223,47 @@ ipcMain.handle(CANAIS.instalar, async (e, id: unknown): Promise<ResultadoParaOCa
   if (!doCastelo(e) || typeof id !== 'string' || !ID_APP.test(id) || id === CASA) return { ok: false, motivo: 'id' };
   return resultadoParaOCastelo(await instalar(pacotes, id));
 });
+ipcMain.handle(CANAIS.atualizacoes, (e): EstadoDasAtualizacoes | null => (doCastelo(e) ? atualizacoes.estado() : null));
+ipcMain.handle(CANAIS.procurar, async (e): Promise<EstadoDasAtualizacoes | null> => (doCastelo(e) ? atualizacoes.procurar() : null));
+ipcMain.handle(CANAIS.atualizar, async (e, id: unknown): Promise<ResultadoParaOCastelo> => {
+  if (!doCastelo(e) || typeof id !== 'string' || !ID_APP.test(id)) return { ok: false, motivo: 'id' };
+  const r = await atualizacoes.atualizar(id);
+  if (r.ok) await lerPastas();
+  return resultadoParaOCastelo(r);
+});
+ipcMain.handle(CANAIS.modo, async (e, m: unknown): Promise<boolean> => {
+  if (!doCastelo(e)) return false;
+  const ok = await atualizacoes.usarModo(m);
+  if (ok) agendar();
+  return ok;
+});
+
+/** O aviso do preload: a página do app desenhou. Só vale da janela daquele app, do quadro principal, no endereço dele. */
+ipcMain.on(CANAIS.abriu, (e) => {
+  const quadro = e.senderFrame;
+  if (!quadro || quadro !== e.sender.mainFrame) return;
+  let host = '';
+  try {
+    host = new URL(quadro.url).host;
+  } catch {
+    return;
+  }
+  const j = janelas.get(host);
+  if (!j || j.isDestroyed() || j.webContents !== e.sender || !vigia.abriu(host)) return;
+  void gerenciador.confirmar(host).then(() => lerPastas());
+});
+
+/** O relógio das buscas sozinhas (nada no "Só quando eu mandar"; nos testes, só quando o roteiro pede). */
+let relogio: ReturnType<typeof setTimeout> | null = null;
+function agendar(): void {
+  if (relogio) clearTimeout(relogio);
+  relogio = null;
+  if (teste) return;
+  const em = atualizacoes.proximaEm();
+  if (em === null) return;
+  // ao ligar, espera um pouco (a janela primeiro); nunca mais que um dia de uma vez (o relógio do Node não passa de ~24 dias)
+  relogio = setTimeout(() => void atualizacoes.ciclo().finally(agendar), Math.min(Math.max(em, 15_000), 24 * 60 * 60 * 1000));
+}
 
 /** Tira um app: fecha a janela dele, sai do registro, apaga a pasta. Os dados da sessão dele ficam (são da pessoa). */
 async function tirar(id: string): Promise<boolean> {
@@ -218,9 +302,12 @@ void app.whenReady().then(async () => {
     if (!r.ok) console.error(`O castelo não se instalou: ${r.motivo}${r.detalhe ? ` (${r.detalhe})` : ''}`);
     await lerPastas();
   }
+  await atualizacoes.abrir();
+  atualizacoes.aoMudar(avisarOCastelo);
+  agendar();
   const pronto = { travas, instalados: () => gerenciador.instalados(), naPasta: (p: string) => gerenciador.naPasta(p) };
   (globalThis as { ekfraseMotor?: unknown }).ekfraseMotor = teste
-    ? { ...pronto, instalar, tirar, abrir: (id: string, caminho?: string) => abrirApp(id, caminho) !== null, oferecidos: () => gerenciador.oferecidos(pacotes), janelas }
+    ? { ...pronto, instalar, tirar, abrir: (id: string, caminho?: string) => abrirApp(id, caminho) !== null, oferecidos: () => gerenciador.oferecidos(pacotes), atualizacoes: () => atualizacoes.estado(), ciclo: () => atualizacoes.ciclo(), janelas }
     : pronto;
   const primeiro = pastas.has(CASA) ? CASA : [...pastas.keys()].sort()[0];
   if (primeiro) abrirApp(primeiro);

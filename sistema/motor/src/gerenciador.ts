@@ -44,6 +44,13 @@ export interface AppInstalado {
   /** A versão de antes, guardada para voltar (X12-4); `null` = não há. */
   readonly anterior: string | null;
   readonly manifesto: ManifestoApp;
+  /**
+   * A versão de agora chegou por uma atualização e ainda não disse que abriu (X12-4): se não disser em poucos segundos, o
+   * Motor volta à anterior (`voltar`).
+   */
+  readonly pendente: boolean;
+  /** As versões que já falharam ao abrir e não se tentam de novo (o `naoTentar` do `escolherVersao`). */
+  readonly naoTentar: readonly string[];
 }
 
 /** Um app que a pasta ou o catálogo oferece e que ainda não está instalado (o balcão "Instalar" do castelo). */
@@ -80,8 +87,12 @@ export type ResultadoDaInstalacao =
 
 interface Registro {
   v: 1;
-  apps: Record<string, { versao: string; anterior: string | null; manifesto: unknown }>;
+  apps: Record<string, { versao: string; anterior: string | null; manifesto: unknown; manifestoAnterior?: unknown; pendente?: boolean; naoTentar?: unknown }>;
 }
+
+/** As versões que já falharam (só as que têm forma de versão; no máximo as 20 últimas). */
+const naoTentarDe = (i: { naoTentar?: unknown }): string[] =>
+  (Array.isArray(i.naoTentar) ? i.naoTentar : []).filter((v): v is string => typeof v === 'string' && VERSAO.test(v)).slice(-20);
 
 const dentro = (raiz: string, caminho: string): boolean => {
   const r = resolve(raiz);
@@ -185,7 +196,8 @@ export class Gerenciador {
     for (const [id, i] of Object.entries(r.apps)) {
       const m = lerManifestoApp(i.manifesto);
       if (!ID_APP.test(id) || !VERSAO.test(i.versao) || !m.ok || m.valor.id !== id) continue;
-      lista.push({ id, versao: i.versao, anterior: i.anterior && VERSAO.test(i.anterior) ? i.anterior : null, manifesto: m.valor });
+      const anterior = i.anterior && VERSAO.test(i.anterior) ? i.anterior : null;
+      lista.push({ id, versao: i.versao, anterior, manifesto: m.valor, pendente: i.pendente === true && anterior !== null, naoTentar: naoTentarDe(i) });
     }
     return lista.sort((a, b) => a.id.localeCompare(b.id));
   }
@@ -271,7 +283,8 @@ export class Gerenciador {
     if (!c.ok) return c;
     const r = await this.#lerRegistro();
     const atual = r.apps[id];
-    const item = escolherVersao(c.catalogo, id, atual?.versao ?? null, naoTentar);
+    const falhas = atual ? naoTentarDe(atual) : [];
+    const item = escolherVersao(c.catalogo, id, atual?.versao ?? null, new Set([...naoTentar, ...falhas]));
     if (!item) return { ok: false, motivo: 'nada-novo' };
     // o id e a versão já passaram no ID_APP e no VERSAO (o catálogo é estrito): o nome do arquivo não sai da pasta
     const arquivo = join(pasta, `${item.id}-${item.versao}.ekfr`);
@@ -314,8 +327,11 @@ export class Gerenciador {
       await rm(parcial, { recursive: true, force: true });
       return { ok: false, motivo: 'disco' };
     }
-    const anterior = atual?.versao ?? null;
-    r.apps[id] = { versao: item.versao, anterior, manifesto: p.manifesto };
+    // a versão que chega por cima de outra fica pendente até dizer que abriu (X12-4); a primeira não tem para onde voltar.
+    // Por cima de uma que ainda está pendente, a de reserva continua a que já abriu.
+    const reserva = atual?.pendente && atual.anterior ? { versao: atual.anterior, manifesto: atual.manifestoAnterior } : atual ? { versao: atual.versao, manifesto: atual.manifesto } : null;
+    const anterior = reserva?.versao ?? null;
+    r.apps[id] = { versao: item.versao, anterior, manifesto: p.manifesto, ...(reserva ? { manifestoAnterior: reserva.manifesto, pendente: true } : {}), ...(falhas.length ? { naoTentar: falhas } : {}) };
     try {
       await this.#gravarRegistro(r);
     } catch {
@@ -324,7 +340,41 @@ export class Gerenciador {
     }
     // só depois do registro: as versões que não são a nova nem a anterior saem
     for (const v of await readdir(pastaDoApp)) if (v !== item.versao && v !== anterior) await rm(join(pastaDoApp, v), { recursive: true, force: true });
-    return { ok: true, app: { id, versao: item.versao, anterior, manifesto: p.manifesto } };
+    return { ok: true, app: { id, versao: item.versao, anterior, manifesto: p.manifesto, pendente: anterior !== null, naoTentar: falhas } };
+  }
+
+  /** A versão de agora disse que abriu (X12-4): deixa de ser pendente. `false` = não havia nada pendente. */
+  confirmar(id: string): Promise<boolean> {
+    return this.#emFila(async () => {
+      if (!ID_APP.test(id)) return false;
+      const r = await this.#lerRegistro();
+      const i = r.apps[id];
+      if (!i?.pendente) return false;
+      delete i.pendente;
+      await this.#gravarRegistro(r);
+      return true;
+    });
+  }
+
+  /**
+   * A versão pendente não abriu (X12-4): volta à anterior, guarda a que falhou no `naoTentar` (nunca mais se tenta) e
+   * apaga a pasta dela. Devolve a versão que falhou e a de agora, ou `null` (nada pendente, ou sem anterior para voltar).
+   */
+  voltar(id: string): Promise<{ falhou: string; versao: string } | null> {
+    return this.#emFila(async () => {
+      if (!ID_APP.test(id)) return null;
+      const r = await this.#lerRegistro();
+      const i = r.apps[id];
+      if (!i?.pendente || !i.anterior || !VERSAO.test(i.anterior)) return null;
+      const m = lerManifestoApp(i.manifestoAnterior);
+      if (!m.ok || m.valor.id !== id || m.valor.versao !== i.anterior) return null;
+      if (!(await stat(join(this.#apps, id, i.anterior)).then((s) => s.isDirectory(), () => false))) return null;
+      const falhou = i.versao;
+      r.apps[id] = { versao: i.anterior, anterior: null, manifesto: i.manifestoAnterior, naoTentar: [...naoTentarDe(i), falhou] };
+      await this.#gravarRegistro(r);
+      await rm(join(this.#apps, id, falhou), { recursive: true, force: true });
+      return { falhou, versao: i.anterior };
+    });
   }
 
   /** Tira um app: primeiro do registro (o Motor deixa de servir), depois a pasta. `false` = não estava instalado. */

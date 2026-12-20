@@ -688,5 +688,21 @@
   "motor.erro.conferencia": "The {nome} package did not pass the check and was not installed. Nothing changed on this computer.",
   "motor.erro.sem_pacote": "The {nome} package left the folder before the installation finished. Nothing changed on this computer.",
   "motor.erro.disco": "The computer did not allow {nome} to be saved (the disk may be full). Nothing was left half done.",
-  "motor.erro.outro": "{nome} could not be opened right now. Please try again."
+  "motor.erro.outro": "{nome} could not be opened right now. Please try again.",
+  "motor.atualizacoes.titulo": "Updates",
+  "motor.atualizacoes.automaticas": "Automatic (recommended)",
+  "motor.atualizacoes.automaticas.texto": "Ekfrase checks when it opens and every 6 hours, verifies the seal and installs on its own. The new version takes effect the next time the app opens.",
+  "motor.atualizacoes.perguntar": "Ask before installing",
+  "motor.atualizacoes.perguntar.texto": "Ekfrase checks on its own, but only installs when you say so.",
+  "motor.atualizacoes.manual": "Only when I say so",
+  "motor.atualizacoes.manual.texto": "Ekfrase does not talk to any server until you press Check now.",
+  "motor.atualizacoes.procurar": "Check now",
+  "motor.atualizacoes.procurando": "Checking…",
+  "motor.atualizacoes.em_dia": "All apps are on the newest version.",
+  "motor.atualizacoes.sem_rede": "Could not check: no internet, or GitHub did not answer. Ekfrase will try again later.",
+  "motor.atualizacoes.erro_catalogo": "The downloaded catalog did not pass the Ekfrase seal check and was ignored. Nothing changed on this computer.",
+  "motor.atualizacoes.nova": "{nome}: version {para} (you have {de})",
+  "motor.atualizacoes.atualizar": "Update",
+  "motor.atualizacoes.vale": "{nome} was updated. The new version takes effect the next time it opens.",
+  "motor.atualizacoes.voltou": "Version {falhou} of {nome} did not open. Ekfrase went back to {versao} and will not try that version again."
 }

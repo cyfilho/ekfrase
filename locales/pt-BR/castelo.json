@@ -688,5 +688,21 @@
   "motor.erro.conferencia": "O pacote do {nome} não passou na conferência e não foi instalado. Nada mudou neste computador.",
   "motor.erro.sem_pacote": "O pacote do {nome} saiu da pasta antes de a instalação terminar. Nada mudou neste computador.",
   "motor.erro.disco": "O computador não deixou gravar o {nome} (o disco pode estar cheio). Nada ficou pela metade.",
-  "motor.erro.outro": "Não deu para abrir o {nome} agora. Tente de novo."
+  "motor.erro.outro": "Não deu para abrir o {nome} agora. Tente de novo.",
+  "motor.atualizacoes.titulo": "Atualizações",
+  "motor.atualizacoes.automaticas": "Automáticas (recomendado)",
+  "motor.atualizacoes.automaticas.texto": "O Ekfrase procura ao abrir e a cada 6 horas, confere o lacre e instala sozinho. A versão nova vale na próxima vez que o app abrir.",
+  "motor.atualizacoes.perguntar": "Perguntar antes de instalar",
+  "motor.atualizacoes.perguntar.texto": "O Ekfrase procura sozinho, mas só instala quando você mandar.",
+  "motor.atualizacoes.manual": "Só quando eu mandar",
+  "motor.atualizacoes.manual.texto": "O Ekfrase não fala com nenhum servidor até você apertar Procurar agora.",
+  "motor.atualizacoes.procurar": "Procurar agora",
+  "motor.atualizacoes.procurando": "Procurando…",
+  "motor.atualizacoes.em_dia": "Todos os apps estão na versão mais nova.",
+  "motor.atualizacoes.sem_rede": "Não deu para procurar: sem internet, ou o GitHub não respondeu. O Ekfrase tenta de novo mais tarde.",
+  "motor.atualizacoes.erro_catalogo": "O catálogo baixado não passou na conferência do lacre da Ekfrase e foi ignorado. Nada mudou neste computador.",
+  "motor.atualizacoes.nova": "{nome}: versão {para} (você tem a {de})",
+  "motor.atualizacoes.atualizar": "Atualizar",
+  "motor.atualizacoes.vale": "O {nome} foi atualizado. A versão nova vale na próxima vez que ele abrir.",
+  "motor.atualizacoes.voltou": "A versão {falhou} do {nome} não abriu. O Ekfrase voltou para a {versao} e não vai tentar aquela versão de novo."
 }

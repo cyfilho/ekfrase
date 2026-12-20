@@ -88,7 +88,7 @@ const perfil = join(trab, 'perfil');
 const pastaDosApps = join(perfil, 'motor', 'apps');
 const { _electron } = await import('playwright');
 const { ELECTRON_RUN_AS_NODE: _comoNode, ...doSistema } = process.env;
-const abrirMotor = (outro?: { perfil: string; pacotes: string }): Promise<ElectronApplication> =>
+const abrirMotor = (outro?: { perfil: string; pacotes: string; env?: Record<string, string> }): Promise<ElectronApplication> =>
   _electron.launch({
     executablePath: electron(),
     args: [MOTOR],
@@ -98,6 +98,7 @@ const abrirMotor = (outro?: { perfil: string; pacotes: string }): Promise<Electr
       EKFRASE_MOTOR_PACOTES: outro?.pacotes ?? join(trab, 'pacotes-vazia'),
       EKFRASE_MOTOR_CHAVE: join(trab, 'chave.pub'),
       EKFRASE_MOTOR_TESTE: '1',
+      ...outro?.env,
     } as Record<string, string>,
   });
 
@@ -246,9 +247,10 @@ try {
   ok((await motor<Array<{ id: string }>>('instalados')).map((a) => a.id).join() === 'castelo', 'só o castelo instalado');
   const temPonte = await castelo.evaluate(() => {
     const m = (window as unknown as { ekfraseMotor?: Record<string, unknown> }).ekfraseMotor;
-    return !!m && Object.isFrozen(m) && ['apps', 'abrir', 'instalar', 'aoMudar'].every((k) => typeof m[k] === 'function') && Object.keys(m).length === 4;
+    const funcoes = ['apps', 'abrir', 'instalar', 'atualizacoes', 'procurar', 'atualizar', 'usarModo', 'aoMudar'];
+    return !!m && Object.isFrozen(m) && funcoes.every((k) => typeof m[k] === 'function') && Object.keys(m).length === funcoes.length;
   });
-  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só apps, abrir, instalar e aoMudar, congelado)');
+  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 8 funções da lista e das atualizações, congelado)');
   type Lista = { instalados: Array<{ id: string; versao: string; nome?: string }>; oferecidos: Array<{ id: string; versao: string; naPasta: boolean }> };
   const lista = await castelo.evaluate(() => (window as unknown as { ekfraseMotor: { apps(): Promise<unknown> } }).ekfraseMotor.apps()) as Lista;
   ok(lista.instalados.map((m) => `${m.id}@${m.versao}`).join() === `castelo@${casteloDeVerdade.manifesto.versao}` && lista.instalados[0]?.nome === 'nucleo.app.castelo', 'a lista traz o manifesto do castelo instalado');
@@ -267,6 +269,13 @@ try {
   });
   await castelo.waitForSelector('.cartoes', { timeout: 10_000 });
   ok(!(await castelo.isVisible('.abrir-arquivo')), 'no Motor, a lista não oferece abrir um arquivo .ekfr (a entrega do site não chega a outro app)');
+  // as atualizações (X12-4): o painel com os três modos; trocar o modo pelo castelo fica guardado no Motor
+  await castelo.waitForSelector('[data-teste="atualizacoes-motor"]', { timeout: 5_000 });
+  ok((await castelo.locator('[data-teste="atualizacoes-motor"] input[type="radio"]').count()) === 3, 'a lista mostra as atualizações do Motor, com os três modos');
+  await castelo.locator('[data-teste="atualizacoes-motor"] input[value="manual"]').check();
+  await castelo.waitForTimeout(300);
+  ok((await motor<{ modo: string }>('atualizacoes')).modo === 'manual', 'escolher "Só quando eu mandar" no castelo muda o modo no Motor');
+  ok(JSON.stringify(await pedir('usarModo', 'qualquer')) === 'false', 'um modo que não existe é recusado');
   const rotulo = (id: string) => castelo.textContent(`.cartoes a[href="/${id}/"]`).then((x) => (x ?? '').trim());
   const instalarTxt = await rotulo('notas');
   ok(instalarTxt !== '' && instalarTxt !== (await rotulo('maker')), `o notas (com pacote) diz "${instalarTxt}", diferente do maker (sem pacote: "${await rotulo('maker')}")`);
@@ -316,6 +325,48 @@ try {
   ok(errosDoCastelo.length === 0, `nenhum erro na página do castelo (${errosDoCastelo.join(' | ').slice(0, 300)})`);
   const recusas = (await bloqueados()).filter((b) => b.tipo === 'ponte');
   ok(recusas.length === 0, `nenhum pedido do castelo recusado pelo Motor (${recusas.map((b) => b.alvo).join(', ')})`);
+
+  // ⑨ a volta atrás (X12-4): uma versão nova que não desenha nada (um #app vazio e um script que quebra) não diz que
+  // abriu; em ESPERA (3 s aqui), o Motor volta à anterior, a janela abre nela e aquela versão nunca mais se tenta
+  await app.close();
+  const perfilVolta = join(trab, 'perfil-volta');
+  app = await abrirMotor({ perfil: perfilVolta, pacotes: join(trab, 'pacotes-vazia'), env: { EKFRASE_MOTOR_ESPERA: '3000' } });
+  app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+  await pronto();
+  type Registro = { apps: Record<string, { versao: string; anterior?: string; pendente?: boolean; naoTentar?: string[] }> };
+  const registro = () => (JSON.parse(readFileSync(join(perfilVolta, 'motor', 'instalados.json'), 'utf8')) as Registro).apps['notas']!;
+  ok((await motor<Resultado>('instalar', pastaDePacotes('volta-1', [{ id: 'notas', versao: '0.1.0' }], '2026-12-20'), 'notas')).ok, 'instala o notas 0.1.0');
+  const notasVolta = await abrirApp('notas', '0.1.0');
+  const quebrado = join(trab, 'build-notas-quebrado');
+  mkdirSync(quebrado, { recursive: true });
+  writeFileSync(join(quebrado, 'index.html'), '<!doctype html><html><head><meta charset="utf-8"><title>notas quebrado</title></head><body><div id="app"></div><script type="module">throw new Error("quebrou")</script></body></html>');
+  const pastaQuebrada = pastaDePacotes('volta-2', [{ id: 'notas', versao: '0.2.0', deVerdade: { manifesto: manifesto('notas', '0.2.0'), build: quebrado } }], '2026-12-21');
+  const rq = await motor<Resultado & { app?: { pendente?: boolean } }>('instalar', pastaQuebrada, 'notas');
+  ok(rq.ok && rq.app?.versao === '0.2.0' && rq.app.pendente === true, 'a 0.2.0 (quebrada) instala ao lado, pendente');
+  await notasVolta.reload();
+  ok((await notasVolta.title()) === 'notas quebrado', 'ao recarregar, a janela abre a 0.2.0 quebrada');
+  const voltou = await notasVolta.waitForFunction(() => document.documentElement.dataset['app'] === 'notas@0.1.0', null, { timeout: 15_000 }).then(() => true, () => false);
+  ok(voltou, 'a 0.2.0 não disse que abriu: em 3 s a janela volta sozinha à 0.1.0');
+  const r9 = registro();
+  ok(r9.versao === '0.1.0' && !r9.pendente && (r9.naoTentar ?? []).includes('0.2.0'), `o registro volta à 0.1.0 e anota a 0.2.0 para nunca mais (${JSON.stringify(r9)})`);
+  ok(!existsSync(join(perfilVolta, 'motor', 'apps', 'notas', '0.2.0')), 'a pasta da 0.2.0 sai do disco');
+  const voltas = (await motor<{ voltas: Array<{ id: string; falhou: string; versao: string }> }>('atualizacoes')).voltas;
+  ok(JSON.stringify(voltas) === JSON.stringify([{ id: 'notas', falhou: '0.2.0', versao: '0.1.0' }]), 'as atualizações guardam a volta, para o castelo contar');
+  const denovo = await motor<Resultado>('instalar', pastaQuebrada, 'notas');
+  ok(!denovo.ok && denovo.motivo === 'nada-novo', `a 0.2.0 não instala de novo (${denovo.motivo})`);
+  // a seguinte, boa: desenha, diz que abriu e se confirma
+  ok((await motor<Resultado>('instalar', pastaDePacotes('volta-3', [{ id: 'notas', versao: '0.3.0' }], '2026-12-22'), 'notas')).ok, 'a 0.3.0 (boa) instala ao lado');
+  ok(registro().pendente === true, 'e fica pendente até abrir');
+  await notasVolta.reload();
+  await notasVolta.waitForFunction(() => document.documentElement.dataset['app'] === 'notas@0.3.0', null, { timeout: 15_000 });
+  let confirmou = false;
+  for (let i = 0; i < 50 && !confirmou; i++) {
+    confirmou = !registro().pendente;
+    if (!confirmou) await notasVolta.waitForTimeout(100);
+  }
+  ok(confirmou, 'a 0.3.0 desenhou: o preload avisa e o Motor a confirma');
+  await notasVolta.waitForTimeout(3500);
+  ok((await notasVolta.evaluate(() => document.documentElement.dataset['app'])) === 'notas@0.3.0' && registro().versao === '0.3.0', 'passada a espera, a 0.3.0 continua');
 } catch (e) {
   falhas.push(String(e));
   console.error(e);
