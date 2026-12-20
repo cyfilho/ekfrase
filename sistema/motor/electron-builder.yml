@@ -9,6 +9,8 @@ productName: Ekfrase
 copyright: Ekfrase (MPL-2.0)
 directories:
   output: instalador
+  # o ícone do arquivo .ekfr (D2c): build/ekfr.ico e build/ekfr.png, desenhados por código (scripts/arte/gerar.mjs)
+  buildResources: build
 files:
   - package.json
   - dist/main.cjs
@@ -22,6 +24,15 @@ asar: true
 npmRebuild: false
 nodeGypRebuild: false
 publish: null
+# D2c (pedido do Alcy, 20/12/2026): o .ekfr abre no Ekfrase Desktop com dois cliques, com o ícone próprio. No Windows o
+# instalador registra a extensão e o desinstalador a tira; o Motor recebe o caminho no argumento (arquivo-do-sistema.ts).
+fileAssociations:
+  - ext: ekfr
+    name: Arquivo do Ekfrase
+    description: Arquivo do Ekfrase
+    icon: ekfr
+    mimeType: application/x-ekfrase
+    role: Editor
 win:
   target:
     - target: nsis
@@ -31,8 +42,11 @@ win:
   signAndEditExecutable: true
 nsis:
   oneClick: false
-  perMachine: false
-  allowElevation: false
+  # para todos os usuários do computador (pedido do Alcy, 20/12/2026): o instalador pede a autorização de administrador
+  # (o UAC) e instala em Arquivos de Programas; quem tinha a 0.1.0 (só para si) tem essa cópia tirada pelo próprio
+  # instalador, sem apagar os apps nem os dados (ficam no perfil de cada um)
+  perMachine: true
+  allowElevation: true
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true

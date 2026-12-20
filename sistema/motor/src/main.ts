@@ -44,6 +44,7 @@ import { baseDoApp, caminhoNoApp, ehDaRede, ESQUEMA, particaoDoApp, pedidoDaPagi
 import { Gerenciador, type ResultadoDaInstalacao } from './gerenciador.ts';
 import { CANAIS, CASA, CHAVE_DA_ENTREGA, ehDoCastelo, RECEBEM_ARQUIVO, resultadoParaOCastelo, type ListaDoMotor, type ResultadoDoArquivo, type ResultadoParaOCastelo } from './castelo.ts';
 import { AtualizacoesDoMotor, type EstadoDasAtualizacoes } from './atualizacoes.ts';
+import { arquivoDosArgumentos } from './arquivo-do-sistema.ts';
 import { VigiaDaAbertura } from './vigia.ts';
 import { ligarWriter, WRITER, type WriterNoMotor } from './writer.ts';
 
@@ -347,18 +348,19 @@ function entregar(id: string, nome: string, bytes: Uint8Array): boolean {
   return false;
 }
 
-/** O "Abrir arquivo .ekfr" do modo normal do castelo (D2): o diálogo do sistema, ler, achar o app dono, entregar. */
-ipcMain.handle(CANAIS.abrirArquivo, async (e): Promise<ResultadoDoArquivo> => {
-  const c = janelas.get(CASA);
-  if (!doCastelo(e) || !c) return { ok: false, motivo: 'cancelou' };
-  const extensoes = [EXTENSAO, ...EXTENSOES_ANTIGAS].map((x) => x.replace(/^\./, ''));
-  const r = await dialog.showOpenDialog(c, { properties: ['openFile'], filters: [{ name: 'Ekfrase', extensions: extensoes }] });
-  const caminho = r.canceled ? undefined : r.filePaths[0];
-  if (!caminho) return { ok: false, motivo: 'cancelou' };
+/**
+ * Lê um `.ekfr` do disco, acha o app dono e entrega (D2 e D2c): o caminho vem do diálogo do sistema ou do duplo clique
+ * (`arquivoDosArgumentos`), nunca da página. Só arquivo comum, até o `MAX_ENTRADA`.
+ */
+async function abrirCaminho(caminho: string): Promise<ResultadoDoArquivo> {
   let bytes: Uint8Array;
   try {
-    if ((await stat(caminho)).size > MAX_ENTRADA) return { ok: false, motivo: 'grande' };
+    const info = await stat(caminho);
+    if (!info.isFile()) return { ok: false, motivo: 'ilegivel' };
+    if (info.size > MAX_ENTRADA) return { ok: false, motivo: 'grande' };
     bytes = new Uint8Array(await readFile(caminho));
+    // o arquivo pode crescer entre o stat e a leitura
+    if (bytes.length > MAX_ENTRADA) return { ok: false, motivo: 'grande' };
   } catch {
     return { ok: false, motivo: 'ilegivel' };
   }
@@ -374,6 +376,49 @@ ipcMain.handle(CANAIS.abrirArquivo, async (e): Promise<ResultadoDoArquivo> => {
   }
   const nome = caminho.split(/[\\/]/).pop() ?? `arquivo${EXTENSAO}`;
   return entregar(dono, nome, bytes) ? { ok: true, app: dono } : { ok: false, motivo: 'nao-instalado', app: dono };
+}
+
+/** O "Abrir arquivo .ekfr" do modo normal do castelo (D2): o diálogo do sistema, ler, achar o app dono, entregar. */
+ipcMain.handle(CANAIS.abrirArquivo, async (e): Promise<ResultadoDoArquivo> => {
+  const c = janelas.get(CASA);
+  if (!doCastelo(e) || !c) return { ok: false, motivo: 'cancelou' };
+  const extensoes = [EXTENSAO, ...EXTENSOES_ANTIGAS].map((x) => x.replace(/^\./, ''));
+  const r = await dialog.showOpenDialog(c, { properties: ['openFile'], filters: [{ name: 'Ekfrase', extensions: extensoes }] });
+  const caminho = r.canceled ? undefined : r.filePaths[0];
+  if (!caminho) return { ok: false, motivo: 'cancelou' };
+  return abrirCaminho(caminho);
+});
+
+/**
+ * O `.ekfr` que o sistema mandou abrir (D2c: o duplo clique, ao ligar ou com o Motor já aberto). Abriu: a janela do app
+ * dono vem para a frente, e só. Não abriu: o castelo diz por quê (o recado fica aqui até ele pedir, uma vez), na lista
+ * `/apps` se ele estava fechado ou numa página sem o "Abrir arquivo". Devolve se havia um arquivo nos argumentos.
+ */
+let recadoDoArquivo: ResultadoDoArquivo | null = null;
+async function abrirDoSistema(argv: readonly unknown[]): Promise<boolean> {
+  const caminho = arquivoDosArgumentos(argv, process.platform);
+  if (!caminho) return false;
+  const r = await abrirCaminho(caminho);
+  if (r.ok) return true;
+  recadoDoArquivo = r;
+  const c = janelas.get(CASA);
+  if (!c || c.isDestroyed()) {
+    abrirApp(CASA, '/apps');
+    return true;
+  }
+  abrirApp(CASA);
+  const u = new URL(c.webContents.getURL() || `${ESQUEMA}://${CASA}/`);
+  // o "Abrir arquivo" (que mostra o recado) mora na entrada e na lista; noutra página, a lista abre no lugar
+  if ((u.pathname === '/' || u.pathname === '/apps') && !u.hash) c.webContents.send(CANAIS.haRecado);
+  else void c.loadURL(`${ESQUEMA}://${CASA}/apps`);
+  return true;
+}
+
+ipcMain.handle(CANAIS.recadoDoArquivo, (e): ResultadoDoArquivo | null => {
+  if (!doCastelo(e)) return null;
+  const r = recadoDoArquivo;
+  recadoDoArquivo = null;
+  return r;
 });
 
 /** O app dono pede a entrega (o `receber` do `@ekfrase/arquivo`): só a janela dele, uma vez, dentro da validade. */
@@ -433,12 +478,22 @@ async function tirar(id: string): Promise<boolean> {
 /** Para os testes (`electronApp.evaluate`): o que foi bloqueado; no roteiro, também instalar, abrir e tirar. */
 (globalThis as { ekfraseMotor?: unknown }).ekfraseMotor = { travas };
 
-app.on('second-instance', () => {
-  const j = [...janelas.values()].find((x) => !x.isDestroyed());
-  if (j) {
-    if (j.isMinimized()) j.restore();
-    j.focus();
-  }
+/** O Motor pronto (os apps lidos): o arquivo do segundo Motor espera por ele. */
+let avisarPronto: () => void = () => undefined;
+const motorPronto = new Promise<void>((r) => (avisarPronto = r));
+
+// outro Motor foi aberto (um duplo clique num .ekfr, o atalho): ele fecha e passa os argumentos a este
+app.on('second-instance', (_e, argv) => {
+  void motorPronto
+    .then(() => abrirDoSistema(argv))
+    .then((tinha) => {
+      if (tinha) return;
+      const j = [...janelas.values()].find((x) => !x.isDestroyed());
+      if (j) {
+        if (j.isMinimized()) j.restore();
+        j.focus();
+      }
+    });
 });
 
 app.on('window-all-closed', () => {
@@ -475,9 +530,12 @@ void app.whenReady().then(async () => {
   (globalThis as { ekfraseMotor?: unknown }).ekfraseMotor = teste
     ? { ...pronto, instalar, tirar, abrir: (id: string, caminho?: string) => abrirApp(id, caminho) !== null, oferecidos: () => gerenciador.oferecidos(pacotes), atualizacoes: () => atualizacoes.estado(), ciclo: () => atualizacoes.ciclo(), janelas, writer: () => writer }
     : pronto;
+  avisarPronto();
+  // o .ekfr do duplo clique (D2c) abre no app dono; sem arquivo (ou se nada abriu), a casa
+  await abrirDoSistema(process.argv);
   const primeiro = pastas.has(CASA) ? CASA : [...pastas.keys()].sort()[0];
-  if (primeiro) abrirApp(primeiro);
-  else if (!teste) {
+  if (primeiro && ![...janelas.values()].some((j) => !j.isDestroyed())) abrirApp(primeiro);
+  else if (!primeiro && !teste) {
     console.error('Nenhum app instalado no Motor.');
     app.quit();
   }

@@ -76,6 +76,13 @@ if (ehDoCastelo(location.href)) {
       atualizar: (id: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.atualizar, String(id)),
       usarModo: (m: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.modo, String(m)),
       abrirArquivo: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.abrirArquivo),
+      recadoDoArquivo: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.recadoDoArquivo),
+      aoRecado: (f: unknown): (() => void) => {
+        if (typeof f !== 'function') return () => undefined;
+        const ouvir = () => void (f as () => void)();
+        ipcRenderer.on(CANAIS.haRecado, ouvir);
+        return () => void ipcRenderer.removeListener(CANAIS.haRecado, ouvir);
+      },
       aoMostrarAtualizacoes: (f: unknown): (() => void) => {
         if (typeof f !== 'function') return () => undefined;
         const ouvir = () => void (f as () => void)();

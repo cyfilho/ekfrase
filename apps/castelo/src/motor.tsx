@@ -43,6 +43,9 @@ export interface PonteDoMotor {
   abrirArquivo?(): Promise<unknown>;
   /** D2: outro app pediu as atualizações pelo menu do Desktop. */
   aoMostrarAtualizacoes?(f: () => void): () => void;
+  /** D2c: o que aconteceu com o `.ekfr` do duplo clique que não abriu (uma vez), e o aviso de que há um. */
+  recadoDoArquivo?(): Promise<unknown>;
+  aoRecado?(f: () => void): () => void;
 }
 
 export type ModoDoMotor = 'automaticas' | 'perguntar' | 'manual';
@@ -409,12 +412,23 @@ export function AbrirArquivoNoMotor({ t, nome }: { t: T; nome: (id: string) => s
   const [recado, setRecado] = useState<{ texto: string; erro: boolean } | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const p = ponte;
+  // D2c: o .ekfr do duplo clique que não abriu chega como recado (ao abrir a página e a cada aviso do Motor)
+  useEffect(() => {
+    if (!p?.recadoDoArquivo) return;
+    const pedir = () => void p.recadoDoArquivo!().then((r) => r && mostrar(r as Resultado), () => undefined);
+    pedir();
+    return p.aoRecado?.(pedir);
+  }, [p]);
   if (!p?.abrirArquivo) return null;
+  type Resultado = { ok?: unknown; motivo?: unknown; app?: unknown; erro?: unknown };
   const abrir = async () => {
     setOcupado(true);
     setRecado(null);
-    const r = (await p.abrirArquivo!().catch(() => null)) as { ok?: unknown; motivo?: unknown; app?: unknown; erro?: unknown } | null;
+    const r = (await p.abrirArquivo!().catch(() => null)) as Resultado | null;
     setOcupado(false);
+    mostrar(r);
+  };
+  function mostrar(r: Resultado | null): void {
     if (!r || r.motivo === 'cancelou') return;
     const app = typeof r.app === 'string' && ID.test(r.app) ? r.app : '';
     if (r.ok === true) return setRecado({ texto: t('castelo.motor.arquivo.abriu', { nome: nome(app) }), erro: false });
@@ -425,7 +439,7 @@ export function AbrirArquivoNoMotor({ t, nome }: { t: T; nome: (id: string) => s
     if (r.motivo === 'arquivo' && typeof r.erro === 'string' && /^[a-z-]{1,40}$/.test(r.erro)) return setRecado({ texto: t(`castelo.arquivo.erro.${r.erro}`), erro: true });
     if (r.motivo === 'app-desconhecido' || r.motivo === 'tipo-desconhecido') return setRecado({ texto: t(`castelo.arquivo.erro.${r.motivo}`, { app }), erro: true });
     setRecado({ texto: t('castelo.motor.arquivo.ilegivel'), erro: true });
-  };
+  }
   return (
     <div class="abrir-arquivo">
       <button type="button" class="botao" data-teste="motor-abrir-arquivo" disabled={ocupado} aria-busy={ocupado} onClick={() => void abrir()}>

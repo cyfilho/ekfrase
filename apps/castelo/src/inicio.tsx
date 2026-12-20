@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { LINKS, jogo, site } from '@ekfrase/interface';
 import { DestaqueDesktop } from './desktop';
 import { noMotor } from './motor';
+import { emOrdemDosApps } from './ordem';
 
 type T = (chave: string, vars?: Record<string, string | number>) => string;
 
@@ -94,7 +95,11 @@ function CopiarChave({ t }: { t: T }) {
   );
 }
 
-export function SecoesDoInicio({ t, escuro, nome, escolhas }: { t: T; escuro: boolean; nome: (id: string) => string; escolhas: ComponentChildren }) {
+export function SecoesDoInicio({ t, escuro, nome, escolhas, idioma }: { t: T; escuro: boolean; nome: (id: string) => string; escolhas: ComponentChildren; idioma: string }) {
+  // os apps em ordem alfabética, os abertos e depois os que virão (pedido do Alcy, 20/12/2026)
+  const nomeACaminho = (id: string) => (id === 'books' ? t(`castelo.inicio.nome.${id}`) : nome(id));
+  const abertos = emOrdemDosApps(APPS, nome, undefined, idioma);
+  const aCaminho = emOrdemDosApps(A_CAMINHO, nomeACaminho, undefined, idioma);
   const raiz = useRef<HTMLDivElement>(null);
   useRevelar(raiz);
   const tema = escuro ? 'escuro' : 'claro';
@@ -125,32 +130,41 @@ export function SecoesDoInicio({ t, escuro, nome, escolhas }: { t: T; escuro: bo
       <Secao id="apps" titulo={t('castelo.inicio.apps.t')}>
         <p class="inicio-intro revelar">{t('castelo.inicio.apps.p')}</p>
         <ul class="inicio-apps">
-          {APPS.map((id) => (
+          {abertos.map((id) => (
             <li key={id} class="inicio-app revelar">
-              <img
-                src={`/inicio/${id}-${tema}.webp`}
-                alt={t('castelo.inicio.apps.print', { app: nome(id) })}
-                width={720}
-                height={450}
-                loading="lazy"
-                decoding="async"
-              />
-              <div>
-                <h3>{nome(id)}</h3>
-                <p>{t(`castelo.inicio.apps.${id}`)}</p>
-                <a class="botao principal" href={`/${id}/`}>
-                  {t('castelo.inicio.apps.abrir')}
-                </a>
-              </div>
+              {/* retrátil: fechado, só o nome e o botão; aberto, o print e a descrição */}
+              <details class="retratil">
+                <summary>
+                  <h3>{nome(id)}</h3>
+                </summary>
+                <div class="inicio-app-corpo">
+                  <img
+                    src={`/inicio/${id}-${tema}.webp`}
+                    alt={t('castelo.inicio.apps.print', { app: nome(id) })}
+                    width={720}
+                    height={450}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <p>{t(`castelo.inicio.apps.${id}`)}</p>
+                </div>
+              </details>
+              <a class="botao principal" href={`/${id}/`}>
+                {t('castelo.inicio.apps.abrir')}
+              </a>
             </li>
           ))}
         </ul>
         <h3 class="inicio-subtitulo revelar">{t('castelo.inicio.caminho.t')}</h3>
         <ul class="inicio-caminho">
-          {A_CAMINHO.map((id) => (
+          {aCaminho.map((id) => (
             <li key={id} class="revelar">
-              <strong>{id === 'books' ? t(`castelo.inicio.nome.${id}`) : nome(id)}</strong>
-              <span>{t(`castelo.inicio.caminho.${id}`)}</span>
+              <details class="retratil">
+                <summary>
+                  <strong>{nomeACaminho(id)}</strong>
+                </summary>
+                <span>{t(`castelo.inicio.caminho.${id}`)}</span>
+              </details>
             </li>
           ))}
         </ul>

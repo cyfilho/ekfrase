@@ -47,6 +47,7 @@ import { ligarEntrada, type MedidaDaEntrada } from './entrada';
 import { PainelContas, PainelEscolas, PainelPedidos } from './equipe';
 import { PainelFeedback } from './feedback';
 import { SecoesDoInicio } from './inicio';
+import { emOrdemDosApps } from './ordem';
 import { PAGINAS_LEGAIS, PaginaLegal } from './legal';
 import { ParaOndeVamos } from './futuro';
 import { ConferirSite } from './conferir';
@@ -504,7 +505,7 @@ function Entrada() {
         {noMotor() && <AbrirArquivoNoMotor t={t} nome={nomeDoApp} />}
       </section>
       {/* no Ekfrase Desktop (D2) a entrada é a de um app: as seções que contam o site ficam no site */}
-      {!noMotor() && <SecoesDoInicio t={t} escuro={escuro} nome={nomeTorre} escolhas={escolhas} />}
+      {!noMotor() && <SecoesDoInicio t={t} escuro={escuro} nome={nomeTorre} escolhas={escolhas} idioma={tr.idioma()} />}
     </main>
   );
 }
@@ -523,11 +524,17 @@ function ListaApps() {
       {!motor && <DestaqueDesktop t={t} />}
       {!motor && <AbrirArquivo />}
       {motor && <AbrirArquivoNoMotor t={t} nome={nomeDoApp} />}
+      {/* os disponíveis primeiro, depois os que virão, cada grupo em ordem alfabética; a descrição só com o cartão aberto
+          (pedido do Alcy, 20/12/2026) */}
       <ul class="cartoes">
-        {TORRES.map((x) => (
+        {emOrdemDosApps(TORRES, (x) => nomeTorre(x.id), (x) => x.estado === 'aberta', tr.idioma()).map((x) => (
           <li key={x.id} class="painel cartao" style={{ borderTopColor: x.bandeira }}>
-            <h2>{nomeTorre(x.id)}</h2>
-            <p>{t(`castelo.lugar.${x.id}.texto`)}</p>
+            <details class="retratil">
+              <summary>
+                <h2>{nomeTorre(x.id)}</h2>
+              </summary>
+              <p>{t(`castelo.lugar.${x.id}.texto`)}</p>
+            </details>
             {x.estado === 'aberta' ? (
               <a class="botao principal" href={`/${x.id}/`}>
                 {t(motor && !estaInstalado(x.id) && oferecido(x.id) ? 'castelo.motor.instalar' : 'castelo.lugares.entrar')}

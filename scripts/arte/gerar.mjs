@@ -526,4 +526,57 @@ const ICONES_DO_CELULAR = [
 for (const [pasta, arte, fundo, lado] of ICONES_DO_CELULAR) {
   for (const t of [180, 192, 512]) gravar(join(pasta, 'public', 'icones'), `icone-${t}.png`, arte.png(t / lado, { fundo, lado }));
 }
+
+/**
+ * O ícone do arquivo `.ekfr` (D2c, pedido do Alcy em 20/12/2026): a folha de papel com o canto dobrado, o castelo da marca
+ * no meio (três torres, as cores do ícone) e a faixa laranja da bandeira embaixo. 32 × 32 de arte; o `.ico` do Windows
+ * leva 32, 64, 128 e 256, e o Linux o PNG de 256.
+ */
+function iconeDoArquivo() {
+  const a = new Arte(32, 32);
+  const papel = (x, y) => mistura('#fbf3e2', '#e9d8b4', Math.min(1, (x - 5) / 30 + (y - 1) / 60));
+  const DOBRA = 7;
+  a.poligono(
+    [
+      [5, 1],
+      [27 - DOBRA, 1],
+      [27, 1 + DOBRA],
+      [27, 31],
+      [5, 31],
+    ],
+    papel,
+  );
+  // o canto dobrado: o verso do papel, mais escuro, com a sombra embaixo
+  a.poligono(
+    [
+      [27 - DOBRA, 1],
+      [27 - DOBRA, 1 + DOBRA],
+      [27, 1 + DOBRA],
+    ],
+    '#d6bf92',
+  );
+  a.linha(27 - DOBRA + 1, 2 + DOBRA, 26, 2 + DOBRA, '#e0cca4');
+  // a faixa da bandeira embaixo
+  a.ret(5, 25, 26, 28, (x) => (x > 22 ? '#c4592c' : E.bandeiraL));
+  // o castelo: três torres, com folga de 1 em volta para o contorno
+  const c = castelo(20, 17, {
+    simples: true,
+    casas: [],
+    torres: [
+      { x0: 1, x1: 4, topo: 8, apice: 4 },
+      { x0: 7, x1: 12, topo: 4, apice: 0 },
+      { x0: 15, x1: 18, topo: 8, apice: 4, roof: [E.ardosia, E.ardosiaS] },
+    ],
+    janelas: [
+      [9, 7], [10, 7], [9, 10], [10, 10], [2, 10], [16, 10],
+    ],
+  });
+  a.colar(c, 6, 6);
+  a.contorno(E.tinta);
+  return a;
+}
+const arquivo = iconeDoArquivo();
+const MOTOR_BUILD = join(RAIZ, 'sistema', 'motor', 'build');
+gravar(MOTOR_BUILD, 'ekfr.ico', arquivo.ico([1, 2, 4, 8]));
+gravar(MOTOR_BUILD, 'ekfr.png', arquivo.png(8));
 }

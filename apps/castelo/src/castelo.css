@@ -250,10 +250,59 @@ body,
 .cartao {
   border-top-width: 8px;
   margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  align-items: flex-start;
 }
 
 .cartao h2 {
-  margin: 0 0 0.4rem;
+  margin: 0;
+}
+
+.cartao p {
+  margin: 0.5rem 0 0;
+}
+
+/* Um cartão retrátil (pedido do Alcy, 20/12/2026): fechado, só o nome; a seta gira ao abrir. */
+.retratil {
+  width: 100%;
+}
+
+.retratil > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.retratil > summary::-webkit-details-marker {
+  display: none;
+}
+
+.retratil > summary::before {
+  content: '';
+  flex: none;
+  width: 0;
+  height: 0;
+  border-block: 0.35rem solid transparent;
+  border-inline-start: 0.5rem solid currentColor;
+  transition: transform 0.15s;
+}
+
+.retratil[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.retratil > summary > * {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .retratil > summary::before {
+    transition: none;
+  }
 }
 
 /* Dentro de uma torre: a faixa com o nome dela e o caminho de volta. */
@@ -438,8 +487,15 @@ body,
 }
 
 .inicio-pontos,
-.inicio-caminho {
+.inicio-caminho,
+.inicio-apps {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+
+/* um cartão aberto não estica os vizinhos da mesma fileira */
+.inicio-caminho,
+.inicio-apps {
+  align-items: start;
 }
 
 .inicio-pontos li,
@@ -469,9 +525,10 @@ body,
 }
 
 .inicio-app {
-  display: grid;
-  gap: 1rem 1.4rem;
-  align-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.8rem;
   padding: 1rem;
   background: var(--papel);
   border: var(--px) solid var(--borda);
@@ -492,17 +549,24 @@ body,
 }
 
 .inicio-app p {
-  margin: 0 0 0.9rem;
+  margin: 0;
+}
+
+.inicio-app-corpo {
+  display: grid;
+  gap: 1rem 1.4rem;
+  align-items: center;
+  margin-top: 0.8rem;
+}
+
+.inicio-caminho .retratil > span {
+  display: block;
+  margin-top: 0.4rem;
 }
 
 @media (min-width: 46rem) {
-  .inicio-app,
   .inicio-castelo {
     grid-template-columns: 3fr 2fr;
-  }
-
-  .inicio-app:nth-child(even) img {
-    order: 2;
   }
 }
 

@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { appDoEndereco, lerLista, ponteDoMotor } from '../apps/castelo/src/motor';
 import { CANAIS, CASA, ehDoCastelo, resultadoParaOCastelo } from '../sistema/motor/src/castelo.ts';
 import { caminhoNoApp } from '../sistema/motor/src/enderecos.ts';
+import { arquivoDosArgumentos } from '../sistema/motor/src/arquivo-do-sistema.ts';
 
 describe('o Motor: o que o castelo pode pedir', () => {
   it('só o castelo é a casa, e os canais têm nome fixo', () => {
@@ -81,5 +82,32 @@ describe('o castelo: no site nada liga; no Motor, os links dos apps vão ao Moto
         oferecidos: [{ id: 'notas', versao: '0.2.0', naPasta: true }, { id: 'writer', versao: '1.0.0', naPasta: 'sim' }, 'lixo'],
       }),
     ).toEqual({ instalados: [{ id: 'castelo', versao: '0.1.0' }], oferecidos: [{ id: 'notas', versao: '0.2.0', naPasta: true }] });
+  });
+});
+
+describe('o .ekfr do duplo clique (D2c): o argumento que o sistema passa ao Motor', () => {
+  it('acha o caminho absoluto de um arquivo do Ekfrase, o último se houver dois', () => {
+    expect(arquivoDosArgumentos(['C:\\Program Files\\Ekfrase\\Ekfrase.exe', 'C:\\Users\\a\\Minha história.ekfr'], 'win32')).toBe('C:\\Users\\a\\Minha história.ekfr');
+    expect(arquivoDosArgumentos(['ekfrase', '/home/a/x.EKFR', '/home/a/y.ekfrase'], 'linux')).toBe('/home/a/y.ekfrase');
+    // o electron do desenvolvimento: o script antes do arquivo
+    expect(arquivoDosArgumentos(['electron', '/motor', '/tmp/a.ekfr'], 'linux')).toBe('/tmp/a.ekfr');
+    // uma pasta compartilhada da rede é um arquivo comum
+    expect(arquivoDosArgumentos(['e', '\\\\servidor\\pasta\\a.ekfr'], 'win32')).toBe('\\\\servidor\\pasta\\a.ekfr');
+  });
+  it('recusa opções, caminhos relativos, outras extensões e os caminhos de aparelho do Windows', () => {
+    expect(arquivoDosArgumentos(['e'], 'win32')).toBeNull();
+    expect(arquivoDosArgumentos(['C:\\a\\Ekfrase.exe'], 'win32')).toBeNull();
+    expect(arquivoDosArgumentos(['e', '--abrir=C:\\a.ekfr'], 'win32')).toBeNull();
+    expect(arquivoDosArgumentos(['e', 'a.ekfr'], 'win32')).toBeNull();
+    expect(arquivoDosArgumentos(['e', 'C:\\a.ekfr.exe'], 'win32')).toBeNull();
+    expect(arquivoDosArgumentos(['e', '\\\\.\\PhysicalDrive0\\a.ekfr'], 'win32')).toBeNull();
+    expect(arquivoDosArgumentos(['e', '\\\\?\\C:\\a.ekfr'], 'win32')).toBeNull();
+    expect(arquivoDosArgumentos(['e', 'C:\\a\0.ekfr'], 'win32')).toBeNull();
+    expect(arquivoDosArgumentos(['e', 42, null], 'linux')).toBeNull();
+    expect(arquivoDosArgumentos(['e', 'C:\\a.ekfr'], 'linux')).toBeNull();
+  });
+  it('o castelo tem os canais do recado', () => {
+    expect(CANAIS.recadoDoArquivo).toBe('motor:recado-do-arquivo');
+    expect(CANAIS.haRecado).toBe('motor:ha-recado');
   });
 });
