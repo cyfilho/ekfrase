@@ -723,5 +723,15 @@
   "computador.lin.t": "On Linux",
   "computador.lin.p": "Give the file permission to run (in Properties, or chmod +x in the terminal) and open it with a double click.",
   "computador.os": "Want your computer to boot straight into the Writer, with no distractions at all? Meet Writer OS.",
-  "computador.codigo": "Ekfrase's code is free and on GitHub."
+  "computador.codigo": "Ekfrase's code is free and on GitHub.",
+  "motor.arquivo.botao": "Open .ekfr file",
+  "motor.arquivo.abriu": "The file opened in {nome}.",
+  "motor.arquivo.importar": "This file belongs to {nome}, which is now open. There, use Import to bring the file in.",
+  "motor.arquivo.nao_instalado": "This file belongs to {nome}, which is not installed yet. Install {nome} from this list and open the file again.",
+  "motor.arquivo.grande": "The file is too large.",
+  "motor.arquivo.ilegivel": "This file could not be read.",
+  "motor.arquivo.versao_nova": "The file is from a newer version of {nome}. Look for updates in the Desktop menu and try again.",
+  "motor.balcao.texto": "Use the {nome} app in its own Ekfrase Desktop window. It works without internet and keeps everything on this computer.",
+  "motor.balcao.abrir": "Open",
+  "entrada.texto_desktop": "Each room of this castle is an app: for writing, creating worlds, teaching, reading and organizing your life. In Ekfrase Desktop, each one opens in its own window and works without internet."
 }

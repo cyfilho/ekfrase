@@ -723,5 +723,15 @@
   "computador.lin.t": "No Linux",
   "computador.lin.p": "Dê ao arquivo a permissão de executar (nas Propriedades, ou chmod +x no terminal) e abra com dois cliques.",
   "computador.os": "Quer que o computador ligue direto no Writer, sem nenhuma distração? Conheça o Writer OS.",
-  "computador.codigo": "O código do Ekfrase é livre e está no GitHub."
+  "computador.codigo": "O código do Ekfrase é livre e está no GitHub.",
+  "motor.arquivo.botao": "Abrir arquivo .ekfr",
+  "motor.arquivo.abriu": "O arquivo abriu no {nome}.",
+  "motor.arquivo.importar": "Este arquivo é do {nome}, que já abriu. Lá, use Importar para trazer o arquivo.",
+  "motor.arquivo.nao_instalado": "Este arquivo é do {nome}, que ainda não está instalado. Instale o {nome} nesta lista e abra o arquivo de novo.",
+  "motor.arquivo.grande": "O arquivo é grande demais.",
+  "motor.arquivo.ilegivel": "Não deu para ler este arquivo.",
+  "motor.arquivo.versao_nova": "O arquivo é de uma versão mais nova do {nome}. Procure atualizações no menu do Desktop e tente de novo.",
+  "motor.balcao.texto": "Use o app {nome} numa janela própria do Ekfrase Desktop. Ele funciona sem internet e guarda tudo neste computador.",
+  "motor.balcao.abrir": "Abrir",
+  "entrada.texto_desktop": "Cada cômodo deste castelo é um app: para escrever, criar mundos, dar aula, ler e organizar a vida. No Ekfrase Desktop, cada um abre numa janela própria e funciona sem internet."
 }

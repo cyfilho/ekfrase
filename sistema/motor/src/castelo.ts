@@ -39,6 +39,16 @@ export const CANAIS = {
   abriu: 'motor:abriu',
   /** pedido do Writer (X12-5; o botão do modo jogo): trazer a janela do castelo → `boolean` */
   casa: 'motor:casa',
+  /** pedido de QUALQUER app (D2; o menu do Desktop): mostrar as atualizações (a janela do castelo, com o painel) → `boolean` */
+  pedirAtualizacoes: 'motor:pedir-atualizacoes',
+  /** aviso do processo principal ao castelo (D2): abrir o menu do Desktop nas atualizações; não leva nada */
+  mostrarAtualizacoes: 'motor:mostrar-atualizacoes',
+  /** pedido do castelo (D2): o diálogo do sistema para abrir um `.ekfr` e a entrega ao app dono → `ResultadoDoArquivo` */
+  abrirArquivo: 'motor:abrir-arquivo',
+  /** pedido de QUALQUER app (D2): os bytes de uma entrega feita a ele (`chave`) → `{ nome, bytes }` ou null, uma vez só */
+  receber: 'motor:receber',
+  /** aviso do processo principal ao app dono com a janela já aberta (D2): uma entrega nova (`chave`) */
+  entrega: 'motor:entrega',
 } as const;
 
 /** A lista que o castelo recebe: os manifestos dos apps instalados e o que dá para instalar. Nenhum caminho do disco. */
@@ -68,6 +78,23 @@ export function resultadoParaOCastelo(r: ResultadoDaInstalacao | { readonly ok: 
       return { ok: false, motivo: 'conferencia' };
   }
 }
+
+/**
+ * O que o castelo ouve depois de "Abrir arquivo .ekfr" (D2): o app que abriu, ou por que não abriu. `app` é o id do app
+ * dono que o arquivo diz (para o castelo dizer o nome); `importar` = o app está instalado, mas não recebe entregas (abre-se
+ * ele, e o arquivo entra pelo Importar dele). Nenhum caminho do disco.
+ */
+export type ResultadoDoArquivo =
+  | { readonly ok: true; readonly app: string }
+  | { readonly ok: false; readonly motivo: 'cancelou' | 'grande' | 'ilegivel' }
+  | { readonly ok: false; readonly motivo: 'arquivo'; readonly erro: string }
+  | { readonly ok: false; readonly motivo: 'app-desconhecido' | 'tipo-desconhecido' | 'versao-nova' | 'nao-instalado' | 'importar'; readonly app: string };
+
+/** Os apps que recebem um arquivo entregue (`/<app>/app/abrir/<chave>`, o `receber` do `@ekfrase/arquivo`). */
+export const RECEBEM_ARQUIVO: ReadonlySet<string> = new Set(['writer', 'maker']);
+
+/** A chave de uma entrega: um UUID (o `chaveNoEndereco` do `@ekfrase/arquivo` só aceita esse formato). */
+export const CHAVE_DA_ENTREGA = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
 /** O endereço é o do castelo no Motor (`app://castelo/…`)? */
 export function ehDoCastelo(url: string): boolean {

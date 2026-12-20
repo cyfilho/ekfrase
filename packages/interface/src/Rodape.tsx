@@ -2,6 +2,7 @@
 
 import logoEkfrase from '@ekfrase/nucleo/estilo/img/ekfrase-logo.png';
 import { ambienteFechado } from './ambiente.ts';
+import { noMotor } from './motor.ts';
 import { site } from './enderecos.ts';
 import { LINKS } from './config.ts';
 import type { T } from './tipos.ts';
@@ -15,8 +16,10 @@ import type { T } from './tipos.ts';
  * No próprio site do Ekfrase (o castelo), `familia={false}` tira o "Um app da família".
  * No ambiente fechado (Writer OS) não há link nenhum: a marca fica como texto, sem Sobre/Contato/Privacidade/
  * Termos nem Apoiar (o que importa vira tela própria no painel do sistema).
+ * No Ekfrase Desktop (o Motor, D2; FB-0071) não há rodapé: o que ele dizia está no "Sobre" do menu do Desktop.
  */
 export function RodapeEkfrase({ t, familia = true, completo = false }: { t: T; familia?: boolean; completo?: boolean }) {
+  if (noMotor()) return null;
   const fechado = ambienteFechado();
   const marca = (
     <>

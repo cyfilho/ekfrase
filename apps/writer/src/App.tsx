@@ -350,7 +350,7 @@ function AppDoWriter() {
           {...(naCasca && !noOS ? { aoPasseio: passeioDoComputador } : {})}
           logo={logo}
           nome={t(noOS ? 'writer.os.nome' : 'writer.nome')}
-          descricao={t('writer.entrada.descricao')}
+          descricao={t(naCasca ? 'writer.entrada.descricao_pc' : 'writer.entrada.descricao')}
           podeCriar
           arquivos
           computador={naCasca ? null : computadorDoEkfrase()}
@@ -607,7 +607,7 @@ function Casca() {
     { id: 'ajustes', rotulo: t('writer.cmd.ajustes'), atalho: 'Ctrl+,', fazer: () => pedir('ajustes') },
     { id: 'ideia', rotulo: t('writer.cmd.ideia'), atalho: 'Ctrl+I', fazer: () => pedir('ideia') },
     { id: 'estante', rotulo: t('writer.cmd.estante'), fazer: () => ir({ tela: 'estante' }) },
-    { id: 'inicio', rotulo: t('writer.cmd.inicio'), fazer: () => ir({ tela: 'inicio' }) },
+    { id: 'inicio', rotulo: t(naCasca ? 'writer.cmd.inicio_pc' : 'writer.cmd.inicio'), fazer: () => ir({ tela: 'inicio' }) },
     { id: 'nova-historia', rotulo: t('writer.cmd.nova-historia'), fazer: () => void novaHistoria(s) },
     { id: 'banco-ideias', rotulo: t('writer.cmd.banco-ideias'), fazer: () => ir({ tela: 'ideias' }) },
     // as notas (X7-3): Alt+N cria uma nota nova lá dentro (de qualquer tela; com as notas abertas, na hora)

@@ -321,5 +321,15 @@
   "chaves.aqui.trancado": "Your account's keys are locked since the password was reset by email. Open them with the recovery kit (the 12 words) or with another device of yours. After that, everything shows up here.",
   "chaves.aqui.trancado.botao": "Open the keys",
   "chaves.aqui.senha": "Ekfrase account password",
-  "chaves.aqui.abrir": "Open the keys"
+  "chaves.aqui.abrir": "Open the keys",
+  "desktop.nome": "Ekfrase Desktop",
+  "desktop.menu": "Ekfrase Desktop menu",
+  "desktop.sobre.titulo": "About",
+  "desktop.atualizacoes": "Updates",
+  "desktop.voltar": "Back to the menu",
+  "desktop.sobre.o_que": "Ekfrase Desktop installs the apps of the Ekfrase family on your computer and opens each one in its own window. Everything works without internet, and what you create is kept on this computer.",
+  "desktop.sobre.codigo": "All the code is on GitHub, at {endereco}. Anyone can read it, contribute and make derivative works (MPL-2.0 and AGPL-3.0 licenses). The Ekfrase name and the castle are trademarks and are not covered by the licenses.",
+  "desktop.sobre.quem": "Ekfrase is a project by Alcy Filho.",
+  "entrada.online.texto_desktop": "Sign in with your Ekfrase account. What you save stays on this computer and goes encrypted to the cloud, so it shows up on all your devices.",
+  "entrada.arquivos.texto_desktop": "Export your work to a file to keep it or take it elsewhere, and import it whenever you like."
 }

@@ -15,6 +15,7 @@ import { FormConta, type ModoConta } from './Conta.tsx';
 import { IconeBaixar, IconeNuvem, IconePendrive, IconeTroca } from './icones.tsx';
 import { Janela } from './Janela.tsx';
 import { jogo } from './enderecos.ts';
+import { noMotor } from './motor.ts';
 import type { Conta } from './ponte.ts';
 import { RodapeEkfrase } from './Rodape.tsx';
 import { TopoEkfrase } from './Topo.tsx';
@@ -113,7 +114,7 @@ export function EntradaApp(p: EntradaAppProps) {
           <li class="ekf-forma">
             <IconeNuvem tamanho={36} />
             <h2>{t('nucleo.entrada.online.titulo')}</h2>
-            <p>{t('nucleo.entrada.online.texto')}</p>
+            <p>{t(noMotor() ? 'nucleo.entrada.online.texto_desktop' : 'nucleo.entrada.online.texto')}</p>
             <div class="ekf-linha">
               <button type="button" class="ekf-botao principal" onClick={() => abrir('entrar')}>
                 {t('nucleo.conta.entrar.botao')}
@@ -160,7 +161,7 @@ export function EntradaApp(p: EntradaAppProps) {
             <li class="ekf-forma">
               <IconeTroca tamanho={36} />
               <h2>{t('nucleo.entrada.arquivos.titulo')}</h2>
-              <p>{t('nucleo.entrada.arquivos.texto')}</p>
+              <p>{t(noMotor() ? 'nucleo.entrada.arquivos.texto_desktop' : 'nucleo.entrada.arquivos.texto')}</p>
             </li>
           )}
         </ul>

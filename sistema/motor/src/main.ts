@@ -30,16 +30,19 @@
  *   EKFRASE_MOTOR_TESTE=1          o roteiro: fica aberto sem janela e `globalThis.ekfraseMotor` instala, abre e tira
  *   EKFRASE_MOTOR_DEVTOOLS=1       DevTools
  */
-import { app, BrowserWindow, ipcMain, session, type IpcMainInvokeEvent, type Session } from 'electron';
+import { randomUUID } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
+import { app, BrowserWindow, dialog, ipcMain, session, type IpcMainEvent, type IpcMainInvokeEvent, type Session } from 'electron';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { EXTENSAO, EXTENSOES_ANTIGAS, identificar, MAX_ENTRADA, quemAbre } from '@ekfrase/arquivo';
 import { GuardaDeChaves } from '@ekfrase/atualizacoes';
 import { ID_APP, lerChaveMinisign, type ChaveMinisign } from '@ekfrase/motor';
 import { anotar, criarJanela, CSP, registrarEsquema, travarApp, travarPermissoes, travas } from '../../writer-os/casca/src/motor/janela.ts';
 import { arquivoDoApp, caminhoDoPedido } from '../../writer-os/casca/src/motor/servir.ts';
 import { baseDoApp, caminhoNoApp, ehDaRede, ESQUEMA, particaoDoApp, pedidoDaPagina } from './enderecos.ts';
 import { Gerenciador, type ResultadoDaInstalacao } from './gerenciador.ts';
-import { CANAIS, CASA, ehDoCastelo, resultadoParaOCastelo, type ListaDoMotor, type ResultadoParaOCastelo } from './castelo.ts';
+import { CANAIS, CASA, CHAVE_DA_ENTREGA, ehDoCastelo, RECEBEM_ARQUIVO, resultadoParaOCastelo, type ListaDoMotor, type ResultadoDoArquivo, type ResultadoParaOCastelo } from './castelo.ts';
 import { AtualizacoesDoMotor, type EstadoDasAtualizacoes } from './atualizacoes.ts';
 import { VigiaDaAbertura } from './vigia.ts';
 import { ligarWriter, WRITER, type WriterNoMotor } from './writer.ts';
@@ -191,9 +194,10 @@ function abrirApp(id: string, caminho?: unknown): BrowserWindow | null {
     host: id,
     inicio,
     preload: join(__dirname, 'preload.cjs'),
-    titulo: comoWriter ? 'Ekfrase Writer' : 'Ekfrase',
+    titulo: comoWriter ? 'Ekfrase Writer' : 'Ekfrase Desktop',
     devTools,
-    ...(comoWriter ? { argumentos: comoWriter.argumentos(versoes.get(id) ?? '') } : {}),
+    // as versões para o "Sobre" do menu do Desktop (D2), e as do Writer
+    argumentos: [`--ekfrase-desktop=${app.getVersion()}`, `--ekfrase-app=${id}`, `--ekfrase-app-versao=${versoes.get(id) ?? ''}`, ...(comoWriter ? comoWriter.argumentos(versoes.get(id) ?? '') : [])],
   });
   janelas.set(id, janela);
   comoWriter?.ligarJanela(janela);
@@ -277,6 +281,112 @@ ipcMain.handle(CANAIS.casa, (e): boolean => {
   const quadro = e.senderFrame;
   if (!j || j.isDestroyed() || e.sender !== j.webContents || !quadro || quadro !== e.sender.mainFrame || !quadro.url.startsWith(`${ESQUEMA}://${WRITER}/`)) return false;
   return abrirApp(CASA) !== null;
+});
+
+/**
+ * O app (o id) cuja janela mandou o pedido, do quadro principal, no endereço dele; ou null. Vale para os pedidos que todo app
+ * pode fazer (D2: as atualizações, receber uma entrega).
+ */
+function appQuePediu(e: IpcMainInvokeEvent | IpcMainEvent): string | null {
+  const quadro = e.senderFrame;
+  if (!quadro || quadro !== e.sender.mainFrame) return null;
+  let u: URL;
+  try {
+    u = new URL(quadro.url);
+  } catch {
+    return null;
+  }
+  const j = janelas.get(u.host);
+  if (u.protocol !== `${ESQUEMA}:` || !j || j.isDestroyed() || j.webContents !== e.sender || e.sender.session !== sessoes.get(u.host)) return null;
+  return u.host;
+}
+
+/** O menu do Desktop de qualquer app (D2): a janela do castelo vem com as atualizações abertas. */
+ipcMain.handle(CANAIS.pedirAtualizacoes, (e): boolean => {
+  const quem = appQuePediu(e);
+  if (!quem) {
+    anotar({ tipo: 'ponte', alvo: 'motor atualizacoes' });
+    return false;
+  }
+  if (!pastas.has(CASA)) return false;
+  const ja = janelas.get(CASA);
+  if (ja && !ja.isDestroyed()) {
+    abrirApp(CASA);
+    ja.webContents.send(CANAIS.mostrarAtualizacoes);
+    return true;
+  }
+  return abrirApp(CASA, '/apps?atualizacoes') !== null;
+});
+
+/**
+ * As entregas do "Abrir arquivo .ekfr" (D2): os bytes ficam aqui, presos ao app dono, até ele pedir (uma vez) ou vencerem
+ * em 10 minutos. Cada app tem a sua sessão: a entrega do site (o IndexedDB comum) não chegaria.
+ */
+const VALIDADE_DA_ENTREGA = 10 * 60 * 1000;
+const entregas = new Map<string, { app: string; nome: string; bytes: Uint8Array; quando: number }>();
+function limparEntregas(): void {
+  const agora = Date.now();
+  for (const [c, x] of entregas) if (agora - x.quando > VALIDADE_DA_ENTREGA) entregas.delete(c);
+  // nunca mais que 4 guardadas: a mais velha sai
+  while (entregas.size > 4) entregas.delete(entregas.keys().next().value as string);
+}
+
+/** Entrega os bytes ao app dono: abre a janela dele em `/<app>/app/abrir/<chave>`, ou avisa a que já está aberta. */
+function entregar(id: string, nome: string, bytes: Uint8Array): boolean {
+  limparEntregas();
+  const chave = randomUUID();
+  entregas.set(chave, { app: id, nome, bytes, quando: Date.now() });
+  const ja = janelas.get(id);
+  if (ja && !ja.isDestroyed()) {
+    abrirApp(id);
+    ja.webContents.send(CANAIS.entrega, chave);
+    return true;
+  }
+  if (abrirApp(id, `${baseDoApp(id)}app/abrir/${chave}`)) return true;
+  entregas.delete(chave);
+  return false;
+}
+
+/** O "Abrir arquivo .ekfr" do modo normal do castelo (D2): o diálogo do sistema, ler, achar o app dono, entregar. */
+ipcMain.handle(CANAIS.abrirArquivo, async (e): Promise<ResultadoDoArquivo> => {
+  const c = janelas.get(CASA);
+  if (!doCastelo(e) || !c) return { ok: false, motivo: 'cancelou' };
+  const extensoes = [EXTENSAO, ...EXTENSOES_ANTIGAS].map((x) => x.replace(/^\./, ''));
+  const r = await dialog.showOpenDialog(c, { properties: ['openFile'], filters: [{ name: 'Ekfrase', extensions: extensoes }] });
+  const caminho = r.canceled ? undefined : r.filePaths[0];
+  if (!caminho) return { ok: false, motivo: 'cancelou' };
+  let bytes: Uint8Array;
+  try {
+    if ((await stat(caminho)).size > MAX_ENTRADA) return { ok: false, motivo: 'grande' };
+    bytes = new Uint8Array(await readFile(caminho));
+  } catch {
+    return { ok: false, motivo: 'ilegivel' };
+  }
+  const id = identificar(bytes);
+  if (!id.ok) return { ok: false, motivo: 'arquivo', erro: id.erro };
+  const q = quemAbre(id.envelope);
+  if (!q.app) return { ok: false, motivo: q.motivo, app: id.envelope.app };
+  const dono = q.app.id;
+  if (!pastas.has(dono)) return { ok: false, motivo: 'nao-instalado', app: dono };
+  if (!RECEBEM_ARQUIVO.has(dono)) {
+    abrirApp(dono);
+    return { ok: false, motivo: 'importar', app: dono };
+  }
+  const nome = caminho.split(/[\\/]/).pop() ?? `arquivo${EXTENSAO}`;
+  return entregar(dono, nome, bytes) ? { ok: true, app: dono } : { ok: false, motivo: 'nao-instalado', app: dono };
+});
+
+/** O app dono pede a entrega (o `receber` do `@ekfrase/arquivo`): só a janela dele, uma vez, dentro da validade. */
+ipcMain.handle(CANAIS.receber, (e, chave: unknown): { nome: string; bytes: Uint8Array } | null => {
+  if (typeof chave !== 'string' || !CHAVE_DA_ENTREGA.test(chave)) return null;
+  const x = entregas.get(chave);
+  const quem = appQuePediu(e);
+  if (!x || quem !== x.app) {
+    if (x) anotar({ tipo: 'ponte', alvo: `motor receber ${quem ?? ''}` });
+    return null;
+  }
+  entregas.delete(chave);
+  return Date.now() - x.quando > VALIDADE_DA_ENTREGA ? null : { nome: x.nome, bytes: x.bytes };
 });
 
 /** O aviso do preload: a página do app desenhou. Só vale da janela daquele app, do quadro principal, no endereço dele. */

@@ -1078,5 +1078,9 @@
   "novo-ekfrase.texto": "The Writer now comes inside the new Ekfrase, together with the castle and the other apps. It opens this same folder, with the same password. This Writer keeps working for a while, but new features come out only in the new one. Close this one before opening the other.",
   "novo-ekfrase.copiar": "Copy the address",
   "novo-ekfrase.copiado": "Address copied",
-  "novo-ekfrase.fechar": "Not now"
+  "novo-ekfrase.fechar": "Not now",
+  "inicio.pc.titulo": "Your stories",
+  "inicio.pc.texto": "Open your stories. What you write stays on this computer, encrypted with your password, and also in your account if you signed in.",
+  "cmd.inicio_pc": "Go to the start",
+  "entrada.descricao_pc": "An app for writing fiction without distractions. Organize chapters and scenes, keep ideas in a bank and write on a full-screen page, with nothing around it."
 }
