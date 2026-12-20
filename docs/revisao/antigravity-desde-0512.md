@@ -160,6 +160,8 @@ mesmos poderes de quem criou, inclusive convidar, mudar papéis e tirar pessoas.
 (2) Os capítulos fechados **podem** sair da lista que todos veem; **o autor escolhe** (uma opção do dono). O desenho (o escritor
 com `*` vira `leitor` no `historia`, o papel novo que assina na lista de membros, o esqueleto sem os fechados) e o RA-4/B2 vão
 para um chat de planejamento (prompt no `COMECAR.md`).
+**Planejado em 20/12** (ramo `plano-ra1-b7`): `docs/writer/PLANO.md` §15.13, com o RA-4/B2 e o `caps` do RA-4/M2; espera as
+respostas do Alcy no §15.13.9; os consertos são as partes B7-1 a B7-4 (`COMECAR.md`).
 
 ### RA-2, parte 1 (09/12/2026): X9-2, o núcleo colaborativo do Writer
 
