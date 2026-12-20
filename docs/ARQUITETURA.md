@@ -675,6 +675,12 @@ instalador do Writer e o Writer OS seguem como estão até a X12-5), e cada part
 4. **X12-4, as atualizações dos pacotes, com volta atrás:** o catálogo dos apps no Release do público e na pasta; baixar,
    conferir, instalar ao lado da versão de agora, abrir a nova e, se ela não disser que abriu em poucos segundos, voltar à
    anterior e não tentar aquela versão de novo; os modos "Automáticas", "Perguntar antes" e "Só quando eu mandar" (§11.4).
+   **Feita em 20/12/2026** (`sistema/motor/src/atualizacoes.ts`, `vigia.ts`, o `confirmar`/`voltar` do `gerenciador.ts`,
+   `tests/motor-atualizacoes.test.ts`, o passo ⑨ do `npm run motor:roteiro`, `espelho/.github/workflows/motor.yml`): o
+   Release `motor-v*` do público leva o catálogo assinado e os pacotes; o Motor baixa com retomada para `baixados/`, confere
+   e instala ao lado; o preload de cada app avisa quando a página desenhou e, sem o aviso em 10 s, o Motor volta à anterior
+   e guarda a versão no `naoTentar`; o castelo mostra os modos, as versões novas e as voltas. Nenhuma tag `motor-v*` ainda:
+   o primeiro Release é da X12-5. Falta ler a cadeia dos avisos de chave nova no Motor (antes de trocar a chave).
 5. **X12-5, o Writer como primeiro app e os instaladores:** a parte do processo principal do Writer (a pasta, a senha, o
    SQLite cifrado, o espelho) vira o módulo do app Writer dentro do Motor; o instalador do Motor (Windows e Linux) pelo
    workflow do público; e só então o "Em breve" do card "No computador" e do balcão do hall vira o link de baixar, e o
