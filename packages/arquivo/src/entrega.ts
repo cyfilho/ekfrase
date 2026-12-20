@@ -4,7 +4,7 @@
  * A ENTREGA: um app (ou o roteador do site) passa um `.ekfr` para o app dono dele. Todos os apps moram
  * no mesmo endereço (ekfrase.com), então dividem o mesmo IndexedDB: quem entrega guarda os bytes com
  * uma chave aleatória e abre `/<app>/app/abrir/<chave>`; o app lê (`receber`) e a entrega some. Uma
- * entrega esquecida vence em 10 minutos.
+ * entrega esquecida vence em 10 minutos. No Ekfrase Desktop, quem guarda é o processo principal (`receberDoDesktop`).
  */
 
 const BANCO = 'ekfrase-entrega';
@@ -57,8 +57,23 @@ export async function entregar(bytes: Uint8Array, nome: string): Promise<string>
   return chave;
 }
 
+/**
+ * No Ekfrase Desktop (o Motor, D2) cada app tem a sua sessão e o IndexedDB não é comum: quem entrega é o processo
+ * principal (o "Abrir arquivo .ekfr" do castelo), que guarda os bytes e os dá só à janela do app dono, uma vez.
+ */
+async function receberDoDesktop(chave: string): Promise<{ nome: string; bytes: Uint8Array } | null | undefined> {
+  if (typeof location === 'undefined' || location.protocol !== 'app:') return undefined;
+  const d = (globalThis as { ekfraseDesktop?: { receber?: (c: string) => Promise<unknown> } }).ekfraseDesktop;
+  if (typeof d?.receber !== 'function') return undefined;
+  const e = (await d.receber(chave).catch(() => null)) as { nome?: unknown; bytes?: unknown } | null;
+  if (!e || typeof e.nome !== 'string' || !(e.bytes instanceof Uint8Array)) return null;
+  return { nome: e.nome, bytes: e.bytes };
+}
+
 /** Recebe (e apaga) uma entrega. Null se não existe ou venceu. */
 export async function receber(chave: string): Promise<{ nome: string; bytes: Uint8Array } | null> {
+  const doDesktop = await receberDoDesktop(chave);
+  if (doDesktop !== undefined) return doDesktop;
   const db = await abrir();
   const e = await pedido<Entrega | undefined>(db, 'readonly', (s) => s.get(chave) as IDBRequest<Entrega | undefined>);
   if (e) await pedido(db, 'readwrite', (s) => s.delete(chave));

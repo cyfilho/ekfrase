@@ -10,7 +10,7 @@
  * computador não há o que escolher), e o que não está instalado mostra o balcão "Instalar" (o pacote na pasta: o botão
  * instala; só no catálogo ou em nenhum: o texto diz por quê).
  */
-import { PAGINAS_DO_SITE } from '@ekfrase/interface';
+import { PAGINAS_DO_SITE, abrirMenuDoDesktop } from '@ekfrase/interface';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 /** Um app que a pasta de pacotes ou o catálogo oferece e que ainda não está instalado. */
@@ -39,6 +39,10 @@ export interface PonteDoMotor {
   atualizar(id: string): Promise<unknown>;
   usarModo(m: string): Promise<unknown>;
   aoMudar(f: () => void): () => void;
+  /** D2: o diálogo do sistema para abrir um `.ekfr` e a entrega ao app dono (`ResultadoDoArquivo` do Motor). */
+  abrirArquivo?(): Promise<unknown>;
+  /** D2: outro app pediu as atualizações pelo menu do Desktop. */
+  aoMostrarAtualizacoes?(f: () => void): () => void;
 }
 
 export type ModoDoMotor = 'automaticas' | 'perguntar' | 'manual';
@@ -165,6 +169,12 @@ export function ligarMotor(ids: () => Iterable<string>): boolean {
   if (!ponte) return false;
   void lerDoMotor();
   ponte.aoMudar(() => void lerDoMotor());
+  // D2: as atualizações ficam no menu do Desktop; outro app as pede (aviso) ou o castelo abre já com elas (`?atualizacoes`)
+  ponte.aoMostrarAtualizacoes?.(() => abrirMenuDoDesktop('atualizacoes'));
+  if (new URLSearchParams(location.search).has('atualizacoes')) {
+    history.replaceState(history.state, '', location.pathname + location.hash);
+    abrirMenuDoDesktop('atualizacoes');
+  }
   const conhecidos = () => new Set([...ids(), ...lista.instalados.map((a) => a.id), ...lista.oferecidos.map((a) => a.id)]);
   // antes de qualquer outro (fase de captura): um link de app não navega, vai ao Motor
   document.addEventListener(
@@ -388,5 +398,44 @@ export function AtualizacoesNoMotor({ t, nome }: { t: T; nome: (id: string) => s
         </p>
       ))}
     </section>
+  );
+}
+/**
+ * "Abrir arquivo .ekfr" no modo normal do Ekfrase Desktop (D2): o diálogo do sistema é do processo principal, que lê o
+ * envelope, acha no registro o app dono e entrega o arquivo a ele (a janela dele abre ou vem para a frente). Aqui só se
+ * mostra o que aconteceu: o app que abriu, ou por que não abriu (e qual app abre).
+ */
+export function AbrirArquivoNoMotor({ t, nome }: { t: T; nome: (id: string) => string }) {
+  const [recado, setRecado] = useState<{ texto: string; erro: boolean } | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const p = ponte;
+  if (!p?.abrirArquivo) return null;
+  const abrir = async () => {
+    setOcupado(true);
+    setRecado(null);
+    const r = (await p.abrirArquivo!().catch(() => null)) as { ok?: unknown; motivo?: unknown; app?: unknown; erro?: unknown } | null;
+    setOcupado(false);
+    if (!r || r.motivo === 'cancelou') return;
+    const app = typeof r.app === 'string' && ID.test(r.app) ? r.app : '';
+    if (r.ok === true) return setRecado({ texto: t('castelo.motor.arquivo.abriu', { nome: nome(app) }), erro: false });
+    if (r.motivo === 'importar') return setRecado({ texto: t('castelo.motor.arquivo.importar', { nome: nome(app) }), erro: false });
+    if (r.motivo === 'nao-instalado') return setRecado({ texto: t('castelo.motor.arquivo.nao_instalado', { nome: nome(app) }), erro: true });
+    if (r.motivo === 'grande' || r.motivo === 'ilegivel') return setRecado({ texto: t(`castelo.motor.arquivo.${r.motivo}`), erro: true });
+    if (r.motivo === 'versao-nova' || r.erro === 'envelope-novo') return setRecado({ texto: t('castelo.motor.arquivo.versao_nova', { nome: app ? nome(app) : 'Ekfrase' }), erro: true });
+    if (r.motivo === 'arquivo' && typeof r.erro === 'string' && /^[a-z-]{1,40}$/.test(r.erro)) return setRecado({ texto: t(`castelo.arquivo.erro.${r.erro}`), erro: true });
+    if (r.motivo === 'app-desconhecido' || r.motivo === 'tipo-desconhecido') return setRecado({ texto: t(`castelo.arquivo.erro.${r.motivo}`, { app }), erro: true });
+    setRecado({ texto: t('castelo.motor.arquivo.ilegivel'), erro: true });
+  };
+  return (
+    <div class="abrir-arquivo">
+      <button type="button" class="botao" data-teste="motor-abrir-arquivo" disabled={ocupado} aria-busy={ocupado} onClick={() => void abrir()}>
+        {t('castelo.motor.arquivo.botao')}
+      </button>
+      {recado && (
+        <p class={recado.erro ? 'erro' : 'aviso-ok'} role="status">
+          {recado.texto}
+        </p>
+      )}
+    </div>
   );
 }

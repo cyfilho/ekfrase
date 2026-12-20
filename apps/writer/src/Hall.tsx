@@ -37,7 +37,7 @@ export function Hall() {
         {...(naCasca && !noOS ? { aoPasseio: passeioDoComputador } : {})}
         logo={logo}
         nome={t(noOS ? 'writer.os.nome' : 'writer.nome')}
-        descricao={t('writer.entrada.descricao')}
+        descricao={t(naCasca ? 'writer.entrada.descricao_pc' : 'writer.entrada.descricao')}
         podeCriar
         arquivos
         computador={naCasca ? null : computadorDoEkfrase()}
@@ -45,8 +45,9 @@ export function Hall() {
         aoEntrar={() => undefined}
         emCasa={{
           icone: <IconePena tamanho={36} />,
-          titulo: t('writer.inicio.web.titulo'),
-          texto: t('writer.inicio.web.texto'),
+          // no computador (o Ekfrase Desktop) não é "na web" nem "no navegador" (FB-0071)
+          titulo: t(naCasca ? 'writer.inicio.pc.titulo' : 'writer.inicio.web.titulo'),
+          texto: t(naCasca ? 'writer.inicio.pc.texto' : 'writer.inicio.web.texto'),
           botao: t('writer.inicio.web.botao'),
           aoEscolher: sairDoHall,
         }}
