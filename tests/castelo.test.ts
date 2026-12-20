@@ -98,8 +98,8 @@ describe('castelo', () => {
     for (const t of TORRES.filter((x) => x.cena)) expect(t.cena).toBe(CENAS[hallDe(t.id)] ? hallDe(t.id) : t.id);
   });
 
-  it('o balcão do Writer leva às páginas do computador e do Writer OS, e o modo normal ao início', () => {
-    expect(formasDe('writer')).toEqual({ inicio: '/writer/', computador: '/writer/computador', pendrive: '/writer/os' });
+  it('o balcão do Writer leva às páginas do computador (o Motor, X12-5) e do Writer OS, e o modo normal ao início', () => {
+    expect(formasDe('writer')).toEqual({ inicio: '/writer/', computador: '/computador', pendrive: '/writer/os' });
     expect(pt['hall.balcao.texto_pendrive']).toBeTruthy();
   });
 

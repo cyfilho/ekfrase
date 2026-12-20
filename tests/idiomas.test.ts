@@ -137,7 +137,7 @@ describe('idiomas', () => {
       // "Apagar o disco inteiro" (W3f): o que é cada partição; o tutorial: a tecla e a configuração de cada marca
       ...['windows', 'recuperacao', 'efi', 'linux', 'writer', 'outra'].map((p) => `os.instalar.parte.${p}`),
       ...['lenovo', 'dell', 'hp', 'acer', 'asus', 'msi', 'samsung', 'positivo', 'outra'].flatMap((m) => [`os.tutorial.tecla.${m}`, `os.tutorial.config.${m}`]),
-      ...['senha', 'senha-curta', 'pasta', 'nao-abre', 'fechada', 'ja-tem', 'diferentes'].map((e) => `computador.erro.${e}`),
+      ...['senha', 'senha-curta', 'pasta', 'nao-abre', 'fechada', 'ja-tem', 'diferentes', 'em-uso'].map((e) => `computador.erro.${e}`),
       // as atualizações (U1 e U2): as situações e os erros, e as frases do computador (que não "liga": abre)
       ...['parado', 'procurando', 'em-dia', 'disponivel', 'baixando', 'aplicando', 'pronta', 'erro'].map((s) => `atualizacoes.situacao.${s}`),
       ...['sem-rede', 'lacre', 'sem-espaco', 'sem-dados', 'pendente', 'falhou'].map((e) => `atualizacoes.erro.${e}`),

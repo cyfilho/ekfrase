@@ -25,6 +25,7 @@ export { AcoesTopo, BotaoConta, BotaoPasseio, TopoEkfrase, useConta, useFoto, ty
 export { LINKS } from './config.ts';
 export { chegouAgora, entradaPedida, limparEntradaPedida, gravarPasseio, passeioEscolhido, voltarAoModoDoApp, type T } from './tipos.ts';
 export * from './enderecos.ts';
+export * from './motor.ts';
 export * as ponte from './ponte.ts';
 export * as chaves from './chaves.ts';
 export * as acervo from './acervo.ts';

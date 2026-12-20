@@ -48,7 +48,8 @@ export interface EstadoCasca {
  */
 export type DestinoOS = 'pendrive' | 'outro-pendrive' | 'ram';
 
-export type ErroCasca = 'senha' | 'senha-curta' | 'pasta' | 'nao-abre' | 'fechada' | 'ja-tem';
+/** `em-uso` (X12-5): outro programa (o Writer de antes ou o Motor) está com a pasta aberta agora. */
+export type ErroCasca = 'senha' | 'senha-curta' | 'pasta' | 'nao-abre' | 'fechada' | 'ja-tem' | 'em-uso';
 
 export type RespostaCasca = { ok: true; estado: EstadoCasca } | { ok: false; erro: ErroCasca };
 
@@ -60,6 +61,13 @@ export interface PonteCasca {
   readonly versao: string;
   /** `win32`, `linux`… */
   readonly plataforma: string;
+  /**
+   * O Writer dentro do Motor (X12-5, o novo Ekfrase): `true`. Na casca de antes (o Writer sozinho) e no Writer OS, não
+   * existe. A casca mostra o aviso "Baixe o novo Ekfrase" só fora do Motor e fora do Writer OS.
+   */
+  readonly motor?: boolean;
+  /** Só no Motor: traz a janela do castelo (o botão do modo jogo do Writer). */
+  abrirCastelo?(): Promise<boolean>;
 
   estado(): Promise<EstadoCasca>;
   /** O seletor de pastas do sistema. `null` = a pessoa desistiu. */

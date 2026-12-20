@@ -2,7 +2,7 @@
 
 /**
  * As telas do WRITER NO COMPUTADOR (a casca Electron; PLANO §10, fase 2). No site, nenhuma delas
- * aparece, menos a página de download (`Baixar`).
+ * aparece, menos o desvio da página de download (`IrParaOComputador`).
  *
  * - `PortaoDaCasca`: antes do app, a pasta dos dados → a senha (criar, numa pasta nova; abrir, numa
  *   com textos; DEC-P063: não existe pasta sem senha) → a pergunta do espelho `.md` (a cada pasta
@@ -10,18 +10,17 @@
  * - `EscolhaServidor`: "Servidor: ekfrase.com / Outro…" acima do formulário de entrar (na casca não
  *   há CORS: quem confere é o processo principal).
  * - `AjustesDaCasca`: a pasta, o espelho, "fechar os textos" e as atualizações (U2) dentro dos Ajustes (Ctrl+,).
- * - `Baixar`: a página de download (`/writer/computador`), com o passo a passo do aviso do SmartScreen
- *   (sem certificado de assinatura, DEC-P064).
+ * - `IrParaOComputador`: a página de download de antes (`/writer/computador`) leva à `/computador` do site (o
+ *   novo Ekfrase, X12-5).
  */
-import { LINKS, PaginaApp, chaves, definirAntesDoEntrar, entradaDoApp, paginaDoApp } from '@ekfrase/interface';
+import { PAGINA_DO_COMPUTADOR, chaves, definirAntesDoEntrar } from '@ekfrase/interface';
 import { SENHA_MINIMA, type ErroCasca, type EscolhaEspelho, type InfoServidor, type PonteCasca, type RespostaCasca } from '@ekfrase/writer-nucleo';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import logo from '../img/logo-writer.png';
 import { atualizacoesDaCasca, ParteAtualizacoes } from './Atualizacoes.tsx';
 import { aoMudarDiagnostico, textoDoDiagnostico } from '../diagnostico.ts';
-import { enderecoDe, useRelease } from './releases.ts';
-import { t, tr } from '../textos.ts';
+import { t } from '../textos.ts';
 import { avisar } from '../ui.tsx';
 import { casca as pontePossivel, mudarEstado, naCasca, noOS, trancar, useEstadoCasca } from './casca.ts';
 
@@ -451,52 +450,12 @@ export function DetalhesTecnicos() {
 
 // ---------- a página de download (no site) ----------
 
-export function Baixar() {
-  const ref = useFocoInicial('baixar');
-  const rel = useRelease('writer-v', ['Ekfrase-Writer-Setup.exe', 'Ekfrase-Writer.AppImage']);
-  return (
-    <div ref={ref}>
-      <PaginaApp t={t} tr={tr} app="writer" logo={logo} titulo={t('writer.baixar.titulo')} dataTeste="tela-baixar">
-        <section class="ekf-pagina">
-          <p>{t('writer.baixar.texto')}</p>
-          <div class="ekf-linha">
-            <a class="ekf-botao principal" href={enderecoDe(rel, 'Ekfrase-Writer-Setup.exe')} data-teste="baixar-windows">
-              {t('writer.baixar.windows')}
-            </a>
-            <a class="ekf-botao" href={enderecoDe(rel, 'Ekfrase-Writer.AppImage')} data-teste="baixar-linux">
-              {t('writer.baixar.linux')}
-            </a>
-          </div>
-        </section>
-        <section class="ekf-pagina">
-          <h2>{t('writer.baixar.windows.titulo')}</h2>
-          <p>{t('writer.baixar.windows.texto')}</p>
-          <ol>
-            <li>{t('writer.baixar.windows.1')}</li>
-            <li>{t('writer.baixar.windows.2')}</li>
-            <li>{t('writer.baixar.windows.3')}</li>
-          </ol>
-          <h2>{t('writer.baixar.linux.titulo')}</h2>
-          <p>{t('writer.baixar.linux.texto')}</p>
-        </section>
-        <section class="ekf-pagina">
-          <p>
-            <a href={paginaDoApp('writer', 'os')} data-teste="baixar-ir-os">
-              {t('writer.baixar.ir-os')}
-            </a>
-          </p>
-          <p>
-            <a href={LINKS.codigo} rel="noopener">
-              {t('writer.baixar.codigo')}
-            </a>
-          </p>
-        </section>
-        <p class="ekf-voltar">
-          <a class="ekf-botao" href={entradaDoApp('writer')} data-teste="baixar-voltar">
-            {t('writer.inicio.voltar')}
-          </a>
-        </p>
-      </PaginaApp>
-    </div>
-  );
+/**
+ * O endereço de antes da página de download (`/writer/computador`): desde a X12-5 o Writer no computador vem dentro do novo
+ * Ekfrase (o Motor), e a página é a do site, `ekfrase.com/computador` (o castelo). Links antigos e o favorito de quem já
+ * tinha a página caem lá.
+ */
+export function IrParaOComputador() {
+  useEffect(() => location.replace(PAGINA_DO_COMPUTADOR), []);
+  return <div class="tela-cheia-carregando" aria-busy="true" data-teste="tela-baixar" />;
 }
