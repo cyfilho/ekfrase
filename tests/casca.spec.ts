@@ -226,6 +226,15 @@ export async function percorrerCasca(abrir: Abrir, falar: (linha: string) => voi
       return JSON.stringify(await c.armazem.chamar(alca, 'listar', ['cenas']));
     });
     r.ok(guardado.includes(TEXTO), 'o texto escrito na primeira vez está lá');
+
+    // ---- X12-5: o Writer de antes manda baixar o novo Ekfrase (a cada abertura; não pega o foco; copia o endereço)
+    r.ok(await r.esperar('aviso-novo-ekfrase', 4000), 'o aviso "Baixe o novo Ekfrase" aparece na casca');
+    r.ok(((await p.textContent('[data-teste="aviso-novo-ekfrase-endereco"]')) ?? '').includes('ekfrase.com/computador'), 'o aviso mostra o endereço da página /computador');
+    r.ok(!(await r.focoEm('aviso-novo-ekfrase-copiar')) && !(await r.focoEm('aviso-novo-ekfrase-fechar')), 'o aviso não pega o foco');
+    const prints = process.env['EKFRASE_CASCA_PRINTS'];
+    if (prints) await p.screenshot({ path: join(prints, 'casca-aviso-novo-ekfrase.png') });
+    if (await r.tabAte('aviso-novo-ekfrase-fechar')) await r.tecla('Enter');
+    r.ok((await p.$('[data-teste="aviso-novo-ekfrase"]')) === null, '"Agora não" esconde o aviso');
     r.ok((await r.mouse()) === 0, 'nenhum evento de mouse (segunda vez)');
   } finally {
     somar(r);

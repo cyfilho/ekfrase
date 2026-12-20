@@ -10,7 +10,7 @@
  *
  * Ler não pede conta; anotar e guardar onde parou pedem o livro no INVENTÁRIO (conta Ekfrase).
  */
-import { AcoesTopo, EntradaApp, FormConta, Janela, RodapeEkfrase, acervo, aoMudarEndereco, entradaPedida, jogo, limparEntradaPedida, noApp, ponte, telaNoApp, useConta, type Livro } from '@ekfrase/interface';
+import { AcoesTopo, EntradaApp, computadorDoEkfrase, FormConta, Janela, RodapeEkfrase, acervo, aoMudarEndereco, entradaPedida, jogo, limparEntradaPedida, noApp, ponte, telaNoApp, useConta, type Livro } from '@ekfrase/interface';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import logo from './img/logo-biblioteca.png';
 import { Leitor } from './Leitor.tsx';
@@ -94,6 +94,7 @@ export function App() {
         descricao={t('biblioteca.lema')}
         podeCriar={false}
         arquivos={false}
+        computador={computadorDoEkfrase()}
         aoEntrar={() => undefined}
         aoAbrir={() => (limparEntradaPedida(), setEntrada(false))}
       />

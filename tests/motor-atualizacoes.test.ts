@@ -253,6 +253,34 @@ describe('as atualizações pelo Release do público', () => {
     expect((await g.instalados())[0]!.versao).toBe('0.1.0');
   });
 
+  it('a chave nova só vale pelo aviso do Release (X12-5: a cadeia de docs/ATUALIZACOES.md §7)', async () => {
+    // a guarda de verdade (GuardaDeChaves) tem os casos dela em tests/chaves.test.ts; aqui, uma que aprende a OUTRA
+    // quando o Release traz um aviso, para provar que o Motor a chama antes de conferir e confere com o que ela sabe
+    const chaves = [T.chave];
+    const vistos: string[][] = [];
+    const guarda = {
+      async doLancamento(l: { arquivos: readonly { nome: string; url: string }[] }) {
+        vistos.push(l.arquivos.map((x) => x.nome));
+        if (!l.arquivos.some((x) => x.nome === 'ekfrase-chave-teste.aviso.json')) return 0;
+        if (!chaves.includes(OUTRA.chave)) chaves.push(OUTRA.chave);
+        return 1;
+      },
+    };
+    const raiz = novaPasta('raiz');
+    const g = new Gerenciador(raiz, () => chaves);
+    await g.abrir();
+    const a = new AtualizacoesDoMotor({ raiz, gerenciador: g, buscar: (u, i) => fetch(u, i), api: base, agora: () => Date.parse('2026-12-21T12:00:00Z'), guarda });
+    await a.abrir();
+    await g.instalar(pastaDePacotes([{ id: 'notas', versao: '0.1.0' }]), 'notas');
+    publicar('motor-v0.1.0', [{ id: 'notas', versao: '0.2.0' }], '2026-12-21', OUTRA);
+    expect(await a.procurar()).toMatchObject({ erro: 'catalogo', disponiveis: [] });
+    publicar('motor-v0.1.1', [{ id: 'notas', versao: '0.2.0' }], '2026-12-22', OUTRA);
+    arquivos.set('/motor-v0.1.1/ekfrase-chave-teste.aviso.json', utf8('{}'));
+    (releases[0] as { assets: unknown[] }).assets.push({ name: 'ekfrase-chave-teste.aviso.json', browser_download_url: `${base}/motor-v0.1.1/ekfrase-chave-teste.aviso.json`, size: 2 });
+    expect(await a.procurar()).toMatchObject({ erro: null, disponiveis: [{ id: 'notas', de: '0.1.0', para: '0.2.0' }] });
+    expect(vistos.at(-1)).toContain('ekfrase-chave-teste.aviso.json');
+  });
+
   it('o pacote trocado no Release não passa (o SHA-256 do catálogo)', async () => {
     const { g, a } = await motor();
     await g.instalar(pastaDePacotes([{ id: 'notas', versao: '0.1.0' }]), 'notas');

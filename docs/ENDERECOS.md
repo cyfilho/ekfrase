@@ -15,7 +15,7 @@ Decisão **DEC-P070** (18/11/2026). Vale para o site, para todo app e para tudo 
 | Página inicial | `ekfrase.com` | `ekfrase.com` |
 | Página do site | `ekfrase.com/<página>` | `ekfrase.com/apps`, `/conta`, `/sobre` |
 | Entrada do app (o "hall" do modo normal: online, no computador, no pendrive, seus arquivos) | `ekfrase.com/<app>` | `ekfrase.com/writer` |
-| Página pública do app, fora dele | `ekfrase.com/<app>/<página>` | `ekfrase.com/writer/computador`, `ekfrase.com/vernakula/convite/<código>` |
+| Página pública do app, fora dele | `ekfrase.com/<app>/<página>` | `ekfrase.com/writer/os`, `ekfrase.com/vernakula/convite/<código>` |
 | O app aberto | `ekfrase.com/<app>/app` | `ekfrase.com/writer/app` |
 | Uma tela dentro do app | `ekfrase.com/<app>/app/<tela>/<id>` | `ekfrase.com/writer/app/ideias`, `ekfrase.com/writer/app/historia/<id>` |
 
@@ -42,7 +42,8 @@ castelo e vai ao endereço do modo normal daquela tela (`ekfrase.com/writer/app/
 
 `apps` (a lista de apps), `conta` (Minha conta Ekfrase; `conta/inventario`), `equipe` (a área da equipe;
 `equipe/pedidos`, `equipe/escolas`; `feedback` é o mesmo que `equipe`), `sobre`, `contato`, `privacidade`, `termos`,
-`conferir` (Conferir este site), `futuro` (Para onde vamos: a visão da Rede Ekfrase),
+`conferir` (Conferir este site), `futuro` (Para onde vamos: a visão da Rede Ekfrase), `computador` (o Ekfrase no
+computador: o instalador do Motor, X12-5; o "No computador" de todo app leva para cá),
 `redefinir/<código>` (o link do e-mail de senha) e `cadastro/<código>` (o link do e-mail de criar conta, de confirmar
 o e-mail e de trocar o e-mail, X2c-2; de todo app que não tem tema de e-mail próprio). **Nenhum app pode ter um destes nomes.** A lista mora em
 `PAGINAS_DO_SITE` (`packages/interface/src/enderecos.ts`) e no `publicar/.htaccess`; o teste cobra que sejam iguais.
@@ -51,7 +52,7 @@ o e-mail e de trocar o e-mail, X2c-2; de todo app que não tem tema de e-mail pr
 
 | App | Entrada | Páginas públicas | Dentro do app |
 |---|---|---|---|
-| Writer | `/writer` | `/writer/computador`, `/writer/os` | `/writer/app` (a estante), `/writer/app/historia/<id>`, `/writer/app/escrever/<cena>`, `/writer/app/historico/<cena>`, `/writer/app/ideias[/<história>]`, `/writer/app/personagens/<id>`, `/writer/app/arquivos[/<id>]`, `/writer/app/notas[/<id>]`, `/writer/app/convite`, `/writer/app/abrir/<chave>` |
+| Writer | `/writer` | `/writer/os` (`/writer/computador` leva a `/computador`, X12-5) | `/writer/app` (a estante), `/writer/app/historia/<id>`, `/writer/app/escrever/<cena>`, `/writer/app/historico/<cena>`, `/writer/app/ideias[/<história>]`, `/writer/app/personagens/<id>`, `/writer/app/arquivos[/<id>]`, `/writer/app/notas[/<id>]`, `/writer/app/convite`, `/writer/app/abrir/<chave>` |
 | Vernákula | `/vernakula` | `/vernakula/entrar`, `/vernakula/criar`, `/vernakula/esqueci`, `/vernakula/redefinir/<código>`, `/vernakula/convite/<código>`, `/vernakula/cadastro/<código>` | `/vernakula/app` (a tela principal), `/vernakula/app/conta`, `/vernakula/app/textos`, `/vernakula/app/escolas`, `/vernakula/app/pedir`, `/vernakula/app/admin` |
 | Maker | `/maker` | (nenhuma) | `/maker/app` (o editor), `/maker/app/novo`, `/maker/app/mapa`, `/maker/app/satelite`, `/maker/app/editar`, `/maker/app/abrir/<chave>` |
 | Biblioteca | `/biblioteca` | (nenhuma) | `/biblioteca/app` (o acervo), `/biblioteca/app/livro/<id>`, `/biblioteca/app/ler/<id>[/<capítulo>]` |

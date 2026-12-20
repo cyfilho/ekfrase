@@ -42,13 +42,17 @@ function ok(cond: unknown, msg: string): void {
 
 const RAIZ = join(MOTOR, '..', '..');
 const CASTELO = join(RAIZ, 'apps', 'castelo');
+const WRITER = join(RAIZ, 'apps', 'writer');
 if (!args.includes('--sem-montar')) {
   await montar();
-  // o castelo de verdade (a mesma build do site): o passo ⑧ o instala como pacote
-  const r = spawnSync(process.execPath, [join(RAIZ, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--logLevel', 'warn'], { cwd: CASTELO, stdio: 'inherit' });
-  if (r.status !== 0) throw new Error('a build do castelo falhou');
+  // o castelo e o Writer de verdade (as mesmas builds do site): o passo ⑧ instala o castelo como pacote, o ⑩ os dois
+  for (const pasta of [CASTELO, WRITER]) {
+    const r = spawnSync(process.execPath, [join(RAIZ, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--logLevel', 'warn'], { cwd: pasta, stdio: 'inherit' });
+    if (r.status !== 0) throw new Error(`a build de ${pasta} falhou`);
+  }
 }
 if (!existsSync(join(CASTELO, 'dist', 'index.html'))) throw new Error('apps/castelo/dist não existe: rode sem --sem-montar');
+if (!existsSync(join(WRITER, 'dist', 'index.html'))) throw new Error('apps/writer/dist não existe: rode sem --sem-montar');
 const trab = mkdtempSync(join(tmpdir(), 'motor-roteiro-'));
 const assinador = assinadorTeste();
 writeFileSync(join(trab, 'chave.pub'), assinador.chave);
@@ -371,6 +375,94 @@ try {
   ok(confirmou, 'a 0.3.0 desenhou: o preload avisa e o Motor a confirma');
   await notasVolta.waitForTimeout(3500);
   ok((await notasVolta.evaluate(() => document.documentElement.dataset['app'])) === 'notas@0.3.0' && registro().versao === '0.3.0', 'passada a espera, a 0.3.0 continua');
+
+  // ⑩ o Writer de verdade no Motor (X12-5): na primeira vez, o castelo e o Writer se instalam da pasta de pacotes (como no
+  // instalador); o Writer abre na escolha da pasta, cria a senha, escreve sem conta, e a pasta fica tomada (em-uso.json)
+  // até a janela fechar. Depois, um Motor novo herda a pasta do Writer de antes (o casca.json do perfil dele) e abre com a
+  // mesma senha. O botão do modo jogo traz a janela do castelo.
+  await app.close();
+  const SENHA = 'senha do roteiro 1';
+  const writerDeVerdade = { manifesto: JSON.parse(readFileSync(join(WRITER, 'ekfrase.app.json'), 'utf8')) as { versao: string }, build: join(WRITER, 'dist') };
+  const pacotesComWriter = pastaDePacotes(
+    'pacotes-writer',
+    [
+      { id: 'castelo', versao: casteloDeVerdade.manifesto.versao, deVerdade: casteloDeVerdade },
+      { id: 'writer', versao: writerDeVerdade.manifesto.versao, deVerdade: writerDeVerdade },
+    ],
+    '2026-12-24',
+  );
+  const documentos = join(trab, 'Documentos');
+  const pastaDosTextos = join(documentos, 'Ekfrase Writer');
+  const comWriter = (nome: string, casca: string) => ({
+    perfil: join(trab, nome),
+    pacotes: pacotesComWriter,
+    env: { EKFRASE_MOTOR_CASCA: casca, EKFRASE_MOTOR_WRITER_DOCUMENTOS: documentos, EKFRASE_MOTOR_WRITER_SERVIDOR: 'http://127.0.0.1:9/api/v1/' },
+  });
+  mkdirSync(join(trab, 'casca-vazia'), { recursive: true });
+  app = await abrirMotor(comWriter('perfil-writer', join(trab, 'casca-vazia')));
+  app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+  await app.firstWindow();
+  await pronto();
+  ok((await motor<Array<{ id: string }>>('instalados')).map((a) => a.id).sort().join() === 'castelo,writer', 'na primeira vez, o castelo e o Writer se instalam da pasta de pacotes');
+  const abrirOWriter = async (): Promise<Page> => {
+    const nova = app.waitForEvent('window');
+    ok(await motor<boolean>('abrir', 'writer'), 'abre o Writer');
+    const p = await nova;
+    p.on('pageerror', (e) => falhas.push(`erro na página do Writer: ${String(e)}`));
+    return p;
+  };
+  let w = await abrirOWriter();
+  ok(await w.waitForSelector('[data-teste="casca-pasta"]', { timeout: 20_000 }).then(() => true, () => false), `o Writer abre em app://writer/ na escolha da pasta (${w.url()})`);
+  ok(w.url().startsWith('app://writer/writer/'), 'no mesmo caminho do site');
+  const pontes = await w.evaluate(() => {
+    const c = (window as unknown as { ekfraseCasca?: { motor?: boolean; abrirCastelo?: unknown; os?: unknown; atualizacoes?: unknown } }).ekfraseCasca;
+    return { casca: !!c, motor: c?.motor === true, castelo: typeof c?.abrirCastelo === 'function', os: c?.os === undefined || c?.os === false, atualizacoes: !c?.atualizacoes, ekfraseMotor: 'ekfraseMotor' in window };
+  });
+  ok(pontes.casca && pontes.motor && pontes.castelo && pontes.os && pontes.atualizacoes && !pontes.ekfraseMotor, `a página do Writer tem a ponte da casca com motor e abrirCastelo, sem a do sistema, sem a das atualizações e sem o window.ekfraseMotor (${JSON.stringify(pontes)})`);
+  await w.click('[data-teste="casca-sugerida"]');
+  await w.waitForSelector('[data-teste="casca-criar-senha"]', { timeout: 10_000 });
+  await w.fill('[data-teste="casca-senha"]', SENHA);
+  await w.fill('[data-teste="casca-senha-repetir"]', SENHA);
+  await w.press('[data-teste="casca-senha-repetir"]', 'Enter');
+  ok(await w.waitForSelector('[data-teste="casca-espelho"]', { timeout: 15_000 }).then(() => true, () => false), 'cria a senha na pasta sugerida e pergunta do espelho .md');
+  ok(existsSync(join(pastaDosTextos, 'ekfrase.json')) && existsSync(join(pastaDosTextos, 'dados', 'em-uso.json')), 'a pasta dos textos tem o marcador e está tomada (dados/em-uso.json)');
+  const marca = JSON.parse(readFileSync(join(pastaDosTextos, 'dados', 'em-uso.json'), 'utf8')) as { quem?: string };
+  ok(marca.quem === 'Ekfrase', `quem tomou é o Ekfrase (${marca.quem})`);
+  await w.click('[data-teste="casca-espelho-sempre"]');
+  await w.waitForSelector('[data-teste="entrada-outra-forma"]', { timeout: 15_000 });
+  ok((await w.$('[data-teste="entrada-computador"]')) === null, 'no Motor, a tela inicial do Writer não oferece baixar o app');
+  ok((await w.$('[data-teste="aviso-novo-ekfrase"]')) === null, 'no Motor, nada de "Baixe o novo Ekfrase"');
+  await w.click('[data-teste="entrada-outra-forma"]');
+  ok(await w.waitForSelector('[data-teste="tela-estante"]', { timeout: 20_000 }).then(() => true, () => false), '"escrever sem conta" abre a estante');
+  // o botão do modo jogo traz o castelo (a janela dele, que já estava aberta, vem para a frente)
+  ok((await w.evaluate(() => (window as unknown as { ekfraseCasca: { abrirCastelo(): Promise<boolean> } }).ekfraseCasca.abrirCastelo())) === true, 'o modo jogo do Writer traz o castelo');
+  // fechar a janela do Writer tranca a pasta e solta a marca
+  const writerFechou = w.waitForEvent('close', { timeout: 20_000 }).then(() => true, () => false);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((j) => j.webContents.getURL().startsWith('app://writer/'))?.close());
+  ok(await writerFechou, 'a janela do Writer fecha');
+  let solta = false;
+  for (let i = 0; i < 50 && !solta; i++) {
+    solta = !existsSync(join(pastaDosTextos, 'dados', 'em-uso.json'));
+    if (!solta) await new Promise((r) => setTimeout(r, 100));
+  }
+  ok(solta, 'fechado o Writer, a pasta fica livre (em-uso.json sai)');
+  await app.close();
+
+  // o Writer de antes (a casca) lembrava esta pasta: um Motor novo a herda na primeira vez
+  const cascaDeAntes = join(trab, 'casca-de-antes');
+  mkdirSync(cascaDeAntes, { recursive: true });
+  writeFileSync(join(cascaDeAntes, 'casca.json'), JSON.stringify({ pasta: pastaDosTextos, servidor: 'http://127.0.0.1:9/api/v1/' }));
+  app = await abrirMotor(comWriter('perfil-herda', cascaDeAntes));
+  app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+  await app.firstWindow();
+  await pronto();
+  w = await abrirOWriter();
+  ok(await w.waitForSelector('[data-teste="casca-abrir"]', { timeout: 20_000 }).then(() => true, () => false), 'o Motor novo herda a pasta do Writer de antes: pede a senha para abrir');
+  const herdado = JSON.parse(readFileSync(join(trab, 'perfil-herda', 'writer', 'casca.json'), 'utf8')) as { pasta?: string };
+  ok(herdado.pasta === pastaDosTextos, 'o casca.json do Motor guarda a pasta herdada');
+  await w.fill('[data-teste="casca-senha"]', SENHA);
+  await w.press('[data-teste="casca-senha"]', 'Enter');
+  ok(await w.waitForSelector('[data-teste="entrada-outra-forma"], [data-teste="tela-estante"]', { timeout: 20_000 }).then(() => true, () => false), 'a mesma senha abre a mesma pasta');
 } catch (e) {
   falhas.push(String(e));
   console.error(e);

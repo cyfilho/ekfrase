@@ -131,17 +131,31 @@ async function gravarInteiro(arquivo: string, dados: Uint8Array | string): Promi
 
 export class Gerenciador {
   readonly #raiz: string;
-  readonly #chave: ChaveMinisign;
+  readonly #chaves: () => readonly ChaveMinisign[];
   /** Um pedido por vez (instalar e tirar mexem na mesma pasta). */
   #fila: Promise<unknown> = Promise.resolve();
 
   /**
    * `raiz`: a pasta do Motor (no Electron, a `userData`); os apps ficam em `<raiz>/apps/<id>/<versão>/`.
-   * `chave`: a que assina o catálogo (no Motor, a `CHAVE_DO_CATALOGO` da Ekfrase; nos testes, uma de teste).
+   * `chave`: a que assina o catálogo (nos testes, uma de teste), ou as chaves em que o Motor confia agora (X12-5: a da
+   * Ekfrase e as que a cadeia dos avisos de chave nova ensinou, docs/ATUALIZACOES.md §7; lidas a cada conferência).
    */
-  constructor(raiz: string, chave: ChaveMinisign) {
+  constructor(raiz: string, chave: ChaveMinisign | (() => readonly ChaveMinisign[])) {
     this.#raiz = resolve(raiz);
-    this.#chave = chave;
+    this.#chaves = typeof chave === 'function' ? chave : () => [chave];
+  }
+
+  /**
+   * Confere o catálogo com cada chave em que confia: a que assinou é achada pelo id do lacre (`outra-chave` = tenta a
+   * próxima); qualquer outro erro é o do catálogo. Sem chave nenhuma, `outra-chave`.
+   */
+  #conferir(bytes: Uint8Array, sig: string, jaTenho?: string): ReturnType<typeof conferirCatalogoDosApps> {
+    let r: ReturnType<typeof conferirCatalogoDosApps> = { ok: false, motivo: 'outra-chave' };
+    for (const chave of this.#chaves()) {
+      r = conferirCatalogoDosApps(bytes, sig, chave, jaTenho);
+      if (r.ok || r.motivo !== 'outra-chave') return r;
+    }
+    return r;
   }
 
   #emFila<T>(f: () => Promise<T>): Promise<T> {
@@ -220,7 +234,7 @@ export class Gerenciador {
       return { ok: false, motivo: 'sem-catalogo' };
     }
     const guardado = await this.#catalogoGuardado();
-    const c = conferirCatalogoDosApps(bytes, sig, this.#chave, guardado?.emitido);
+    const c = this.#conferir(bytes, sig, guardado?.emitido);
     if (!c.ok) return { ok: false, motivo: 'catalogo', detalhe: c.motivo };
     if (!guardado || c.catalogo.emitido > guardado.emitido) {
       await mkdir(this.#raiz, { recursive: true });
@@ -232,7 +246,7 @@ export class Gerenciador {
 
   async #catalogoGuardado(): Promise<CatalogoDosApps | null> {
     try {
-      const c = conferirCatalogoDosApps(new Uint8Array(await readFile(join(this.#raiz, CATALOGO))), await readFile(join(this.#raiz, LACRE), 'utf8'), this.#chave);
+      const c = this.#conferir(new Uint8Array(await readFile(join(this.#raiz, CATALOGO))), await readFile(join(this.#raiz, LACRE), 'utf8'));
       return c.ok ? c.catalogo : null;
     } catch {
       return null;

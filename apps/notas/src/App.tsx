@@ -8,7 +8,7 @@
  * no navegador (`@ekfrase/notas/navegador`, o mesmo do Writer): com a conta, as notas da pessoa (na nuvem quando a ponte grava; senão só aqui);
  * sem conta, "Usar sem conta" guarda as notas só neste aparelho, e entrar depois as leva para a conta.
  */
-import { AcoesTopo, ChavesNesteAparelho, EntradaApp, RodapeEkfrase, aoMudarEndereco, chaves, definirDetalhesDoFeedback, entradaPedida, irPara, jogo, limparEntradaPedida, noApp, telaNoApp, useConta } from '@ekfrase/interface';
+import { AcoesTopo, ChavesNesteAparelho, EntradaApp, computadorDoEkfrase, RodapeEkfrase, aoMudarEndereco, chaves, definirDetalhesDoFeedback, entradaPedida, irPara, jogo, limparEntradaPedida, noApp, telaNoApp, useConta } from '@ekfrase/interface';
 import { IconeNotaNova, TelaDasNotas, type Vista } from '@ekfrase/notas/tela';
 import { useEffect, useState } from 'preact/hooks';
 import logo from './img/logo-notas.png';
@@ -140,6 +140,7 @@ export function App() {
         descricao={t('notas.entrada.descricao')}
         podeCriar
         arquivos
+        computador={computadorDoEkfrase()}
         aoEntrar={abrir}
         {...(conta ? { aoAbrir: abrir } : {})}
         outraForma={{

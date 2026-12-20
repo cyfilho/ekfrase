@@ -14,6 +14,7 @@
  * servidor escolhido. Nada de texto, nada de senha.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
 export const MARCADOR = 'ekfrase.json';
@@ -103,4 +104,97 @@ export function lerLembrado(arquivo: string): Lembrado {
 
 export function gravarLembrado(arquivo: string, l: Lembrado): void {
   gravarInteiro(arquivo, `${JSON.stringify(l, null, 2)}\n`);
+}
+
+// ---------- a pasta em uso (X12-5) ----------
+
+/** O arquivo que diz que a pasta está aberta por um programa (dentro de `dados/`, ao lado do cofre). */
+export const EM_USO = 'em-uso.json';
+/** De quanto em quanto tempo o programa que abriu a pasta diz que continua com ela. */
+export const BATIDA_MS = 30_000;
+/** Sem notícia por mais que isto, a marca é de um programa que caiu (ou de um número de processo reaproveitado). */
+export const VELHA_MS = 2 * 60_000;
+
+interface MarcaDeUso {
+  pid: number;
+  maquina: string;
+  quem: string;
+  batida: number;
+}
+
+export interface Tranca {
+  /** Quem tem a pasta (o nome do programa), para a tela dizer. */
+  readonly quem: string;
+  soltar(): void;
+}
+
+const vivo = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    // EPERM: existe, mas é de outro usuário
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
+function lerMarcaDeUso(arquivo: string): MarcaDeUso | null {
+  try {
+    const m = JSON.parse(readFileSync(arquivo, 'utf8')) as Partial<MarcaDeUso>;
+    if (typeof m.pid !== 'number' || typeof m.maquina !== 'string' || typeof m.batida !== 'number') return null;
+    return { pid: m.pid, maquina: m.maquina, quem: typeof m.quem === 'string' ? m.quem : '', batida: m.batida };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A pasta está aberta por OUTRO programa agora? O Writer no computador de antes (a casca) e o Writer dentro do Motor
+ * abrem a mesma pasta; os dois juntos gravariam no mesmo banco e assinariam como o mesmo aparelho (a cadeia dos envelopes
+ * se partiria em duas). A marca vale se é deste computador, de outro processo vivo e com batida recente; de outro
+ * computador (o pendrive), só pela batida.
+ */
+export function quemUsa(pasta: string, agora = Date.now()): string | null {
+  const m = lerMarcaDeUso(join(pasta, 'dados', EM_USO));
+  if (!m || agora - m.batida > VELHA_MS) return null;
+  if (m.maquina === hostname() && (m.pid === process.pid || !vivo(m.pid))) return null;
+  return m.quem || 'outro';
+}
+
+/**
+ * Toma a pasta para este programa (`quem`: o nome que a outra tela mostra) ou devolve `null` se outro a tem. A batida
+ * a cada `BATIDA_MS`; `soltar` apaga a marca (se ainda for a nossa). Falhar ao gravar a marca não impede abrir: a pasta
+ * pode ser só de leitura para a marca e boa para o resto, e a marca é uma proteção a mais.
+ */
+export function tomarPasta(pasta: string, quem: string): Tranca | null {
+  if (quemUsa(pasta) !== null) return null;
+  const arquivo = join(pasta, 'dados', EM_USO);
+  const marca = (): MarcaDeUso => ({ pid: process.pid, maquina: hostname(), quem, batida: Date.now() });
+  const bater = (): void => {
+    try {
+      gravarInteiro(arquivo, `${JSON.stringify(marca())}\n`);
+    } catch {
+      // segue sem a marca
+    }
+  };
+  bater();
+  const relogio = setInterval(bater, BATIDA_MS);
+  relogio.unref?.();
+  let solta = false;
+  return {
+    quem,
+    soltar() {
+      if (solta) return;
+      solta = true;
+      clearInterval(relogio);
+      const m = lerMarcaDeUso(arquivo);
+      if (m && m.pid === process.pid && m.maquina === hostname()) {
+        try {
+          unlinkSync(arquivo);
+        } catch {
+          // já saiu
+        }
+      }
+    },
+  };
 }

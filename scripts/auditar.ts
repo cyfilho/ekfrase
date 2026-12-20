@@ -38,6 +38,12 @@ const EXCECOES: Excecao[] = [
     motivo: 'só o electron-builder usa, ao gerar o instalador',
     revisarAte: '2027-03-31',
   },
+  {
+    pasta: 'sistema/motor',
+    pacote: 'tar',
+    motivo: 'só o electron-builder usa, ao gerar o instalador (X12-5)',
+    revisarAte: '2027-03-31',
+  },
 ];
 
 type Gravidade = 'info' | 'low' | 'moderate' | 'high' | 'critical';
