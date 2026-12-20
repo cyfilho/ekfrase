@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 /**
- * `npm run auditar`: o `npm audit` nas três árvores de pacotes do repositório (a raiz, a casca do Writer e o Gravador).
+ * `npm run auditar`: o `npm audit` nas quatro árvores de pacotes do repositório (a raiz, a casca do Writer, o Gravador e o Motor).
  * Falha com alerta ALTO ou CRÍTICO que não esteja na lista de exceções abaixo; os moderados e baixos só aparecem.
  * Lê só o `package-lock.json` (não precisa do `npm ci` nas pastas) e precisa de internet (pergunta ao registro do npm).
  *
@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { RAIZ } from './raiz.ts';
 
-const PASTAS = ['.', 'sistema/writer-os/casca', 'sistema/writer-os/gravador'];
+const PASTAS = ['.', 'sistema/writer-os/casca', 'sistema/writer-os/gravador', 'sistema/motor'];
 
 interface Excecao {
   pasta: string;

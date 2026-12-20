@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/**
+ * O PROCESSO PRINCIPAL do Motor desktop (X12-2; docs/ARQUITETURA.md §11.8). Junta o gerenciador dos apps
+ * (`gerenciador.ts`, sem Electron) com a janela travada da casca do Writer (`sistema/writer-os/casca/src/motor/`: a
+ * janela, as teclas e o `servir.ts`), usada como está, sem mudar a casca.
+ *
+ * - Os apps ficam em `<userData>/motor/apps/<id>/<versão>/` (só o que o pacote conferido trouxe) e o registro em
+ *   `<userData>/motor/instalados.json`.
+ * - Cada app abre na sua janela, na sua sessão (`persist:app-<id>`), em `app://<id>/`: os arquivos vêm do `arquivoDoApp`
+ *   do `servir.ts`, com a CSP da casca; a página só pede o próprio app (nada da internet, nada de outro app).
+ * - O lacre do catálogo é a chave da Ekfrase (`CHAVE_DO_CATALOGO`); nenhuma chave nova.
+ * - O preload é vazio: a página não ganha nada além do que o navegador já tem (a lista dos apps instalados vem na X12-3).
+ *
+ * Ainda sem tela própria: abre o castelo, se estiver instalado, ou o primeiro app instalado; sem nenhum, fecha (o castelo
+ * como pacote, com o balcão "Instalar", é a X12-3).
+ *
+ * Variáveis para os testes e o desenvolvimento (valem só fora do instalador, menos a do perfil):
+ *   EKFRASE_MOTOR_PERFIL=<pasta>   o `userData` fica aqui
+ *   EKFRASE_MOTOR_CHAVE=<arquivo>  a chave pública (minisign) do catálogo, no lugar da da Ekfrase
+ *   EKFRASE_MOTOR_TESTE=1          o roteiro: fica aberto sem janela e `globalThis.ekfraseMotor` instala, abre e tira
+ *   EKFRASE_MOTOR_DEVTOOLS=1       DevTools
+ */
+import { app, BrowserWindow, session, type Session } from 'electron';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CHAVE_DO_CATALOGO, ID_APP, lerChaveMinisign, type ChaveMinisign } from '@ekfrase/motor';
+import { anotar, criarJanela, CSP, registrarEsquema, travarApp, travarPermissoes, travas } from '../../writer-os/casca/src/motor/janela.ts';
+import { arquivoDoApp, caminhoDoPedido } from '../../writer-os/casca/src/motor/servir.ts';
+import { baseDoApp, ehDaRede, ESQUEMA, particaoDoApp, pedidoDaPagina } from './enderecos.ts';
+import { Gerenciador, type ResultadoDaInstalacao } from './gerenciador.ts';
+
+const empacotado = app.isPackaged;
+const env = (n: string): string | undefined => (empacotado ? undefined : process.env[n] || undefined);
+
+const perfil = process.env['EKFRASE_MOTOR_PERFIL'];
+if (perfil) app.setPath('userData', perfil);
+app.setName('Ekfrase');
+if (process.platform === 'win32') app.setAppUserModelId('com.ekfrase.motor');
+
+registrarEsquema(ESQUEMA);
+const devTools = env('EKFRASE_MOTOR_DEVTOOLS') === '1';
+const teste = env('EKFRASE_MOTOR_TESTE') === '1';
+travarApp(devTools);
+
+// um Motor só: dois mexeriam na mesma pasta dos apps
+if (!app.requestSingleInstanceLock()) app.quit();
+
+/** A chave do catálogo: a da Ekfrase; fora do instalador, uma de teste se pedida. */
+function chaveDoCatalogo(): ChaveMinisign {
+  const arquivo = env('EKFRASE_MOTOR_CHAVE');
+  const c = lerChaveMinisign(arquivo ? readFileSync(arquivo, 'utf8') : CHAVE_DO_CATALOGO);
+  if (!c) throw new Error(`não é uma chave minisign: ${arquivo ?? 'CHAVE_DO_CATALOGO'}`);
+  return c;
+}
+
+const gerenciador = new Gerenciador(join(app.getPath('userData'), 'motor'), chaveDoCatalogo());
+/** A pasta da versão atual de cada app instalado (o que o `app://<id>/` serve). */
+const pastas = new Map<string, string>();
+const sessoes = new Map<string, Session>();
+const janelas = new Map<string, BrowserWindow>();
+
+async function lerPastas(): Promise<void> {
+  const novas = new Map<string, string>();
+  for (const a of await gerenciador.instalados()) {
+    const p = await gerenciador.pastaDoApp(a.id);
+    if (p) novas.set(a.id, p);
+  }
+  pastas.clear();
+  for (const [id, p] of novas) pastas.set(id, p);
+}
+
+/** A sessão de um app: travada (permissões, rede) e servindo só os arquivos dele. Uma por app, criada uma vez. */
+function sessaoDoApp(id: string): Session | null {
+  const ja = sessoes.get(id);
+  if (ja) return ja;
+  const particao = particaoDoApp(id);
+  if (!particao) return null;
+  const s = session.fromPartition(particao);
+  travarPermissoes(s);
+  s.webRequest.onBeforeRequest((d, responder) => {
+    const pode = pedidoDaPagina(d.url, id, devTools);
+    if (!pode) anotar({ tipo: 'rede-pagina', alvo: d.url });
+    responder({ cancel: !pode });
+  });
+  s.protocol.handle(ESQUEMA, async (pedido) => {
+    const u = new URL(pedido.url);
+    if (u.host !== id) return new Response('', { status: 404 });
+    const caminho = caminhoDoPedido(u.pathname);
+    if (caminho === null) return new Response('', { status: 404 });
+    if (ehDaRede(caminho)) return Response.error();
+    // a pasta é lida a cada pedido: depois de tirar o app, nada mais sai dela
+    const pasta = pastas.get(id);
+    if (!pasta) return new Response('', { status: 404 });
+    const a = await arquivoDoApp(pasta, baseDoApp(id), caminho);
+    if (!a) return new Response('', { status: 404 });
+    // `no-cache`: depois de atualizar, o mesmo endereço tem de servir o arquivo da versão nova (o disco é local: perguntar
+    // de novo não custa)
+    return new Response(new Uint8Array(a.corpo), { status: 200, headers: { 'content-type': a.tipo, 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' } });
+  });
+  sessoes.set(id, s);
+  return s;
+}
+
+/** Abre (ou traz para a frente) a janela de um app instalado. */
+function abrirApp(id: string): BrowserWindow | null {
+  if (!ID_APP.test(id) || !pastas.has(id)) return null;
+  const ja = janelas.get(id);
+  if (ja && !ja.isDestroyed()) {
+    if (ja.isMinimized()) ja.restore();
+    ja.focus();
+    return ja;
+  }
+  const sessao = sessaoDoApp(id);
+  if (!sessao) return null;
+  const janela = criarJanela({ sessao, esquema: ESQUEMA, host: id, inicio: baseDoApp(id), preload: join(__dirname, 'preload.cjs'), titulo: 'Ekfrase', devTools });
+  janelas.set(id, janela);
+  janela.on('closed', () => {
+    if (janelas.get(id) === janela) janelas.delete(id);
+  });
+  return janela;
+}
+
+/** Instala (ou atualiza) um app de uma pasta de pacotes. A janela aberta segue na versão de antes até reabrir. */
+async function instalar(pasta: string, id: string): Promise<ResultadoDaInstalacao> {
+  const r = await gerenciador.instalar(pasta, id);
+  if (r.ok) await lerPastas();
+  return r;
+}
+
+/** Tira um app: fecha a janela dele, sai do registro, apaga a pasta. Os dados da sessão dele ficam (são da pessoa). */
+async function tirar(id: string): Promise<boolean> {
+  const j = janelas.get(id);
+  if (j && !j.isDestroyed()) j.destroy();
+  janelas.delete(id);
+  pastas.delete(id);
+  const ok = await gerenciador.tirar(id);
+  await lerPastas();
+  return ok;
+}
+
+/** Para os testes (`electronApp.evaluate`): o que foi bloqueado; no roteiro, também instalar, abrir e tirar. */
+(globalThis as { ekfraseMotor?: unknown }).ekfraseMotor = { travas };
+
+app.on('second-instance', () => {
+  const j = [...janelas.values()].find((x) => !x.isDestroyed());
+  if (j) {
+    if (j.isMinimized()) j.restore();
+    j.focus();
+  }
+});
+
+app.on('window-all-closed', () => {
+  if (!teste) app.quit();
+});
+
+void app.whenReady().then(async () => {
+  await gerenciador.abrir();
+  await lerPastas();
+  const pronto = { travas, instalados: () => gerenciador.instalados(), naPasta: (p: string) => gerenciador.naPasta(p) };
+  (globalThis as { ekfraseMotor?: unknown }).ekfraseMotor = teste ? { ...pronto, instalar, tirar, abrir: (id: string) => abrirApp(id) !== null, janelas } : pronto;
+  const primeiro = pastas.has('castelo') ? 'castelo' : [...pastas.keys()].sort()[0];
+  if (primeiro) abrirApp(primeiro);
+  else if (!teste) {
+    console.error('Nenhum app instalado no Motor.');
+    app.quit();
+  }
+});
