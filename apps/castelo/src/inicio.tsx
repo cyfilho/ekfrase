@@ -10,8 +10,10 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { LINKS, jogo, site } from '@ekfrase/interface';
+import { DestaqueDesktop } from './computador';
+import { noMotor } from './motor';
 
-type T = (chave: string, vars?: Record<string, string>) => string;
+type T = (chave: string, vars?: Record<string, string | number>) => string;
 
 /** Os apps abertos, na ordem da página, e os que estão a caminho. */
 const APPS = ['maker', 'writer', 'notas', 'biblioteca'] as const;
@@ -98,6 +100,7 @@ export function SecoesDoInicio({ t, escuro, nome, escolhas }: { t: T; escuro: bo
   const tema = escuro ? 'escuro' : 'claro';
   return (
     <div class="inicio" ref={raiz}>
+      {!noMotor() && <DestaqueDesktop t={t} />}
       <Secao id="missao" titulo={t('castelo.inicio.missao.t')}>
         <p class="inicio-intro revelar">{t('castelo.inicio.missao.p')}</p>
         <Pontos t={t} base="castelo.inicio.missao" n={3} />

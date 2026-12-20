@@ -49,7 +49,7 @@ import { SecoesDoInicio } from './inicio';
 import { PAGINAS_LEGAIS, PaginaLegal } from './legal';
 import { ParaOndeVamos } from './futuro';
 import { ConferirSite } from './conferir';
-import { NoComputador } from './computador';
+import { DestaqueDesktop, NoComputador } from './computador';
 import { Jogo, aoMudarPreferenciaDoJogo, gravarOnde, gravarOndeLocal, gravarZoomLocal, ondeEstava, type Encontro } from './jogo';
 import { lembrarNaSemente, ligarPessoalNoNavegador } from './nucleo-pessoal';
 import type { PessoalNoNucleo, PreferenciasPessoais } from './pessoal';
@@ -513,6 +513,7 @@ function ListaApps() {
     <main class="portal">
       <h1>{t('castelo.portal.titulo')}</h1>
       <p class="lema">{t('castelo.portal.lema')}</p>
+      {!motor && <DestaqueDesktop t={t} />}
       {!motor && <AbrirArquivo />}
       {motor && <AtualizacoesNoMotor t={t} nome={(id) => (TORRES.some((x) => x.id === id) ? nomeTorre(id) : id)} />}
       <ul class="cartoes">
