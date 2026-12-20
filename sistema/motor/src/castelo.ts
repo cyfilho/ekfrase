@@ -49,6 +49,13 @@ export const CANAIS = {
   receber: 'motor:receber',
   /** aviso do processo principal ao app dono com a janela já aberta (D2): uma entrega nova (`chave`) */
   entrega: 'motor:entrega',
+  /**
+   * pedido do castelo (D2c): o que aconteceu com o último `.ekfr` que o sistema mandou abrir (o duplo clique) e não abriu
+   * → `ResultadoDoArquivo` ou null; uma vez só
+   */
+  recadoDoArquivo: 'motor:recado-do-arquivo',
+  /** aviso do processo principal ao castelo aberto (D2c): há um recado do arquivo do sistema para pedir */
+  haRecado: 'motor:ha-recado',
 } as const;
 
 /** A lista que o castelo recebe: os manifestos dos apps instalados e o que dá para instalar. Nenhum caminho do disco. */

@@ -101,10 +101,10 @@ const perfil = join(trab, 'perfil');
 const pastaDosApps = join(perfil, 'motor', 'apps');
 const { _electron } = await import('playwright');
 const { ELECTRON_RUN_AS_NODE: _comoNode, ...doSistema } = process.env;
-const abrirMotor = (outro?: { perfil: string; pacotes: string; env?: Record<string, string> }): Promise<ElectronApplication> =>
+const abrirMotor = (outro?: { perfil: string; pacotes: string; env?: Record<string, string> }, arquivo?: string): Promise<ElectronApplication> =>
   _electron.launch({
     executablePath: electron(),
-    args: [MOTOR],
+    args: arquivo ? [MOTOR, arquivo] : [MOTOR],
     env: {
       ...doSistema,
       EKFRASE_MOTOR_PERFIL: outro?.perfil ?? perfil,
@@ -262,10 +262,10 @@ try {
   ok((await castelo.locator('.inicio').count()) === 0, 'e não tem as seções que contam o site');
   const temPonte = await castelo.evaluate(() => {
     const m = (window as unknown as { ekfraseMotor?: Record<string, unknown> }).ekfraseMotor;
-    const funcoes = ['apps', 'abrir', 'instalar', 'atualizacoes', 'procurar', 'atualizar', 'usarModo', 'aoMudar', 'abrirArquivo', 'aoMostrarAtualizacoes'];
+    const funcoes = ['apps', 'abrir', 'instalar', 'atualizacoes', 'procurar', 'atualizar', 'usarModo', 'aoMudar', 'abrirArquivo', 'aoMostrarAtualizacoes', 'recadoDoArquivo', 'aoRecado'];
     return !!m && Object.isFrozen(m) && funcoes.every((k) => typeof m[k] === 'function') && Object.keys(m).length === funcoes.length;
   });
-  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 10 funções da lista, das atualizações e do arquivo, congelado)');
+  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 12 funções da lista, das atualizações e do arquivo, congelado)');
   type Lista = { instalados: Array<{ id: string; versao: string; nome?: string }>; oferecidos: Array<{ id: string; versao: string; naPasta: boolean }> };
   const lista = await castelo.evaluate(() => (window as unknown as { ekfraseMotor: { apps(): Promise<unknown> } }).ekfraseMotor.apps()) as Lista;
   ok(lista.instalados.map((m) => `${m.id}@${m.versao}`).join() === `castelo@${casteloDeVerdade.manifesto.versao}` && lista.instalados[0]?.nome === 'nucleo.app.castelo', 'a lista traz o manifesto do castelo instalado');
@@ -532,6 +532,33 @@ try {
   await w.fill('[data-teste="casca-senha"]', SENHA);
   await w.press('[data-teste="casca-senha"]', 'Enter');
   ok(await w.waitForSelector('[data-teste="entrada-outra-forma"], [data-teste="tela-estante"]', { timeout: 20_000 }).then(() => true, () => false), 'a mesma senha abre a mesma pasta');
+  await app.close();
+
+  // ⑪ D2c: o duplo clique num .ekfr. O Motor fechado liga com o caminho no argumento e abre direto o app dono (a entrega
+  // presa a ele), sem passar pelo castelo
+  app = await abrirMotor(comWriter('perfil-writer', join(trab, 'casca-vazia')), HISTORIA_EKFR);
+  app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+  const janelaDoArquivo = await app.firstWindow();
+  await pronto();
+  ok(/^app:\/\/writer\/writer\/app\/abrir\/[a-f0-9-]{36}$/.test(janelaDoArquivo.url()), `o Motor ligado com uma história no argumento abre o Writer na entrega (${janelaDoArquivo.url()})`);
+  ok((await janelas()) === 1, 'e só ele: o castelo não abre');
+  // com o Motor aberto, outro Motor (o segundo duplo clique) passa o arquivo a este e fecha; um arquivo que não abre vira
+  // recado do castelo, que abre na lista
+  const estranho = join(trab, 'estranho.ekfr');
+  writeFileSync(estranho, 'isto não é um zip');
+  const casteloAbre = app.waitForEvent('window', { timeout: 20_000 });
+  const segundo = spawnSync(electron(), [MOTOR, estranho], {
+    env: { ...doSistema, EKFRASE_MOTOR_PERFIL: join(trab, 'perfil-writer'), EKFRASE_MOTOR_PACOTES: pacotesComWriter, EKFRASE_MOTOR_CHAVE: join(trab, 'chave.pub'), EKFRASE_MOTOR_TESTE: '1' },
+    timeout: 30_000,
+  });
+  ok(segundo.status === 0, `o segundo Motor passa o arquivo e fecha (saída ${segundo.status})`);
+  const casteloDoRecado = await casteloAbre.catch(() => null);
+  if (!casteloDoRecado) ok(false, 'o castelo abre para dizer o que aconteceu');
+  else {
+    const recado = await casteloDoRecado.waitForSelector('.abrir-arquivo [role="status"]', { timeout: 15_000 }).then((x) => x.textContent(), () => '');
+    ok(casteloDoRecado.url() === 'app://castelo/apps' && (recado ?? '').trim().length > 10, `o castelo abre na lista e diz por que não abriu ("${(recado ?? '').trim()}")`);
+  }
+  ok((await janelas()) === 2, 'o Writer continua aberto, e nada mais abre');
 } catch (e) {
   falhas.push(String(e));
   console.error(e);

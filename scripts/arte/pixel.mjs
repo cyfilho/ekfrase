@@ -163,6 +163,29 @@ export class Arte {
     return dados;
   }
 
+  /**
+   * ICO do Windows com várias escalas (D2c: o ícone do arquivo `.ekfr`): cada entrada é um PNG (o Windows aceita desde o
+   * Vista); o lado de 256 se grava como 0 no cabeçalho.
+   */
+  ico(escalas) {
+    const imagens = escalas.map((e) => ({ lado: this.l * e, dados: this.png(e) }));
+    const cabeca = Buffer.alloc(6 + 16 * imagens.length);
+    cabeca.writeUInt16LE(1, 2);
+    cabeca.writeUInt16LE(imagens.length, 4);
+    let onde = cabeca.length;
+    imagens.forEach((im, i) => {
+      const o = 6 + 16 * i;
+      cabeca[o] = im.lado >= 256 ? 0 : im.lado;
+      cabeca[o + 1] = im.lado >= 256 ? 0 : im.lado;
+      cabeca.writeUInt16LE(1, o + 4);
+      cabeca.writeUInt16LE(32, o + 6);
+      cabeca.writeUInt32LE(im.dados.length, o + 8);
+      cabeca.writeUInt32LE(onde, o + 12);
+      onde += im.dados.length;
+    });
+    return Buffer.concat([cabeca, ...imagens.map((im) => im.dados)]);
+  }
+
   /** Cola `outra` com o canto em (x, y), sem os transparentes. */
   colar(outra, x, y) {
     for (let j = 0; j < outra.a; j++) for (let i = 0; i < outra.l; i++) if (outra.ler(i, j) !== null) this.pinta(x + i, y + j, outra.ler(i, j));
