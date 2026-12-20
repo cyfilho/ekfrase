@@ -1771,3 +1771,26 @@ ul.livros-conversa {
   align-items: center;
   justify-content: space-between;
 }
+/* O destaque do Ekfrase Desktop (D1): no começo da página inicial e no topo de /apps */
+.destaque-desktop {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: start;
+  margin: 0 auto 1.4rem;
+  max-width: 44rem;
+  padding: 1rem 1.2rem;
+  background: var(--papel);
+  border: var(--px) solid var(--destaque);
+}
+
+.destaque-desktop h2 {
+  margin: 0;
+}
+
+.destaque-desktop p {
+  margin: 0;
+}
+
+.portal .destaque-desktop {
+  margin-left: 0;
+}

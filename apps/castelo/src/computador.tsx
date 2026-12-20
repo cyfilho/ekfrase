@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { INSTALADOR_DO_MOTOR, LINKS, MOTOR_VERSAO, enderecoDoMotor, paginaDoApp } from '@ekfrase/interface';
+import { INSTALADOR_DO_MOTOR, LINKS, MOTOR_VERSAO, enderecoDoMotor, paginaDoApp, site } from '@ekfrase/interface';
 
 type T = (chave: string, params?: Record<string, string | number>) => string;
 
 /**
- * A página "O Ekfrase no computador" (`/computador`, X12-5): o instalador do Motor (Windows e Linux), o passo a passo do
- * aviso do SmartScreen (sem certificado de assinatura, DEC-P064) e o que muda para quem já usa o Writer no computador
- * (a mesma pasta e a mesma senha; o Writer de antes segue por um tempo, §11.8). O "No computador" de cada app que está no
- * Motor e o balcão do hall (`lugares.json`) trazem para cá. O link é fixo pela versão (`packages/interface/src/motor.ts`).
+ * A página "Ekfrase Desktop" (`/computador`, X12-5; o nome é do Alcy, 20/12/2026): o instalador do Motor (Windows e
+ * Linux) e o passo a passo do aviso do SmartScreen (sem certificado de assinatura, DEC-P064). Nada sobre o Writer de antes
+ * (a casca fora do Writer OS está abolida no site, D1). O "No computador" de cada app que está no Motor, o balcão do hall
+ * (`lugares.json`), o destaque da página inicial e o do topo de `/apps` trazem para cá. O link é fixo pela versão (`packages/interface/src/motor.ts`).
  */
 export function NoComputador({ t }: { t: T }) {
   return (
@@ -28,12 +28,6 @@ export function NoComputador({ t }: { t: T }) {
       <section>
         <h2>{t('castelo.computador.apps.t')}</h2>
         <p>{t('castelo.computador.apps.p')}</p>
-      </section>
-
-      <section>
-        <h2>{t('castelo.computador.writer.t')}</h2>
-        <p>{t('castelo.computador.writer.p')}</p>
-        <p>{t('castelo.computador.writer.conta')}</p>
       </section>
 
       <section>
@@ -59,5 +53,18 @@ export function NoComputador({ t }: { t: T }) {
         </p>
       </section>
     </main>
+  );
+}
+
+/** O destaque para a página `/computador`: no começo da página inicial e no topo de `/apps` (D1, pedido do Alcy, 20/12/2026). */
+export function DestaqueDesktop({ t }: { t: T }) {
+  return (
+    <aside class="destaque-desktop" data-teste="destaque-desktop" aria-labelledby="destaque-desktop-t">
+      <h2 id="destaque-desktop-t">{t('castelo.computador.destaque.t')}</h2>
+      <p>{t('castelo.computador.destaque.p')}</p>
+      <a class="botao principal" href={site.pagina('computador')}>
+        {t('castelo.computador.destaque.botao')}
+      </a>
+    </aside>
   );
 }
