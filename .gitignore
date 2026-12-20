@@ -10,6 +10,8 @@
 node_modules/
 dist/
 publicacao/
+# os pacotes dos apps para o Motor (scripts/pacote-app.ts, X12-1)
+/pacotes/
 coverage/
 test-results/
 playwright-report/

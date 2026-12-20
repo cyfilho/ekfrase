@@ -650,6 +650,32 @@ instalado e o servidor próprio.
 - Os pacotes novos vão ao público (MPL).
 - O Servidor Ekfrase e o castelo entram com o Motor v0. Isso revê a DEC-P055, como a DEC-P057 já previa.
 
+### 11.8 As partes da X12 (20/12/2026; um chat e um PR cada, nesta ordem)
+A X12 não cabe num PR. A regra das cinco partes: **o Writer de quem já usa não muda** (a casca `sistema/writer-os/casca`, o
+instalador do Writer e o Writer OS seguem como estão até a X12-5), e cada parte entra no `main` com os testes verdes.
+1. **X12-1, o pacote do app e o catálogo dos apps** (sem tela e sem Electron): no `packages/motor`, o `.ekfr` tipo `app`
+   (`pacote-app.ts`: montar e ler, com os arquivos da build web conferidos um a um pelo SHA-256, os caminhos limpos e os
+   tetos), o catálogo dos apps assinado com o lacre minisign da Ekfrase (`catalogo-apps.json`, separado do catálogo dos
+   plugins) e a escolha da atualização (nunca para trás, a `apiVersion` que o Motor atende); o `scripts/pacote-app.ts`, que
+   monta o pacote de um app a partir da build dele; a especificação no `docs/protocolo/motor/README.md` §10 e os testes. **Feita em
+   20/12/2026** (`tests/pacote-app.test.ts`).
+2. **X12-2, o esqueleto do `sistema/motor`** (Electron): nasce da casca usando o `src/motor/` dela (a janela travada, o
+   `servir.ts`, as teclas), sem mexer na casca; a pasta dos apps instalados (`apps/<id>/<versão>/`, só o que o pacote
+   conferido trouxe), o `app://<id>/` servido de lá, instalar de uma pasta (`Ekfrase/pacotes/` com o catálogo e o `.minisig`)
+   e tirar; as regras num `gerenciador.ts` sem Electron, com testes, e um roteiro no Electron.
+3. **X12-3, o castelo offline:** o castelo como pacote, aberto pelo Motor, com a lista dos apps instalados (só os
+   manifestos, pelo preload); no castelo, só aparecem os instalados, e os que estão na pasta ou no catálogo mostram o balcão
+   "Instalar". No site nada muda (o castelo só lê a lista quando roda no Motor).
+4. **X12-4, as atualizações dos pacotes, com volta atrás:** o catálogo dos apps no Release do público e na pasta; baixar,
+   conferir, instalar ao lado da versão de agora, abrir a nova e, se ela não disser que abriu em poucos segundos, voltar à
+   anterior e não tentar aquela versão de novo; os modos "Automáticas", "Perguntar antes" e "Só quando eu mandar" (§11.4).
+5. **X12-5, o Writer como primeiro app e os instaladores:** a parte do processo principal do Writer (a pasta, a senha, o
+   SQLite cifrado, o espelho) vira o módulo do app Writer dentro do Motor; o instalador do Motor (Windows e Linux) pelo
+   workflow do público; e só então o "Em breve" do card "No computador" e do balcão do hall vira o link de baixar, e o
+   castelo e a ponte entram no `ENTRA` do espelho (se ainda faltar). Aqui o "instalador só do Writer" passa a ser o Motor com
+   o Writer (P9): a troca para quem já usa a casca é decisão do Alcy antes do Merge (o caminho de atualização da casca para
+   o Motor, sem perder a pasta dos textos).
+
 ---
 
 ## 12. Como cada app migra, sem perder nada
@@ -883,7 +909,7 @@ A ordem do Alcy: (1) o núcleo e cada app em Yjs e plugins; (2) o núcleo offlin
 | **X9** (**feita em 07/12**: X9-1 a X9-4; DEC-P089) | o Writer: escrever junto (§12.3) | duas pessoas na mesma cena; o leitor não escreve; o capítulo fechado não chega a quem não pode | Opus, alto |
 | **X10** (**feita em 07/12**) | a Biblioteca, o castelo e a conta (as leituras, as anotações, o `pessoal`; o castelo pelos manifestos) | as anotações de antes estão lá | Sonnet, médio (com este plano à mão) |
 | **Parte 2: o núcleo offline (Fase 1 da Rede Ekfrase: X12 → X13 → X14, com Writer, Notas e Maker na rede local)** | | | |
-| **X12** | o Motor desktop v0 (`sistema/motor`, da casca do Writer): os pacotes dos apps, o castelo offline, o gerenciador, as atualizações dos pacotes; o Writer dentro; os instaladores pelo público | instala sem internet a partir de uma pasta; o castelo mostra só os instalados; a atualização de um app chega e volta se falhar | Opus, alto |
+| **X12** (em cinco partes, §11.8) | o Motor desktop v0 (`sistema/motor`, da casca do Writer): os pacotes dos apps, o castelo offline, o gerenciador, as atualizações dos pacotes; o Writer dentro; os instaladores pelo público | instala sem internet a partir de uma pasta; o castelo mostra só os instalados; a atualização de um app chega e volta se falhar | Opus, alto |
 | **X13** | o Servidor Ekfrase (`sistema/servidor`): o contrato da ponte que os apps usam + `docs/*` + WebSocket + os apps; dentro do Motor e sozinho; **+ descritor de nó (`docs/protocolo/nos/`) e papel `guarda` no protocolo (§20.2)** | `tests/ponte.test.ts` passa contra a ponte e contra ele | Opus, alto |
 | **X14** | o Assistente de Rede (§9) + `packages/regras` | os caminhos 1, 2 e 3 em duas máquinas virtuais (CI do público) e no notebook do Alcy; o 4 com prints | Opus, alto |
 | **X15** | o WebRTC | dois navegadores se falam, com a apresentação pela ponte e, na rede local, pelo servidor | Opus, alto |
