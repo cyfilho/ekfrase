@@ -46,6 +46,14 @@ export interface AppInstalado {
   readonly manifesto: ManifestoApp;
 }
 
+/** Um app que a pasta ou o catálogo oferece e que ainda não está instalado (o balcão "Instalar" do castelo). */
+export interface AppOferecido {
+  readonly id: string;
+  readonly versao: string;
+  /** O arquivo está na pasta de pacotes: dá para instalar agora, sem internet. */
+  readonly naPasta: boolean;
+}
+
 export type RecusaDaInstalacao =
   /** o id pedido não é um id de app */
   | 'id'
@@ -225,6 +233,28 @@ export class Gerenciador {
     if (!c.ok) return [];
     const nomes = new Set(await readdir(pasta).catch(() => [] as string[]));
     return c.catalogo.apps.filter((a) => nomes.has(`${a.id}-${a.versao}.ekfr`));
+  }
+
+  /**
+   * O que dá para oferecer no balcão "Instalar" do castelo (X12-3): cada app do catálogo (o da pasta, se passar, senão o
+   * último aceito) que ainda não está instalado, na versão que este Motor atende, e se o arquivo dele está na pasta (dá para
+   * instalar agora). Só o id, a versão e o sim ou não: nenhum caminho do disco.
+   */
+  oferecidos(pasta: string | null): Promise<AppOferecido[]> {
+    return this.#emFila(async () => {
+      const daPasta = pasta ? await this.catalogoDaPasta(pasta) : null;
+      const catalogo = daPasta?.ok ? daPasta.catalogo : await this.#catalogoGuardado();
+      if (!catalogo) return [];
+      const instalados = new Set((await this.instalados()).map((a) => a.id));
+      const nomes = new Set(pasta && daPasta?.ok ? await readdir(pasta).catch(() => [] as string[]) : []);
+      const lista: AppOferecido[] = [];
+      for (const id of new Set(catalogo.apps.map((a) => a.id))) {
+        if (instalados.has(id)) continue;
+        const item = escolherVersao(catalogo, id, null);
+        if (item) lista.push({ id, versao: item.versao, naPasta: nomes.has(`${item.id}-${item.versao}.ekfr`) });
+      }
+      return lista.sort((a, b) => a.id.localeCompare(b.id));
+    });
   }
 
   /**

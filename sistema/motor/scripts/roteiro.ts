@@ -12,10 +12,14 @@
  *   4. cada app na sua sessão (`persist:app-<id>`): o que um guarda o outro não lê, e um não pede os arquivos do outro;
  *   5. atualizar guarda a versão de antes e serve a nova;
  *   6. tirar fecha a janela e apaga a pasta;
- *   7. abrir de novo: o castelo (montado com `base: '/'`) abre sozinho em `app://castelo/`, e o guardado na sessão ficou.
+ *   7. abrir de novo: o castelo (montado com `base: '/'`) abre sozinho em `app://castelo/`, e o guardado na sessão ficou;
+ *   8. o castelo de verdade (X12-3, a build do site como pacote): se instala da pasta de pacotes ao ligar, só ele ganha a
+ *      ponte do Motor (a lista, abrir, instalar), os pedidos ruins são recusados, e na lista dos apps o instalado abre, o
+ *      da pasta mostra o balcão que instala e abre, e o do catálogo e o que não tem pacote mostram o balcão que explica.
  *
- * Opções: `--sem-montar` (usa o dist/ que existe).
+ * Opções: `--sem-montar` (usa o dist/ do Motor e o apps/castelo/dist que existem).
  */
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,7 +40,15 @@ function ok(cond: unknown, msg: string): void {
   }
 }
 
-if (!args.includes('--sem-montar')) await montar();
+const RAIZ = join(MOTOR, '..', '..');
+const CASTELO = join(RAIZ, 'apps', 'castelo');
+if (!args.includes('--sem-montar')) {
+  await montar();
+  // o castelo de verdade (a mesma build do site): o passo ⑧ o instala como pacote
+  const r = spawnSync(process.execPath, [join(RAIZ, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--logLevel', 'warn'], { cwd: CASTELO, stdio: 'inherit' });
+  if (r.status !== 0) throw new Error('a build do castelo falhou');
+}
+if (!existsSync(join(CASTELO, 'dist', 'index.html'))) throw new Error('apps/castelo/dist não existe: rode sem --sem-montar');
 const trab = mkdtempSync(join(tmpdir(), 'motor-roteiro-'));
 const assinador = assinadorTeste();
 writeFileSync(join(trab, 'chave.pub'), assinador.chave);
@@ -52,14 +64,18 @@ function build(id: string, versao: string): string {
   return pasta;
 }
 /** Uma pasta de pacotes com o catálogo assinado. `mexer`: o arquivo daquele app tem um byte trocado (o mesmo tamanho). */
-function pastaDePacotes(nome: string, itens: Array<{ id: string; versao: string; mexer?: boolean }>, emitido = '2026-12-20'): string {
+function pastaDePacotes(
+  nome: string,
+  itens: Array<{ id: string; versao: string; mexer?: boolean; foraDaPasta?: boolean; deVerdade?: { manifesto: unknown; build: string } }>,
+  emitido = '2026-12-20',
+): string {
   const pasta = join(trab, nome);
   mkdirSync(pasta, { recursive: true });
   const apps = itens.map((i) => {
-    const { bytes, item } = montarPacote(manifesto(i.id, i.versao), build(i.id, i.versao));
+    const { bytes, item } = i.deVerdade ? montarPacote(i.deVerdade.manifesto, i.deVerdade.build) : montarPacote(manifesto(i.id, i.versao), build(i.id, i.versao));
     const gravar = bytes.slice();
     if (i.mexer) gravar[Math.floor(gravar.length / 2)] = (gravar[Math.floor(gravar.length / 2)] ?? 0) ^ 1;
-    writeFileSync(join(pasta, `${i.id}-${i.versao}.ekfr`), gravar);
+    if (!i.foraDaPasta) writeFileSync(join(pasta, `${i.id}-${i.versao}.ekfr`), gravar);
     return item;
   });
   const catalogo = Buffer.from(JSON.stringify({ v: 1, emitido, apps }));
@@ -72,11 +88,17 @@ const perfil = join(trab, 'perfil');
 const pastaDosApps = join(perfil, 'motor', 'apps');
 const { _electron } = await import('playwright');
 const { ELECTRON_RUN_AS_NODE: _comoNode, ...doSistema } = process.env;
-const abrirMotor = (): Promise<ElectronApplication> =>
+const abrirMotor = (outro?: { perfil: string; pacotes: string }): Promise<ElectronApplication> =>
   _electron.launch({
     executablePath: electron(),
     args: [MOTOR],
-    env: { ...doSistema, EKFRASE_MOTOR_PERFIL: perfil, EKFRASE_MOTOR_CHAVE: join(trab, 'chave.pub'), EKFRASE_MOTOR_TESTE: '1' } as Record<string, string>,
+    env: {
+      ...doSistema,
+      EKFRASE_MOTOR_PERFIL: outro?.perfil ?? perfil,
+      EKFRASE_MOTOR_PACOTES: outro?.pacotes ?? join(trab, 'pacotes-vazia'),
+      EKFRASE_MOTOR_CHAVE: join(trab, 'chave.pub'),
+      EKFRASE_MOTOR_TESTE: '1',
+    } as Record<string, string>,
   });
 
 let app: ElectronApplication = await abrirMotor();
@@ -199,6 +221,101 @@ try {
   const biblio2 = await abrirApp('biblioteca', '0.1.0');
   ok((await biblio2.evaluate(() => localStorage.getItem('quem'))) === 'biblioteca', 'o que a biblioteca guardou na sessão dela ficou');
   ok((await janelas()) === 2, 'duas janelas, uma por app');
+
+  // ⑧ o castelo de verdade (X12-3): a mesma build do site, como pacote, na pasta de pacotes de um Motor novo. Ele se
+  // instala ao ligar e abre; o notas está na pasta (o balcão instala), o writer só no catálogo e o maker em nenhum
+  await app.close();
+  const casteloDeVerdade = { manifesto: JSON.parse(readFileSync(join(CASTELO, 'ekfrase.app.json'), 'utf8')) as { versao: string }, build: join(CASTELO, 'dist') };
+  const pacotesDoCastelo = pastaDePacotes(
+    'pacotes-castelo',
+    [
+      { id: 'castelo', versao: casteloDeVerdade.manifesto.versao, deVerdade: casteloDeVerdade },
+      { id: 'notas', versao: '0.1.0' },
+      { id: 'writer', versao: '0.1.0', foraDaPasta: true },
+    ],
+    '2026-12-23',
+  );
+  app = await abrirMotor({ perfil: join(trab, 'perfil-castelo'), pacotes: pacotesDoCastelo });
+  app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+  const castelo = await app.firstWindow();
+  const errosDoCastelo: string[] = [];
+  castelo.on('pageerror', (e) => errosDoCastelo.push(String(e)));
+  await castelo.waitForSelector('.castelo', { timeout: 20_000 });
+  ok(castelo.url() === 'app://castelo/', `o castelo de verdade se instala da pasta ao ligar e abre em app://castelo/ (${castelo.url()})`);
+  await pronto();
+  ok((await motor<Array<{ id: string }>>('instalados')).map((a) => a.id).join() === 'castelo', 'só o castelo instalado');
+  const temPonte = await castelo.evaluate(() => {
+    const m = (window as unknown as { ekfraseMotor?: Record<string, unknown> }).ekfraseMotor;
+    return !!m && Object.isFrozen(m) && ['apps', 'abrir', 'instalar', 'aoMudar'].every((k) => typeof m[k] === 'function') && Object.keys(m).length === 4;
+  });
+  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só apps, abrir, instalar e aoMudar, congelado)');
+  type Lista = { instalados: Array<{ id: string; versao: string; nome?: string }>; oferecidos: Array<{ id: string; versao: string; naPasta: boolean }> };
+  const lista = await castelo.evaluate(() => (window as unknown as { ekfraseMotor: { apps(): Promise<unknown> } }).ekfraseMotor.apps()) as Lista;
+  ok(lista.instalados.map((m) => `${m.id}@${m.versao}`).join() === `castelo@${casteloDeVerdade.manifesto.versao}` && lista.instalados[0]?.nome === 'nucleo.app.castelo', 'a lista traz o manifesto do castelo instalado');
+  ok(JSON.stringify(lista.oferecidos) === JSON.stringify([{ id: 'notas', versao: '0.1.0', naPasta: true }, { id: 'writer', versao: '0.1.0', naPasta: false }]), `e oferece o notas (na pasta) e o writer (só no catálogo) (${JSON.stringify(lista.oferecidos)})`);
+  ok(!JSON.stringify(lista).includes(trab.replace(/\\/g, '\\\\')) && !JSON.stringify(lista).includes(trab), 'nenhum caminho do disco na lista');
+  const pedir = (f: string, ...a: unknown[]) => castelo.evaluate(([g, x]) => (window as unknown as { ekfraseMotor: Record<string, (...y: unknown[]) => Promise<unknown>> }).ekfraseMotor[g as string]!(...(x as unknown[])), [f, a] as const);
+  ok((await pedir('abrir', 'castelo')) === false, 'o castelo não abre a si mesmo');
+  ok((await pedir('abrir', 'notas')) === false, 'nem um app que não está instalado');
+  ok(JSON.stringify(await pedir('instalar', '../castelo')) === JSON.stringify({ ok: false, motivo: 'id' }), 'instalar com um id ruim é recusado');
+  ok(JSON.stringify(await pedir('instalar', 'castelo')) === JSON.stringify({ ok: false, motivo: 'id' }), 'o castelo não se reinstala pela página');
+
+  // a lista dos apps (/apps) no Motor
+  await castelo.evaluate(() => {
+    history.pushState(null, '', '/apps');
+    dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await castelo.waitForSelector('.cartoes', { timeout: 10_000 });
+  ok(!(await castelo.isVisible('.abrir-arquivo')), 'no Motor, a lista não oferece abrir um arquivo .ekfr (a entrega do site não chega a outro app)');
+  const rotulo = (id: string) => castelo.textContent(`.cartoes a[href="/${id}/"]`).then((x) => (x ?? '').trim());
+  const instalarTxt = await rotulo('notas');
+  ok(instalarTxt !== '' && instalarTxt !== (await rotulo('maker')), `o notas (com pacote) diz "${instalarTxt}", diferente do maker (sem pacote: "${await rotulo('maker')}")`);
+  // o writer: só no catálogo, o balcão explica e não tem o botão de instalar
+  await castelo.click('.cartoes a[href="/writer/"]');
+  await castelo.waitForSelector('[data-teste="balcao-motor"]', { timeout: 5_000 });
+  ok((await castelo.locator('[data-teste="balcao-motor"] .botao.principal').count()) === 0, 'o writer (só no catálogo): o balcão aparece, sem o botão de instalar');
+  ok(castelo.url() === 'app://castelo/apps', 'e o castelo não navegou');
+  await castelo.keyboard.press('Escape');
+  ok((await castelo.locator('[data-teste="balcao-motor"]').count()) === 0, 'Esc fecha o balcão');
+  // o maker: em nenhum lugar
+  await castelo.click('.cartoes a[href="/maker/"]');
+  await castelo.waitForSelector('[data-teste="balcao-motor"]', { timeout: 5_000 });
+  const textoMaker = (await castelo.textContent('[data-teste="balcao-motor"] p')) ?? '';
+  ok((await castelo.locator('[data-teste="balcao-motor"] .botao.principal').count()) === 0 && textoMaker.length > 20, `o maker (sem pacote): o balcão explica ("${textoMaker.slice(0, 60)}…")`);
+  await castelo.click('[data-teste="balcao-motor"] .botao');
+  // o notas: na pasta, o balcão instala e o app abre na tela dele
+  await castelo.click('.cartoes a[href="/notas/"]');
+  await castelo.waitForSelector('[data-teste="balcao-motor"] .botao.principal', { timeout: 5_000 });
+  const janelaDoNotas = app.waitForEvent('window');
+  await castelo.click('[data-teste="balcao-motor"] .botao.principal');
+  const notasNoCastelo = await janelaDoNotas;
+  await notasNoCastelo.waitForFunction(() => document.documentElement.dataset['app'] === 'notas@0.1.0', null, { timeout: 15_000 });
+  ok(notasNoCastelo.url() === 'app://notas/notas/app', `"Instalar" instala o notas da pasta e abre o app (a entrada vira o app: ${notasNoCastelo.url()})`);
+  ok(existsSync(join(trab, 'perfil-castelo', 'motor', 'apps', 'notas', '0.1.0', 'index.html')), 'o notas ficou na pasta dos apps do Motor');
+  await castelo.waitForFunction(() => !document.querySelector('[data-teste="balcao-motor"]'), null, { timeout: 5_000 });
+  ok(true, 'o balcão fecha');
+  ok((await notasNoCastelo.evaluate(() => typeof (window as unknown as { ekfraseMotor?: unknown }).ekfraseMotor)) === 'undefined', 'o notas não ganha a ponte do Motor (só o castelo)');
+  await castelo.waitForFunction((t) => document.querySelector('.cartoes a[href="/notas/"]')?.textContent?.trim() !== t, instalarTxt, { timeout: 5_000 }).catch(() => undefined);
+  ok((await rotulo('notas')) !== instalarTxt, `depois de instalar, o notas diz "${await rotulo('notas')}"`);
+  // de novo: não abre outra janela, traz a do notas para a frente
+  await castelo.click('.cartoes a[href="/notas/"]');
+  await castelo.waitForTimeout(500);
+  ok((await janelas()) === 2 && (await castelo.locator('[data-teste="balcao-motor"]').count()) === 0, 'o notas instalado abre direto, sem balcão e sem janela nova');
+  ok((await pedir('abrir', 'notas', '//evil/x')) === false, 'abrir com um caminho de fora do app é recusado');
+  // tirar o notas: o castelo fica sabendo sozinho
+  ok(await motor<boolean>('tirar', 'notas'), 'tira o notas (pelo Motor)');
+  await castelo.waitForFunction((t) => document.querySelector('.cartoes a[href="/notas/"]')?.textContent?.trim() === t, instalarTxt, { timeout: 5_000 }).catch(() => undefined);
+  ok((await rotulo('notas')) === instalarTxt, 'e o castelo volta a oferecer o notas sem recarregar');
+  // os links do castelo para as páginas dele continuam trocando de tela (o passeio)
+  await castelo.evaluate(() => {
+    history.pushState(null, '', '/#/patio');
+    dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await castelo.waitForSelector('canvas', { timeout: 10_000 });
+  ok(castelo.url() === 'app://castelo/#/patio', 'o passeio do castelo abre no Motor');
+  ok(errosDoCastelo.length === 0, `nenhum erro na página do castelo (${errosDoCastelo.join(' | ').slice(0, 300)})`);
+  const recusas = (await bloqueados()).filter((b) => b.tipo === 'ponte');
+  ok(recusas.length === 0, `nenhum pedido do castelo recusado pelo Motor (${recusas.map((b) => b.alvo).join(', ')})`);
 } catch (e) {
   falhas.push(String(e));
   console.error(e);

@@ -37,6 +37,29 @@ export function pedidoDaPagina(url: string, id: string, devTools = false): boole
 }
 
 /**
+ * Onde abrir a janela de um app que o castelo pediu (X12-3): um caminho dentro do próprio app (`/writer/app/ideias`, com
+ * a busca e o `#`), ou `null`. O castelo só escolhe a tela: o host é sempre o do app, e o caminho tem de começar pela
+ * `base` dele (nada de `//outro/`, nada de outro app). Sem caminho, a entrada do app.
+ */
+export function caminhoNoApp(id: string, caminho?: unknown): string | null {
+  if (!ID_APP.test(id)) return null;
+  const base = baseDoApp(id);
+  if (caminho === undefined || caminho === null || caminho === '') return base;
+  if (typeof caminho !== 'string' || caminho.length > 2048 || !caminho.startsWith('/') || caminho.startsWith('//')) return null;
+  if (/[\u0000-\u001f\u007f\\]/.test(caminho)) return null;
+  let u: URL;
+  try {
+    u = new URL(caminho, `${ESQUEMA}://${id}`);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== `${ESQUEMA}:` || u.host !== id) return null;
+  const p = u.pathname;
+  if (p !== base && !p.startsWith(base) && `${p}/` !== base) return null;
+  return p + u.search + u.hash;
+}
+
+/**
  * O caminho de um pedido `app://<id>/…` que não é arquivo do app: a rede (`/api/…`) ainda não existe no Motor (vem com o
  * Writer, na X12-5), e o pedido falha como falha uma rede desligada; todo app sabe trabalhar sem internet.
  */

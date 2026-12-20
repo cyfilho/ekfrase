@@ -10,25 +10,30 @@
  * - Cada app abre na sua janela, na sua sessão (`persist:app-<id>`), em `app://<id>/`: os arquivos vêm do `arquivoDoApp`
  *   do `servir.ts`, com a CSP da casca; a página só pede o próprio app (nada da internet, nada de outro app).
  * - O lacre do catálogo é a chave da Ekfrase (`CHAVE_DO_CATALOGO`); nenhuma chave nova.
- * - O preload é vazio: a página não ganha nada além do que o navegador já tem (a lista dos apps instalados vem na X12-3).
+ * - A pasta de pacotes (`<userData>/motor/pacotes/`: o `catalogo-apps.json`, o `.minisig` e os `.ekfr`) é de onde se
+ *   instala (X12-3); ao ligar, se o castelo não está instalado e o pacote dele está lá, ele se instala.
+ * - O castelo é a casa (X12-3): só a janela DELE ganha, pelo preload, a lista dos apps (os manifestos dos instalados e o
+ *   que a pasta ou o catálogo oferecem), abrir um app instalado e instalar um da pasta. Os outros apps não ganham nada, e o
+ *   processo principal confere quem pede (a janela do castelo, o quadro principal, em `app://castelo/`).
  *
- * Ainda sem tela própria: abre o castelo, se estiver instalado, ou o primeiro app instalado; sem nenhum, fecha (o castelo
- * como pacote, com o balcão "Instalar", é a X12-3).
+ * Abre o castelo, se estiver instalado, ou o primeiro app instalado; sem nenhum, fecha.
  *
  * Variáveis para os testes e o desenvolvimento (valem só fora do instalador, menos a do perfil):
  *   EKFRASE_MOTOR_PERFIL=<pasta>   o `userData` fica aqui
+ *   EKFRASE_MOTOR_PACOTES=<pasta>  a pasta de pacotes, no lugar de `<userData>/motor/pacotes/`
  *   EKFRASE_MOTOR_CHAVE=<arquivo>  a chave pública (minisign) do catálogo, no lugar da da Ekfrase
  *   EKFRASE_MOTOR_TESTE=1          o roteiro: fica aberto sem janela e `globalThis.ekfraseMotor` instala, abre e tira
  *   EKFRASE_MOTOR_DEVTOOLS=1       DevTools
  */
-import { app, BrowserWindow, session, type Session } from 'electron';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { app, BrowserWindow, ipcMain, session, type IpcMainInvokeEvent, type Session } from 'electron';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { CHAVE_DO_CATALOGO, ID_APP, lerChaveMinisign, type ChaveMinisign } from '@ekfrase/motor';
 import { anotar, criarJanela, CSP, registrarEsquema, travarApp, travarPermissoes, travas } from '../../writer-os/casca/src/motor/janela.ts';
 import { arquivoDoApp, caminhoDoPedido } from '../../writer-os/casca/src/motor/servir.ts';
-import { baseDoApp, ehDaRede, ESQUEMA, particaoDoApp, pedidoDaPagina } from './enderecos.ts';
+import { baseDoApp, caminhoNoApp, ehDaRede, ESQUEMA, particaoDoApp, pedidoDaPagina } from './enderecos.ts';
 import { Gerenciador, type ResultadoDaInstalacao } from './gerenciador.ts';
+import { CANAIS, CASA, ehDoCastelo, resultadoParaOCastelo, type ListaDoMotor, type ResultadoParaOCastelo } from './castelo.ts';
 
 const empacotado = app.isPackaged;
 const env = (n: string): string | undefined => (empacotado ? undefined : process.env[n] || undefined);
@@ -55,6 +60,8 @@ function chaveDoCatalogo(): ChaveMinisign {
 }
 
 const gerenciador = new Gerenciador(join(app.getPath('userData'), 'motor'), chaveDoCatalogo());
+/** A pasta de pacotes: de onde se instala (o castelo pede pelo id; o caminho nunca vem da página). */
+const pacotes = resolve(env('EKFRASE_MOTOR_PACOTES') ?? join(app.getPath('userData'), 'motor', 'pacotes'));
 /** A pasta da versão atual de cada app instalado (o que o `app://<id>/` serve). */
 const pastas = new Map<string, string>();
 const sessoes = new Map<string, Session>();
@@ -102,9 +109,14 @@ function sessaoDoApp(id: string): Session | null {
   return s;
 }
 
-/** Abre (ou traz para a frente) a janela de um app instalado. */
-function abrirApp(id: string): BrowserWindow | null {
+/**
+ * Abre (ou traz para a frente) a janela de um app instalado. `caminho`: a tela onde abrir (o castelo escolhe; conferida
+ * pelo `caminhoNoApp`); a janela que já estava aberta só vem para a frente, sem trocar de tela (nada se perde nela).
+ */
+function abrirApp(id: string, caminho?: unknown): BrowserWindow | null {
   if (!ID_APP.test(id) || !pastas.has(id)) return null;
+  const inicio = caminhoNoApp(id, caminho);
+  if (inicio === null) return null;
   const ja = janelas.get(id);
   if (ja && !ja.isDestroyed()) {
     if (ja.isMinimized()) ja.restore();
@@ -113,7 +125,7 @@ function abrirApp(id: string): BrowserWindow | null {
   }
   const sessao = sessaoDoApp(id);
   if (!sessao) return null;
-  const janela = criarJanela({ sessao, esquema: ESQUEMA, host: id, inicio: baseDoApp(id), preload: join(__dirname, 'preload.cjs'), titulo: 'Ekfrase', devTools });
+  const janela = criarJanela({ sessao, esquema: ESQUEMA, host: id, inicio, preload: join(__dirname, 'preload.cjs'), titulo: 'Ekfrase', devTools });
   janelas.set(id, janela);
   janela.on('closed', () => {
     if (janelas.get(id) === janela) janelas.delete(id);
@@ -124,9 +136,50 @@ function abrirApp(id: string): BrowserWindow | null {
 /** Instala (ou atualiza) um app de uma pasta de pacotes. A janela aberta segue na versão de antes até reabrir. */
 async function instalar(pasta: string, id: string): Promise<ResultadoDaInstalacao> {
   const r = await gerenciador.instalar(pasta, id);
-  if (r.ok) await lerPastas();
+  if (r.ok) {
+    await lerPastas();
+    avisarOCastelo();
+  }
   return r;
 }
+
+/** A lista do castelo mudou: ele pede de novo (o aviso não leva nada). */
+function avisarOCastelo(): void {
+  const c = janelas.get(CASA);
+  if (c && !c.isDestroyed()) c.webContents.send(CANAIS.mudou);
+}
+
+/**
+ * O pedido veio da janela do castelo, do quadro principal, numa página `app://castelo/`? Só ela fala com o Motor: outro
+ * app, um quadro dentro do castelo ou uma página que não é do castelo não recebem nada.
+ */
+function doCastelo(e: IpcMainInvokeEvent): boolean {
+  const c = janelas.get(CASA);
+  const quadro = e.senderFrame;
+  const ok = !!c && !c.isDestroyed() && e.sender === c.webContents && e.sender.session === sessoes.get(CASA) && !!quadro && quadro === e.sender.mainFrame && ehDoCastelo(quadro.url);
+  // `ponte`: o tipo que a casca usa para um pedido ao processo principal recusado
+  if (!ok) anotar({ tipo: 'ponte', alvo: `motor ${quadro?.url ?? ''}` });
+  return ok;
+}
+
+async function listaDoMotor(): Promise<ListaDoMotor> {
+  const instalados = (await gerenciador.instalados()).map((a) => a.manifesto);
+  const oferecidos = await gerenciador.oferecidos(pacotes);
+  return { instalados, oferecidos };
+}
+
+ipcMain.handle(CANAIS.apps, async (e): Promise<ListaDoMotor> => {
+  if (!doCastelo(e)) return { instalados: [], oferecidos: [] };
+  return listaDoMotor();
+});
+ipcMain.handle(CANAIS.abrir, (e, id: unknown, caminho: unknown): boolean => {
+  if (!doCastelo(e) || typeof id !== 'string' || id === CASA) return false;
+  return abrirApp(id, caminho) !== null;
+});
+ipcMain.handle(CANAIS.instalar, async (e, id: unknown): Promise<ResultadoParaOCastelo> => {
+  if (!doCastelo(e) || typeof id !== 'string' || !ID_APP.test(id) || id === CASA) return { ok: false, motivo: 'id' };
+  return resultadoParaOCastelo(await instalar(pacotes, id));
+});
 
 /** Tira um app: fecha a janela dele, sai do registro, apaga a pasta. Os dados da sessão dele ficam (são da pessoa). */
 async function tirar(id: string): Promise<boolean> {
@@ -136,6 +189,7 @@ async function tirar(id: string): Promise<boolean> {
   pastas.delete(id);
   const ok = await gerenciador.tirar(id);
   await lerPastas();
+  avisarOCastelo();
   return ok;
 }
 
@@ -156,10 +210,19 @@ app.on('window-all-closed', () => {
 
 void app.whenReady().then(async () => {
   await gerenciador.abrir();
+  mkdirSync(pacotes, { recursive: true });
   await lerPastas();
+  // o castelo é a casa: se ainda não está instalado e o pacote dele está na pasta, instala antes de abrir
+  if (!pastas.has(CASA) && (await gerenciador.oferecidos(pacotes)).some((a) => a.id === CASA && a.naPasta)) {
+    const r = await gerenciador.instalar(pacotes, CASA);
+    if (!r.ok) console.error(`O castelo não se instalou: ${r.motivo}${r.detalhe ? ` (${r.detalhe})` : ''}`);
+    await lerPastas();
+  }
   const pronto = { travas, instalados: () => gerenciador.instalados(), naPasta: (p: string) => gerenciador.naPasta(p) };
-  (globalThis as { ekfraseMotor?: unknown }).ekfraseMotor = teste ? { ...pronto, instalar, tirar, abrir: (id: string) => abrirApp(id) !== null, janelas } : pronto;
-  const primeiro = pastas.has('castelo') ? 'castelo' : [...pastas.keys()].sort()[0];
+  (globalThis as { ekfraseMotor?: unknown }).ekfraseMotor = teste
+    ? { ...pronto, instalar, tirar, abrir: (id: string, caminho?: string) => abrirApp(id, caminho) !== null, oferecidos: () => gerenciador.oferecidos(pacotes), janelas }
+    : pronto;
+  const primeiro = pastas.has(CASA) ? CASA : [...pastas.keys()].sort()[0];
   if (primeiro) abrirApp(primeiro);
   else if (!teste) {
     console.error('Nenhum app instalado no Motor.');

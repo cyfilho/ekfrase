@@ -679,5 +679,14 @@
   "conferir.nao.1": "The server programs (the PHP part) never reach the browser, so they cannot be downloaded and checked. The build proves that the public code produces those files, but not that they are the ones running on the server. Of the Apache configuration, the check only sees what reaches the browser, which is the security headers and the page each address delivers.",
   "conferir.nao.2": "A new page, placed on the server at an address that is neither in the list nor among the site's pages, does not show up in the check.",
   "conferir.nao.3": "Whoever controls the server can recognize whoever is checking by some signal, such as the internet address or the time, and deliver the right files only to that person. The check downloads every file as an ordinary browser and as itself, and flags it if they differ. That catches a server that chooses by browser, but not one that chooses by address or by time.",
-  "conferir.nao.4": "The automatic check on GitHub runs every 6 hours. A change made for everyone shows up there within 6 hours, not right away."
+  "conferir.nao.4": "The automatic check on GitHub runs every 6 hours. A change made for everyone shows up there within 6 hours, not right away.",
+  "motor.instalar": "Install",
+  "motor.instalando": "Installing…",
+  "motor.na_pasta": "{nome} is not installed on this computer yet, but its package is already here. Before installing, Ekfrase checks that the package is exactly the one Ekfrase signed.",
+  "motor.no_catalogo": "{nome} is not installed on this computer yet, and its package is not in the Ekfrase packages folder. Copy the package file (.ekfr) to that folder and come back here.",
+  "motor.sem_pacote": "{nome} does not have a version to install on the computer yet. For now, it works on the ekfrase.com website.",
+  "motor.erro.conferencia": "The {nome} package did not pass the check and was not installed. Nothing changed on this computer.",
+  "motor.erro.sem_pacote": "The {nome} package left the folder before the installation finished. Nothing changed on this computer.",
+  "motor.erro.disco": "The computer did not allow {nome} to be saved (the disk may be full). Nothing was left half done.",
+  "motor.erro.outro": "{nome} could not be opened right now. Please try again."
 }
