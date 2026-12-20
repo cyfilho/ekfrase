@@ -10,7 +10,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { LINKS, jogo, site } from '@ekfrase/interface';
-import { DestaqueDesktop } from './computador';
+import { DestaqueDesktop } from './desktop';
 import { noMotor } from './motor';
 
 type T = (chave: string, vars?: Record<string, string | number>) => string;

@@ -99,7 +99,7 @@ describe('castelo', () => {
   });
 
   it('o balcão do Writer leva às páginas do computador (o Motor, X12-5) e do Writer OS, e o modo normal ao início', () => {
-    expect(formasDe('writer')).toEqual({ inicio: '/writer/', computador: '/computador', pendrive: '/writer/os' });
+    expect(formasDe('writer')).toEqual({ inicio: '/writer/', computador: '/desktop', pendrive: '/writer/os' });
     expect(pt['hall.balcao.texto_pendrive']).toBeTruthy();
   });
 

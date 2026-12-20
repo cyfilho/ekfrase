@@ -25,7 +25,7 @@
  */
 
 /** As páginas do site na raiz (modo normal). Nenhum app pode ter um destes nomes como id. */
-export const PAGINAS_DO_SITE = ['apps', 'conta', 'equipe', 'feedback', 'sobre', 'contato', 'privacidade', 'termos', 'redefinir', 'cadastro', 'conferir', 'futuro', 'computador'] as const;
+export const PAGINAS_DO_SITE = ['apps', 'conta', 'equipe', 'feedback', 'sobre', 'contato', 'privacidade', 'termos', 'redefinir', 'cadastro', 'conferir', 'futuro', 'desktop'] as const;
 
 /** Páginas do site (modo normal). */
 export const site = {
@@ -99,6 +99,12 @@ export function irPara(url: string, o: { substituir?: boolean; mesmaPagina?: (u:
   if (o.substituir) history.replaceState(history.state, '', novo);
   else history.pushState(null, '', novo);
   avisarMudanca();
+  // uma página nova começa no topo (o navegador faz isso sozinho ao carregar; aqui não há carga): sem isto, o link da
+  // página inicial levava à outra já rolada para baixo
+  if (!o.substituir) {
+    scrollTo(0, 0);
+    setTimeout(() => scrollTo(0, 0), 0);
+  }
 }
 
 /** Avisa quem escuta o endereço (depois de um `history.replaceState` feito à mão). */

@@ -698,8 +698,8 @@ instalador do Writer e o Writer OS seguem como estão até a X12-5), e cada part
    instalador (`resources/pacotes`). O Motor lê a cadeia dos avisos de chave nova antes de conferir um Release (o
    `Gerenciador` aceita várias chaves; `confianca.json` no perfil). O instalador sai do `npm run motor:instalador`
    (electron-builder, `Ekfrase-Setup.exe` e `Ekfrase.AppImage`) e do `motor.yml` do público, com o Release `motor-v0.1.0`.
-   A página `ekfrase.com/computador` (`apps/castelo/src/computador.tsx`) aponta para ele; o "No computador" do Notas, da
-   Biblioteca e do Writer e o balcão do hall levam a ela, e `/writer/computador` virou `/computador`. A casca 0.3.22 mostra o
+   A página `ekfrase.com/desktop` (`apps/castelo/src/desktop.tsx`) aponta para ele; o "No computador" do Notas, da
+   Biblioteca e do Writer e o balcão do hall levam a ela, e `/writer/computador` virou `/desktop`. A casca 0.3.22 mostra o
    aviso a cada abertura (`apps/writer/src/computador/NovoEkfrase.tsx`; ela não abre links, então mostra e copia o
    endereço). O Writer OS não mudou. **Fica para a X12-6:** o instalador do Motor ainda não se atualiza sozinho (§11.4; os
    apps sim).
