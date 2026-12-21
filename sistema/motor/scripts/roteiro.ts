@@ -397,11 +397,25 @@ try {
   // o menu do Desktop de outro app pede as atualizações: o castelo vem com o painel aberto
   ok((await notasNoCastelo.evaluate(() => (window as unknown as { ekfraseDesktop: { atualizacoes(): Promise<unknown> } }).ekfraseDesktop.atualizacoes())) === true, 'as atualizações pedidas pelo notas vão ao castelo');
   ok(await castelo.waitForSelector('[data-teste="atualizacoes-motor"]', { timeout: 5_000 }).then(() => true, () => false), 'e o castelo abre o menu do Desktop nas atualizações');
-  await castelo.keyboard.press('Escape');
+  // o Esc da Janela só vale depois do useEffect dela (depois do desenho): um Esc logo que ela aparece pode cair antes e o menu
+  // fica aberto (no motor-v0.1.2, no Windows do CI da tag, a lista do menu e a da página contaram em dobro). Aperta e espera
+  // sumir, até 3 vezes; se nem assim, fecha pelo X (e diz no log, para não esconder um Esc quebrado).
+  const sumiu = () =>
+    castelo.waitForFunction(() => !document.querySelector('.ekf-janela'), null, { timeout: 1_000 }).then(() => true, () => false);
+  const fecharJanela = async () => {
+    for (let i = 0; i < 3; i++) {
+      await castelo.keyboard.press('Escape');
+      if (await sumiu()) return;
+    }
+    console.log('  (aviso) o Esc não fechou o menu do Desktop em 3 tentativas; fechando pelo X');
+    await castelo.click('.ekf-janela .ekf-fechar');
+    if (!(await sumiu())) throw new Error('o menu do Desktop não fechou nem com Esc nem com o X');
+  };
+  await fecharJanela();
   // D2b: e os apps (o "Apps" do menu do Desktop de outro app): o castelo abre o menu na lista
   ok((await notasNoCastelo.evaluate(() => (window as unknown as { ekfraseDesktop: { apps(): Promise<unknown> } }).ekfraseDesktop.apps())) === true, 'os apps pedidos pelo notas vão ao castelo');
   ok(await castelo.waitForSelector('.ekf-janela [data-teste="apps-motor"]', { timeout: 5_000 }).then(() => true, () => false), 'e o castelo abre o menu do Desktop na lista dos apps');
-  await castelo.keyboard.press('Escape');
+  await fecharJanela();
   await castelo.waitForSelector(`${linha('notas')} button:not(.principal)`, { timeout: 5_000 });
   ok((await castelo.locator(`${linha('notas')} button`).count()) === 2, 'depois de instalar, o notas tem Abrir e Desinstalar');
   // Abrir de novo: não abre outra janela, traz a do notas para a frente
