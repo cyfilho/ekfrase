@@ -20,6 +20,7 @@
  * Opções: `--sem-montar` (usa o dist/ do Motor e o apps/castelo/dist que existem).
  */
 import { spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -249,7 +250,27 @@ try {
     ],
     '2026-12-23',
   );
-  app = await abrirMotor({ perfil: join(trab, 'perfil-castelo'), pacotes: pacotesDoCastelo });
+  // D2b: o "GitHub" de mentira, com um Release motor-v* que traz a biblioteca (que não está na pasta) e o notas
+  const doRelease = pastaDePacotes('release-d2b', [{ id: 'notas', versao: '0.1.0' }, { id: 'biblioteca', versao: '0.1.0' }], '2026-12-23');
+  const github = createServer((req, res) => {
+    const porta = (github.address() as { port: number }).port;
+    if (req.url?.startsWith('/repos/cyfilho/ekfrase/releases')) {
+      const assets = readdirSync(doRelease).map((n) => ({ name: n, browser_download_url: `http://127.0.0.1:${porta}/rel/${n}`, size: readFileSync(join(doRelease, n)).length }));
+      res.setHeader('content-type', 'application/json');
+      return res.end(JSON.stringify([{ tag_name: 'motor-v0.1.2', draft: false, prerelease: false, assets }]));
+    }
+    const nome = req.url?.startsWith('/rel/') ? req.url.slice(5) : '';
+    if (!/^[a-z0-9.-]+$/.test(nome) || !existsSync(join(doRelease, nome))) {
+      res.statusCode = 404;
+      return res.end();
+    }
+    const b = readFileSync(join(doRelease, nome));
+    res.setHeader('content-length', String(b.length));
+    res.end(b);
+  });
+  await new Promise<void>((r) => github.listen(0, '127.0.0.1', r));
+  const api = `http://127.0.0.1:${(github.address() as { port: number }).port}`;
+  app = await abrirMotor({ perfil: join(trab, 'perfil-castelo'), pacotes: pacotesDoCastelo, env: { EKFRASE_MOTOR_API: api } });
   app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
   const castelo = await app.firstWindow();
   const errosDoCastelo: string[] = [];
@@ -262,14 +283,15 @@ try {
   ok((await castelo.locator('.inicio').count()) === 0, 'e não tem as seções que contam o site');
   const temPonte = await castelo.evaluate(() => {
     const m = (window as unknown as { ekfraseMotor?: Record<string, unknown> }).ekfraseMotor;
-    const funcoes = ['apps', 'abrir', 'instalar', 'atualizacoes', 'procurar', 'atualizar', 'usarModo', 'aoMudar', 'abrirArquivo', 'aoMostrarAtualizacoes', 'recadoDoArquivo', 'aoRecado'];
+    const funcoes = ['apps', 'abrir', 'instalar', 'desinstalar', 'atualizacoes', 'procurar', 'atualizar', 'usarModo', 'aoMudar', 'abrirArquivo', 'aoMostrarAtualizacoes', 'recadoDoArquivo', 'aoRecado'];
     return !!m && Object.isFrozen(m) && funcoes.every((k) => typeof m[k] === 'function') && Object.keys(m).length === funcoes.length;
   });
-  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 12 funções da lista, das atualizações e do arquivo, congelado)');
+  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 13 funções da lista, dos apps, das atualizações e do arquivo, congelado)');
   type Lista = { instalados: Array<{ id: string; versao: string; nome?: string }>; oferecidos: Array<{ id: string; versao: string; naPasta: boolean }> };
   const lista = await castelo.evaluate(() => (window as unknown as { ekfraseMotor: { apps(): Promise<unknown> } }).ekfraseMotor.apps()) as Lista;
   ok(lista.instalados.map((m) => `${m.id}@${m.versao}`).join() === `castelo@${casteloDeVerdade.manifesto.versao}` && lista.instalados[0]?.nome === 'nucleo.app.castelo', 'a lista traz o manifesto do castelo instalado');
-  ok(JSON.stringify(lista.oferecidos) === JSON.stringify([{ id: 'notas', versao: '0.1.0', naPasta: true }, { id: 'writer', versao: '0.1.0', naPasta: false }]), `e oferece o notas (na pasta) e o writer (só no catálogo) (${JSON.stringify(lista.oferecidos)})`);
+  const oferecidos = JSON.stringify(lista.oferecidos.map((a) => ({ id: a.id, versao: a.versao, naPasta: a.naPasta })));
+  ok(oferecidos === JSON.stringify([{ id: 'notas', versao: '0.1.0', naPasta: true }, { id: 'writer', versao: '0.1.0', naPasta: false }]), `e oferece o notas (na pasta) e o writer (só no catálogo) (${oferecidos})`);
   ok(!JSON.stringify(lista).includes(trab.replace(/\\/g, '\\\\')) && !JSON.stringify(lista).includes(trab), 'nenhum caminho do disco na lista');
   const pedir = (f: string, ...a: unknown[]) => castelo.evaluate(([g, x]) => (window as unknown as { ekfraseMotor: Record<string, (...y: unknown[]) => Promise<unknown>> }).ekfraseMotor[g as string]!(...(x as unknown[])), [f, a] as const);
   ok((await pedir('abrir', 'castelo')) === false, 'o castelo não abre a si mesmo');
@@ -282,7 +304,8 @@ try {
     history.pushState(null, '', '/apps');
     dispatchEvent(new PopStateEvent('popstate'));
   });
-  await castelo.waitForSelector('.cartoes', { timeout: 10_000 });
+  await castelo.waitForSelector('[data-teste="apps-motor"]', { timeout: 10_000 });
+  ok((await castelo.locator('.cartoes').count()) === 0, 'no Desktop, a lista /apps não tem os cartões do site (D2b: a lista dos apps)');
   // D2 (FB-0071): cara de app, sem rodapé nem nada do site
   ok((await castelo.locator('.ekf-rodape').count()) === 0, 'no Desktop, a lista não tem rodapé');
   ok((await castelo.locator('[data-teste="atualizacoes-motor"]').count()) === 0, 'as atualizações saíram da lista (moram no menu do Desktop)');
@@ -319,11 +342,26 @@ try {
   ok(ruim.length > 10 && (await janelas()) === 1, `um arquivo que não é da família é recusado ("${ruim}")`);
   ok(JSON.stringify(await castelo.evaluate(() => (window as unknown as { ekfraseDesktop: { receber(c: string): Promise<unknown> } }).ekfraseDesktop.receber('00000000-0000-4000-8000-000000000000'))) === 'null', 'receber uma entrega que não existe dá nada');
   ok(JSON.stringify(await pedir('usarModo', 'qualquer')) === 'false', 'um modo que não existe é recusado');
-  const rotulo = (id: string) => castelo.textContent(`.cartoes a[href="/${id}/"]`).then((x) => (x ?? '').trim());
-  const instalarTxt = await rotulo('notas');
-  ok(instalarTxt !== '' && instalarTxt !== (await rotulo('maker')), `o notas (com pacote) diz "${instalarTxt}", diferente do maker (sem pacote: "${await rotulo('maker')}")`);
-  // o writer: só no catálogo, o balcão explica e não tem o botão de instalar
-  await castelo.click('.cartoes a[href="/writer/"]');
+  // D2b: a lista dos apps. Sem busca ainda, só o castelo (a casa) e o notas (o pacote está na pasta)
+  const linha = (id: string) => `[data-teste="apps-motor"] [data-teste="app-motor-${id}"]`;
+  const idsNaLista = () => castelo.$$eval('[data-teste="apps-motor"] li', (l) => l.map((x) => (x.getAttribute('data-teste') ?? '').replace('app-motor-', '')));
+  ok((await idsNaLista()).join() === 'castelo,notas', `a lista mostra o castelo e o notas, da pasta (${(await idsNaLista()).join()})`);
+  ok((await castelo.locator(`${linha('castelo')} button`).count()) === 0, 'o castelo é a casa: sem Desinstalar nem Abrir');
+  ok((await castelo.locator(`${linha('notas')} .botao.principal`).count()) === 1, 'o notas tem "Instalar"');
+  // um link de app (o castelo pega qualquer <a> na fase de captura): o balcão
+  const clicarLink = async (id: string) => {
+    await castelo.evaluate((x) => {
+      document.getElementById('link-teste')?.remove();
+      const a = document.createElement('a');
+      a.id = 'link-teste';
+      a.href = `/${x}/`;
+      a.textContent = x;
+      document.body.append(a);
+    }, id);
+    await castelo.click('#link-teste');
+  };
+  // o writer: só no catálogo da pasta e fora do Release, o balcão explica e não tem o botão de instalar
+  await clicarLink('writer');
   await castelo.waitForSelector('[data-teste="balcao-motor"]', { timeout: 5_000 });
   ok((await castelo.locator('[data-teste="balcao-motor"] .botao.principal').count()) === 0, 'o writer (só no catálogo): o balcão aparece, sem o botão de instalar');
   ok(castelo.url() === 'app://castelo/apps', 'e o castelo não navegou');
@@ -334,13 +372,13 @@ try {
     .then(() => true, () => false);
   ok(balcaoFechou, 'Esc fecha o balcão');
   // o maker: em nenhum lugar
-  await castelo.click('.cartoes a[href="/maker/"]');
+  await clicarLink('maker');
   await castelo.waitForSelector('[data-teste="balcao-motor"]', { timeout: 5_000 });
   const textoMaker = (await castelo.textContent('[data-teste="balcao-motor"] p')) ?? '';
   ok((await castelo.locator('[data-teste="balcao-motor"] .botao.principal').count()) === 0 && textoMaker.length > 20, `o maker (sem pacote): o balcão explica ("${textoMaker.slice(0, 60)}…")`);
   await castelo.click('[data-teste="balcao-motor"] .botao');
   // o notas: na pasta, o balcão instala e o app abre na tela dele
-  await castelo.click('.cartoes a[href="/notas/"]');
+  await clicarLink('notas');
   await castelo.waitForSelector('[data-teste="balcao-motor"] .botao.principal', { timeout: 5_000 });
   const janelaDoNotas = app.waitForEvent('window');
   await castelo.click('[data-teste="balcao-motor"] .botao.principal');
@@ -360,17 +398,61 @@ try {
   ok((await notasNoCastelo.evaluate(() => (window as unknown as { ekfraseDesktop: { atualizacoes(): Promise<unknown> } }).ekfraseDesktop.atualizacoes())) === true, 'as atualizações pedidas pelo notas vão ao castelo');
   ok(await castelo.waitForSelector('[data-teste="atualizacoes-motor"]', { timeout: 5_000 }).then(() => true, () => false), 'e o castelo abre o menu do Desktop nas atualizações');
   await castelo.keyboard.press('Escape');
-  await castelo.waitForFunction((t) => document.querySelector('.cartoes a[href="/notas/"]')?.textContent?.trim() !== t, instalarTxt, { timeout: 5_000 }).catch(() => undefined);
-  ok((await rotulo('notas')) !== instalarTxt, `depois de instalar, o notas diz "${await rotulo('notas')}"`);
-  // de novo: não abre outra janela, traz a do notas para a frente
-  await castelo.click('.cartoes a[href="/notas/"]');
+  // D2b: e os apps (o "Apps" do menu do Desktop de outro app): o castelo abre o menu na lista
+  ok((await notasNoCastelo.evaluate(() => (window as unknown as { ekfraseDesktop: { apps(): Promise<unknown> } }).ekfraseDesktop.apps())) === true, 'os apps pedidos pelo notas vão ao castelo');
+  ok(await castelo.waitForSelector('.ekf-janela [data-teste="apps-motor"]', { timeout: 5_000 }).then(() => true, () => false), 'e o castelo abre o menu do Desktop na lista dos apps');
+  await castelo.keyboard.press('Escape');
+  await castelo.waitForSelector(`${linha('notas')} button:not(.principal)`, { timeout: 5_000 });
+  ok((await castelo.locator(`${linha('notas')} button`).count()) === 2, 'depois de instalar, o notas tem Abrir e Desinstalar');
+  // Abrir de novo: não abre outra janela, traz a do notas para a frente
+  await castelo.locator(`${linha('notas')} button`).first().click();
   await castelo.waitForTimeout(500);
-  ok((await janelas()) === 2 && (await castelo.locator('[data-teste="balcao-motor"]').count()) === 0, 'o notas instalado abre direto, sem balcão e sem janela nova');
+  ok((await janelas()) === 2, 'o notas instalado abre direto, sem janela nova');
   ok((await pedir('abrir', 'notas', '//evil/x')) === false, 'abrir com um caminho de fora do app é recusado');
-  // tirar o notas: o castelo fica sabendo sozinho
-  ok(await motor<boolean>('tirar', 'notas'), 'tira o notas (pelo Motor)');
-  await castelo.waitForFunction((t) => document.querySelector('.cartoes a[href="/notas/"]')?.textContent?.trim() === t, instalarTxt, { timeout: 5_000 }).catch(() => undefined);
-  ok((await rotulo('notas')) === instalarTxt, 'e o castelo volta a oferecer o notas sem recarregar');
+  ok((await pedir('desinstalar', 'castelo', false)) === false, 'o castelo não se desinstala pela página');
+  ok((await pedir('desinstalar', '../notas', false)) === false, 'nem um id ruim');
+
+  // D2b: o Release. "Procurar agora" acha a biblioteca, que não está na pasta; "Instalar" baixa, confere e instala
+  await pedir('procurar');
+  await castelo.waitForSelector(linha('biblioteca'), { timeout: 10_000 });
+  ok((await idsNaLista()).join() === 'castelo,notas,biblioteca', `depois da busca, a biblioteca do Release entra na lista (${(await idsNaLista()).join()})`);
+  const textoBiblio = ((await castelo.textContent(`${linha('biblioteca')} small`)) ?? '').trim();
+  ok(/0\.1\.0/.test(textoBiblio) && /MB/.test(textoBiblio), `com a versão e o tamanho ("${textoBiblio}")`);
+  await castelo.click(`${linha('biblioteca')} .botao.principal`);
+  await castelo.waitForSelector(`${linha('biblioteca')} button:not(.principal)`, { timeout: 15_000 });
+  ok(existsSync(join(trab, 'perfil-castelo', 'motor', 'apps', 'biblioteca', '0.1.0', 'index.html')), '"Instalar" baixa a biblioteca do Release e instala');
+  ok(((await castelo.textContent('[data-teste="apps-motor"] [role="status"]')) ?? '').length > 5, 'e a lista diz que instalou');
+
+  // D2b: desinstalar guardando os dados; instalar de novo e achar os dados
+  await notasNoCastelo.evaluate(() => localStorage.setItem('quem', 'notas'));
+  const desinstalar = async (id: string, guardar: boolean) => {
+    await castelo.locator(`${linha(id)} button`).last().click();
+    await castelo.waitForSelector('[data-teste="desinstalar-motor"]', { timeout: 5_000 });
+    ok((await castelo.isChecked('[data-teste="desinstalar-guardar"]')) === true, `desinstalar o ${id}: "Guardar meus dados" vem marcado`);
+    if (!guardar) await castelo.uncheck('[data-teste="desinstalar-guardar"]');
+    await castelo.click('[data-teste="desinstalar-confirmar"]');
+    await castelo.waitForSelector(`${linha(id)} .botao.principal`, { timeout: 10_000 });
+  };
+  await desinstalar('notas', true);
+  ok(!existsSync(join(trab, 'perfil-castelo', 'motor', 'apps', 'notas')), 'o notas sai do disco');
+  ok((await janelas()) === 1, 'e a janela dele fecha');
+  ok((await motor<Array<{ id: string }>>('instalados')).map((a) => a.id).sort().join() === 'biblioteca,castelo', 'e do registro');
+  const reabrir = async (): Promise<Page> => {
+    await castelo.click(`${linha('notas')} .botao.principal`);
+    await castelo.waitForSelector(`${linha('notas')} button:not(.principal)`, { timeout: 15_000 });
+    const nova = app.waitForEvent('window');
+    await castelo.locator(`${linha('notas')} button`).first().click();
+    const p = await nova;
+    await p.waitForFunction(() => document.documentElement.dataset['app'] === 'notas@0.1.0', null, { timeout: 15_000 });
+    return p;
+  };
+  let notasDeNovo = await reabrir();
+  ok((await notasDeNovo.evaluate(() => localStorage.getItem('quem'))) === 'notas', 'instalado de novo, o notas acha o que tinha guardado');
+  // desinstalar sem guardar: os dados da sessão dele saem
+  await desinstalar('notas', false);
+  notasDeNovo = await reabrir();
+  ok((await notasDeNovo.evaluate(() => localStorage.getItem('quem'))) === null, 'desinstalado sem "Guardar meus dados", o notas volta vazio');
+  await notasDeNovo.close();
   // os links do castelo para as páginas dele continuam trocando de tela (o passeio)
   await castelo.evaluate(() => {
     history.pushState(null, '', '/#/patio');
@@ -381,6 +463,8 @@ try {
   ok(errosDoCastelo.length === 0, `nenhum erro na página do castelo (${errosDoCastelo.join(' | ').slice(0, 300)})`);
   const recusas = (await bloqueados()).filter((b) => b.tipo === 'ponte');
   ok(recusas.length === 0, `nenhum pedido do castelo recusado pelo Motor (${recusas.map((b) => b.alvo).join(', ')})`);
+
+  github.close();
 
   // ⑨ a volta atrás (X12-4): uma versão nova que não desenha nada (um #app vazio e um script que quebra) não diz que
   // abriu; em ESPERA (3 s aqui), o Motor volta à anterior, a janela abre nela e aquela versão nunca mais se tenta
@@ -424,8 +508,8 @@ try {
   await notasVolta.waitForTimeout(3500);
   ok((await notasVolta.evaluate(() => document.documentElement.dataset['app'])) === 'notas@0.3.0' && registro().versao === '0.3.0', 'passada a espera, a 0.3.0 continua');
 
-  // ⑩ o Writer de verdade no Motor (X12-5): na primeira vez, o castelo e o Writer se instalam da pasta de pacotes (como no
-  // instalador); o Writer abre na escolha da pasta, cria a senha, escreve sem conta, e a pasta fica tomada (em-uso.json)
+  // ⑩ o Writer de verdade no Motor (X12-5): na primeira vez, só o castelo se instala da pasta de pacotes (D2b: nenhum app
+  // vem instalado; a pessoa instala o Writer pela lista dos apps); o Writer abre na escolha da pasta, cria a senha, escreve sem conta, e a pasta fica tomada (em-uso.json)
   // até a janela fechar. Depois, um Motor novo herda a pasta do Writer de antes (o casca.json do perfil dele) e abre com a
   // mesma senha. O botão do modo jogo traz a janela do castelo.
   await app.close();
@@ -451,7 +535,8 @@ try {
   app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
   await app.firstWindow();
   await pronto();
-  ok((await motor<Array<{ id: string }>>('instalados')).map((a) => a.id).sort().join() === 'castelo,writer', 'na primeira vez, o castelo e o Writer se instalam da pasta de pacotes');
+  ok((await motor<Array<{ id: string }>>('instalados')).map((a) => a.id).join() === 'castelo', 'na primeira vez, só o castelo se instala da pasta de pacotes (D2b: o Writer não vem instalado)');
+  ok((await motor<Resultado>('instalar', pacotesComWriter, 'writer')).ok, 'a pessoa instala o Writer');
   const abrirOWriter = async (): Promise<Page> => {
     const nova = app.waitForEvent('window');
     ok(await motor<boolean>('abrir', 'writer'), 'abre o Writer');
@@ -525,6 +610,7 @@ try {
   app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
   await app.firstWindow();
   await pronto();
+  ok((await motor<Resultado>('instalar', pacotesComWriter, 'writer')).ok, 'instala o Writer no Motor novo');
   w = await abrirOWriter();
   ok(await w.waitForSelector('[data-teste="casca-abrir"]', { timeout: 20_000 }).then(() => true, () => false), 'o Motor novo herda a pasta do Writer de antes: pede a senha para abrir');
   const herdado = JSON.parse(readFileSync(join(trab, 'perfil-herda', 'writer', 'casca.json'), 'utf8')) as { pasta?: string };

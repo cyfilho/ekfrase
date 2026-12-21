@@ -75,13 +75,28 @@ describe('o castelo: no site nada liga; no Motor, os links dos apps vão ao Moto
   });
 
   it('a lista do Motor é conferida: o que não tem a forma certa fica de fora', () => {
-    expect(lerLista(null)).toEqual({ instalados: [], oferecidos: [] });
+    expect(lerLista(null)).toEqual({ instalados: [], oferecidos: [], apps: [] });
     expect(
       lerLista({
         instalados: [{ id: 'castelo', versao: '0.1.0', nome: 'x', donoDe: [] }, { id: '../x', versao: '0.1.0' }, { id: 'notas' }],
         oferecidos: [{ id: 'notas', versao: '0.2.0', naPasta: true }, { id: 'writer', versao: '1.0.0', naPasta: 'sim' }, 'lixo'],
+        // D2b: a tela dos apps
+        apps: [
+          { id: 'castelo', versao: '0.1.0', tamanho: 1000, oferta: null, casa: true, caminho: 'C:/x' },
+          { id: 'notas', versao: null, tamanho: -5, oferta: '0.2.0', casa: 'sim' },
+          { id: 'writer', versao: 'nova', tamanho: 1, oferta: null, casa: false },
+          { id: '../x', versao: null, tamanho: 1, oferta: '0.1.0', casa: false },
+          'lixo',
+        ],
       }),
-    ).toEqual({ instalados: [{ id: 'castelo', versao: '0.1.0' }], oferecidos: [{ id: 'notas', versao: '0.2.0', naPasta: true }] });
+    ).toEqual({
+      instalados: [{ id: 'castelo', versao: '0.1.0' }],
+      oferecidos: [{ id: 'notas', versao: '0.2.0', naPasta: true }],
+      apps: [
+        { id: 'castelo', versao: '0.1.0', tamanho: 1000, oferta: null, casa: true },
+        { id: 'notas', versao: null, tamanho: null, oferta: '0.2.0', casa: false },
+      ],
+    });
   });
 });
 

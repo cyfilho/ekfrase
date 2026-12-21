@@ -311,30 +311,30 @@ describe('o que a pasta e o catálogo oferecem ao castelo (X12-3)', () => {
   it('cada app não instalado, com a versão que o Motor atende e se o arquivo está na pasta; nenhum caminho', async () => {
     const { g } = await gerenciador();
     const pasta = pastaDePacotes([{ versao: '0.1.0', bytes: pacote('0.1.0') }]);
-    expect(await g.oferecidos(pasta)).toEqual([{ id: 'notas', versao: '0.1.0', naPasta: true }]);
+    expect(await g.oferecidos(pasta)).toMatchObject([{ id: 'notas', versao: '0.1.0', naPasta: true }]);
     expect((await g.instalar(pasta, 'notas')).ok).toBe(true);
-    expect(await g.oferecidos(pasta)).toEqual([]);
+    expect(await g.oferecidos(pasta)).toMatchObject([]);
   });
 
   it('o arquivo fora da pasta: oferecido, mas não dá para instalar agora', async () => {
     const { g } = await gerenciador();
     const pasta = pastaDePacotes([{ versao: '0.2.0', bytes: pacote('0.2.0'), foraDaPasta: true }]);
-    expect(await g.oferecidos(pasta)).toEqual([{ id: 'notas', versao: '0.2.0', naPasta: false }]);
+    expect(await g.oferecidos(pasta)).toMatchObject([{ id: 'notas', versao: '0.2.0', naPasta: false }]);
   });
 
   it('sem pasta (ou com a pasta ruim), o último catálogo aceito; sem catálogo nenhum, nada', async () => {
     const { g } = await gerenciador();
-    expect(await g.oferecidos(null)).toEqual([]);
+    expect(await g.oferecidos(null)).toMatchObject([]);
     const pasta = pastaDePacotes([{ versao: '0.1.0', bytes: pacote('0.1.0') }]);
     await g.oferecidos(pasta);
-    expect(await g.oferecidos(null)).toEqual([{ id: 'notas', versao: '0.1.0', naPasta: false }]);
+    expect(await g.oferecidos(null)).toMatchObject([{ id: 'notas', versao: '0.1.0', naPasta: false }]);
     const ruim = pastaDePacotes([{ versao: '0.3.0', bytes: pacote('0.3.0') }], '2026-12-21', OUTRA);
-    expect(await g.oferecidos(ruim)).toEqual([{ id: 'notas', versao: '0.1.0', naPasta: false }]);
+    expect(await g.oferecidos(ruim)).toMatchObject([{ id: 'notas', versao: '0.1.0', naPasta: false }]);
   });
 
   it('a versão que este Motor não atende não é oferecida', async () => {
     const { g } = await gerenciador();
     const pasta = pastaDePacotes([{ versao: '0.1.0', bytes: pacote('0.1.0'), noCatalogo: { apiVersion: 99 } }]);
-    expect(await g.oferecidos(pasta)).toEqual([]);
+    expect(await g.oferecidos(pasta)).toMatchObject([]);
   });
 });

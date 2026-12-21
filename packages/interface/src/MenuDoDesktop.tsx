@@ -6,7 +6,9 @@
  *   - **Sobre**: o que o rodapé dizia (a família Ekfrase, a licença, quem fez, o código no GitHub, escrito por extenso:
  *     o Motor não abre links do site) e as versões do Desktop e do app;
  *   - **Atualizações**: no castelo, o painel dos modos e das versões (o castelo registra o painel por
- *     `definirAtualizacoesDoDesktop`); nos outros apps, a ponte do Desktop traz a janela do castelo com o painel aberto.
+ *     `definirAtualizacoesDoDesktop`); nos outros apps, a ponte do Desktop traz a janela do castelo com o painel aberto;
+ *   - **Apps** (D2b): instalar, abrir, atualizar e desinstalar cada app, como no Creative Cloud (o castelo registra a lista
+ *     por `definirAppsDoDesktop`; nos outros apps, do mesmo jeito que as Atualizações).
  * Fora do Motor não aparece.
  */
 import { useEffect, useState } from 'preact/hooks';
@@ -17,9 +19,10 @@ import { LINKS } from './config.ts';
 import { noMotor, ponteDoDesktop } from './motor.ts';
 import type { T } from './tipos.ts';
 
-export type ParteDoDesktop = 'menu' | 'sobre' | 'atualizacoes';
+export type ParteDoDesktop = 'menu' | 'sobre' | 'atualizacoes' | 'apps';
 
 let painelDeAtualizacoes: (() => VNode) | null = null;
+let painelDosApps: (() => VNode) | null = null;
 const ouvintes = new Set<(p: ParteDoDesktop) => void>();
 /** Pedido antes de o topo existir (o castelo que abre já com as atualizações): o menu abre nela ao aparecer. */
 let pedida: ParteDoDesktop | null = null;
@@ -27,6 +30,11 @@ let pedida: ParteDoDesktop | null = null;
 /** O castelo dá o painel das atualizações (só ele fala com o gerenciador do Motor). */
 export function definirAtualizacoesDoDesktop(f: (() => VNode) | null): void {
   painelDeAtualizacoes = f;
+}
+
+/** O castelo dá a lista dos apps (D2b; só ele instala e desinstala). */
+export function definirAppsDoDesktop(f: (() => VNode) | null): void {
+  painelDosApps = f;
 }
 
 /** Abre o menu do Desktop numa parte (o castelo, quando outro app pede as atualizações). */
@@ -55,7 +63,12 @@ export function MenuDoDesktop({ t }: { t: T }) {
     setParte(null);
     void ponteDoDesktop()?.atualizacoes();
   };
-  const titulo = parte === 'sobre' ? t('nucleo.desktop.sobre.titulo') : parte === 'atualizacoes' ? t('nucleo.desktop.atualizacoes') : t('nucleo.desktop.nome');
+  const apps = () => {
+    if (painelDosApps) return setParte('apps');
+    setParte(null);
+    void ponteDoDesktop()?.apps?.();
+  };
+  const titulo = parte === 'sobre' ? t('nucleo.desktop.sobre.titulo') : parte === 'atualizacoes' ? t('nucleo.desktop.atualizacoes') : parte === 'apps' ? t('nucleo.desktop.apps') : t('nucleo.desktop.nome');
   return (
     <>
       <button type="button" class="ekf-icone" title={rotulo} aria-label={rotulo} aria-haspopup="dialog" data-teste="menu-desktop" onClick={() => setParte('menu')}>
@@ -65,6 +78,9 @@ export function MenuDoDesktop({ t }: { t: T }) {
         <Janela key={parte} titulo={titulo} t={t} fechar={() => setParte(null)}>
           {parte === 'menu' && (
             <div class="ekf-menu-desktop">
+              <button type="button" class="ekf-botao" data-teste="desktop-apps" onClick={apps}>
+                {t('nucleo.desktop.apps')}
+              </button>
               <button type="button" class="ekf-botao" data-teste="desktop-sobre" onClick={() => setParte('sobre')}>
                 {t('nucleo.desktop.sobre.titulo')}
               </button>
@@ -75,6 +91,7 @@ export function MenuDoDesktop({ t }: { t: T }) {
           )}
           {parte === 'sobre' && <SobreODesktop t={t} />}
           {parte === 'atualizacoes' && painelDeAtualizacoes?.()}
+          {parte === 'apps' && painelDosApps?.()}
           {parte !== 'menu' && (
             <p>
               <button type="button" class="ekf-link" onClick={() => setParte('menu')}>

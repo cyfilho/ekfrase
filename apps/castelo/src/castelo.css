@@ -1835,6 +1835,44 @@ ul.livros-conversa {
   align-items: center;
   justify-content: space-between;
 }
+/* A lista dos apps do Ekfrase Desktop (D2b): no menu do Desktop e na /apps do modo normal */
+.apps-motor {
+  max-width: 44rem;
+  margin: 0 auto;
+}
+
+.apps-motor-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.apps-motor-lista li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.8rem 1rem;
+}
+
+.apps-motor-nome {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.apps-motor-nome h3 {
+  margin: 0;
+}
+
+.apps-motor .acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
 /* O destaque do Ekfrase Desktop (D1): no começo da página inicial e no topo de /apps */
 .destaque-desktop {
   display: grid;

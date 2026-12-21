@@ -53,6 +53,7 @@ if (location.protocol === 'app:') {
       app: argumento('ekfrase-app'),
       versaoDoApp: argumento('ekfrase-app-versao'),
       atualizacoes: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.pedirAtualizacoes),
+      apps: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.pedirAtualizacoes, 'apps'),
       receber: (chave: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.receber, String(chave)),
     }),
   );
@@ -71,6 +72,8 @@ if (ehDoCastelo(location.href)) {
       apps: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.apps),
       abrir: (id: unknown, caminho?: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.abrir, String(id), typeof caminho === 'string' ? caminho : undefined),
       instalar: (id: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.instalar, String(id)),
+      // D2b: guardar os dados é o padrão; só um `false` de verdade apaga
+      desinstalar: (id: unknown, guardar: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.desinstalar, String(id), guardar !== false),
       atualizacoes: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.atualizacoes),
       procurar: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.procurar),
       atualizar: (id: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.atualizar, String(id)),
@@ -85,7 +88,8 @@ if (ehDoCastelo(location.href)) {
       },
       aoMostrarAtualizacoes: (f: unknown): (() => void) => {
         if (typeof f !== 'function') return () => undefined;
-        const ouvir = () => void (f as () => void)();
+        // a parte que abrir (D2b): `apps` ou, sem nada, as atualizações
+        const ouvir = (_e: unknown, parte: unknown) => void (f as (p: string) => void)(parte === 'apps' ? 'apps' : 'atualizacoes');
         ipcRenderer.on(CANAIS.mostrarAtualizacoes, ouvir);
         return () => void ipcRenderer.removeListener(CANAIS.mostrarAtualizacoes, ouvir);
       },

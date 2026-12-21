@@ -59,6 +59,8 @@ export interface AppOferecido {
   readonly versao: string;
   /** O arquivo está na pasta de pacotes: dá para instalar agora, sem internet. */
   readonly naPasta: boolean;
+  /** O tamanho do pacote, em bytes (o do catálogo; D2b). */
+  readonly tamanho: number;
 }
 
 export type RecusaDaInstalacao =
@@ -223,6 +225,22 @@ export class Gerenciador {
     return app ? join(this.#apps, id, app.versao) : null;
   }
 
+  /** Quanto a versão atual de um app ocupa no disco, em bytes (D2b, a tela dos apps), ou `null` se não está instalado. */
+  async tamanhoNoDisco(id: string): Promise<number | null> {
+    const pasta = await this.pastaDoApp(id);
+    if (!pasta) return null;
+    let total = 0;
+    const somar = async (dir: string): Promise<void> => {
+      for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+        const c = join(dir, e.name);
+        if (e.isDirectory()) await somar(c);
+        else if (e.isFile()) total += (await stat(c).catch(() => null))?.size ?? 0;
+      }
+    };
+    await somar(pasta);
+    return total;
+  }
+
   /** O catálogo de uma pasta de pacotes, conferido (e mais novo ou igual ao guardado). */
   async catalogoDaPasta(pasta: string): Promise<{ ok: true; catalogo: CatalogoDosApps } | { ok: false; motivo: 'sem-catalogo' | 'catalogo'; detalhe?: string }> {
     let bytes: Uint8Array;
@@ -277,7 +295,7 @@ export class Gerenciador {
       for (const id of new Set(catalogo.apps.map((a) => a.id))) {
         if (instalados.has(id)) continue;
         const item = escolherVersao(catalogo, id, null);
-        if (item) lista.push({ id, versao: item.versao, naPasta: nomes.has(`${item.id}-${item.versao}.ekfr`) });
+        if (item) lista.push({ id, versao: item.versao, naPasta: nomes.has(`${item.id}-${item.versao}.ekfr`), tamanho: item.tamanho });
       }
       return lista.sort((a, b) => a.id.localeCompare(b.id));
     });

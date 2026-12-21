@@ -733,5 +733,22 @@
   "motor.arquivo.versao_nova": "The file is from a newer version of {nome}. Look for updates in the Desktop menu and try again.",
   "motor.balcao.texto": "Use the {nome} app in its own Ekfrase Desktop window. It works without internet and keeps everything on this computer.",
   "motor.balcao.abrir": "Open",
-  "entrada.texto_desktop": "Each room of this castle is an app: for writing, creating worlds, teaching, reading and organizing your life. In Ekfrase Desktop, each one opens in its own window and works without internet."
+  "entrada.texto_desktop": "Each room of this castle is an app: for writing, creating worlds, teaching, reading and organizing your life. In Ekfrase Desktop, each one opens in its own window and works without internet.",
+  "motor.no_release": "{nome} is not installed on this computer yet. Ekfrase Desktop downloads the package from Ekfrase's GitHub and checks that it is exactly what Ekfrase signed before installing it.",
+  "motor.apps.titulo": "Apps",
+  "motor.apps.instalado": "Version {versao} · {tamanho}",
+  "motor.apps.para_instalar": "Version {versao} · {tamanho} to download",
+  "motor.apps.nova": "version {versao} available",
+  "motor.apps.casa": "The home of Ekfrase Desktop. It always stays installed.",
+  "motor.apps.vazio": "No apps to install right now. The list of apps comes from the internet: connect and open this screen again.",
+  "motor.apps.sem_rede": "Could not download {nome}: no internet, or GitHub did not answer. Try again later.",
+  "motor.apps.instalou": "{nome} was installed.",
+  "motor.apps.desinstalar": "Uninstall",
+  "motor.apps.desinstalar.titulo": "Uninstall {nome}?",
+  "motor.apps.desinstalar.texto": "The {nome} program leaves this computer. You can install it again whenever you want.",
+  "motor.apps.desinstalar.guardar": "Keep my data",
+  "motor.apps.desinstalar.guardar.texto": "What the app saved on this computer stays here and comes back if you install it again. Unchecked, all of it is erased.",
+  "motor.apps.desinstalar.writer": "The folder with your Writer texts is never erased, checked or not.",
+  "motor.apps.saiu": "{nome} was uninstalled. Your data was kept.",
+  "motor.apps.saiu_tudo": "{nome} was uninstalled, along with the data it saved on this computer."
 }

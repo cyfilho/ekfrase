@@ -39,9 +39,12 @@ export const CANAIS = {
   abriu: 'motor:abriu',
   /** pedido do Writer (X12-5; o botão do modo jogo): trazer a janela do castelo → `boolean` */
   casa: 'motor:casa',
-  /** pedido de QUALQUER app (D2; o menu do Desktop): mostrar as atualizações (a janela do castelo, com o painel) → `boolean` */
+  /**
+   * pedido de QUALQUER app (D2; o menu do Desktop): mostrar as atualizações (a janela do castelo, com o painel) → `boolean`;
+   * com `'apps'` (D2b), a lista dos apps
+   */
   pedirAtualizacoes: 'motor:pedir-atualizacoes',
-  /** aviso do processo principal ao castelo (D2): abrir o menu do Desktop nas atualizações; não leva nada */
+  /** aviso do processo principal ao castelo (D2): abrir o menu do Desktop nas atualizações (ou, D2b, `'apps'`) */
   mostrarAtualizacoes: 'motor:mostrar-atualizacoes',
   /** pedido do castelo (D2): o diálogo do sistema para abrir um `.ekfr` e a entrega ao app dono → `ResultadoDoArquivo` */
   abrirArquivo: 'motor:abrir-arquivo',
@@ -56,13 +59,36 @@ export const CANAIS = {
   recadoDoArquivo: 'motor:recado-do-arquivo',
   /** aviso do processo principal ao castelo aberto (D2c): há um recado do arquivo do sistema para pedir */
   haRecado: 'motor:ha-recado',
+  /**
+   * pedido do castelo (D2b, a tela dos apps): desinstalar um app (`id`, `guardar`: guardar os dados que ele deixou na sessão)
+   * → `boolean`. Nunca o castelo.
+   */
+  desinstalar: 'motor:desinstalar',
 } as const;
+
+/** Uma linha da tela dos apps (D2b): instalado ou não, a versão, o tamanho e o que dá para fazer. */
+export interface AppNaLista {
+  readonly id: string;
+  /** a versão instalada, ou `null` (não está instalado) */
+  readonly versao: string | null;
+  /** instalado: quanto ocupa no disco; não instalado: o tamanho do pacote; em bytes, ou `null` (não se sabe) */
+  readonly tamanho: number | null;
+  /** não instalado: a versão que dá para instalar; instalado: a versão nova (há atualização); `null` = nada */
+  readonly oferta: string | null;
+  /** é a casa (o castelo): sempre instalado, sem Desinstalar */
+  readonly casa: boolean;
+}
 
 /** A lista que o castelo recebe: os manifestos dos apps instalados e o que dá para instalar. Nenhum caminho do disco. */
 export interface ListaDoMotor {
   readonly instalados: readonly ManifestoApp[];
   readonly oferecidos: readonly AppOferecido[];
+  /** a tela dos apps (D2b): os instalados e os que a pasta ou o Release oferecem, o castelo primeiro */
+  readonly apps: readonly AppNaLista[];
 }
+
+/** Dá para desinstalar este app pela tela dos apps? Qualquer id de app, menos a casa. */
+export const podeDesinstalar = (id: unknown): id is string => typeof id === 'string' && /^[a-z][a-z0-9-]{1,31}$/.test(id) && id !== CASA;
 
 /**
  * O resultado de instalar, do jeito que o castelo mostra: `conferencia` (o lacre, o tamanho, o SHA-256, o pacote ou o

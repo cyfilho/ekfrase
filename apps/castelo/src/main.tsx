@@ -27,6 +27,7 @@ import {
   capturarLinks,
   chaves,
   chegouAgora,
+  definirAppsDoDesktop,
   definirAtualizacoesDoDesktop,
   gravarPasseio,
   irPara as irAoEndereco,
@@ -60,7 +61,7 @@ import { MapaDoCastelo, type QualMapa } from './mapa';
 import { CENAS, TORRES, atualizarBiblioteca, formasDe, hallDe, type Cena, type Objeto, type Ponto } from './mundo';
 import { roupaDoAvatar } from './pessoas';
 import type { PropsDaJanela } from './janela-notas';
-import { AbrirArquivoNoMotor, AtualizacoesNoMotor, BalcaoDoMotor, abrirEndereco, estaInstalado, ligarMotor, noMotor, oferecido, useListaDoMotor } from './motor';
+import { AbrirArquivoNoMotor, AppsNoMotor, AtualizacoesNoMotor, BalcaoDoMotor, abrirEndereco, estaInstalado, ligarMotor, noMotor, useListaDoMotor } from './motor';
 
 const tr = criarTradutor(montarCatalogo(import.meta.glob('../../../locales/*/*.json', { eager: true, import: 'default' })));
 const t = tr.t;
@@ -209,7 +210,11 @@ if (chegouAgora() && !location.hash.replace(/^#\/?/, '') && location.pathname ==
 capturarLinks(doCastelo);
 // no Motor desktop (X12-3), os links dos apps vão ao Motor: o instalado abre, o outro mostra o balcão "Instalar" (no site, nada)
 // D2: no Motor, as atualizações moram no menu do Desktop (o topo de todo app), e o castelo dá o painel
-if (ligarMotor(() => TORRES.map((x) => x.id))) definirAtualizacoesDoDesktop(() => <AtualizacoesNoMotor t={t} nome={nomeDoApp} />);
+if (ligarMotor(() => TORRES.map((x) => x.id))) {
+  definirAtualizacoesDoDesktop(() => <AtualizacoesNoMotor t={t} nome={nomeDoApp} />);
+  // D2b: a lista dos apps no menu do Desktop (instalar, abrir, atualizar, desinstalar)
+  definirAppsDoDesktop(() => <AppsNoMotor t={t} nome={nomeDoApp} idioma={tr.idioma()} />);
+}
 
 function useRota(): Rota {
   const [r, setR] = useState(rotaDoEndereco());
@@ -513,8 +518,8 @@ function Entrada() {
 // ---------- a lista de apps (sem passeio) ----------
 
 function ListaApps() {
-  // no Motor (X12-3): o app que não está instalado e tem pacote diz "Instalar" (o link abre o balcão); o arquivo .ekfr
-  // abre pelo diálogo do sistema e o Motor entrega ao app dono (D2); as atualizações estão no menu do Desktop
+  // no Motor: no lugar dos cartões, a lista dos apps com Instalar, Abrir, Atualizar e Desinstalar (D2b, a mesma do menu do
+  // Desktop); o arquivo .ekfr abre pelo diálogo do sistema e o Motor entrega ao app dono (D2)
   useListaDoMotor();
   const motor = noMotor();
   return (
@@ -524,9 +529,10 @@ function ListaApps() {
       {!motor && <DestaqueDesktop t={t} />}
       {!motor && <AbrirArquivo />}
       {motor && <AbrirArquivoNoMotor t={t} nome={nomeDoApp} />}
+      {motor && <AppsNoMotor t={t} nome={nomeDoApp} idioma={tr.idioma()} />}
       {/* os disponíveis primeiro, depois os que virão, cada grupo em ordem alfabética; a descrição só com o cartão aberto
           (pedido do Alcy, 20/12/2026) */}
-      <ul class="cartoes">
+      {!motor && <ul class="cartoes">
         {emOrdemDosApps(TORRES, (x) => nomeTorre(x.id), (x) => x.estado === 'aberta', tr.idioma()).map((x) => (
           <li key={x.id} class="painel cartao" style={{ borderTopColor: x.bandeira }}>
             <details class="retratil">
@@ -537,14 +543,14 @@ function ListaApps() {
             </details>
             {x.estado === 'aberta' ? (
               <a class="botao principal" href={`/${x.id}/`}>
-                {t(motor && !estaInstalado(x.id) && oferecido(x.id) ? 'castelo.motor.instalar' : 'castelo.lugares.entrar')}
+                {t('castelo.lugares.entrar')}
               </a>
             ) : (
               <p class="obras">{t('castelo.estado.obras')}</p>
             )}
           </li>
         ))}
-      </ul>
+      </ul>}
     </main>
   );
 }

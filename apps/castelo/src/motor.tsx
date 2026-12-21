@@ -21,10 +21,25 @@ export interface AppOferecido {
   readonly naPasta: boolean;
 }
 
+/** Uma linha da tela dos apps (D2b; `AppNaLista` do `sistema/motor/src/castelo.ts`). */
+export interface AppNaLista {
+  readonly id: string;
+  /** a versão instalada, ou `null` */
+  readonly versao: string | null;
+  /** em bytes: no disco (instalado) ou o pacote (para instalar); `null` = não se sabe */
+  readonly tamanho: number | null;
+  /** não instalado: a versão para instalar; instalado: a versão nova */
+  readonly oferta: string | null;
+  /** o castelo: sem Desinstalar */
+  readonly casa: boolean;
+}
+
 /** O que o Motor diz ao castelo: os apps instalados (o id e a versão de cada manifesto) e o que dá para instalar. */
 export interface ListaDoMotor {
   readonly instalados: ReadonlyArray<{ readonly id: string; readonly versao: string }>;
   readonly oferecidos: readonly AppOferecido[];
+  /** a tela dos apps (D2b) */
+  readonly apps: readonly AppNaLista[];
 }
 
 export type MotivoDaRecusa = 'conferencia' | 'sem-pacote' | 'nada-novo' | 'disco' | 'id';
@@ -41,8 +56,10 @@ export interface PonteDoMotor {
   aoMudar(f: () => void): () => void;
   /** D2: o diálogo do sistema para abrir um `.ekfr` e a entrega ao app dono (`ResultadoDoArquivo` do Motor). */
   abrirArquivo?(): Promise<unknown>;
-  /** D2: outro app pediu as atualizações pelo menu do Desktop. */
-  aoMostrarAtualizacoes?(f: () => void): () => void;
+  /** D2: outro app pediu as atualizações (ou, D2b, `apps`) pelo menu do Desktop. */
+  aoMostrarAtualizacoes?(f: (parte: string) => void): () => void;
+  /** D2b: desinstalar um app (nunca o castelo); `guardar` = os dados ficam. */
+  desinstalar?(id: string, guardar: boolean): Promise<unknown>;
   /** D2c: o que aconteceu com o `.ekfr` do duplo clique que não abriu (uma vez), e o aviso de que há um. */
   recadoDoArquivo?(): Promise<unknown>;
   aoRecado?(f: () => void): () => void;
@@ -73,14 +90,18 @@ export function ponteDoMotor(): PonteDoMotor | null {
 
 /** A lista que chegou do Motor, conferida (o que não tem a forma certa fica de fora). */
 export function lerLista(x: unknown): ListaDoMotor {
-  const o = (x ?? {}) as { instalados?: unknown; oferecidos?: unknown };
+  const o = (x ?? {}) as { instalados?: unknown; oferecidos?: unknown; apps?: unknown };
   const instalados = (Array.isArray(o.instalados) ? o.instalados : [])
     .filter((m): m is { id: string; versao: string } => !!m && typeof m.id === 'string' && ID.test(m.id) && typeof m.versao === 'string' && VERSAO.test(m.versao))
     .map((m) => ({ id: m.id, versao: m.versao }));
   const oferecidos = (Array.isArray(o.oferecidos) ? o.oferecidos : [])
     .filter((a): a is AppOferecido => !!a && typeof a.id === 'string' && ID.test(a.id) && typeof a.versao === 'string' && VERSAO.test(a.versao) && typeof a.naPasta === 'boolean')
     .map((a) => ({ id: a.id, versao: a.versao, naPasta: a.naPasta }));
-  return { instalados, oferecidos };
+  const tamanho = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+  const apps = (Array.isArray(o.apps) ? o.apps : [])
+    .filter((a): a is AppNaLista => !!a && typeof a.id === 'string' && ID.test(a.id) && (a.versao === null || (typeof a.versao === 'string' && VERSAO.test(a.versao))) && (a.oferta === null || (typeof a.oferta === 'string' && VERSAO.test(a.oferta))))
+    .map((a) => ({ id: a.id, versao: a.versao, tamanho: tamanho(a.tamanho), oferta: a.oferta, casa: a.casa === true }));
+  return { instalados, oferecidos, apps };
 }
 
 /**
@@ -127,7 +148,7 @@ export function lerEstado(x: unknown): EstadoDasAtualizacoes | null {
 // ---------- o estado (um só, para a casca inteira) ----------
 
 let ponte: PonteDoMotor | null = null;
-let lista: ListaDoMotor = { instalados: [], oferecidos: [] };
+let lista: ListaDoMotor = { instalados: [], oferecidos: [], apps: [] };
 /** O balcão aberto: o app pedido e a tela onde abrir depois de instalar. */
 let balcao: { id: string; caminho: string } | null = null;
 const ouvintes = new Set<() => void>();
@@ -142,7 +163,7 @@ async function lerDoMotor(): Promise<void> {
   try {
     lista = lerLista(await ponte.apps());
   } catch {
-    lista = { instalados: [], oferecidos: [] };
+    lista = { instalados: [], oferecidos: [], apps: [] };
   }
   try {
     atualizacoes = lerEstado(await ponte.atualizacoes());
@@ -154,6 +175,8 @@ async function lerDoMotor(): Promise<void> {
 
 export const estaInstalado = (id: string): boolean => lista.instalados.some((a) => a.id === id);
 export const oferecido = (id: string): AppOferecido | undefined => lista.oferecidos.find((a) => a.id === id);
+/** D2b: dá para instalar agora (o pacote na pasta ou no Release)? */
+export const daParaInstalar = (id: string): boolean => lista.apps.some((a) => a.id === id && a.versao === null && a.oferta !== null);
 
 /** Abre um app pelo Motor (o instalado) ou o balcão "Instalar" (o que não está). */
 async function abrirNoMotor(alvo: { id: string; caminho: string }): Promise<void> {
@@ -173,12 +196,14 @@ export function ligarMotor(ids: () => Iterable<string>): boolean {
   void lerDoMotor();
   ponte.aoMudar(() => void lerDoMotor());
   // D2: as atualizações ficam no menu do Desktop; outro app as pede (aviso) ou o castelo abre já com elas (`?atualizacoes`)
-  ponte.aoMostrarAtualizacoes?.(() => abrirMenuDoDesktop('atualizacoes'));
-  if (new URLSearchParams(location.search).has('atualizacoes')) {
+  ponte.aoMostrarAtualizacoes?.((parte) => abrirMenuDoDesktop(parte === 'apps' ? 'apps' : 'atualizacoes'));
+  const busca = new URLSearchParams(location.search);
+  const pedida = busca.has('apps') ? 'apps' : busca.has('atualizacoes') ? 'atualizacoes' : null;
+  if (pedida) {
     history.replaceState(history.state, '', location.pathname + location.hash);
-    abrirMenuDoDesktop('atualizacoes');
+    abrirMenuDoDesktop(pedida);
   }
-  const conhecidos = () => new Set([...ids(), ...lista.instalados.map((a) => a.id), ...lista.oferecidos.map((a) => a.id)]);
+  const conhecidos = () => new Set([...ids(), ...lista.instalados.map((a) => a.id), ...lista.oferecidos.map((a) => a.id), ...lista.apps.map((a) => a.id)]);
   // antes de qualquer outro (fase de captura): um link de app não navega, vai ao Motor
   document.addEventListener(
     'click',
@@ -266,7 +291,9 @@ export function BalcaoDoMotor({ t, nome }: { t: T; nome: (id: string) => string 
   if (!alvo || !ponte) return null;
   const n = nome(alvo.id);
   const o = oferecido(alvo.id);
-  const texto = o?.naPasta ? 'castelo.motor.na_pasta' : o ? 'castelo.motor.no_catalogo' : 'castelo.motor.sem_pacote';
+  // D2b: o que o Release oferece também se instala daqui (o Motor baixa e confere)
+  const pode = !!o?.naPasta || daParaInstalar(alvo.id);
+  const texto = o?.naPasta ? 'castelo.motor.na_pasta' : pode ? 'castelo.motor.no_release' : o ? 'castelo.motor.no_catalogo' : 'castelo.motor.sem_pacote';
   const instalar = async () => {
     if (!ponte || instalando) return;
     setErro('');
@@ -281,7 +308,7 @@ export function BalcaoDoMotor({ t, nome }: { t: T; nome: (id: string) => string 
     if (r.ok === true && (await ponte.abrir(alvo.id, alvo.caminho).catch(() => false)) === true) return fechar();
     setInstalando(false);
     const motivo = (typeof r.motivo === 'string' && r.motivo in ERROS ? r.motivo : 'id') as MotivoDaRecusa;
-    setErro(t(r.ok === true ? 'castelo.motor.erro.outro' : ERROS[motivo], { nome: n }));
+    setErro(t(r.ok === true ? 'castelo.motor.erro.outro' : r.motivo === 'sem-rede' ? 'castelo.motor.apps.sem_rede' : ERROS[motivo], { nome: n }));
   };
   return (
     <div class="balcao-motor-fundo" onClick={(e) => e.target === e.currentTarget && fechar()}>
@@ -294,7 +321,7 @@ export function BalcaoDoMotor({ t, nome }: { t: T; nome: (id: string) => string 
           </p>
         )}
         <div class="acoes">
-          {o?.naPasta && (
+          {pode && (
             <button type="button" class="botao principal" disabled={instalando} onClick={() => void instalar()}>
               {t(instalando ? 'castelo.motor.instalando' : 'castelo.motor.instalar')}
             </button>
@@ -450,6 +477,149 @@ export function AbrirArquivoNoMotor({ t, nome }: { t: T; nome: (id: string) => s
           {recado.texto}
         </p>
       )}
+    </div>
+  );
+}
+
+// ---------- a tela dos apps (D2b) ----------
+
+/** O tamanho em MB, com uma casa (o idioma da página); `null` = nada. */
+export function tamanhoEmMB(bytes: number | null, idioma: string): string | null {
+  if (bytes === null) return null;
+  const mb = Math.max(bytes / 1_000_000, 0.1);
+  return `${mb.toLocaleString(idioma, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
+}
+
+/**
+ * Os apps do Ekfrase Desktop, como no Creative Cloud (D2b): no menu do Desktop e na lista `/apps` do modo normal. Cada app
+ * com a versão, o tamanho e os botões: Instalar (do Release ou da pasta; o Motor confere o lacre e o pacote), Abrir,
+ * Atualizar (há versão nova) e Desinstalar (pergunta antes, com "Guardar meus dados" marcado). O castelo é a casa: fica.
+ */
+export function AppsNoMotor({ t, nome, idioma }: { t: T; nome: (id: string) => string; idioma: string }) {
+  const l = useListaDoMotor();
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const [recado, setRecado] = useState<{ texto: string; erro: boolean } | null>(null);
+  const [tirando, setTirando] = useState<string | null>(null);
+  if (!ponte) return null;
+  const p = ponte;
+  const fazer = async (id: string, f: () => Promise<unknown>, ok: string): Promise<void> => {
+    setRecado(null);
+    setOcupado(id);
+    let r: { ok?: unknown; motivo?: unknown } = {};
+    try {
+      r = ((await f()) ?? {}) as typeof r;
+    } catch {
+      r = { ok: false, motivo: 'id' };
+    }
+    setOcupado(null);
+    await lerDoMotor();
+    if (r.ok === true) return setRecado({ texto: t(ok, { nome: nome(id) }), erro: false });
+    const chave = r.motivo === 'sem-rede' ? 'castelo.motor.apps.sem_rede' : typeof r.motivo === 'string' && r.motivo in ERROS ? ERROS[r.motivo as MotivoDaRecusa] : ERROS.id;
+    setRecado({ texto: t(chave, { nome: nome(id) }), erro: true });
+  };
+  const abrir = (id: string) => void p.abrir(id, `/${id}/app`).catch(() => false);
+  return (
+    <section class="apps-motor" aria-label={t('castelo.motor.apps.titulo')} data-teste="apps-motor">
+      {l.apps.length === 0 && <p class="dica">{t('castelo.motor.apps.vazio')}</p>}
+      <ul class="apps-motor-lista">
+        {l.apps.map((a) => {
+          const tamanho = tamanhoEmMB(a.tamanho, idioma);
+          const versao = a.versao ?? a.oferta ?? '';
+          return (
+            <li key={a.id} class="painel" data-teste={`app-motor-${a.id}`}>
+              <div class="apps-motor-nome">
+                <h3>{nome(a.id)}</h3>
+                <small>
+                  {t(a.versao === null ? 'castelo.motor.apps.para_instalar' : 'castelo.motor.apps.instalado', { versao, tamanho: tamanho ?? '' })}
+                  {a.versao !== null && a.oferta !== null && ` · ${t('castelo.motor.apps.nova', { versao: a.oferta })}`}
+                </small>
+                {a.casa && <small>{t('castelo.motor.apps.casa')}</small>}
+              </div>
+              <div class="acoes">
+                {a.versao === null && (
+                  <button type="button" class="botao pequeno principal" disabled={ocupado !== null} aria-busy={ocupado === a.id} onClick={() => void fazer(a.id, () => p.instalar(a.id), 'castelo.motor.apps.instalou')}>
+                    {t(ocupado === a.id ? 'castelo.motor.instalando' : 'castelo.motor.instalar')}
+                  </button>
+                )}
+                {a.versao !== null && a.oferta !== null && (
+                  <button type="button" class="botao pequeno principal" disabled={ocupado !== null} aria-busy={ocupado === a.id} onClick={() => void fazer(a.id, () => p.atualizar(a.id), 'castelo.motor.atualizacoes.vale')}>
+                    {t(ocupado === a.id ? 'castelo.motor.instalando' : 'castelo.motor.atualizacoes.atualizar')}
+                  </button>
+                )}
+                {a.versao !== null && !a.casa && (
+                  <button type="button" class="botao pequeno" onClick={() => abrir(a.id)}>
+                    {t('castelo.motor.balcao.abrir')}
+                  </button>
+                )}
+                {a.versao !== null && !a.casa && p.desinstalar && (
+                  <button type="button" class="botao pequeno" disabled={ocupado !== null} onClick={() => setTirando(a.id)}>
+                    {t('castelo.motor.apps.desinstalar')}
+                  </button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {recado && (
+        <p class={recado.erro ? 'erro' : 'aviso-ok'} role="status">
+          {recado.texto}
+        </p>
+      )}
+      {tirando && (
+        <Desinstalar
+          t={t}
+          id={tirando}
+          nome={nome(tirando)}
+          fechar={() => setTirando(null)}
+          confirmar={(guardar) => {
+            const id = tirando;
+            setTirando(null);
+            void fazer(id, async () => ({ ok: (await p.desinstalar!(id, guardar)) === true }), guardar ? 'castelo.motor.apps.saiu' : 'castelo.motor.apps.saiu_tudo');
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+/** A pergunta antes de desinstalar (D2b): "Guardar meus dados" marcado; a pasta dos textos do Writer nunca sai. */
+function Desinstalar({ t, id, nome, fechar, confirmar }: { t: T; id: string; nome: string; fechar: () => void; confirmar: (guardar: boolean) => void }) {
+  const [guardar, setGuardar] = useState(true);
+  const caixa = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    caixa.current?.querySelector<HTMLElement>('input')?.focus();
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      fechar();
+    };
+    addEventListener('keydown', tecla, true);
+    return () => removeEventListener('keydown', tecla, true);
+  }, []);
+  return (
+    <div class="balcao-motor-fundo" onClick={(e) => e.target === e.currentTarget && fechar()}>
+      <section ref={caixa} class="balcao-motor painel" role="dialog" aria-modal="true" aria-labelledby="desinstalar-titulo" data-teste="desinstalar-motor">
+        <h2 id="desinstalar-titulo">{t('castelo.motor.apps.desinstalar.titulo', { nome })}</h2>
+        <p>{t('castelo.motor.apps.desinstalar.texto', { nome })}</p>
+        <label class="modo-motor">
+          <input type="checkbox" checked={guardar} data-teste="desinstalar-guardar" onChange={(e) => setGuardar(e.currentTarget.checked)} />
+          <span>
+            <strong>{t('castelo.motor.apps.desinstalar.guardar')}</strong>
+            <small>{t('castelo.motor.apps.desinstalar.guardar.texto')}</small>
+          </span>
+        </label>
+        {id === 'writer' && <p class="dica">{t('castelo.motor.apps.desinstalar.writer')}</p>}
+        <div class="acoes">
+          <button type="button" class="botao principal" data-teste="desinstalar-confirmar" onClick={() => confirmar(guardar)}>
+            {t('castelo.motor.apps.desinstalar')}
+          </button>
+          <button type="button" class="botao" onClick={fechar}>
+            {t('castelo.fechar')}
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

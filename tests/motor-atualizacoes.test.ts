@@ -16,7 +16,9 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { gravarEkfr } from '../packages/arquivo/src/ekfr.ts';
 import { entradasDoPacoteApp, envelopeDoPacote, lerChaveMinisign, lerManifestoApp, type ManifestoApp } from '../packages/motor/src/index.ts';
-import { AtualizacoesDoMotor } from '../sistema/motor/src/atualizacoes.ts';
+import { AtualizacoesDoMotor, origemDaInstalacao } from '../sistema/motor/src/atualizacoes.ts';
+import { podeDesinstalar } from '../sistema/motor/src/castelo.ts';
+import { montarLista } from '../sistema/motor/src/lista.ts';
 import { CATALOGO, Gerenciador, LACRE } from '../sistema/motor/src/gerenciador.ts';
 import { VigiaDaAbertura } from '../sistema/motor/src/vigia.ts';
 import { lerEstado } from '../apps/castelo/src/motor';
@@ -354,6 +356,117 @@ describe('as atualizações pelo Release do público', () => {
     publicar('motor-v0.1.0', [{ id: 'notas', versao: '0.2.0' }], '2026-12-21');
     (releases[0] as { assets: Array<{ browser_download_url: string }> }).assets.forEach((x) => (x.browser_download_url = x.browser_download_url.replace('127.0.0.1', 'localhost')));
     expect(await a.procurar()).toMatchObject({ erro: 'sem-rede' });
+  });
+});
+
+describe('D2b: instalar e desinstalar pela tela dos apps', () => {
+  it('a busca lista os apps do Release que não estão instalados, com o tamanho, e instala um deles', async () => {
+    const { g, a } = await motor();
+    await g.instalar(pastaDePacotes([{ id: 'castelo', versao: '0.1.0' }]), 'castelo');
+    publicar('motor-v0.1.2', [{ id: 'castelo', versao: '0.1.0' }, { id: 'notas', versao: '0.1.0' }, { id: 'writer', versao: '0.2.0' }], '2026-12-21');
+    const e = await a.procurar();
+    expect(e.novos.map((n) => [n.id, n.versao])).toEqual([['notas', '0.1.0'], ['writer', '0.2.0']]);
+    expect(e.novos[0]!.tamanho).toBe(pacote('notas', '0.1.0').length);
+    const r = await a.instalar('notas', null);
+    expect(r).toMatchObject({ ok: true, app: { id: 'notas', versao: '0.1.0', anterior: null, pendente: false } });
+    expect(a.estado().novos.map((n) => n.id)).toEqual(['writer']);
+    // de novo: já está instalado
+    expect(await a.instalar('notas', null)).toMatchObject({ ok: false, motivo: 'nada-novo' });
+  });
+
+  it('sem busca ainda, instalar procura antes', async () => {
+    const { a } = await motor();
+    publicar('motor-v0.1.2', [{ id: 'notas', versao: '0.1.0' }], '2026-12-21');
+    expect(await a.instalar('notas', null)).toMatchObject({ ok: true });
+  });
+
+  it('na mesma versão, a pasta (não baixa o pacote); com uma mais nova no Release, o Release', async () => {
+    const { a } = await motor();
+    // o catálogo da pasta não pode ser mais velho que o já aceito (o gerenciador não volta atrás)
+    const pasta = pastaDePacotes([{ id: 'notas', versao: '0.1.0' }, { id: 'writer', versao: '0.1.0' }], '2026-12-21');
+    publicar('motor-v0.1.2', [{ id: 'notas', versao: '0.1.0' }, { id: 'writer', versao: '0.2.0' }], '2026-12-21');
+    await a.procurar();
+    pedidos = [];
+    expect(await a.instalar('notas', pasta)).toMatchObject({ ok: true, app: { versao: '0.1.0' } });
+    expect(pedidos.filter((p) => p.endsWith('.ekfr'))).toEqual([]);
+    expect(await a.instalar('writer', pasta)).toMatchObject({ ok: true, app: { versao: '0.2.0' } });
+    expect(pedidos.filter((p) => p.endsWith('.ekfr'))).toEqual(['/motor-v0.1.2/writer-0.2.0.ekfr']);
+  });
+
+  it('sem internet: a pasta, se tiver o app; senão, "sem-rede"', async () => {
+    const { a } = await motor();
+    foraDoAr = true;
+    const pasta = pastaDePacotes([{ id: 'notas', versao: '0.1.0' }]);
+    expect(await a.instalar('writer', pasta)).toMatchObject({ ok: false, motivo: 'sem-rede' });
+    expect(await a.instalar('notas', pasta)).toMatchObject({ ok: true, app: { versao: '0.1.0' } });
+  });
+
+  it('o pacote trocado no Release não se instala (o mesmo gerenciador confere tudo)', async () => {
+    const { a } = await motor();
+    publicar('motor-v0.1.2', [{ id: 'notas', versao: '0.1.0' }], '2026-12-21');
+    await a.procurar();
+    // o mesmo tamanho, um byte trocado: o SHA-256 do catálogo não bate
+    const trocado = pacote('notas', '0.1.0').slice();
+    trocado[trocado.length - 30]! ^= 1;
+    arquivos.set('/motor-v0.1.2/notas-0.1.0.ekfr', trocado);
+    expect(await a.instalar('notas', null)).toMatchObject({ ok: false, motivo: 'pacote-mexido' });
+    expect(a.estado().novos.map((n) => n.id)).toEqual(['notas']);
+  });
+
+  it('desinstalar (o gerenciador tira e as atualizações releem): o app volta a ter "Instalar"', async () => {
+    const { g, a } = await motor();
+    publicar('motor-v0.1.2', [{ id: 'notas', versao: '0.1.0' }], '2026-12-21');
+    await a.procurar();
+    await a.instalar('notas', null);
+    expect(a.estado().novos).toEqual([]);
+    expect(await g.tirar('notas')).toBe(true);
+    await a.reler();
+    expect(a.estado().novos.map((n) => n.id)).toEqual(['notas']);
+    expect(await a.instalar('notas', null)).toMatchObject({ ok: true });
+  });
+
+  it('o tamanho no disco do app instalado', async () => {
+    const { g } = await motor();
+    await g.instalar(pastaDePacotes([{ id: 'notas', versao: '0.1.0' }]), 'notas');
+    const t = await g.tamanhoNoDisco('notas');
+    expect(t).toBeGreaterThan(0);
+    expect(await g.tamanhoNoDisco('writer')).toBeNull();
+  });
+
+  it('de onde instalar: a versão mais nova; na mesma, a pasta', () => {
+    expect(origemDaInstalacao(null, null)).toBeNull();
+    expect(origemDaInstalacao('0.1.0', null)).toBe('pasta');
+    expect(origemDaInstalacao(null, '0.1.0')).toBe('release');
+    expect(origemDaInstalacao('0.1.0', '0.1.0')).toBe('pasta');
+    expect(origemDaInstalacao('0.1.0', '0.2.0')).toBe('release');
+    expect(origemDaInstalacao('0.10.0', '0.9.0')).toBe('pasta');
+  });
+
+  it('a lista da tela: o castelo primeiro, os instalados, depois o que dá para instalar', () => {
+    const lista = montarLista(
+      [
+        { id: 'writer', versao: '0.1.0', tamanho: 1000 },
+        { id: 'castelo', versao: '0.1.0', tamanho: 2000 },
+      ],
+      [
+        { id: 'notas', versao: '0.1.0', naPasta: true, tamanho: 10 },
+        { id: 'maker', versao: '1.0.0', naPasta: false, tamanho: 30 },
+      ],
+      { disponiveis: [{ id: 'writer', de: '0.1.0', para: '0.2.0' }], novos: [{ id: 'notas', versao: '0.2.0', tamanho: 20 }, { id: 'biblioteca', versao: '0.1.0', tamanho: 99 }] },
+    );
+    expect(lista).toEqual([
+      { id: 'castelo', versao: '0.1.0', tamanho: 2000, oferta: null, casa: true },
+      { id: 'writer', versao: '0.1.0', tamanho: 1000, oferta: '0.2.0', casa: false },
+      { id: 'biblioteca', versao: null, tamanho: 99, oferta: '0.1.0', casa: false },
+      // a pasta tem a 0.1.0, o Release a 0.2.0: vale a do Release
+      { id: 'notas', versao: null, tamanho: 20, oferta: '0.2.0', casa: false },
+    ]);
+  });
+
+  it('nunca se desinstala o castelo; nem um id que não é de app', () => {
+    expect(podeDesinstalar('notas')).toBe(true);
+    expect(podeDesinstalar('castelo')).toBe(false);
+    for (const x of ['', 'Notas', '../x', 'a', 7, null]) expect(podeDesinstalar(x)).toBe(false);
   });
 });
 
