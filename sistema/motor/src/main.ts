@@ -42,9 +42,10 @@ import { anotar, criarJanela, CSP, registrarEsquema, travarApp, travarPermissoes
 import { arquivoDoApp, caminhoDoPedido } from '../../writer-os/casca/src/motor/servir.ts';
 import { baseDoApp, caminhoNoApp, ehDaRede, ESQUEMA, particaoDoApp, pedidoDaPagina } from './enderecos.ts';
 import { Gerenciador, type ResultadoDaInstalacao } from './gerenciador.ts';
-import { CANAIS, CASA, CHAVE_DA_ENTREGA, ehDoCastelo, RECEBEM_ARQUIVO, resultadoParaOCastelo, type ListaDoMotor, type ResultadoDoArquivo, type ResultadoParaOCastelo } from './castelo.ts';
+import { CANAIS, CASA, CHAVE_DA_ENTREGA, ehDoCastelo, podeDesinstalar, RECEBEM_ARQUIVO, resultadoParaOCastelo, type ListaDoMotor, type ResultadoDoArquivo, type ResultadoParaOCastelo } from './castelo.ts';
 import { AtualizacoesDoMotor, type EstadoDasAtualizacoes } from './atualizacoes.ts';
 import { arquivoDosArgumentos } from './arquivo-do-sistema.ts';
+import { montarLista } from './lista.ts';
 import { VigiaDaAbertura } from './vigia.ts';
 import { ligarWriter, WRITER, type WriterNoMotor } from './writer.ts';
 
@@ -85,8 +86,6 @@ const gerenciador = new Gerenciador(join(app.getPath('userData'), 'motor'), chav
  * que vem dentro dele (`resources/pacotes`: o catálogo assinado e os pacotes do Release em que o instalador foi montado).
  */
 const pacotes = resolve(env('EKFRASE_MOTOR_PACOTES') ?? (empacotado ? join(process.resourcesPath, 'pacotes') : join(app.getPath('userData'), 'motor', 'pacotes')));
-/** Os apps que se instalam sozinhos na primeira vez, se o pacote está na pasta: o castelo (a casa) e o Writer (X12-5). */
-const PRIMEIROS = [CASA, WRITER];
 /** A pasta da versão atual de cada app instalado (o que o `app://<id>/` serve). */
 const pastas = new Map<string, string>();
 const sessoes = new Map<string, Session>();
@@ -244,13 +243,14 @@ function doCastelo(e: IpcMainInvokeEvent): boolean {
 }
 
 async function listaDoMotor(): Promise<ListaDoMotor> {
-  const instalados = (await gerenciador.instalados()).map((a) => a.manifesto);
+  const todos = await gerenciador.instalados();
   const oferecidos = await gerenciador.oferecidos(pacotes);
-  return { instalados, oferecidos };
+  const comTamanho = await Promise.all(todos.map(async (a) => ({ id: a.id, versao: a.versao, tamanho: await gerenciador.tamanhoNoDisco(a.id) })));
+  return { instalados: todos.map((a) => a.manifesto), oferecidos, apps: montarLista(comTamanho, oferecidos, atualizacoes.estado()) };
 }
 
 ipcMain.handle(CANAIS.apps, async (e): Promise<ListaDoMotor> => {
-  if (!doCastelo(e)) return { instalados: [], oferecidos: [] };
+  if (!doCastelo(e)) return { instalados: [], oferecidos: [], apps: [] };
   return listaDoMotor();
 });
 ipcMain.handle(CANAIS.abrir, (e, id: unknown, caminho: unknown): boolean => {
@@ -259,7 +259,24 @@ ipcMain.handle(CANAIS.abrir, (e, id: unknown, caminho: unknown): boolean => {
 });
 ipcMain.handle(CANAIS.instalar, async (e, id: unknown): Promise<ResultadoParaOCastelo> => {
   if (!doCastelo(e) || typeof id !== 'string' || !ID_APP.test(id) || id === CASA) return { ok: false, motivo: 'id' };
-  return resultadoParaOCastelo(await instalar(pacotes, id));
+  // D2b: do Release (o catálogo assinado) ou, sem internet ou na mesma versão, da pasta de pacotes
+  const r = await atualizacoes.instalar(id, pacotes);
+  if (r.ok) {
+    await lerPastas();
+    avisarOCastelo();
+  }
+  return resultadoParaOCastelo(r);
+});
+/**
+ * Desinstalar pela tela dos apps (D2b): nunca o castelo. `guardar` (o padrão, marcado na tela): os dados que o app guardou
+ * na sessão dele (`persist:app-<id>`) ficam, e ele os acha ao voltar; desmarcado, saem também. A pasta dos textos do Writer
+ * nunca sai: ela é da pessoa e fica fora do Motor.
+ */
+ipcMain.handle(CANAIS.desinstalar, async (e, id: unknown, guardar: unknown): Promise<boolean> => {
+  if (!doCastelo(e) || !podeDesinstalar(id) || !pastas.has(id)) return false;
+  const ok = await tirar(id);
+  if (ok && guardar === false) await apagarDadosDoApp(id);
+  return ok;
 });
 ipcMain.handle(CANAIS.atualizacoes, (e): EstadoDasAtualizacoes | null => (doCastelo(e) ? atualizacoes.estado() : null));
 ipcMain.handle(CANAIS.procurar, async (e): Promise<EstadoDasAtualizacoes | null> => (doCastelo(e) ? atualizacoes.procurar() : null));
@@ -302,8 +319,9 @@ function appQuePediu(e: IpcMainInvokeEvent | IpcMainEvent): string | null {
   return u.host;
 }
 
-/** O menu do Desktop de qualquer app (D2): a janela do castelo vem com as atualizações abertas. */
-ipcMain.handle(CANAIS.pedirAtualizacoes, (e): boolean => {
+/** O menu do Desktop de qualquer app (D2): a janela do castelo vem com as atualizações (ou, D2b, os apps) abertas. */
+ipcMain.handle(CANAIS.pedirAtualizacoes, (e, qual: unknown): boolean => {
+  const parte = qual === 'apps' ? 'apps' : 'atualizacoes';
   const quem = appQuePediu(e);
   if (!quem) {
     anotar({ tipo: 'ponte', alvo: 'motor atualizacoes' });
@@ -313,10 +331,10 @@ ipcMain.handle(CANAIS.pedirAtualizacoes, (e): boolean => {
   const ja = janelas.get(CASA);
   if (ja && !ja.isDestroyed()) {
     abrirApp(CASA);
-    ja.webContents.send(CANAIS.mostrarAtualizacoes);
+    ja.webContents.send(CANAIS.mostrarAtualizacoes, parte);
     return true;
   }
-  return abrirApp(CASA, '/apps?atualizacoes') !== null;
+  return abrirApp(CASA, `/apps?${parte}`) !== null;
 });
 
 /**
@@ -471,8 +489,18 @@ async function tirar(id: string): Promise<boolean> {
   pastas.delete(id);
   const ok = await gerenciador.tirar(id);
   await lerPastas();
+  await atualizacoes.reler();
   avisarOCastelo();
   return ok;
+}
+
+/** Apaga o que um app guardou na sessão dele (o armazenamento, o cache), sem tocar em nenhum arquivo fora do Motor. */
+async function apagarDadosDoApp(id: string): Promise<void> {
+  const particao = particaoDoApp(id);
+  if (!particao) return;
+  const s = session.fromPartition(particao);
+  await s.clearStorageData();
+  await s.clearCache();
 }
 
 /** Para os testes (`electronApp.evaluate`): o que foi bloqueado; no roteiro, também instalar, abrir e tirar. */
@@ -512,15 +540,12 @@ void app.whenReady().then(async () => {
   await gerenciador.abrir();
   if (!empacotado) mkdirSync(pacotes, { recursive: true });
   await lerPastas();
-  // o castelo é a casa e o Writer é o primeiro app: o que ainda não está instalado e tem o pacote na pasta se instala
-  // antes de abrir (só uma vez: depois, quem tira um deles não o vê voltar sozinho)
-  const oferecidos = await gerenciador.oferecidos(pacotes);
-  const primeiraVez = pastas.size === 0;
-  for (const id of PRIMEIROS) {
-    if (pastas.has(id) || !oferecidos.some((a) => a.id === id && a.naPasta)) continue;
-    if (id !== CASA && !primeiraVez) continue;
-    const r = await gerenciador.instalar(pacotes, id);
-    if (!r.ok) console.error(`O ${id} não se instalou: ${r.motivo}${r.detalhe ? ` (${r.detalhe})` : ''}`);
+  // o castelo é a casa: se ainda não está instalado e o pacote está na pasta, se instala antes de abrir. Nenhum outro app
+  // se instala sozinho (D2b, decisão do Alcy de 20/12/2026): a pessoa escolhe na tela dos apps. Quem já tinha o Writer da
+  // 0.1.0 continua com ele (nada se apaga na atualização).
+  if (!pastas.has(CASA) && (await gerenciador.oferecidos(pacotes)).some((a) => a.id === CASA && a.naPasta)) {
+    const r = await gerenciador.instalar(pacotes, CASA);
+    if (!r.ok) console.error(`O castelo não se instalou: ${r.motivo}${r.detalhe ? ` (${r.detalhe})` : ''}`);
   }
   await lerPastas();
   await atualizacoes.abrir();

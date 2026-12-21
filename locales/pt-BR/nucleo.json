@@ -331,5 +331,6 @@
   "desktop.sobre.codigo": "Todo o código está no GitHub, em {endereco}. Qualquer pessoa pode ler, colaborar e fazer trabalhos derivados (licenças MPL-2.0 e AGPL-3.0). O nome Ekfrase e o castelo são marca e não entram nas licenças.",
   "desktop.sobre.quem": "O Ekfrase é um projeto de Alcy Filho.",
   "entrada.online.texto_desktop": "Entre com sua conta Ekfrase. O que você salva fica neste computador e vai cifrado para a nuvem, por isso aparece em todos os seus aparelhos.",
-  "entrada.arquivos.texto_desktop": "Exporte seu trabalho num arquivo para guardar ou levar para outro lugar, e importe quando quiser."
+  "entrada.arquivos.texto_desktop": "Exporte seu trabalho num arquivo para guardar ou levar para outro lugar, e importe quando quiser.",
+  "desktop.apps": "Apps"
 }

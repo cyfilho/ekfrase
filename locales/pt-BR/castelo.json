@@ -733,5 +733,22 @@
   "motor.arquivo.versao_nova": "O arquivo é de uma versão mais nova do {nome}. Procure atualizações no menu do Desktop e tente de novo.",
   "motor.balcao.texto": "Use o app {nome} numa janela própria do Ekfrase Desktop. Ele funciona sem internet e guarda tudo neste computador.",
   "motor.balcao.abrir": "Abrir",
-  "entrada.texto_desktop": "Cada cômodo deste castelo é um app: para escrever, criar mundos, dar aula, ler e organizar a vida. No Ekfrase Desktop, cada um abre numa janela própria e funciona sem internet."
+  "entrada.texto_desktop": "Cada cômodo deste castelo é um app: para escrever, criar mundos, dar aula, ler e organizar a vida. No Ekfrase Desktop, cada um abre numa janela própria e funciona sem internet.",
+  "motor.no_release": "O {nome} ainda não está instalado neste computador. O Ekfrase Desktop baixa o pacote do GitHub da Ekfrase e confere se é exatamente o que a Ekfrase assinou antes de instalar.",
+  "motor.apps.titulo": "Apps",
+  "motor.apps.instalado": "Versão {versao} · {tamanho}",
+  "motor.apps.para_instalar": "Versão {versao} · {tamanho} para baixar",
+  "motor.apps.nova": "versão {versao} disponível",
+  "motor.apps.casa": "A casa do Ekfrase Desktop. Fica sempre instalado.",
+  "motor.apps.vazio": "Nenhum app para instalar agora. A lista dos apps vem da internet: ligue a internet e abra esta tela de novo.",
+  "motor.apps.sem_rede": "Não deu para baixar o {nome}: sem internet, ou o GitHub não respondeu. Tente de novo mais tarde.",
+  "motor.apps.instalou": "O {nome} foi instalado.",
+  "motor.apps.desinstalar": "Desinstalar",
+  "motor.apps.desinstalar.titulo": "Desinstalar o {nome}?",
+  "motor.apps.desinstalar.texto": "O programa do {nome} sai deste computador. Você pode instalar de novo quando quiser.",
+  "motor.apps.desinstalar.guardar": "Guardar meus dados",
+  "motor.apps.desinstalar.guardar.texto": "O que o app guardou neste computador fica aqui e volta se você instalar de novo. Desmarcado, tudo isso é apagado.",
+  "motor.apps.desinstalar.writer": "A pasta dos seus textos do Writer nunca é apagada, com ou sem esta marca.",
+  "motor.apps.saiu": "O {nome} foi desinstalado. Os seus dados ficaram guardados.",
+  "motor.apps.saiu_tudo": "O {nome} foi desinstalado, com os dados que ele guardou neste computador."
 }

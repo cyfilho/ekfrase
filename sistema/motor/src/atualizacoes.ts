@@ -20,7 +20,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { arquivoDe, baixarArquivo, ErroBaixar, lancamentos, proximaBusca, INTERVALO_MS, type Buscar, type Lancamento } from '@ekfrase/atualizacoes';
-import { escolherVersao, type CatalogoDosApps } from '@ekfrase/motor';
+import { compararVersoes, escolherVersao, type CatalogoDosApps } from '@ekfrase/motor';
 import { CATALOGO, LACRE, type Gerenciador, type ResultadoDaInstalacao } from './gerenciador.ts';
 
 export type ModoDoMotor = 'automaticas' | 'perguntar' | 'manual';
@@ -38,6 +38,14 @@ export interface AtualizacaoDisponivel {
   readonly para: string;
 }
 
+/** Um app que o Release oferece e que não está instalado (D2b): a tela dos apps mostra com "Instalar". */
+export interface AppNoRelease {
+  readonly id: string;
+  readonly versao: string;
+  /** o tamanho do pacote, em bytes (o do catálogo) */
+  readonly tamanho: number;
+}
+
 /** Uma volta atrás: a versão nova não abriu e o app voltou à anterior. */
 export interface VoltaAtras {
   readonly id: string;
@@ -51,9 +59,21 @@ export interface EstadoDasAtualizacoes {
   /** quando procurou pela última vez (ms desde 1970), ou `null` */
   readonly ultimaBusca: number | null;
   readonly disponiveis: readonly AtualizacaoDisponivel[];
+  /** os apps que o Release oferece e não estão instalados (D2b), da última busca que deu certo */
+  readonly novos: readonly AppNoRelease[];
   /** o que deu errado na última busca: sem rede (ou o GitHub não respondeu) ou o catálogo baixado não conferiu */
   readonly erro: 'sem-rede' | 'catalogo' | null;
   readonly voltas: readonly VoltaAtras[];
+}
+
+/**
+ * De onde instalar um app novo (D2b): a pasta de pacotes (sem baixar nada) quando ela tem a versão do Release ou uma mais
+ * nova; senão, o Release. `release`: a versão que o Release oferece, ou `null` (sem internet, sem busca, ou não está lá).
+ */
+export function origemDaInstalacao(pasta: string | null, release: string | null): 'pasta' | 'release' | null {
+  if (pasta === null) return release === null ? null : 'release';
+  if (release === null) return 'pasta';
+  return compararVersoes(pasta, release) >= 0 ? 'pasta' : 'release';
 }
 
 export type ResultadoDaAtualizacao = ResultadoDaInstalacao | { readonly ok: false; readonly motivo: 'sem-rede' | 'sem-catalogo' };
@@ -83,6 +103,7 @@ export class AtualizacoesDoMotor {
   #ajustes: Ajustes = { v: 1, modo: 'automaticas', ultimaBusca: null, falhas: 0 };
   #procurando: Promise<EstadoDasAtualizacoes> | null = null;
   #disponiveis: AtualizacaoDisponivel[] = [];
+  #novos: AppNoRelease[] = [];
   #erro: EstadoDasAtualizacoes['erro'] = null;
   #voltas: VoltaAtras[] = [];
   /** o Release e o catálogo da última busca que deu certo (de onde se baixam os pacotes) */
@@ -152,6 +173,7 @@ export class AtualizacoesDoMotor {
       procurando: this.#procurando !== null,
       ultimaBusca: this.#ajustes.ultimaBusca,
       disponiveis: [...this.#disponiveis],
+      novos: [...this.#novos],
       erro: this.#erro,
       voltas: [...this.#voltas],
     };
@@ -223,16 +245,66 @@ export class AtualizacoesDoMotor {
       }
       this.#ultimo = { lancamento: l, catalogo: c.catalogo };
       const disponiveis: AtualizacaoDisponivel[] = [];
-      for (const a of await this.#o.gerenciador.instalados()) {
+      const instalados = await this.#o.gerenciador.instalados();
+      for (const a of instalados) {
         const item = escolherVersao(c.catalogo, a.id, a.versao, new Set(a.naoTentar));
         if (item && arquivoDe(l, `${item.id}-${item.versao}.ekfr`)) disponiveis.push({ id: a.id, de: a.versao, para: item.versao });
       }
+      this.#novos = this.#novosDe(c.catalogo, l, new Set(instalados.map((a) => a.id)));
       this.#fim(null, disponiveis);
     } catch {
       // sem rede, o GitHub fora do ar, uma resposta estranha: tudo é "não deu para procurar agora"
       this.#fim('sem-rede', this.#disponiveis);
     }
     return this.estado();
+  }
+
+  /** Os apps do catálogo que não estão instalados e têm o `.ekfr` no Release, na versão que este Motor atende. */
+  #novosDe(catalogo: CatalogoDosApps, l: Lancamento, instalados: ReadonlySet<string>): AppNoRelease[] {
+    const lista: AppNoRelease[] = [];
+    for (const id of new Set(catalogo.apps.map((a) => a.id))) {
+      if (instalados.has(id)) continue;
+      const item = escolherVersao(catalogo, id, null);
+      if (item && arquivoDe(l, `${item.id}-${item.versao}.ekfr`)) lista.push({ id, versao: item.versao, tamanho: item.tamanho });
+    }
+    return lista.sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  /**
+   * Instalar um app que não está instalado (D2b, a tela dos apps): do Release (o catálogo assinado da última busca; sem busca
+   * ainda, procura antes) ou da pasta de pacotes (`pasta`: a que veio com o instalador). Vale a versão mais nova das duas; na
+   * mesma versão, a pasta (não baixa nada). Sem internet, a pasta, se tiver o app. Vale também para o app que saiu e volta.
+   */
+  async instalar(id: string, pasta: string | null): Promise<ResultadoDaAtualizacao> {
+    if ((await this.#o.gerenciador.instalados()).some((a) => a.id === id)) return { ok: false, motivo: 'nada-novo' };
+    if (!this.#ultimo) await this.procurar();
+    const daPasta = pasta ? (await this.#o.gerenciador.oferecidos(pasta)).find((a) => a.id === id && a.naPasta) : undefined;
+    const doRelease = this.#novos.find((a) => a.id === id);
+    if (daPasta && pasta && origemDaInstalacao(daPasta.versao, doRelease?.versao ?? null) === 'pasta') return this.#daPasta(pasta, id);
+    if (!doRelease) return daPasta && pasta ? this.#daPasta(pasta, id) : { ok: false, motivo: this.#erro === 'sem-rede' ? 'sem-rede' : 'sem-catalogo' };
+    const r = await this.#naFila(() => this.#baixarEInstalar(id, doRelease.versao));
+    // a rede caiu no meio: a pasta, se tiver o app
+    if (!r.ok && r.motivo === 'sem-rede' && daPasta && pasta) return this.#daPasta(pasta, id);
+    return r;
+  }
+
+  /**
+   * Um app saiu (D2b, Desinstalar): a lista dos que o Release oferece se refaz com o que está instalado agora (o app que
+   * saiu volta a ter "Instalar"), e a atualização dele some. Sem busca nenhuma: só a última.
+   */
+  async reler(): Promise<void> {
+    const instalados = await this.#o.gerenciador.instalados();
+    const ids = new Set(instalados.map((a) => a.id));
+    this.#disponiveis = this.#disponiveis.filter((d) => ids.has(d.id));
+    if (this.#ultimo) this.#novos = this.#novosDe(this.#ultimo.catalogo, this.#ultimo.lancamento, ids);
+    this.#mudou();
+  }
+
+  async #daPasta(pasta: string, id: string): Promise<ResultadoDaInstalacao> {
+    const r = await this.#o.gerenciador.instalar(pasta, id);
+    if (r.ok) this.#novos = this.#novos.filter((x) => x.id !== id);
+    this.#mudou();
+    return r;
   }
 
   #fim(erro: EstadoDasAtualizacoes['erro'], disponiveis: AtualizacaoDisponivel[]): void {
@@ -259,12 +331,18 @@ export class AtualizacoesDoMotor {
   }
 
   async #atualizar(id: string): Promise<ResultadoDaAtualizacao> {
-    const u = this.#ultimo;
     const d = this.#disponiveis.find((x) => x.id === id);
-    if (!u || !d) return { ok: false, motivo: 'nada-novo' };
-    const nome = `${id}-${d.para}.ekfr`;
+    if (!this.#ultimo || !d) return { ok: false, motivo: 'nada-novo' };
+    return this.#baixarEInstalar(id, d.para);
+  }
+
+  /** Baixa (com retomada) o `.ekfr` de uma versão do Release da última busca e instala pelo gerenciador (que confere tudo). */
+  async #baixarEInstalar(id: string, versao: string): Promise<ResultadoDaAtualizacao> {
+    const u = this.#ultimo;
+    if (!u) return { ok: false, motivo: 'sem-catalogo' };
+    const nome = `${id}-${versao}.ekfr`;
     const a = arquivoDe(u.lancamento, nome);
-    const item = u.catalogo.apps.find((x) => x.id === id && x.versao === d.para);
+    const item = u.catalogo.apps.find((x) => x.id === id && x.versao === versao);
     if (!a || !item) return { ok: false, motivo: 'sem-catalogo' };
     if (!this.#urlAceita(a.url)) return { ok: false, motivo: 'sem-rede' };
     try {
@@ -274,7 +352,10 @@ export class AtualizacoesDoMotor {
     }
     const r = await this.#o.gerenciador.instalar(this.#baixados, id);
     await rm(join(this.#baixados, nome), { force: true });
-    if (r.ok) this.#disponiveis = this.#disponiveis.filter((x) => x.id !== id);
+    if (r.ok) {
+      this.#disponiveis = this.#disponiveis.filter((x) => x.id !== id);
+      this.#novos = this.#novos.filter((x) => x.id !== id);
+    }
     this.#mudou();
     return r;
   }
