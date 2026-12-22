@@ -15,12 +15,13 @@
  *   icone-512.png o ícone do instalador (o do castelo)
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { builtinModules, createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
+import { gerarBlockmap } from '../../../packages/atualizacoes/src/blockmap.ts';
 
 export const MOTOR = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(MOTOR, 'dist');
@@ -38,7 +39,7 @@ async function empacotar(entrada: string, nome: string): Promise<void> {
       outDir: DIST,
       emptyOutDir: false,
       target: 'node22',
-      minify: false,
+      minify: true,
       sourcemap: false,
       copyPublicDir: false,
       rollupOptions: { external: externos, output: { format: 'cjs', entryFileNames: `${nome}.cjs`, codeSplitting: false } },
@@ -62,7 +63,13 @@ export async function montar(): Promise<void> {
  * O instalador deste sistema (`electron-builder` desta pasta). A versão vem da tag (`EKFRASE_MOTOR_VERSAO`, o CI) ou do
  * `package.json`. A pasta `pacotes/` vai junto: sem ela (aqui, fora do CI), o instalador sai vazio de apps e avisa.
  */
-function instalador(): number {
+function assertivo(arquivo: string): void {
+  if (!existsSync(arquivo)) return;
+  const bytes = statSync(arquivo).size;
+  console.log(`  ${arquivo}: ${bytes} bytes (${(bytes / 1_000_000).toFixed(2)} MB)`);
+}
+
+async function instalador(): Promise<number> {
   const alvo = process.platform === 'win32' ? ['--win', 'nsis'] : process.platform === 'linux' ? ['--linux', 'AppImage'] : [];
   if (!alvo.length) throw new Error(`instalador só para Windows e Linux (aqui: ${process.platform})`);
   const pacotes = join(MOTOR, 'pacotes');
@@ -78,7 +85,18 @@ function instalador(): number {
   }
   const bin = join(MOTOR, 'node_modules', 'electron-builder', 'cli.js');
   const r = spawnSync(process.execPath, [bin, ...alvo, '--x64', '--publish', 'never', ...extra], { cwd: MOTOR, stdio: 'inherit', env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' } });
-  return r.status ?? 1;
+  if ((r.status ?? 1) !== 0) return r.status ?? 1;
+  // No Windows o electron-builder já gera Ekfrase-Setup.exe.blockmap; no Linux ele só embute no fim do AppImage, então
+  // geramos o Ekfrase.AppImage.blockmap separado para o Release diferencial (X12-6).
+  const saida = join(MOTOR, 'instalador');
+  const appImage = join(saida, 'Ekfrase.AppImage');
+  if (process.platform === 'linux' && existsSync(appImage)) {
+    await gerarBlockmap(appImage, `${appImage}.blockmap`);
+  }
+  for (const n of ['Ekfrase-Setup.exe', 'Ekfrase-Setup.exe.blockmap', 'Ekfrase.AppImage', 'Ekfrase.AppImage.blockmap']) {
+    assertivo(join(saida, n));
+  }
+  return 0;
 }
 
 /** O executável do Electron desta pasta (`npm ci` em sistema/motor). */
@@ -119,7 +137,7 @@ async function pastaComOCastelo(): Promise<Record<string, string>> {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2);
   await montar();
-  if (args.includes('--instalador')) process.exit(instalador());
+  if (args.includes('--instalador')) process.exit(await instalador());
   if (!args.includes('--sem-abrir')) {
     const { ELECTRON_RUN_AS_NODE: _comoNode, ...env } = process.env;
     const extra = args.includes('--castelo') ? await pastaComOCastelo() : {};

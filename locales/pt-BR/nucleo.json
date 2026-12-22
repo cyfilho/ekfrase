@@ -332,5 +332,10 @@
   "desktop.sobre.quem": "O Ekfrase é um projeto de Alcy Filho.",
   "entrada.online.texto_desktop": "Entre com sua conta Ekfrase. O que você salva fica neste computador e vai cifrado para a nuvem, por isso aparece em todos os seus aparelhos.",
   "entrada.arquivos.texto_desktop": "Exporte seu trabalho num arquivo para guardar ou levar para outro lugar, e importe quando quiser.",
-  "desktop.apps": "Apps"
+  "desktop.apps": "Apps",
+  "desktop.menu_aviso": "Menu do Ekfrase Desktop (há uma atualização esperando)",
+  "desktop.sair.mensagem": "Instalar a versão {versao} do Ekfrase Desktop agora?",
+  "desktop.sair.detalhe": "A atualização já foi baixada e conferida. O Windows vai pedir a confirmação de administrador.",
+  "desktop.sair.instalar": "Instalar a atualização agora",
+  "desktop.sair.so_sair": "Só sair"
 }

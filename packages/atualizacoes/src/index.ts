@@ -11,6 +11,7 @@ export * from './atualizador.ts';
 export * from './aviso.ts';
 export * from './baixar.ts';
 export * from './baixar-processo.ts';
+export * from './blockmap.ts';
 export * from './cadeia.ts';
 export * from './chave.ts';
 export * from './confianca.ts';

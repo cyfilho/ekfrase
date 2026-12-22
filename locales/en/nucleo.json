@@ -332,5 +332,10 @@
   "desktop.sobre.quem": "Ekfrase is a project by Alcy Filho.",
   "entrada.online.texto_desktop": "Sign in with your Ekfrase account. What you save stays on this computer and goes encrypted to the cloud, so it shows up on all your devices.",
   "entrada.arquivos.texto_desktop": "Export your work to a file to keep it or take it elsewhere, and import it whenever you like.",
-  "desktop.apps": "Apps"
+  "desktop.apps": "Apps",
+  "desktop.menu_aviso": "Ekfrase Desktop menu (an update is waiting)",
+  "desktop.sair.mensagem": "Install Ekfrase Desktop {versao} now?",
+  "desktop.sair.detalhe": "The update has already been downloaded and verified. Windows will ask for administrator confirmation.",
+  "desktop.sair.instalar": "Install the update now",
+  "desktop.sair.so_sair": "Just quit"
 }

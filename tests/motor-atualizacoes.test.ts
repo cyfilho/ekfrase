@@ -5,21 +5,26 @@
  * `confirmar`/`voltar` do `gerenciador.ts`), sem Electron. Um "GitHub" local serve os Releases `motor-v*` com o catálogo
  * assinado por uma chave de TESTE (nunca a da Ekfrase).
  */
+import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ed25519 } from '@noble/curves/ed25519.js';
 import { blake2b } from '@noble/hashes/blake2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
+import { gerarBlockmap, lerBlockmap, nomeDoManifesto } from '@ekfrase/atualizacoes';
 import { gravarEkfr } from '../packages/arquivo/src/ekfr.ts';
 import { entradasDoPacoteApp, envelopeDoPacote, lerChaveMinisign, lerManifestoApp, type ManifestoApp } from '../packages/motor/src/index.ts';
-import { AtualizacoesDoMotor, origemDaInstalacao } from '../sistema/motor/src/atualizacoes.ts';
+import { AtualizacoesDoMotor, haAvisoDeAtualizacao, origemDaInstalacao } from '../sistema/motor/src/atualizacoes.ts';
 import { podeDesinstalar } from '../sistema/motor/src/castelo.ts';
 import { montarLista } from '../sistema/motor/src/lista.ts';
 import { CATALOGO, Gerenciador, LACRE } from '../sistema/motor/src/gerenciador.ts';
+import { APP_PROGRAMA, ARQUIVO_CACHE_NSIS, configurarProgramaDoMotor, NOME_PROGRAMA, PASTA_CACHE_NSIS } from '../sistema/motor/src/programa.ts';
 import { VigiaDaAbertura } from '../sistema/motor/src/vigia.ts';
 import { lerEstado } from '../apps/castelo/src/motor';
 
@@ -35,7 +40,7 @@ function chaveDeTeste(semente: number) {
     const global = ed25519.sign(new Uint8Array([...sig, ...utf8(comentario)]), segredo);
     return `untrusted comment: assinatura de teste\n${b64(new Uint8Array([0x45, 0x44, ...id, ...sig]))}\ntrusted comment: ${comentario}\n${b64(global)}\n`;
   };
-  return { chave: lerChaveMinisign(texto)!, assinar };
+  return { texto, chave: lerChaveMinisign(texto)!, assinar };
 }
 const T = chaveDeTeste(31);
 const OUTRA = chaveDeTeste(32);
@@ -74,6 +79,8 @@ let base = '';
 let releases: unknown[] = [];
 const arquivos = new Map<string, Uint8Array>();
 let pedidos: string[] = [];
+let bytesServidosPorUrl = new Map<string, number>();
+let aceitarRange = true;
 let foraDoAr = false;
 
 function publicar(tag: string, itens: Array<{ id: string; versao: string }>, emitido: string, chave = T, faltando: string[] = []) {
@@ -93,24 +100,46 @@ beforeEach(async () => {
   releases = [];
   arquivos.clear();
   pedidos = [];
+  bytesServidosPorUrl = new Map();
+  aceitarRange = true;
   foraDoAr = false;
   servidor = createServer((req, res) => {
-    pedidos.push(req.url ?? '');
+    const url = req.url ?? '';
+    pedidos.push(url);
     if (foraDoAr) {
       res.socket?.destroy();
       return;
     }
-    if (req.url?.startsWith('/repos/cyfilho/ekfrase/releases')) {
+    if (url.startsWith('/repos/cyfilho/ekfrase/releases')) {
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(releases));
       return;
     }
-    const a = arquivos.get(req.url ?? '');
+    const a = arquivos.get(url);
     if (!a) {
       res.statusCode = 404;
       res.end();
       return;
     }
+    const m = aceitarRange ? /^bytes=(\d+)-(\d+)?$/.exec(req.headers.range ?? '') : null;
+    if (m) {
+      const inicio = Number(m[1]);
+      const fim = m[2] !== undefined ? Math.min(Number(m[2]), a.length - 1) : a.length - 1;
+      if (inicio >= a.length || inicio > fim) {
+        res.statusCode = 416;
+        res.end();
+        return;
+      }
+      const fatia = a.subarray(inicio, fim + 1);
+      bytesServidosPorUrl.set(url, (bytesServidosPorUrl.get(url) ?? 0) + fatia.length);
+      res.writeHead(206, {
+        'content-length': String(fatia.length),
+        'content-range': `bytes ${inicio}-${fim}/${a.length}`,
+      });
+      res.end(Buffer.from(fatia));
+      return;
+    }
+    bytesServidosPorUrl.set(url, (bytesServidosPorUrl.get(url) ?? 0) + a.length);
     res.setHeader('content-length', String(a.length));
     res.end(Buffer.from(a));
   });
@@ -484,5 +513,455 @@ describe('o castelo lê o estado das atualizações conferido', () => {
         voltas: [{ id: 'notas', falhou: '0.2.0', versao: '0.1.0' }, { id: 'notas', falhou: 'x', versao: '0.1.0' }],
       }),
     ).toEqual({ modo: 'perguntar', procurando: false, ultimaBusca: 5, erro: null, disponiveis: [{ id: 'notas', de: '0.1.0', para: '0.2.0' }], voltas: [{ id: 'notas', falhou: '0.2.0', versao: '0.1.0' }] });
+    expect(
+      lerEstado({
+        modo: 'automaticas',
+        procurando: false,
+        ultimaBusca: 10,
+        erro: null,
+        disponiveis: [],
+        voltas: [],
+        programa: { versao: '0.1.3', situacao: 'pronta', nova: '0.1.4', feito: 0, total: 0, diferencial: true, erro: null, arquivo: 'C:/segredo' },
+      })?.programa,
+    ).toEqual({ versao: '0.1.3', situacao: 'pronta', nova: '0.1.4', feito: 0, total: 0, diferencial: true, erro: null });
+  });
+});
+
+describe('X12-6: o próprio Motor se atualiza só pela diferença (.blockmap + lacre minisign)', { timeout: 20_000 }, () => {
+  const shaHex = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
+
+  /** Bytes pseudoaleatórios 100% deterministas (os cortes Rabin ficam idênticos em toda máquina e corrida do CI). */
+  function bytesFixos(tamanho: number, semente: number): Buffer {
+    const out = Buffer.allocUnsafe(tamanho);
+    let x = (semente | 0) || 1;
+    let i = 0;
+    for (; i + 4 <= tamanho; i += 4) {
+      x ^= x << 13;
+      x ^= x >>> 17;
+      x ^= x << 5;
+      out.writeInt32LE(x, i);
+    }
+    for (; i < tamanho; i++) {
+      x ^= x << 13;
+      x ^= x >>> 17;
+      x ^= x << 5;
+      out[i] = x & 0xff;
+    }
+    return out;
+  }
+
+  async function bytesDoBlockmap(binario: Uint8Array): Promise<Uint8Array> {
+    const dir = novaPasta('bmap');
+    const entrada = join(dir, 'arq.bin');
+    const saida = join(dir, 'arq.bin.blockmap');
+    writeFileSync(entrada, binario);
+    await gerarBlockmap(entrada, saida);
+    return new Uint8Array(readFileSync(saida));
+  }
+
+  async function publicarPrograma(
+    versao: string,
+    opcoes: {
+      windows?: Uint8Array;
+      linux?: Uint8Array;
+      chave?: ReturnType<typeof chaveDeTeste>;
+      semBlockmap?: boolean;
+      adulterarBlockmap?: boolean;
+      adulterarBinario?: boolean;
+      comentario?: string;
+    } = {},
+  ) {
+    const tag = `motor-v${versao}`;
+    const ch = opcoes.chave ?? T;
+    const win = opcoes.windows ?? new Uint8Array(bytesFixos(80_000, 101));
+    const lin = opcoes.linux ?? new Uint8Array(bytesFixos(70_000, 102));
+    const winMap = await bytesDoBlockmap(win);
+    const linMap = await bytesDoBlockmap(lin);
+    const listaArqs = [
+      { papel: 'windows', nome: 'Ekfrase-Setup.exe', tamanho: win.length, sha256: shaHex(win) },
+      ...(opcoes.semBlockmap ? [] : [{ papel: 'windows.blockmap', nome: 'Ekfrase-Setup.exe.blockmap', tamanho: winMap.length, sha256: shaHex(winMap) }]),
+      { papel: 'linux', nome: 'Ekfrase.AppImage', tamanho: lin.length, sha256: shaHex(lin) },
+      ...(opcoes.semBlockmap ? [] : [{ papel: 'linux.blockmap', nome: 'Ekfrase.AppImage.blockmap', tamanho: linMap.length, sha256: shaHex(linMap) }]),
+    ];
+    const manTexto = JSON.stringify({ app: APP_PROGRAMA, versao, canal: 'estavel', arquivos: listaArqs });
+    const manBytes = utf8(manTexto);
+    const manNome = nomeDoManifesto(APP_PROGRAMA, versao);
+    const winServido = opcoes.adulterarBinario ? (() => { const c = win.slice(); c[100]! ^= 0xff; return c; })() : win;
+    const mapServido = opcoes.adulterarBlockmap ? (() => { const c = winMap.slice(); c[c.length - 5]! ^= 0xff; return c; })() : winMap;
+    arquivos.set(`/${tag}/Ekfrase-Setup.exe`, winServido);
+    arquivos.set(`/${tag}/Ekfrase.AppImage`, lin);
+    if (!opcoes.semBlockmap) {
+      arquivos.set(`/${tag}/Ekfrase-Setup.exe.blockmap`, mapServido);
+      arquivos.set(`/${tag}/Ekfrase.AppImage.blockmap`, linMap);
+    }
+    arquivos.set(`/${tag}/${manNome}`, manBytes);
+    arquivos.set(`/${tag}/${manNome}.minisig`, utf8(ch.assinar(manBytes, opcoes.comentario ?? `${NOME_PROGRAMA} ${versao} atualizacao`)));
+
+    const c = utf8(JSON.stringify({ v: 1, emitido: '2026-12-22', apps: [] }));
+    arquivos.set(`/${tag}/${CATALOGO}`, c);
+    arquivos.set(`/${tag}/${LACRE}`, utf8(ch.assinar(c)));
+
+    const nomes = [
+      CATALOGO,
+      LACRE,
+      manNome,
+      `${manNome}.minisig`,
+      'Ekfrase-Setup.exe',
+      'Ekfrase.AppImage',
+      ...(opcoes.semBlockmap ? [] : ['Ekfrase-Setup.exe.blockmap', 'Ekfrase.AppImage.blockmap']),
+    ];
+    releases.unshift({
+      tag_name: tag,
+      draft: false,
+      prerelease: false,
+      assets: nomes.map((n) => ({ name: n, browser_download_url: `${base}/${tag}/${n}`, size: arquivos.get(`/${tag}/${n}`)!.length })),
+    });
+  }
+
+  it('o nosso gerador de .blockmap bate byte a byte nos blocos com o do electron-builder 26', async () => {
+    const dir = novaPasta('eb-compat');
+    const temAppBuilder = existsSync(join(process.cwd(), 'sistema', 'motor', 'node_modules', 'app-builder-lib'));
+    const amostra = bytesFixos(2_200_000, 201);
+    const arq = join(dir, 'instalador.bin');
+    writeFileSync(arq, amostra);
+    const nosso = join(dir, 'nosso.blockmap');
+    await gerarBlockmap(arq, nosso);
+    const blocosNossos = lerBlockmap(readFileSync(nosso), amostra.length);
+    expect(blocosNossos.reduce((s, b) => s + b.tamanho, 0)).toBe(amostra.length);
+    if (temAppBuilder) {
+      const req = createRequire(join(process.cwd(), 'sistema', 'motor', 'package.json'));
+      const { buildBlockMap } = req('app-builder-lib/out/targets/blockmap/blockmap.js') as {
+        buildBlockMap: (inFile: string, fmt: string, outFile: string) => Promise<unknown>;
+      };
+      const eb = join(dir, 'eb.blockmap');
+      await buildBlockMap(arq, 'gzip', eb);
+      expect(lerBlockmap(readFileSync(eb), amostra.length)).toEqual(blocosNossos);
+    }
+    // Recusa blockmap corrompido ou cuja soma não bate com o tamanho do manifesto
+    expect(() => lerBlockmap(readFileSync(nosso), amostra.length + 1)).toThrow();
+    expect(() => lerBlockmap(gzipSync(Buffer.from(JSON.stringify({ version: '1', files: [] }))), 10)).toThrow();
+  });
+
+  it('quando o Electron não mudou (mesmo com deslocamento de bytes), baixa só os poucos KB que mudaram', async () => {
+    // 3,6 MB de "Electron" intacto + cabeçalho NSIS e código do Motor mudados com +1.357 bytes inseridos (desloca tudo!)
+    const electronFixo = bytesFixos(3_600_000, 301);
+    const cabecalhoAntigo = bytesFixos(24_000, 302);
+    const asarAntigo = bytesFixos(30_000, 303);
+    const rodapeAntigo = bytesFixos(12_000, 304);
+    const instaladorAntigo = Buffer.concat([cabecalhoAntigo, electronFixo, asarAntigo, rodapeAntigo]);
+
+    const cabecalhoNovo = bytesFixos(25_357, 305); // +1.357 bytes inseridos no começo!
+    const asarNovo = bytesFixos(31_000, 306);
+    const rodapeNovo = bytesFixos(12_200, 307);
+    const instaladorNovo = Buffer.concat([cabecalhoNovo, electronFixo, asarNovo, rodapeNovo]);
+
+    const dir = novaPasta('nsis-dif');
+    const localAppData = join(dir, 'LocalAppData');
+    mkdirSync(join(localAppData, PASTA_CACHE_NSIS), { recursive: true });
+    writeFileSync(join(localAppData, PASTA_CACHE_NSIS, ARQUIVO_CACHE_NSIS), instaladorAntigo);
+    const execDir = join(dir, 'Program Files', 'Ekfrase');
+    mkdirSync(execDir, { recursive: true });
+    writeFileSync(join(execDir, 'Uninstall Ekfrase.exe'), 'nsis');
+
+    const prog = configurarProgramaDoMotor({
+      versao: '0.1.3',
+      plataforma: 'win32',
+      empacotado: true,
+      execPath: join(execDir, 'Ekfrase.exe'),
+      resourcesPath: join(execDir, 'resources'),
+      localAppData,
+      ambiente: {},
+    })!;
+    expect(prog.jeito).toBe('nsis');
+
+    const raiz = novaPasta('raiz-dif');
+    const g = new Gerenciador(raiz, T.chave);
+    await g.abrir();
+    const a = new AtualizacoesDoMotor({
+      raiz,
+      gerenciador: g,
+      programa: prog,
+      chavesDoPrograma: () => [T.texto],
+      buscar: (u, i) => fetch(u, i),
+      api: base,
+    });
+    await a.abrir();
+
+    await publicarPrograma('0.1.4', { windows: new Uint8Array(instaladorNovo) });
+    await a.ciclo();
+
+    const pronta = a.prontaDoPrograma();
+    expect(pronta).not.toBeNull();
+    expect(pronta!.versao).toBe('0.1.4');
+    expect(pronta!.diferencial).toBe(true);
+    expect(readFileSync(pronta!.arquivo)).toEqual(instaladorNovo);
+    expect(haAvisoDeAtualizacao(a.estado())).toBe(true);
+
+    // Dos ~3,67 MB do instalador novo, a rede só transferiu os blocos das pontas que mudaram (< 200 KB, < 6%)!
+    const servidos = bytesServidosPorUrl.get('/motor-v0.1.4/Ekfrase-Setup.exe') ?? 0;
+    expect(servidos).toBeGreaterThan(0);
+    expect(servidos).toBeLessThan(200_000);
+    expect(pronta!.baixados).toBe(servidos);
+
+    // Se a pessoa escolheu "Só sair" no Windows, ao abrir o Motor 0.1.3 de novo (mesmo sem internet) a 0.1.4 já está pronta
+    foraDoAr = true;
+    const a2 = new AtualizacoesDoMotor({
+      raiz,
+      gerenciador: g,
+      programa: prog,
+      chavesDoPrograma: () => [T.texto],
+      buscar: (u, i) => fetch(u, i),
+      api: base,
+    });
+    await a2.abrir();
+    expect(a2.estado().programa).toMatchObject({ versao: '0.1.3', situacao: 'pronta', nova: '0.1.4' });
+  });
+
+  it('quando uma parte do Electron mudou, baixa só os blocos da parte que mudou (e reaproveita o resto)', async () => {
+    const parteA = bytesFixos(1_500_000, 401);
+    const parteMudouAntiga = bytesFixos(500_000, 402);
+    const parteC = bytesFixos(1_500_000, 403);
+    const antigo = Buffer.concat([parteA, parteMudouAntiga, parteC]);
+    const novo = Buffer.concat([parteA, bytesFixos(520_000, 404), parteC]);
+
+    const dir = novaPasta('parcial');
+    const baseArq = join(dir, 'base.exe');
+    const alvoArq = join(dir, 'alvo.exe');
+    const relato = join(dir, 'relato.txt');
+    writeFileSync(baseArq, antigo);
+
+    const prog = configurarProgramaDoMotor({
+      versao: '0.1.3',
+      plataforma: 'win32',
+      empacotado: false,
+      execPath: '',
+      resourcesPath: '',
+      localAppData: '',
+      ambiente: {
+        EKFRASE_MOTOR_PROGRAMA_VERSAO: '0.1.3',
+        EKFRASE_MOTOR_PROGRAMA_BASE: baseArq,
+        EKFRASE_MOTOR_PROGRAMA_ALVO: alvoArq,
+        EKFRASE_MOTOR_PROGRAMA_RELATO: relato,
+      },
+    })!;
+
+    const raiz = novaPasta('raiz-parcial');
+    const g = new Gerenciador(raiz, T.chave);
+    await g.abrir();
+    const a = new AtualizacoesDoMotor({
+      raiz,
+      gerenciador: g,
+      programa: prog,
+      chavesDoPrograma: () => [T.texto],
+      buscar: (u, i) => fetch(u, i),
+      api: base,
+    });
+    await a.abrir();
+
+    await publicarPrograma('0.2.0', { windows: new Uint8Array(novo) });
+    // No modo "perguntar": procurar acha e acende o aviso, mas não baixa o instalador até mandar
+    await a.usarModo('perguntar');
+    await a.procurar();
+    expect(a.estado().programa).toMatchObject({ situacao: 'disponivel', nova: '0.2.0' });
+    expect(haAvisoDeAtualizacao(a.estado())).toBe(true);
+    expect(bytesServidosPorUrl.get('/motor-v0.2.0/Ekfrase-Setup.exe') ?? 0).toBe(0);
+
+    const r = await a.atualizarPrograma();
+    expect(r.ok).toBe(true);
+    const servidos = bytesServidosPorUrl.get('/motor-v0.2.0/Ekfrase-Setup.exe') ?? 0;
+    // Só os ~520 KB do meio + bordas de bloco (< 700 KB de 3,52 MB!)
+    expect(servidos).toBeGreaterThan(500_000);
+    expect(servidos).toBeLessThan(700_000);
+    expect(readFileSync(alvoArq)).toEqual(novo);
+    expect(await prog.aplicar(a.prontaDoPrograma()!, true)).toBe('aplicou');
+    expect(readFileSync(relato, 'utf8')).toContain('pronta 0.2.0 diferencial');
+    expect(readFileSync(relato, 'utf8')).toContain('instalar 0.2.0 abrir=sim');
+  });
+
+  it('no Linux (AppImage), baixa só a diferença a partir do próprio $APPIMAGE e o troca no lugar', async () => {
+    const nucleoFixo = bytesFixos(2_000_000, 501);
+    const appImageAntigo = Buffer.concat([bytesFixos(18_000, 502), nucleoFixo, bytesFixos(15_000, 503)]);
+    const appImageNovo = Buffer.concat([bytesFixos(18_500, 504), nucleoFixo, bytesFixos(16_000, 505)]);
+
+    const dir = novaPasta('appimage');
+    const caminhoAppImage = join(dir, 'Ekfrase.AppImage');
+    writeFileSync(caminhoAppImage, appImageAntigo);
+
+    const prog = configurarProgramaDoMotor({
+      versao: '0.1.3',
+      plataforma: 'linux',
+      empacotado: true,
+      execPath: caminhoAppImage,
+      resourcesPath: dir,
+      localAppData: '',
+      ambiente: { APPIMAGE: caminhoAppImage },
+    })!;
+    expect(prog.jeito).toBe('appimage');
+
+    const raiz = novaPasta('raiz-appimage');
+    const g = new Gerenciador(raiz, T.chave);
+    await g.abrir();
+    const a = new AtualizacoesDoMotor({
+      raiz,
+      gerenciador: g,
+      programa: prog,
+      chavesDoPrograma: () => [T.texto],
+      buscar: (u, i) => fetch(u, i),
+      api: base,
+    });
+    await a.abrir();
+
+    await publicarPrograma('0.1.4', { linux: new Uint8Array(appImageNovo) });
+    await a.ciclo();
+
+    expect(a.estado().programa).toMatchObject({ situacao: 'pronta', nova: '0.1.4', diferencial: true });
+    const servidos = bytesServidosPorUrl.get('/motor-v0.1.4/Ekfrase.AppImage') ?? 0;
+    expect(servidos).toBeGreaterThan(0);
+    expect(servidos).toBeLessThan(200_000);
+    expect(readFileSync(caminhoAppImage)).toEqual(appImageNovo);
+    expect(await prog.aplicar(a.prontaDoPrograma()!, true)).toBe('ja-trocado');
+    expect(statSync(caminhoAppImage).size).toBe(appImageNovo.length);
+  });
+
+  it('sem cópia local de base ou sem suporte a HTTP 206, cai para o download inteiro e confere o mesmo SHA-256', async () => {
+    const novo = bytesFixos(180_000, 601);
+    const dir = novaPasta('fallback');
+    const baseArq = join(dir, 'base.exe');
+    writeFileSync(baseArq, bytesFixos(180_000, 602));
+    aceitarRange = false;
+
+    const prog = configurarProgramaDoMotor({
+      versao: '0.1.3',
+      plataforma: 'win32',
+      empacotado: false,
+      execPath: '',
+      resourcesPath: '',
+      localAppData: '',
+      ambiente: { EKFRASE_MOTOR_PROGRAMA_VERSAO: '0.1.3', EKFRASE_MOTOR_PROGRAMA_BASE: baseArq },
+    })!;
+    const raiz = novaPasta('raiz-fallback');
+    const g = new Gerenciador(raiz, T.chave);
+    await g.abrir();
+    const a = new AtualizacoesDoMotor({
+      raiz,
+      gerenciador: g,
+      programa: prog,
+      chavesDoPrograma: () => [T.texto],
+      buscar: (u, i) => fetch(u, i),
+      api: base,
+    });
+    await a.abrir();
+    await publicarPrograma('0.1.4', { windows: new Uint8Array(novo) });
+    await a.ciclo();
+    expect(a.prontaDoPrograma()).toMatchObject({ versao: '0.1.4', diferencial: false, tamanho: novo.length });
+    expect(readFileSync(a.prontaDoPrograma()!.arquivo)).toEqual(novo);
+  });
+
+  it('recusa manifesto de outra chave (sem aviso), blockmap adulterado, bloco remoto adulterado e versão mais velha', async () => {
+    const dir = novaPasta('seguranca');
+    const baseArq = join(dir, 'base.exe');
+    const miolo = bytesFixos(400_000, 701);
+    writeFileSync(baseArq, Buffer.concat([bytesFixos(20_000, 702), miolo]));
+    const novo = new Uint8Array(Buffer.concat([bytesFixos(22_000, 703), miolo]));
+
+    const criar = async (chavesFn: () => readonly string[], guarda?: OpcoesGuarda) => {
+      const raiz = novaPasta('raiz-seg');
+      const prog = configurarProgramaDoMotor({
+        versao: '0.1.3',
+        plataforma: 'win32',
+        empacotado: false,
+        execPath: '',
+        resourcesPath: '',
+        localAppData: '',
+        ambiente: { EKFRASE_MOTOR_PROGRAMA_VERSAO: '0.1.3', EKFRASE_MOTOR_PROGRAMA_BASE: baseArq },
+      })!;
+      const g = new Gerenciador(raiz, () => chavesFn().map((t) => lerChaveMinisign(t)!));
+      await g.abrir();
+      const a = new AtualizacoesDoMotor({
+        raiz,
+        gerenciador: g,
+        programa: prog,
+        chavesDoPrograma: chavesFn,
+        ...(guarda ? { guarda } : {}),
+        buscar: (u, i) => fetch(u, i),
+        api: base,
+      });
+      await a.abrir();
+      return a;
+    };
+    type OpcoesGuarda = NonNullable<ConstructorParameters<typeof AtualizacoesDoMotor>[0]['guarda']>;
+
+    // 1. Nunca volta para versão menor ou igual
+    await publicarPrograma('0.1.3', { windows: novo });
+    const aMesma = await criar(() => [T.texto]);
+    await aMesma.procurar();
+    expect(aMesma.estado().programa?.situacao).toBe('em-dia');
+
+    // 2. Assinado por outra chave sem aviso na cadeia -> recusado já na busca, zero bytes do instalador baixados
+    releases = [];
+    arquivos.clear();
+    bytesServidosPorUrl.clear();
+    await publicarPrograma('0.1.4', { windows: novo, chave: OUTRA });
+    const aOutra = await criar(() => [T.texto]);
+    await aOutra.procurar();
+    expect(aOutra.estado().programa).toMatchObject({ situacao: 'erro', erro: 'lacre' });
+    expect(bytesServidosPorUrl.get('/motor-v0.1.4/Ekfrase-Setup.exe') ?? 0).toBe(0);
+
+    // 3. Com aviso de chave nova na cadeia -> passa a aceitar a chave anunciada
+    const conhecidas = [T.texto];
+    const guarda: OpcoesGuarda = {
+      async doLancamento(l) {
+        if (l.arquivos.some((x) => x.nome === 'ekfrase-chave-1.aviso.json') && !conhecidas.includes(OUTRA.texto)) {
+          conhecidas.push(OUTRA.texto);
+          return 1;
+        }
+        return 0;
+      },
+      chaves: () => conhecidas,
+    };
+    arquivos.set('/motor-v0.1.4/ekfrase-chave-1.aviso.json', utf8('{}'));
+    (releases[0] as { assets: unknown[] }).assets.push({
+      name: 'ekfrase-chave-1.aviso.json',
+      browser_download_url: `${base}/motor-v0.1.4/ekfrase-chave-1.aviso.json`,
+      size: 2,
+    });
+    const aCadeia = await criar(() => conhecidas, guarda);
+    await aCadeia.ciclo();
+    expect(aCadeia.prontaDoPrograma()?.versao).toBe('0.1.4');
+
+    // 3b. Arquivo pronto adulterado no disco antes de aplicar -> aplicar recusa ('invalido') e invalidarPrograma limpa
+    const pronta = aCadeia.prontaDoPrograma()!;
+    writeFileSync(pronta.arquivo, Buffer.from('corrompido'));
+    const progTeste = configurarProgramaDoMotor({
+      versao: '0.1.3',
+      plataforma: 'win32',
+      empacotado: false,
+      execPath: '',
+      resourcesPath: '',
+      localAppData: '',
+      ambiente: { EKFRASE_MOTOR_PROGRAMA_VERSAO: '0.1.3' },
+    })!;
+    expect(await progTeste.aplicar(pronta, true)).toBe('invalido');
+    aCadeia.invalidarPrograma();
+    expect(aCadeia.prontaDoPrograma()).toBeNull();
+    expect(aCadeia.estado().programa).toMatchObject({ situacao: 'erro', erro: 'lacre' });
+
+    // 4. Blockmap adulterado no caminho -> SHA-256 não bate com o manifesto -> erro "lacre"
+    releases = [];
+    arquivos.clear();
+    await publicarPrograma('0.1.5', { windows: novo, adulterarBlockmap: true });
+    const aMapRuim = await criar(() => [T.texto]);
+    await aMapRuim.procurar();
+    expect(await aMapRuim.atualizarPrograma()).toEqual({ ok: false, motivo: 'lacre' });
+    expect(aMapRuim.prontaDoPrograma()).toBeNull();
+
+    // 5. Bloco remoto adulterado no caminho -> BLAKE2b do bloco não bate -> erro "lacre", nada pronto
+    releases = [];
+    arquivos.clear();
+    await publicarPrograma('0.1.6', { windows: novo, adulterarBinario: true });
+    const aBinRuim = await criar(() => [T.texto]);
+    await aBinRuim.procurar();
+    expect(await aBinRuim.atualizarPrograma()).toEqual({ ok: false, motivo: 'lacre' });
+    expect(aBinRuim.prontaDoPrograma()).toBeNull();
   });
 });

@@ -59,8 +59,33 @@ export async function aindaConfere(arquivo: string, o: { sha256: string; tamanho
   }
 }
 
-/** Roda o instalador NSIS em silêncio, desligado deste processo. `abrirDepois` = o Writer abre de novo no fim. */
-export function rodarInstalador(instalador: string, o: { abrirDepois: boolean }): void {
-  const filho = spawn(instalador, ['/S', ...(o.abrirDepois ? ['--force-run'] : [])], { detached: true, stdio: 'ignore', windowsHide: true });
+/** Roda o instalador NSIS em silêncio, desligado deste processo. `abrirDepois` = abre de novo no fim; `atualizado` = `--updated`. */
+export function rodarInstalador(instalador: string, o: { abrirDepois: boolean; atualizado?: boolean }): void {
+  const args = ['/S', ...(o.atualizado ? ['--updated'] : []), ...(o.abrirDepois ? ['--force-run'] : [])];
+  const filho = spawn(instalador, args, { detached: true, stdio: 'ignore', windowsHide: true });
   filho.unref();
+}
+
+/**
+ * Roda o instalador NSIS `perMachine: true` (X12-6) pelo `elevate.exe` do `electron-builder`, que chama `ShellExecuteExW`
+ * com `runas` (o UAC do Windows) e termina assim que a pessoa responde ao UAC: devolve `true` se ela aceitou (o instalador
+ * já está rodando em segundo plano, esperando este processo sair) ou `false` se cancelou o UAC.
+ */
+export function rodarInstaladorElevado(elevador: string, instalador: string, o: { abrirDepois: boolean }): Promise<boolean> {
+  return new Promise<boolean>((ok) => {
+    const args = [instalador, '--updated', '/S', ...(o.abrirDepois ? ['--force-run'] : [])];
+    let respondeu = false;
+    const fim = (v: boolean) => {
+      if (respondeu) return;
+      respondeu = true;
+      ok(v);
+    };
+    try {
+      const filho = spawn(elevador, args, { detached: true, stdio: 'ignore', windowsHide: true });
+      filho.on('error', () => fim(false));
+      filho.on('close', (codigo) => fim(codigo === 0));
+    } catch {
+      fim(false);
+    }
+  });
 }

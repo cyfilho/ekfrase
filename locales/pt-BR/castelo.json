@@ -750,5 +750,14 @@
   "motor.apps.desinstalar.guardar.texto": "O que o app guardou neste computador fica aqui e volta se você instalar de novo. Desmarcado, tudo isso é apagado.",
   "motor.apps.desinstalar.writer": "A pasta dos seus textos do Writer nunca é apagada, com ou sem esta marca.",
   "motor.apps.saiu": "O {nome} foi desinstalado. Os seus dados ficaram guardados.",
-  "motor.apps.saiu_tudo": "O {nome} foi desinstalado, com os dados que ele guardou neste computador."
+  "motor.apps.saiu_tudo": "O {nome} foi desinstalado, com os dados que ele guardou neste computador.",
+  "motor.atualizacoes.desktop.disponivel": "Ekfrase Desktop: versão {para} disponível (você tem a {de})",
+  "motor.atualizacoes.desktop.baixando": "Baixando o Ekfrase Desktop {para} ({pct}%)…",
+  "motor.atualizacoes.desktop.baixando_diferenca": "Baixando só a diferença do Ekfrase Desktop {para} ({pct}%)…",
+  "motor.atualizacoes.desktop.aplicando": "Preparando o Ekfrase Desktop {para}…",
+  "motor.atualizacoes.desktop.pronta": "A versão {para} do Ekfrase Desktop já foi baixada e conferida.",
+  "motor.atualizacoes.desktop.reiniciar": "Reiniciar para atualizar",
+  "motor.atualizacoes.desktop.erro.lacre": "A atualização do Ekfrase Desktop não passou na conferência do lacre da Ekfrase e foi descartada. Nada mudou neste computador.",
+  "motor.atualizacoes.desktop.erro.sem_espaco": "O computador não deixou gravar a atualização do Ekfrase Desktop (o disco pode estar cheio).",
+  "motor.atualizacoes.desktop.erro.falhou": "Não deu para preparar a atualização do Ekfrase Desktop agora. Tente de novo."
 }

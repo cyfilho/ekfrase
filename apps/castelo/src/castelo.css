@@ -1867,7 +1867,8 @@ ul.livros-conversa {
   gap: 0.4rem;
 }
 
-.atualizacoes-lista li {
+.atualizacoes-lista li,
+.atualizacao-desktop-linha {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
