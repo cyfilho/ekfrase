@@ -21,6 +21,11 @@ extraResources:
   - from: pacotes
     to: pacotes
 asar: true
+compression: maximum
+# X12-6: só os idiomas que o Ekfrase usa (tira 52 .pak do Chromium, ~49 MB instalados, sem mexer no Electron)
+electronLanguages:
+  - pt-BR
+  - en
 npmRebuild: false
 nodeGypRebuild: false
 publish: null
@@ -51,6 +56,9 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Ekfrase
+  installerLanguages:
+    - pt_BR
+    - en_US
   # desinstalar NÃO apaga os apps instalados nem os dados deles (ficam no perfil) nem os textos (na pasta escolhida)
   deleteAppDataOnUninstall: false
 linux:

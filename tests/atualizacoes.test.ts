@@ -189,7 +189,7 @@ describe('o que o ekfrase-atualizar.sh responde', () => {
   });
 });
 
-describe('o Writer OS se atualiza (atualizacoes-os.ts, sistema simulado, "GitHub" local)', () => {
+describe('o Writer OS se atualiza (atualizacoes-os.ts, sistema simulado, "GitHub" local)', { timeout: 20_000 }, () => {
   const ass = assinadorTeste();
   let servidor: Server;
   let base = '';

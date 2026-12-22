@@ -20,11 +20,13 @@
  * Opções: `--sem-montar` (usa o dist/ do Motor e o apps/castelo/dist que existem).
  */
 import { spawnSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from 'playwright';
+import { gerarBlockmap, nomeDoManifesto } from '@ekfrase/atualizacoes';
 import { montarPacote } from '../../../scripts/pacote-app.ts';
 import { assinadorTeste } from '../../../tests/gravador/imagem-teste.ts';
 import { electron, montar, MOTOR } from './montar.ts';
@@ -296,10 +298,10 @@ try {
   ok((await castelo.locator('.inicio').count()) === 0, 'e não tem as seções que contam o site');
   const temPonte = await castelo.evaluate(() => {
     const m = (window as unknown as { ekfraseMotor?: Record<string, unknown> }).ekfraseMotor;
-    const funcoes = ['apps', 'abrir', 'instalar', 'desinstalar', 'atualizacoes', 'procurar', 'atualizar', 'usarModo', 'aoMudar', 'abrirArquivo', 'aoMostrarAtualizacoes', 'recadoDoArquivo', 'aoRecado'];
+    const funcoes = ['apps', 'abrir', 'instalar', 'desinstalar', 'atualizacoes', 'procurar', 'atualizar', 'atualizarPrograma', 'reiniciarPrograma', 'usarModo', 'aoMudar', 'abrirArquivo', 'aoMostrarAtualizacoes', 'recadoDoArquivo', 'aoRecado'];
     return !!m && Object.isFrozen(m) && funcoes.every((k) => typeof m[k] === 'function') && Object.keys(m).length === funcoes.length;
   });
-  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 13 funções da lista, dos apps, das atualizações e do arquivo, congelado)');
+  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 15 funções da lista, dos apps, das atualizações e do arquivo, congelado)');
   type Lista = { instalados: Array<{ id: string; versao: string; nome?: string }>; oferecidos: Array<{ id: string; versao: string; naPasta: boolean }> };
   const lista = await castelo.evaluate(() => (window as unknown as { ekfraseMotor: { apps(): Promise<unknown> } }).ekfraseMotor.apps()) as Lista;
   ok(lista.instalados.map((m) => `${m.id}@${m.versao}`).join() === `castelo@${casteloDeVerdade.manifesto.versao}` && lista.instalados[0]?.nome === 'nucleo.app.castelo', 'a lista traz o manifesto do castelo instalado');
@@ -672,6 +674,136 @@ try {
     ok(casteloDoRecado.url() === 'app://castelo/apps' && (recado ?? '').trim().length > 10, `o castelo abre na lista e diz por que não abriu ("${(recado ?? '').trim()}")`);
   }
   ok((await janelas()) === 2, 'o Writer continua aberto, e nada mais abre');
+  await app.close();
+
+  // ⑫ X12-6: o próprio Motor se atualiza baixando só a diferença (.blockmap + lacre minisign), mostra a bolinha discreta na
+  // engrenagem do topo em todo app aberto (Castelo e Writer) e, no "Reiniciar para atualizar", fecha o Writer salvando e
+  // soltando a pasta antes de aplicar e sair.
+  const mioloElectron = randomBytes(2_400_000);
+  const binAntigo = Buffer.concat([randomBytes(16_000), mioloElectron, randomBytes(14_000)]);
+  const binNovo = Buffer.concat([randomBytes(17_500), mioloElectron, randomBytes(15_200)]);
+  const shaNovo = createHash('sha256').update(binNovo).digest('hex');
+  const pastaDif = join(trab, 'programa-dif');
+  mkdirSync(pastaDif, { recursive: true });
+  const caminhoBase = join(pastaDif, 'base-0.1.3.exe');
+  const caminhoNovo = join(pastaDif, 'Ekfrase-Setup.exe');
+  const caminhoMapa = join(pastaDif, 'Ekfrase-Setup.exe.blockmap');
+  const caminhoAlvo = join(pastaDif, 'instalado.exe');
+  const caminhoRelato = join(pastaDif, 'relato.txt');
+  writeFileSync(caminhoBase, binAntigo);
+  writeFileSync(caminhoNovo, binNovo);
+  await gerarBlockmap(caminhoNovo, caminhoMapa);
+  const bytesMapa = readFileSync(caminhoMapa);
+  const shaMapa = createHash('sha256').update(bytesMapa).digest('hex');
+  const manNome = nomeDoManifesto('ekfrase-motor', '0.2.0');
+  const manBytes = Buffer.from(
+    JSON.stringify({
+      app: 'ekfrase-motor',
+      versao: '0.2.0',
+      canal: 'estavel',
+      arquivos: [
+        { papel: 'windows', nome: 'Ekfrase-Setup.exe', tamanho: binNovo.length, sha256: shaNovo },
+        { papel: 'windows.blockmap', nome: 'Ekfrase-Setup.exe.blockmap', tamanho: bytesMapa.length, sha256: shaMapa },
+      ],
+    }),
+  );
+  const manSig = Buffer.from(assinador.assinar(manBytes, 'Ekfrase 0.2.0 atualizacao'));
+  const catBytes = readFileSync(join(pacotesComWriter, 'catalogo-apps.json'));
+  const catSig = readFileSync(join(pacotesComWriter, 'catalogo-apps.json.minisig'));
+  const arqsRelease = new Map<string, Buffer>([
+    ['catalogo-apps.json', catBytes],
+    ['catalogo-apps.json.minisig', catSig],
+    ['Ekfrase-Setup.exe', binNovo],
+    ['Ekfrase-Setup.exe.blockmap', bytesMapa],
+    [manNome, manBytes],
+    [`${manNome}.minisig`, manSig],
+  ]);
+  let bytesExeTransferidos = 0;
+  const ghDif = createServer((req, res) => {
+    const porta = (ghDif.address() as { port: number }).port;
+    const u = req.url ?? '';
+    if (u.startsWith('/repos/cyfilho/ekfrase/releases')) {
+      const assets = [...arqsRelease.entries()].map(([name, b]) => ({
+        name,
+        browser_download_url: `http://127.0.0.1:${porta}/rel/${name}`,
+        size: b.length,
+      }));
+      res.setHeader('content-type', 'application/json');
+      return res.end(JSON.stringify([{ tag_name: 'motor-v0.2.0', draft: false, prerelease: false, assets }]));
+    }
+    const nome = u.startsWith('/rel/') ? u.slice(5) : '';
+    const b = arqsRelease.get(nome);
+    if (!b) {
+      res.statusCode = 404;
+      return res.end();
+    }
+    const m = /^bytes=(\d+)-(\d+)?$/.exec(req.headers.range ?? '');
+    if (m) {
+      const ini = Number(m[1]);
+      const fim = m[2] !== undefined ? Math.min(Number(m[2]), b.length - 1) : b.length - 1;
+      const fatia = b.subarray(ini, fim + 1);
+      if (nome === 'Ekfrase-Setup.exe') bytesExeTransferidos += fatia.length;
+      res.writeHead(206, { 'content-length': String(fatia.length), 'content-range': `bytes ${ini}-${fim}/${b.length}` });
+      return res.end(fatia);
+    }
+    if (nome === 'Ekfrase-Setup.exe') bytesExeTransferidos += b.length;
+    res.setHeader('content-length', String(b.length));
+    res.end(b);
+  });
+  await new Promise<void>((r) => ghDif.listen(0, '127.0.0.1', r));
+  const apiDif = `http://127.0.0.1:${(ghDif.address() as { port: number }).port}`;
+
+  app = await abrirMotor({
+    perfil: join(trab, 'perfil-writer'),
+    pacotes: pacotesComWriter,
+    env: {
+      EKFRASE_MOTOR_CASCA: join(trab, 'casca-vazia'),
+      EKFRASE_MOTOR_WRITER_DOCUMENTOS: documentos,
+      EKFRASE_MOTOR_WRITER_SERVIDOR: 'http://127.0.0.1:9/api/v1/',
+      EKFRASE_MOTOR_API: apiDif,
+      EKFRASE_MOTOR_PROGRAMA_VERSAO: '0.1.3',
+      EKFRASE_MOTOR_PROGRAMA_BASE: caminhoBase,
+      EKFRASE_MOTOR_PROGRAMA_ALVO: caminhoAlvo,
+      EKFRASE_MOTOR_PROGRAMA_RELATO: caminhoRelato,
+    },
+  });
+  app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+  const casteloDif = await app.firstWindow();
+  await pronto();
+  await casteloDif.waitForSelector('.castelo', { timeout: 20_000 });
+  const wDif = await abrirOWriter();
+  await wDif.waitForSelector('[data-teste="casca-abrir"]', { timeout: 20_000 });
+  await wDif.fill('[data-teste="casca-senha"]', SENHA);
+  await wDif.press('[data-teste="casca-senha"]', 'Enter');
+  await wDif.waitForSelector('[data-teste="entrada-outra-forma"], [data-teste="tela-estante"]', { timeout: 20_000 });
+  ok(existsSync(join(pastaDosTextos, 'dados', 'em-uso.json')), 'o Writer está com a pasta aberta antes da atualização do Desktop');
+  ok((await casteloDif.locator('[data-teste="bolinha-atualizacao"]').count()) === 0 && (await wDif.locator('[data-teste="bolinha-atualizacao"]').count()) === 0, 'antes da busca, nenhuma bolinha na engrenagem');
+
+  await casteloDif.click('[data-teste="menu-desktop"]');
+  await casteloDif.click('[data-teste="desktop-atualizacoes"]');
+  await casteloDif.waitForSelector('[data-teste="atualizacoes-motor"]', { timeout: 5_000 });
+  await casteloDif.locator('[data-teste="atualizacoes-motor"] input[value="perguntar"]').check();
+  await casteloDif.click('[data-teste="atualizacoes-motor"] .acoes .botao');
+  await casteloDif.waitForSelector('[data-teste="atualizar-desktop"]', { timeout: 10_000 });
+  ok(bytesExeTransferidos === 0, 'no modo Perguntar antes, achar a 0.2.0 do Desktop ainda não baixa o instalador');
+  ok(
+    (await casteloDif.locator('[data-teste="bolinha-atualizacao"]').count()) === 1 &&
+      (await wDif.waitForSelector('[data-teste="bolinha-atualizacao"]', { timeout: 5_000 }).then(() => true, () => false)),
+    'a bolinha discreta acende na engrenagem do Castelo e do Writer ao mesmo tempo',
+  );
+
+  await casteloDif.click('[data-teste="atualizar-desktop"]');
+  await casteloDif.waitForSelector('[data-teste="reiniciar-desktop"]', { timeout: 15_000 });
+  ok(bytesExeTransferidos > 0 && bytesExeTransferidos < 150_000, `o Desktop 0.2.0 baixou só a diferença (${Math.round(bytesExeTransferidos / 1024)} KB de ${Math.round(binNovo.length / 1024)} KB)`);
+  ok(existsSync(caminhoAlvo) && createHash('sha256').update(readFileSync(caminhoAlvo)).digest('hex') === shaNovo, 'o binário reconstruído pelos blocos confere o SHA-256 inteiro do manifesto assinado');
+
+  const procSaiu = new Promise<boolean>((r) => app.process().once('exit', () => r(true)));
+  await casteloDif.click('[data-teste="reiniciar-desktop"]');
+  ok(await procSaiu, '"Reiniciar para atualizar" encerra o Motor para a versão nova entrar');
+  ok(!existsSync(join(pastaDosTextos, 'dados', 'em-uso.json')), 'e fechou o Writer antes, trancando os textos e soltando em-uso.json');
+  const relatoTxt = readFileSync(caminhoRelato, 'utf8');
+  ok(relatoTxt.includes('pronta 0.2.0 diferencial') && relatoTxt.includes('instalar 0.2.0 abrir=sim'), `o relato registrou o download diferencial e a instalação com reabertura (${relatoTxt.trim().replace(/\n/g, ' | ')})`);
+  ghDif.close();
 } catch (e) {
   falhas.push(String(e));
   console.error(e);

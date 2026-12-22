@@ -4,9 +4,11 @@
 #   1. monta os apps e faz o pacote .ekfr de cada um (scripts/pacote-app.ts) e o catalogo-apps.json;
 #   2. assina o catálogo com a chave que já assina os Releases do Writer (o segredo EKFRASE_MINISIGN_CHAVE, só no
 #      environment `assinatura`; a chave nunca entra no repositório);
-#   3. no Windows e no Linux, roda o roteiro do Motor e monta o instalador (NSIS e AppImage, X12-5) com o castelo (D2b) e o catálogo
-#      assinados dentro (o castelo se instala na primeira vez, sem internet; os outros apps, pelo Desktop, do Release);
-#   4. assina os instaladores e cria o Release.
+#   3. no Windows e no Linux, roda o roteiro do Motor e monta o instalador (NSIS e AppImage, X12-5) e o .blockmap de cada
+#      um (X12-6) com o castelo (D2b) e o catálogo assinados dentro (o castelo se instala na primeira vez, sem internet; os
+#      outros apps, pelo Desktop, do Release);
+#   4. assina os instaladores, monta e assina o manifesto `ekfrase-motor-<v>.atualizacao.json` (com os instaladores e os
+#      `.blockmap`, para o próprio Motor se atualizar baixando só os blocos que mudaram, X12-6) e cria o Release.
 # O Motor instalado procura o Release motor-v* estável mais novo, baixa o catálogo e o lacre, confere com a chave da
 # Ekfrase (e com as que os avisos de chave nova do Release ensinam, docs/ATUALIZACOES.md §7) e baixa só os pacotes que
 # mudaram (sistema/motor/src/atualizacoes.ts). A página ekfrase.com/desktop baixa o instalador da versão fixa em
@@ -119,7 +121,9 @@ jobs:
           name: motor-instalador-${{ runner.os }}
           path: |
             sistema/motor/instalador/Ekfrase-Setup.exe
+            sistema/motor/instalador/Ekfrase-Setup.exe.blockmap
             sistema/motor/instalador/Ekfrase.AppImage
+            sistema/motor/instalador/Ekfrase.AppImage.blockmap
           if-no-files-found: error
 
   release:
@@ -145,7 +149,7 @@ jobs:
             sistema/writer-os/imagem/minisign.pub
             packages/atualizacoes/cadeia
           sparse-checkout-cone-mode: false
-      - name: O lacre dos instaladores
+      - name: O lacre dos instaladores e o manifesto da atualização diferencial
         env:
           CHAVE: ${{ secrets.EKFRASE_MINISIGN_CHAVE }}
         run: |
@@ -154,12 +158,26 @@ jobs:
           sudo apt-get install -y -qq minisign
           VERSAO="${GITHUB_REF_NAME#motor-v}"
           cd arquivos
+          for f in Ekfrase-Setup.exe Ekfrase-Setup.exe.blockmap Ekfrase.AppImage Ekfrase.AppImage.blockmap; do
+            test -s "$f" || { echo "Falta $f nos artefatos do instalador."; exit 1; }
+          done
           ( umask 077; printf '%s\n' "$CHAVE" > "$RUNNER_TEMP/minisign.key" )
           for f in Ekfrase-Setup.exe Ekfrase.AppImage; do
             minisign -S -s "$RUNNER_TEMP/minisign.key" -m "$f" -t "Ekfrase $VERSAO" < /dev/null
           done
+          # o formato de packages/atualizacoes/src/manifesto.ts (X12-6: os instaladores e os .blockmap para baixar só a diferença)
+          arq() { jq -n --arg p "$1" --arg n "$2" --argjson t "$(stat -c %s "$2")" --arg s "$(sha256sum "$2" | cut -d' ' -f1)" '{papel: $p, nome: $n, tamanho: $t, sha256: $s}'; }
+          {
+            arq windows Ekfrase-Setup.exe
+            arq windows.blockmap Ekfrase-Setup.exe.blockmap
+            arq linux Ekfrase.AppImage
+            arq linux.blockmap Ekfrase.AppImage.blockmap
+          } | jq -s . > "$RUNNER_TEMP/arquivos.json"
+          N="ekfrase-motor-$VERSAO"
+          jq -n --arg v "$VERSAO" --slurpfile a "$RUNNER_TEMP/arquivos.json" '{app: "ekfrase-motor", versao: $v, canal: "estavel", arquivos: $a[0]}' > "$N.atualizacao.json"
+          minisign -S -s "$RUNNER_TEMP/minisign.key" -m "$N.atualizacao.json" -t "Ekfrase $VERSAO atualizacao" < /dev/null
           rm -f "$RUNNER_TEMP/minisign.key"
-          for f in Ekfrase-Setup.exe Ekfrase.AppImage catalogo-apps.json; do
+          for f in Ekfrase-Setup.exe Ekfrase.AppImage catalogo-apps.json "$N.atualizacao.json"; do
             minisign -V -p "$GITHUB_WORKSPACE/fonte/sistema/writer-os/imagem/minisign.pub" -m "$f"
           done
       # os avisos de chave nova (docs/ATUALIZACOES.md §7) vão em todo Release, como nos do Writer: o Motor os lê ao
@@ -176,4 +194,4 @@ jobs:
           versao="${GITHUB_REF_NAME#motor-v}"
           gh release create "$GITHUB_REF_NAME" arquivos/* --repo "$GITHUB_REPOSITORY" \
             --title "Ekfrase $versao no computador" \
-            --notes "Windows: Ekfrase-Setup.exe. Linux: Ekfrase.AppImage. Na primeira vez, o Windows mostra o aviso do SmartScreen (o instalador ainda não tem certificado): Mais informações, Executar assim mesmo. Os apps dentro dele (catalogo-apps.json e os .ekfr) se atualizam pelo próprio programa, que confere o lacre (catalogo-apps.json.minisig) com a chave em sistema/writer-os/imagem/minisign.pub. O lacre de cada instalador (.minisig) confere com a mesma chave. Passo a passo em https://ekfrase.com/desktop"
+            --notes "Windows: Ekfrase-Setup.exe. Linux: Ekfrase.AppImage. Na primeira vez, o Windows mostra o aviso do SmartScreen (o instalador ainda não tem certificado): Mais informações, Executar assim mesmo. Depois disso, o próprio Ekfrase Desktop (ekfrase-motor-$versao.atualizacao.json e os .blockmap, baixando só os blocos que mudaram) e os apps dentro dele (catalogo-apps.json e os .ekfr) se atualizam pelo programa, que confere o lacre (.minisig) com a chave em sistema/writer-os/imagem/minisign.pub. Passo a passo em https://ekfrase.com/desktop"

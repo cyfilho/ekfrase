@@ -1,27 +1,51 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * AS ATUALIZAÇÕES DOS APPS do Motor desktop (X12-4; docs/ARQUITETURA.md §11.4 e §11.8; docs/ATUALIZACOES.md), sem
- * Electron, para os testes rodarem no Vitest.
+ * AS ATUALIZAÇÕES DOS APPS E DO PRÓPRIO PROGRAMA do Motor desktop (X12-4 e X12-6; docs/ARQUITETURA.md §11.4 e §11.8;
+ * docs/ATUALIZACOES.md §5 e §7), sem Electron, para os testes rodarem no Vitest.
  *
- * - De onde: o Release `motor-v*` mais novo do público (`cyfilho/ekfrase`), com o `catalogo-apps.json`, o `.minisig` e os
- *   `<id>-<versão>.ekfr`. O catálogo e os pacotes baixam para `<raiz>/baixados/` (com retomada: a internet pode cair) e
- *   passam pela mesma conferência da pasta de pacotes (o `Gerenciador`: o lacre da Ekfrase, o tamanho, o SHA-256, o
- *   pacote, o manifesto). Nunca para trás, nunca uma versão que já falhou ao abrir.
- * - Os modos (§11.4): "Automáticas" (procura ao ligar e a cada 6 horas e instala), "Perguntar antes" (procura sozinho,
- *   instala quando a pessoa manda) e "Só quando eu mandar" (não fala com servidor nenhum até a pessoa procurar).
- * - A versão nova vai ao lado da de agora (o gerenciador guarda a anterior) e vale quando o app abrir de novo; se ela não
- *   disser que abriu, o Motor volta à anterior (a `VigiaDaAbertura` e o `voltar` do gerenciador), e as voltas ficam aqui
- *   para o castelo contar.
- * - As chaves (X12-5; docs/ATUALIZACOES.md §7): antes de conferir o catálogo baixado, os avisos de chave nova do mesmo
- *   Release passam pela `guarda` (a `GuardaDeChaves`, a mesma do Writer). Um aviso que não fecha a cadeia não entra e
- *   não derruba a busca; o catálogo só confere com uma chave em que o Motor já confia.
+ * - De onde: o Release `motor-v*` mais novo do público (`cyfilho/ekfrase`), numa única busca:
+ *   1. os apps: `catalogo-apps.json`, o `.minisig` e os `<id>-<versão>.ekfr` (instalados pelo `Gerenciador`, ao lado da
+ *      versão anterior, com a volta atrás da X12-4);
+ *   2. o próprio Motor (X12-6, quando `programa` está ligado): `ekfrase-motor-<v>.atualizacao.json` + `.minisig`
+ *      (comentário `Ekfrase <v> atualizacao`), o instalador/AppImage e o `.blockmap`. Com uma cópia local de base, baixa
+ *      só os blocos que mudaram (`baixarComBlockmap`), conferindo o `.blockmap` pelo SHA-256 do manifesto, cada bloco pelo
+ *      BLAKE2b e o arquivo final inteiro pelo SHA-256; sem base ou sem HTTP 206, baixa o arquivo inteiro com retomada.
+ * - Os modos (§11.4): "Automáticas" (procura ao ligar e a cada 6 horas, instala os apps e deixa a atualização do Motor
+ *   baixada e pronta), "Perguntar antes" (procura sozinho, só baixa quando a pessoa manda) e "Só quando eu mandar" (não
+ *   fala com servidor nenhum até a pessoa procurar).
+ * - As chaves (X12-5; docs/ATUALIZACOES.md §7): antes de conferir o manifesto ou o catálogo, os avisos de chave nova do
+ *   mesmo Release passam pela `guarda` (`GuardaDeChaves`).
  */
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { arquivoDe, baixarArquivo, ErroBaixar, lancamentos, proximaBusca, INTERVALO_MS, type Buscar, type Lancamento } from '@ekfrase/atualizacoes';
+import {
+  aindaConfere,
+  arquivoDe,
+  baixarArquivo,
+  baixarComBlockmap,
+  baixarTexto,
+  conferirManifesto,
+  ehVersao,
+  ErroAviso,
+  ErroBaixar,
+  ErroBlockmap,
+  ErroManifesto,
+  INTERVALO_MS,
+  lancamentos,
+  maisNova,
+  nomeDoManifesto,
+  proximaBusca,
+  sha256DoArquivo,
+  type ArquivoDaAtualizacao,
+  type Buscar,
+  type Lancamento,
+  type Manifesto,
+} from '@ekfrase/atualizacoes';
 import { compararVersoes, escolherVersao, type CatalogoDosApps } from '@ekfrase/motor';
 import { CATALOGO, LACRE, type Gerenciador, type ResultadoDaInstalacao } from './gerenciador.ts';
+import { APP_PROGRAMA, NOME_PROGRAMA, type ConfigProgramaDoMotor, type ErroDoPrograma, type EstadoDoPrograma, type ProntaDoPrograma } from './programa.ts';
 
 export type ModoDoMotor = 'automaticas' | 'perguntar' | 'manual';
 export const MODOS: readonly ModoDoMotor[] = ['automaticas', 'perguntar', 'manual'];
@@ -64,6 +88,13 @@ export interface EstadoDasAtualizacoes {
   /** o que deu errado na última busca: sem rede (ou o GitHub não respondeu) ou o catálogo baixado não conferiu */
   readonly erro: 'sem-rede' | 'catalogo' | null;
   readonly voltas: readonly VoltaAtras[];
+  /** o próprio programa do Motor (X12-6); `null` fora do instalador (sem o simulado). */
+  readonly programa: EstadoDoPrograma | null;
+}
+
+/** Há atualização esperando a pessoa (para a bolinha discreta na engrenagem do topo, X12-6)? */
+export function haAvisoDeAtualizacao(e: Pick<EstadoDasAtualizacoes, 'disponiveis' | 'programa'>): boolean {
+  return e.disponiveis.length > 0 || e.programa?.situacao === 'disponivel' || e.programa?.situacao === 'pronta';
 }
 
 /**
@@ -77,6 +108,9 @@ export function origemDaInstalacao(pasta: string | null, release: string | null)
 }
 
 export type ResultadoDaAtualizacao = ResultadoDaInstalacao | { readonly ok: false; readonly motivo: 'sem-rede' | 'sem-catalogo' };
+export type ResultadoDoPrograma =
+  | { readonly ok: true; readonly pronta: ProntaDoPrograma }
+  | { readonly ok: false; readonly motivo: 'nada-novo' | 'lacre' | 'sem-rede' | 'sem-espaco' | 'falhou' };
 
 interface Ajustes {
   v: 1;
@@ -94,8 +128,15 @@ export interface OpcoesDasAtualizacoes {
   api?: string;
   repositorio?: string;
   agora?: () => number;
-  /** A confiança nas chaves (a `GuardaDeChaves`): aprende os avisos de chave nova de cada Release antes do catálogo. */
-  guarda?: { doLancamento(l: { arquivos: readonly { nome: string; url: string }[] }, buscar: Buscar): Promise<number> };
+  /** A confiança nas chaves (`GuardaDeChaves`): aprende os avisos de chave nova de cada Release antes do catálogo/manifesto. */
+  guarda?: {
+    doLancamento(l: { arquivos: readonly { nome: string; url: string }[] }, buscar: Buscar): Promise<number>;
+    chaves?(papel?: 'lancamentos' | 'avisos'): string[];
+  };
+  /** Chaves públicas (texto minisign) aceitas para o manifesto do próprio Motor (além das da `guarda`). */
+  chavesDoPrograma?: () => readonly string[];
+  /** O próprio programa do Motor (X12-6): quando presente, procura e baixa a atualização diferencial dele. */
+  programa?: ConfigProgramaDoMotor | null;
 }
 
 export class AtualizacoesDoMotor {
@@ -108,12 +149,18 @@ export class AtualizacoesDoMotor {
   #voltas: VoltaAtras[] = [];
   /** o Release e o catálogo da última busca que deu certo (de onde se baixam os pacotes) */
   #ultimo: { lancamento: Lancamento; catalogo: CatalogoDosApps } | null = null;
+  #estadoPrograma: EstadoDoPrograma | null;
+  #achadoPrograma: { lancamento: Lancamento; manifesto: Manifesto; arquivo: ArquivoDaAtualizacao; mapa: ArquivoDaAtualizacao | null; textoManifesto: string; sigManifesto: string } | null = null;
+  #prontaPrograma: ProntaDoPrograma | null = null;
   readonly #ouvintes = new Set<() => void>();
   #fila: Promise<void> = Promise.resolve();
   #gravando: Promise<void> = Promise.resolve();
 
   constructor(o: OpcoesDasAtualizacoes) {
     this.#o = o;
+    this.#estadoPrograma = o.programa
+      ? { versao: o.programa.versao, situacao: 'em-dia', nova: null, feito: 0, total: 0, diferencial: false, erro: null }
+      : null;
   }
 
   get #arquivo(): string {
@@ -124,6 +171,10 @@ export class AtualizacoesDoMotor {
     return join(this.#o.raiz, 'baixados');
   }
 
+  get #pastaPrograma(): string {
+    return join(this.#o.raiz, 'atualizacao-programa');
+  }
+
   #agora(): number {
     return (this.#o.agora ?? Date.now)();
   }
@@ -132,13 +183,25 @@ export class AtualizacoesDoMotor {
     for (const f of this.#ouvintes) f();
   }
 
-  /** Avisa a cada mudança do estado (o castelo pede de novo). */
+  #mudarPrograma(parcial: Partial<EstadoDoPrograma>): void {
+    if (!this.#estadoPrograma) return;
+    this.#estadoPrograma = { ...this.#estadoPrograma, ...parcial };
+    this.#mudou();
+  }
+
+  #chavesPrograma(): string[] {
+    const daGuarda = this.#o.guarda?.chaves?.('lancamentos') ?? [];
+    const extras = this.#o.chavesDoPrograma?.() ?? [];
+    return [...new Set([...daGuarda, ...extras])];
+  }
+
+  /** Avisa a cada mudança do estado (o castelo e a engrenagem do topo pedem de novo). */
   aoMudar(f: () => void): () => void {
     this.#ouvintes.add(f);
     return () => void this.#ouvintes.delete(f);
   }
 
-  /** Lê os ajustes guardados (o modo, a última busca). */
+  /** Lê os ajustes guardados e limpa (ou reaproveita, no Windows) atualizações do programa de sessões anteriores. */
   async abrir(): Promise<void> {
     try {
       const x = JSON.parse(await readFile(this.#arquivo, 'utf8')) as Partial<Ajustes>;
@@ -150,6 +213,48 @@ export class AtualizacoesDoMotor {
       };
     } catch {
       // primeiro uso: automáticas
+    }
+    await this.#limparOuRetomarPrograma();
+  }
+
+  async #limparOuRetomarPrograma(): Promise<void> {
+    const prog = this.#o.programa;
+    if (!prog || !existsSync(this.#pastaPrograma)) return;
+    let entradas: string[] = [];
+    try {
+      entradas = await readdir(this.#pastaPrograma);
+    } catch {
+      return;
+    }
+    const maiores: string[] = [];
+    for (const nome of entradas) {
+      if (!ehVersao(nome) || !maisNova(nome, prog.versao)) {
+        await rm(join(this.#pastaPrograma, nome), { recursive: true, force: true }).catch(() => undefined);
+      } else {
+        maiores.push(nome);
+      }
+    }
+    // No AppImage o arquivo já foi trocado no lugar ao preparar; no Windows/simulado, se a pessoa escolheu "Só sair" ontem,
+    // a versão mais nova já baixada e conferida continua pronta sem precisar baixar de novo.
+    if (prog.jeito === 'appimage' || maiores.length === 0) return;
+    maiores.sort((a, b) => compararVersoes(b, a));
+    const v = maiores[0]!;
+    for (const outra of maiores.slice(1)) await rm(join(this.#pastaPrograma, outra), { recursive: true, force: true }).catch(() => undefined);
+    try {
+      const pasta = join(this.#pastaPrograma, v);
+      const nomeMan = nomeDoManifesto(APP_PROGRAMA, v);
+      const texto = await readFile(join(pasta, nomeMan), 'utf8');
+      const sig = await readFile(join(pasta, `${nomeMan}.minisig`), 'utf8');
+      const m = conferirManifesto(texto, sig, { chaves: this.#chavesPrograma(), app: APP_PROGRAMA, nome: NOME_PROGRAMA, versao: v });
+      const arq = m.arquivos.find((x) => x.papel === prog.papel);
+      if (!arq) return;
+      const caminho = join(pasta, arq.nome);
+      if (await aindaConfere(caminho, arq)) {
+        this.#prontaPrograma = { versao: v, arquivo: caminho, sha256: arq.sha256, tamanho: arq.tamanho, diferencial: false, baixados: 0 };
+        this.#estadoPrograma = { versao: prog.versao, situacao: 'pronta', nova: v, feito: 0, total: 0, diferencial: false, erro: null };
+      }
+    } catch {
+      // se faltou o manifesto ou não conferiu, a próxima busca refaz
     }
   }
 
@@ -176,7 +281,22 @@ export class AtualizacoesDoMotor {
       novos: [...this.#novos],
       erro: this.#erro,
       voltas: [...this.#voltas],
+      programa: this.#estadoPrograma ? { ...this.#estadoPrograma } : null,
     };
+  }
+
+  /** A atualização do próprio Motor já baixada, conferida e preparada, ou `null`. */
+  prontaDoPrograma(): ProntaDoPrograma | null {
+    return this.#prontaPrograma ? { ...this.#prontaPrograma } : null;
+  }
+
+  /** O arquivo pronto sumiu ou mudou no disco antes de aplicar: limpa a marca e apaga a pasta para baixar de novo. */
+  invalidarPrograma(): void {
+    if (!this.#estadoPrograma) return;
+    const v = this.#prontaPrograma?.versao;
+    this.#prontaPrograma = null;
+    if (v) void rm(join(this.#pastaPrograma, v), { recursive: true, force: true }).catch(() => undefined);
+    this.#mudarPrograma({ situacao: 'erro', nova: null, feito: 0, total: 0, diferencial: false, erro: 'lacre' });
   }
 
   async usarModo(m: unknown): Promise<boolean> {
@@ -196,8 +316,6 @@ export class AtualizacoesDoMotor {
 
   /** Procura no Release do público (uma busca por vez). */
   procurar(): Promise<EstadoDasAtualizacoes> {
-    // o estado devolvido é o de depois da busca (já sem o "procurando"); espera um download em andamento (a busca limpa
-    // a pasta dos baixados)
     this.#procurando ??= this.#naFila(() => this.#procurar())
       .finally(() => {
         this.#procurando = null;
@@ -219,16 +337,60 @@ export class AtualizacoesDoMotor {
     }
   }
 
+  #temManifestoPrograma(l: Lancamento): boolean {
+    const n = nomeDoManifesto(APP_PROGRAMA, l.versao);
+    return !!arquivoDe(l, n) && !!arquivoDe(l, `${n}.minisig`);
+  }
+
+  async #procurarPrograma(lista: readonly Lancamento[], jaAprendeuDe: Lancamento | null): Promise<void> {
+    const prog = this.#o.programa;
+    if (!prog || !this.#estadoPrograma) return;
+    const lp = lista.find((x) => this.#temManifestoPrograma(x)) ?? null;
+    const pronta = this.#prontaPrograma?.versao ?? null;
+    if (!lp || !maisNova(lp.versao, prog.versao) || (pronta && !maisNova(lp.versao, pronta))) {
+      this.#achadoPrograma = null;
+      this.#estadoPrograma = pronta
+        ? { versao: prog.versao, situacao: 'pronta', nova: pronta, feito: 0, total: 0, diferencial: this.#prontaPrograma!.diferencial, erro: null }
+        : { versao: prog.versao, situacao: 'em-dia', nova: null, feito: 0, total: 0, diferencial: false, erro: null };
+      return;
+    }
+    try {
+      if (this.#o.guarda && lp !== jaAprendeuDe) {
+        await this.#o.guarda.doLancamento({ arquivos: lp.arquivos.filter((a) => this.#urlAceita(a.url)) }, this.#o.buscar).catch(() => 0);
+      }
+      const nomeMan = nomeDoManifesto(APP_PROGRAMA, lp.versao);
+      const aMan = arquivoDe(lp, nomeMan)!;
+      const aSig = arquivoDe(lp, `${nomeMan}.minisig`)!;
+      if (!this.#urlAceita(aMan.url) || !this.#urlAceita(aSig.url)) throw new ErroBaixar('sem-rede', 'endereço recusado');
+      const texto = await baixarTexto(this.#o.buscar, aMan.url, { maximo: 65536, agente: 'Ekfrase-Desktop' });
+      const sig = await baixarTexto(this.#o.buscar, aSig.url, { maximo: 4096, agente: 'Ekfrase-Desktop' });
+      const m = conferirManifesto(texto, sig, { chaves: this.#chavesPrograma(), app: APP_PROGRAMA, nome: NOME_PROGRAMA, versao: lp.versao });
+      const arq = m.arquivos.find((x) => x.papel === prog.papel);
+      if (!arq || !arquivoDe(lp, arq.nome)) throw new ErroManifesto('formato', `sem o arquivo de ${prog.papel}`);
+      const urlArq = arquivoDe(lp, arq.nome)!.url;
+      if (!this.#urlAceita(urlArq)) throw new ErroBaixar('sem-rede', 'endereço recusado');
+      const mapa = m.arquivos.find((x) => x.papel === `${prog.papel}.blockmap`) ?? null;
+      this.#achadoPrograma = { lancamento: lp, manifesto: m, arquivo: arq, mapa, textoManifesto: texto, sigManifesto: sig };
+      this.#estadoPrograma = { versao: prog.versao, situacao: 'disponivel', nova: lp.versao, feito: 0, total: arq.tamanho, diferencial: false, erro: null };
+    } catch (e) {
+      this.#achadoPrograma = null;
+      const motivo: ErroDoPrograma = e instanceof ErroManifesto || e instanceof ErroAviso ? 'lacre' : e instanceof ErroBaixar ? 'sem-rede' : 'falhou';
+      this.#estadoPrograma = { versao: prog.versao, situacao: 'erro', nova: null, feito: 0, total: 0, diferencial: false, erro: motivo };
+    }
+  }
+
   async #procurar(): Promise<EstadoDasAtualizacoes> {
     try {
       const lista = await lancamentos(this.#o.buscar, { prefixo: PREFIXO, canal: 'estavel', ...(this.#o.api ? { api: this.#o.api } : {}), ...(this.#o.repositorio ? { repositorio: this.#o.repositorio } : {}) });
-      const l = lista.find((x) => arquivoDe(x, CATALOGO) && arquivoDe(x, LACRE));
+      const l = lista.find((x) => arquivoDe(x, CATALOGO) && arquivoDe(x, LACRE)) ?? null;
+      if (l && this.#o.guarda) {
+        await this.#o.guarda.doLancamento({ arquivos: l.arquivos.filter((a) => this.#urlAceita(a.url)) }, this.#o.buscar).catch(() => 0);
+      }
+      await this.#procurarPrograma(lista, l);
       if (!l) {
         this.#fim(null, []);
         return this.estado();
       }
-      // os avisos de chave nova primeiro (a chave que assinou este catálogo pode ser nova); um aviso ruim fica de fora
-      if (this.#o.guarda) await this.#o.guarda.doLancamento({ arquivos: l.arquivos.filter((a) => this.#urlAceita(a.url)) }, this.#o.buscar).catch(() => 0);
       await rm(this.#baixados, { recursive: true, force: true });
       await mkdir(this.#baixados, { recursive: true });
       for (const nome of [CATALOGO, LACRE]) {
@@ -254,9 +416,155 @@ export class AtualizacoesDoMotor {
       this.#fim(null, disponiveis);
     } catch {
       // sem rede, o GitHub fora do ar, uma resposta estranha: tudo é "não deu para procurar agora"
+      if (this.#estadoPrograma && this.#estadoPrograma.situacao !== 'pronta') {
+        this.#estadoPrograma = { ...this.#estadoPrograma, situacao: 'erro', erro: 'sem-rede', feito: 0, total: 0 };
+      }
       this.#fim('sem-rede', this.#disponiveis);
     }
     return this.estado();
+  }
+
+  /**
+   * Baixa (só a diferença quando há `.blockmap` e cópia local de base; senão o arquivo inteiro com retomada), confere o
+   * SHA-256 contra o manifesto assinado e prepara a atualização do próprio Motor (X12-6).
+   */
+  atualizarPrograma(): Promise<ResultadoDoPrograma> {
+    return this.#naFila(() => this.#atualizarPrograma());
+  }
+
+  async #atualizarPrograma(): Promise<ResultadoDoPrograma> {
+    const prog = this.#o.programa;
+    if (!prog || !this.#estadoPrograma) return { ok: false, motivo: 'nada-novo' };
+    if (!this.#achadoPrograma && this.#estadoPrograma.situacao !== 'disponivel') {
+      await this.#procurar();
+    }
+    const alvo = this.#achadoPrograma;
+    if (!alvo || this.#estadoPrograma.situacao !== 'disponivel') return { ok: false, motivo: 'nada-novo' };
+
+    const versao = alvo.lancamento.versao;
+    const pasta = join(this.#pastaPrograma, versao);
+    const destino = join(pasta, alvo.arquivo.nome);
+    const url = arquivoDe(alvo.lancamento, alvo.arquivo.nome)?.url;
+    if (!url || !this.#urlAceita(url)) return { ok: false, motivo: 'sem-rede' };
+
+    this.#mudarPrograma({ situacao: 'baixando', nova: versao, feito: 0, total: alvo.arquivo.tamanho, diferencial: false, erro: null });
+
+    let usouDiferencial = false;
+    let bytesBaixados = alvo.arquivo.tamanho;
+
+    try {
+      await mkdir(pasta, { recursive: true });
+      for (const p of await readdir(this.#pastaPrograma)) {
+        if (p !== versao && p !== this.#prontaPrograma?.versao) {
+          await rm(join(this.#pastaPrograma, p), { recursive: true, force: true });
+        }
+      }
+      const nomeMan = nomeDoManifesto(APP_PROGRAMA, versao);
+      await writeFile(join(pasta, nomeMan), alvo.textoManifesto);
+      await writeFile(join(pasta, `${nomeMan}.minisig`), alvo.sigManifesto);
+
+      const jaPronto = existsSync(destino) && statSync(destino).size === alvo.arquivo.tamanho && (await sha256DoArquivo(destino)) === alvo.arquivo.sha256;
+      if (jaPronto) {
+        bytesBaixados = 0;
+      } else {
+        await rm(destino, { force: true });
+        const base = prog.baseLocal();
+        const urlMapa = alvo.mapa ? arquivoDe(alvo.lancamento, alvo.mapa.nome)?.url : undefined;
+        let baixouPorBlocos = false;
+
+        if (alvo.mapa && urlMapa && this.#urlAceita(urlMapa) && base && existsSync(base)) {
+          const caminhoMapa = join(pasta, alvo.mapa.nome);
+          await rm(caminhoMapa, { force: true });
+          await baixarArquivo(this.#o.buscar, urlMapa, caminhoMapa, { tamanho: alvo.mapa.tamanho, tentativas: 4, agente: 'Ekfrase-Desktop' });
+          if ((await sha256DoArquivo(caminhoMapa)) !== alvo.mapa.sha256) {
+            await rm(caminhoMapa, { force: true });
+            throw new ErroManifesto('lacre', alvo.mapa.nome);
+          }
+          try {
+            const res = await baixarComBlockmap(this.#o.buscar, {
+              url,
+              destino,
+              tamanho: alvo.arquivo.tamanho,
+              sha256: alvo.arquivo.sha256,
+              blockmapGz: readFileSync(caminhoMapa),
+              baseLocal: base,
+              agente: 'Ekfrase-Desktop',
+              aoPlano: (plano) => this.#mudarPrograma({ feito: 0, total: plano.bytesRemotos, diferencial: true }),
+              aoBaixar: (feito, total) => this.#mudarPrograma({ feito, total, diferencial: true }),
+            });
+            baixouPorBlocos = true;
+            usouDiferencial = true;
+            bytesBaixados = res.baixados;
+          } catch (e) {
+            // Bloco remoto adulterado ou formato inválido no blockmap assinado = falha de integridade;
+            // já sem HTTP 206, base alterada ou diferença > 85% = cai para o download inteiro com retomada.
+            if (e instanceof ErroBlockmap && (e.motivo === 'integridade' || e.motivo === 'formato')) {
+              throw new ErroManifesto('lacre', alvo.arquivo.nome);
+            }
+            if (e instanceof ErroBaixar && e.codigo === 'sem-espaco') throw e;
+            if (!(e instanceof ErroBlockmap)) throw e;
+          }
+        }
+
+        if (!baixouPorBlocos) {
+          this.#mudarPrograma({ feito: 0, total: alvo.arquivo.tamanho, diferencial: false });
+          let ultimo = 0;
+          await baixarArquivo(this.#o.buscar, url, destino, {
+            tamanho: alvo.arquivo.tamanho,
+            agente: 'Ekfrase-Desktop',
+            aoBaixar: (feito) => {
+              if (feito - ultimo >= 1 << 20 || feito === alvo.arquivo.tamanho) {
+                ultimo = feito;
+                this.#mudarPrograma({ feito, total: alvo.arquivo.tamanho, diferencial: false });
+              }
+            },
+          });
+          if ((await sha256DoArquivo(destino)) !== alvo.arquivo.sha256) {
+            await rm(destino, { force: true });
+            throw new ErroManifesto('lacre', alvo.arquivo.nome);
+          }
+          usouDiferencial = false;
+          bytesBaixados = alvo.arquivo.tamanho;
+        }
+      }
+    } catch (e) {
+      let motivo: ErroDoPrograma = 'falhou';
+      if (e instanceof ErroManifesto || e instanceof ErroAviso) {
+        await rm(pasta, { recursive: true, force: true }).catch(() => undefined);
+        motivo = 'lacre';
+      } else if (e instanceof ErroBaixar) {
+        motivo = e.codigo === 'sem-espaco' ? 'sem-espaco' : 'sem-rede';
+      } else if ((e as NodeJS.ErrnoException).code === 'ENOSPC') {
+        motivo = 'sem-espaco';
+      }
+      this.#mudarPrograma({ situacao: 'erro', erro: motivo, feito: 0, total: 0 });
+      return { ok: false, motivo };
+    }
+
+    this.#mudarPrograma({ situacao: 'aplicando', feito: 0, total: 0 });
+    try {
+      await prog.preparar(destino, versao, alvo.arquivo.sha256, { diferencial: usouDiferencial, baixados: bytesBaixados, tamanho: alvo.arquivo.tamanho });
+    } catch (e) {
+      const motivo: ErroDoPrograma = (e as NodeJS.ErrnoException).code === 'ENOSPC' ? 'sem-espaco' : 'falhou';
+      this.#mudarPrograma({ situacao: 'erro', erro: motivo, feito: 0, total: 0 });
+      return { ok: false, motivo };
+    }
+
+    if (this.#prontaPrograma && this.#prontaPrograma.versao !== versao) {
+      await rm(join(this.#pastaPrograma, this.#prontaPrograma.versao), { recursive: true, force: true }).catch(() => undefined);
+    }
+    const pronta: ProntaDoPrograma = {
+      versao,
+      arquivo: destino,
+      sha256: alvo.arquivo.sha256,
+      tamanho: alvo.arquivo.tamanho,
+      diferencial: usouDiferencial,
+      baixados: bytesBaixados,
+    };
+    this.#prontaPrograma = pronta;
+    this.#achadoPrograma = null;
+    this.#mudarPrograma({ situacao: 'pronta', nova: versao, feito: 0, total: 0, diferencial: usouDiferencial, erro: null });
+    return { ok: true, pronta };
   }
 
   /** Os apps do catálogo que não estão instalados e têm o `.ekfr` no Release, na versão que este Motor atende. */
@@ -372,12 +680,13 @@ export class AtualizacoesDoMotor {
     return Math.max(0, u + intervalo - this.#agora());
   }
 
-  /** A volta do relógio: procura se está na hora e, nas "Automáticas", instala o que achou. */
+  /** A volta do relógio: procura se está na hora e, nas "Automáticas", instala os apps e prepara a atualização do Motor. */
   async ciclo(): Promise<void> {
     const em = this.proximaEm();
     if (em === null || em > 0) return;
     await this.procurar();
     if (this.#ajustes.modo !== 'automaticas') return;
     for (const d of [...this.#disponiveis]) await this.atualizar(d.id);
+    if (this.#estadoPrograma?.situacao === 'disponivel') await this.atualizarPrograma();
   }
 }

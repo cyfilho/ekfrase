@@ -43,11 +43,14 @@ import { arquivoDoApp, caminhoDoPedido } from '../../writer-os/casca/src/motor/s
 import { baseDoApp, caminhoNoApp, ehDaRede, ESQUEMA, particaoDoApp, pedidoDaPagina } from './enderecos.ts';
 import { Gerenciador, type ResultadoDaInstalacao } from './gerenciador.ts';
 import { CANAIS, CASA, CHAVE_DA_ENTREGA, ehDoCastelo, podeDesinstalar, RECEBEM_ARQUIVO, resultadoParaOCastelo, type ListaDoMotor, type ResultadoDoArquivo, type ResultadoParaOCastelo } from './castelo.ts';
-import { AtualizacoesDoMotor, type EstadoDasAtualizacoes } from './atualizacoes.ts';
+import { AtualizacoesDoMotor, haAvisoDeAtualizacao, type EstadoDasAtualizacoes } from './atualizacoes.ts';
 import { arquivoDosArgumentos } from './arquivo-do-sistema.ts';
 import { montarLista } from './lista.ts';
+import { configurarProgramaDoMotor } from './programa.ts';
 import { VigiaDaAbertura } from './vigia.ts';
 import { ligarWriter, WRITER, type WriterNoMotor } from './writer.ts';
+import ptNucleo from '../../../locales/pt-BR/nucleo.json' with { type: 'json' };
+import enNucleo from '../../../locales/en/nucleo.json' with { type: 'json' };
 
 const empacotado = app.isPackaged;
 const env = (n: string): string | undefined => (empacotado ? undefined : process.env[n] || undefined);
@@ -111,11 +114,23 @@ async function lerPastas(): Promise<void> {
   for (const [id, p] of novas) pastas.set(id, p);
 }
 
-/** As atualizações (X12-4): do Release `motor-v*` do público; fora do instalador, uma API de teste se pedida. */
+/** O próprio programa do Motor (X12-6): diferencial por `.blockmap` no NSIS e no AppImage (ou simulado nos testes). */
+const programa = configurarProgramaDoMotor({
+  versao: app.getVersion(),
+  plataforma: process.platform,
+  empacotado,
+  execPath: process.execPath,
+  resourcesPath: process.resourcesPath,
+  localAppData: process.env['LOCALAPPDATA'] ?? join(app.getPath('home'), 'AppData', 'Local'),
+  ambiente: process.env,
+});
+
+/** As atualizações (X12-4 e X12-6): do Release `motor-v*` do público; fora do instalador, uma API de teste se pedida. */
 const atualizacoes = new AtualizacoesDoMotor({
   raiz: join(app.getPath('userData'), 'motor'),
   gerenciador,
   guarda,
+  programa,
   buscar: (url, init) => fetch(url, init),
   ...(env('EKFRASE_MOTOR_API') ? { api: env('EKFRASE_MOTOR_API') as string } : {}),
 });
@@ -223,10 +238,13 @@ async function instalar(pasta: string, id: string): Promise<ResultadoDaInstalaca
   return r;
 }
 
-/** A lista do castelo mudou: ele pede de novo (o aviso não leva nada). */
+/** A lista do castelo (ou o estado das atualizações) mudou: avisa o castelo e a engrenagem do topo de todo app (X12-6). */
 function avisarOCastelo(): void {
   const c = janelas.get(CASA);
   if (c && !c.isDestroyed()) c.webContents.send(CANAIS.mudou);
+  for (const j of janelas.values()) {
+    if (!j.isDestroyed()) j.webContents.send(CANAIS.avisoAtualizacao);
+  }
 }
 
 /**
@@ -292,6 +310,15 @@ ipcMain.handle(CANAIS.modo, async (e, m: unknown): Promise<boolean> => {
   if (ok) agendar();
   return ok;
 });
+ipcMain.handle(CANAIS.atualizarPrograma, async (e): Promise<{ readonly ok: boolean; readonly motivo?: string }> => {
+  if (!doCastelo(e)) return { ok: false, motivo: 'falhou' };
+  const r = await atualizacoes.atualizarPrograma();
+  return r.ok ? { ok: true } : { ok: false, motivo: r.motivo };
+});
+ipcMain.handle(CANAIS.reiniciarPrograma, async (e): Promise<boolean> => {
+  if (!doCastelo(e)) return false;
+  return reiniciarParaAtualizar();
+});
 
 /** O botão do modo jogo do Writer (X12-5): traz o castelo. Só da janela do Writer, do quadro principal, em `app://writer/`. */
 ipcMain.handle(CANAIS.casa, (e): boolean => {
@@ -318,6 +345,15 @@ function appQuePediu(e: IpcMainInvokeEvent | IpcMainEvent): string | null {
   if (u.protocol !== `${ESQUEMA}:` || !j || j.isDestroyed() || j.webContents !== e.sender || e.sender.session !== sessoes.get(u.host)) return null;
   return u.host;
 }
+
+ipcMain.handle(CANAIS.haAtualizacao, (e): boolean => {
+  const quem = appQuePediu(e);
+  if (!quem) {
+    anotar({ tipo: 'ponte', alvo: 'motor ha-atualizacao' });
+    return false;
+  }
+  return haAvisoDeAtualizacao(atualizacoes.estado());
+});
 
 /** O menu do Desktop de qualquer app (D2): a janela do castelo vem com as atualizações (ou, D2b, os apps) abertas. */
 ipcMain.handle(CANAIS.pedirAtualizacoes, (e, qual: unknown): boolean => {
@@ -524,8 +560,81 @@ app.on('second-instance', (_e, argv) => {
     });
 });
 
+let reiniciando = false;
+let perguntandoSaida = false;
+
+/**
+ * "Reiniciar para atualizar" (X12-6): fecha a janela do Writer antes (para a página gravar a folha aberta e o SQLCipher
+ * trancar e soltar o `em-uso.json`), confere de novo o instalador e aplica. Se o UAC for cancelado, o castelo segue aberto.
+ */
+async function reiniciarParaAtualizar(): Promise<boolean> {
+  const p = programa ? atualizacoes.prontaDoPrograma() : null;
+  if (!p || !programa || reiniciando) return false;
+  reiniciando = true;
+  const jw = janelas.get(WRITER);
+  if (jw && !jw.isDestroyed()) {
+    await new Promise<void>((ok) => {
+      jw.once('closed', () => ok());
+      jw.close();
+    });
+  }
+  await writer?.fechar().catch(() => undefined);
+  const r = await programa.aplicar(p, true);
+  if (r === 'invalido') {
+    atualizacoes.invalidarPrograma();
+    reiniciando = false;
+    return false;
+  }
+  if (r === 'cancelou') {
+    reiniciando = false;
+    return false;
+  }
+  if (r === 'ja-trocado' && programa.appimage) {
+    app.relaunch({ execPath: programa.appimage, args: [] });
+  }
+  for (const j of [...janelas.values()]) {
+    if (!j.isDestroyed()) j.destroy();
+  }
+  janelas.clear();
+  setImmediate(() => app.quit());
+  return true;
+}
+
 app.on('window-all-closed', () => {
-  if (!teste) app.quit();
+  if (reiniciando) {
+    app.quit();
+    return;
+  }
+  if (teste || perguntandoSaida) return;
+  // No Windows (`perMachine: true`), nunca abrir o UAC de surpresa ao fechar no X (decisão do Alcy, 22/12/2026):
+  // todos os textos já trancaram; pergunta rápido se instala agora ou se só sai.
+  const p = programa?.jeito === 'nsis' ? atualizacoes.prontaDoPrograma() : null;
+  if (!p || !programa) {
+    app.quit();
+    return;
+  }
+  perguntandoSaida = true;
+  void (async () => {
+    try {
+      const msgs = app.getLocale().toLowerCase().startsWith('pt') ? ptNucleo : enNucleo;
+      const r = await dialog.showMessageBox({
+        type: 'question',
+        title: msgs['desktop.nome'],
+        message: msgs['desktop.sair.mensagem'].replace('{versao}', p.versao),
+        detail: msgs['desktop.sair.detalhe'],
+        buttons: [msgs['desktop.sair.instalar'], msgs['desktop.sair.so_sair']],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      });
+      if (r.response === 0) {
+        const res = await programa.aplicar(p, false);
+        if (res === 'invalido') atualizacoes.invalidarPrograma();
+      }
+    } finally {
+      app.quit();
+    }
+  })();
 });
 
 void app.whenReady().then(async () => {
@@ -553,7 +662,19 @@ void app.whenReady().then(async () => {
   agendar();
   const pronto = { travas, instalados: () => gerenciador.instalados(), naPasta: (p: string) => gerenciador.naPasta(p) };
   (globalThis as { ekfraseMotor?: unknown }).ekfraseMotor = teste
-    ? { ...pronto, instalar, tirar, abrir: (id: string, caminho?: string) => abrirApp(id, caminho) !== null, oferecidos: () => gerenciador.oferecidos(pacotes), atualizacoes: () => atualizacoes.estado(), ciclo: () => atualizacoes.ciclo(), janelas, writer: () => writer }
+    ? {
+        ...pronto,
+        instalar,
+        tirar,
+        abrir: (id: string, caminho?: string) => abrirApp(id, caminho) !== null,
+        oferecidos: () => gerenciador.oferecidos(pacotes),
+        atualizacoes: () => atualizacoes.estado(),
+        atualizarPrograma: () => atualizacoes.atualizarPrograma(),
+        prontaDoPrograma: () => atualizacoes.prontaDoPrograma(),
+        ciclo: () => atualizacoes.ciclo(),
+        janelas,
+        writer: () => writer,
+      }
     : pronto;
   avisarPronto();
   // o .ekfr do duplo clique (D2c) abre no app dono; sem arquivo (ou se nada abriu), a casa

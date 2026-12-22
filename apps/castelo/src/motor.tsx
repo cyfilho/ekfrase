@@ -52,6 +52,10 @@ export interface PonteDoMotor {
   atualizacoes(): Promise<unknown>;
   procurar(): Promise<unknown>;
   atualizar(id: string): Promise<unknown>;
+  /** X12-6: baixar (só a diferença quando há `.blockmap` e base) e preparar a atualização do próprio Motor. */
+  atualizarPrograma?(): Promise<unknown>;
+  /** X12-6: fechar o Writer salvando tudo, aplicar a atualização pronta do Motor e reiniciar. */
+  reiniciarPrograma?(): Promise<unknown>;
   usarModo(m: string): Promise<unknown>;
   aoMudar(f: () => void): () => void;
   /** D2: o diálogo do sistema para abrir um `.ekfr` e a entrega ao app dono (`ResultadoDoArquivo` do Motor). */
@@ -68,7 +72,21 @@ export interface PonteDoMotor {
 export type ModoDoMotor = 'automaticas' | 'perguntar' | 'manual';
 export const MODOS: readonly ModoDoMotor[] = ['automaticas', 'perguntar', 'manual'];
 
-/** O estado das atualizações dos apps no Motor (X12-4; `sistema/motor/src/atualizacoes.ts`). */
+export type SituacaoDoPrograma = 'em-dia' | 'disponivel' | 'baixando' | 'aplicando' | 'pronta' | 'erro';
+export type ErroDoPrograma = 'sem-rede' | 'lacre' | 'sem-espaco' | 'falhou';
+
+/** O estado da atualização do próprio Ekfrase Desktop (X12-6; `sistema/motor/src/programa.ts`). */
+export interface EstadoDoPrograma {
+  readonly versao: string;
+  readonly situacao: SituacaoDoPrograma;
+  readonly nova: string | null;
+  readonly feito: number;
+  readonly total: number;
+  readonly diferencial: boolean;
+  readonly erro: ErroDoPrograma | null;
+}
+
+/** O estado das atualizações dos apps e do programa no Motor (X12-4 e X12-6; `sistema/motor/src/atualizacoes.ts`). */
 export interface EstadoDasAtualizacoes {
   readonly modo: ModoDoMotor;
   readonly procurando: boolean;
@@ -76,6 +94,7 @@ export interface EstadoDasAtualizacoes {
   readonly disponiveis: ReadonlyArray<{ readonly id: string; readonly de: string; readonly para: string }>;
   readonly erro: 'sem-rede' | 'catalogo' | null;
   readonly voltas: ReadonlyArray<{ readonly id: string; readonly falhou: string; readonly versao: string }>;
+  readonly programa?: EstadoDoPrograma;
 }
 
 const ID = /^[a-z][a-z0-9-]{1,31}$/;
@@ -129,12 +148,34 @@ export function appDoEndereco(url: string, ids: ReadonlySet<string>, aqui: strin
 const versao = (v: unknown): v is string => typeof v === 'string' && VERSAO.test(v);
 const id = (v: unknown): v is string => typeof v === 'string' && ID.test(v);
 
+const SITUACOES_PROGRAMA: readonly SituacaoDoPrograma[] = ['em-dia', 'disponivel', 'baixando', 'aplicando', 'pronta', 'erro'];
+const ERROS_PROGRAMA: readonly ErroDoPrograma[] = ['sem-rede', 'lacre', 'sem-espaco', 'falhou'];
+
+function lerPrograma(x: unknown): EstadoDoPrograma | undefined {
+  const o = (x ?? null) as Record<string, unknown> | null;
+  if (!o || !versao(o['versao']) || !(SITUACOES_PROGRAMA as readonly unknown[]).includes(o['situacao'])) return undefined;
+  const nova = o['nova'] === null ? null : versao(o['nova']) ? o['nova'] : undefined;
+  if (nova === undefined) return undefined;
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+  const erro = (ERROS_PROGRAMA as readonly unknown[]).includes(o['erro']) ? (o['erro'] as ErroDoPrograma) : null;
+  return {
+    versao: o['versao'],
+    situacao: o['situacao'] as SituacaoDoPrograma,
+    nova,
+    feito: num(o['feito']),
+    total: num(o['total']),
+    diferencial: o['diferencial'] === true,
+    erro,
+  };
+}
+
 /** O estado das atualizações que chegou do Motor, conferido; `null` se não tem a forma certa. */
 export function lerEstado(x: unknown): EstadoDasAtualizacoes | null {
   const o = (x ?? null) as Record<string, unknown> | null;
   if (!o || !(MODOS as readonly unknown[]).includes(o['modo'])) return null;
   const disponiveis = (Array.isArray(o['disponiveis']) ? o['disponiveis'] : []).filter((d): d is { id: string; de: string; para: string } => !!d && id(d.id) && versao(d.de) && versao(d.para)).map((d) => ({ id: d.id, de: d.de, para: d.para }));
   const voltas = (Array.isArray(o['voltas']) ? o['voltas'] : []).filter((d): d is { id: string; falhou: string; versao: string } => !!d && id(d.id) && versao(d.falhou) && versao(d.versao)).map((d) => ({ id: d.id, falhou: d.falhou, versao: d.versao }));
+  const programa = lerPrograma(o['programa']);
   return {
     modo: o['modo'] as ModoDoMotor,
     procurando: o['procurando'] === true,
@@ -142,6 +183,7 @@ export function lerEstado(x: unknown): EstadoDasAtualizacoes | null {
     disponiveis,
     erro: o['erro'] === 'sem-rede' || o['erro'] === 'catalogo' ? o['erro'] : null,
     voltas,
+    ...(programa ? { programa } : {}),
   };
 }
 
@@ -338,10 +380,17 @@ export function BalcaoDoMotor({ t, nome }: { t: T; nome: (id: string) => string 
 // ---------- as atualizações (X12-4) ----------
 
 const ERROS_DE_ATUALIZAR: Readonly<Record<string, string>> = { ...ERROS, 'sem-rede': 'castelo.motor.atualizacoes.sem_rede' };
+const ERROS_DO_PROGRAMA: Readonly<Record<ErroDoPrograma, string>> = {
+  'sem-rede': 'castelo.motor.atualizacoes.sem_rede',
+  lacre: 'castelo.motor.atualizacoes.desktop.erro.lacre',
+  'sem-espaco': 'castelo.motor.atualizacoes.desktop.erro.sem_espaco',
+  falhou: 'castelo.motor.atualizacoes.desktop.erro.falhou',
+};
 
 /**
- * As atualizações dos apps no Motor (na lista `/apps`; no site nunca aparece): os três modos, "Procurar agora", as versões
- * novas com "Atualizar" e as voltas atrás (a versão que não abriu).
+ * As atualizações dos apps e do próprio Desktop no Motor (no menu do Desktop; no site nunca aparece): os três modos,
+ * "Procurar agora", a atualização diferencial do Ekfrase Desktop (com "Reiniciar para atualizar"), as versões novas dos
+ * apps com "Atualizar" e as voltas atrás (a versão que não abriu).
  */
 export function AtualizacoesNoMotor({ t, nome }: { t: T; nome: (id: string) => string }) {
   useListaDoMotor();
@@ -351,7 +400,9 @@ export function AtualizacoesNoMotor({ t, nome }: { t: T; nome: (id: string) => s
   const e = atualizacoes;
   if (!ponte || !e) return null;
   const p = ponte;
+  const prog = e.programa;
   const procurando = e.procurando || ocupado === 'procurar';
+  const pctProg = prog && prog.total > 0 ? Math.min(100, Math.floor((prog.feito / prog.total) * 100)) : 0;
   const procurar = async () => {
     setErro('');
     setOcupado('procurar');
@@ -378,6 +429,29 @@ export function AtualizacoesNoMotor({ t, nome }: { t: T; nome: (id: string) => s
     const chave = typeof r.motivo === 'string' && r.motivo in ERROS_DE_ATUALIZAR ? ERROS_DE_ATUALIZAR[r.motivo]! : ERROS.id;
     setErro(t(chave, { nome: nome(app) }));
   };
+  const atualizarDesktop = async () => {
+    if (!p.atualizarPrograma) return;
+    setErro('');
+    setOcupado('desktop');
+    try {
+      await p.atualizarPrograma();
+    } finally {
+      setOcupado(null);
+      await lerDoMotor();
+    }
+  };
+  const reiniciarDesktop = async () => {
+    if (!p.reiniciarPrograma) return;
+    setErro('');
+    setOcupado('reiniciar');
+    try {
+      await p.reiniciarPrograma();
+    } finally {
+      setOcupado(null);
+      await lerDoMotor();
+    }
+  };
+  const programaEmDia = !prog || prog.situacao === 'em-dia';
   return (
     <section class="painel atualizacoes-motor" aria-labelledby="atualizacoes-motor-titulo" data-teste="atualizacoes-motor">
       <h2 id="atualizacoes-motor-titulo">{t('castelo.motor.atualizacoes.titulo')}</h2>
@@ -398,12 +472,53 @@ export function AtualizacoesNoMotor({ t, nome }: { t: T; nome: (id: string) => s
           {t(procurando ? 'castelo.motor.atualizacoes.procurando' : 'castelo.motor.atualizacoes.procurar')}
         </button>
       </div>
+      {prog && prog.situacao === 'disponivel' && prog.nova && (
+        <div class="atualizacoes-lista" data-teste="atualizacao-desktop">
+          <div class="atualizacao-desktop-linha">
+            <span>{t('castelo.motor.atualizacoes.desktop.disponivel', { para: prog.nova, de: prog.versao })}</span>
+            {p.atualizarPrograma && (
+              <button type="button" class="botao pequeno principal" data-teste="atualizar-desktop" disabled={ocupado !== null} onClick={() => void atualizarDesktop()}>
+                {t(ocupado === 'desktop' ? 'castelo.motor.instalando' : 'castelo.motor.atualizacoes.atualizar')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {prog && (prog.situacao === 'baixando' || prog.situacao === 'aplicando') && (
+        <div class="atualizacoes-lista" data-teste="atualizacao-desktop">
+          <p role="status">
+            {prog.situacao === 'aplicando'
+              ? t('castelo.motor.atualizacoes.desktop.aplicando', { para: prog.nova ?? '' })
+              : t(prog.diferencial ? 'castelo.motor.atualizacoes.desktop.baixando_diferenca' : 'castelo.motor.atualizacoes.desktop.baixando', { para: prog.nova ?? '', pct: pctProg })}
+          </p>
+          {prog.situacao === 'baixando' && <progress max={100} value={pctProg} />}
+        </div>
+      )}
+      {prog && prog.situacao === 'pronta' && prog.nova && (
+        <div class="atualizacoes-lista" data-teste="atualizacao-desktop">
+          <p class="aviso-ok" role="status">
+            {t('castelo.motor.atualizacoes.desktop.pronta', { para: prog.nova })}
+          </p>
+          {p.reiniciarPrograma && (
+            <div class="acoes">
+              <button type="button" class="botao pequeno principal" data-teste="reiniciar-desktop" disabled={ocupado !== null} onClick={() => void reiniciarDesktop()}>
+                {t('castelo.motor.atualizacoes.desktop.reiniciar')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {prog && prog.situacao === 'erro' && prog.erro && !(prog.erro === 'sem-rede' && e.erro === 'sem-rede') && (
+        <p class="erro" role="alert" data-teste="atualizacao-desktop-erro">
+          {t(ERROS_DO_PROGRAMA[prog.erro])}
+        </p>
+      )}
       {!procurando && e.erro && (
         <p class="erro" role="alert">
           {t(e.erro === 'catalogo' ? 'castelo.motor.atualizacoes.erro_catalogo' : 'castelo.motor.atualizacoes.sem_rede')}
         </p>
       )}
-      {!procurando && !e.erro && e.ultimaBusca !== null && e.disponiveis.length === 0 && <p class="dica">{t('castelo.motor.atualizacoes.em_dia')}</p>}
+      {!procurando && !e.erro && e.ultimaBusca !== null && e.disponiveis.length === 0 && programaEmDia && <p class="dica">{t('castelo.motor.atualizacoes.em_dia')}</p>}
       {e.disponiveis.length > 0 && (
         <ul class="atualizacoes-lista">
           {e.disponiveis.map((d) => (

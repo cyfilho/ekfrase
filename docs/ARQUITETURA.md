@@ -701,8 +701,15 @@ instalador do Writer e o Writer OS seguem como estão até a X12-5), e cada part
    A página `ekfrase.com/desktop` (`apps/castelo/src/desktop.tsx`) aponta para ele; o "No computador" do Notas, da
    Biblioteca e do Writer e o balcão do hall levam a ela, e `/writer/computador` virou `/desktop`. A casca 0.3.22 mostra o
    aviso a cada abertura (`apps/writer/src/computador/NovoEkfrase.tsx`; ela não abre links, então mostra e copia o
-   endereço). O Writer OS não mudou. **Fica para a X12-6:** o instalador do Motor ainda não se atualiza sozinho (§11.4; os
-   apps sim).
+   endereço). O Writer OS não mudou.
+6. **X12-6, um Motor mais leve e que se atualiza só pela diferença (feita em 22/12/2026; DEC-P096):** o Electron 45.5.0
+   continua, mas sem os 52 idiomas do Chromium que não usamos (`electronLanguages: [pt-BR, en]`), com `compression: maximum`
+   (`xz` com blocos independentes de 1 MB no AppImage, LZMA2 nível 9 não-sólido no NSIS), `installerLanguages: [pt_BR,
+   en_US]` e o código do Motor minificado; e o próprio programa do Motor se atualiza pelo mesmo Release `motor-v*` baixando
+   **só os blocos que mudaram** (`packages/atualizacoes/src/blockmap.ts`, `sistema/motor/src/programa.ts`,
+   `ekfrase-motor-<v>.atualizacao.json` + `.minisig` + `.blockmap` no `motor.yml`), com a cadeia dos avisos de chave nova,
+   bolinha discreta na engrenagem do topo em todo app, botão "Reiniciar para atualizar" (que fecha o Writer salvando tudo)
+   e, no Windows (`perMachine: true`), pergunta rápida ao fechar no X antes de chamar o UAC (`elevate.exe`). **A X12 acabou.**
 
 ---
 

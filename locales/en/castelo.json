@@ -750,5 +750,14 @@
   "motor.apps.desinstalar.guardar.texto": "What the app saved on this computer stays here and comes back if you install it again. Unchecked, all of it is erased.",
   "motor.apps.desinstalar.writer": "The folder with your Writer texts is never erased, checked or not.",
   "motor.apps.saiu": "{nome} was uninstalled. Your data was kept.",
-  "motor.apps.saiu_tudo": "{nome} was uninstalled, along with the data it saved on this computer."
+  "motor.apps.saiu_tudo": "{nome} was uninstalled, along with the data it saved on this computer.",
+  "motor.atualizacoes.desktop.disponivel": "Ekfrase Desktop: version {para} available (you have {de})",
+  "motor.atualizacoes.desktop.baixando": "Downloading Ekfrase Desktop {para} ({pct}%)…",
+  "motor.atualizacoes.desktop.baixando_diferenca": "Downloading only the changed blocks for Ekfrase Desktop {para} ({pct}%)…",
+  "motor.atualizacoes.desktop.aplicando": "Preparing Ekfrase Desktop {para}…",
+  "motor.atualizacoes.desktop.pronta": "Ekfrase Desktop {para} has been downloaded and verified.",
+  "motor.atualizacoes.desktop.reiniciar": "Restart to update",
+  "motor.atualizacoes.desktop.erro.lacre": "The Ekfrase Desktop update did not pass the Ekfrase signature verification and was discarded. Nothing changed on this computer.",
+  "motor.atualizacoes.desktop.erro.sem_espaco": "The computer could not write the Ekfrase Desktop update (the disk may be full).",
+  "motor.atualizacoes.desktop.erro.falhou": "Could not prepare the Ekfrase Desktop update right now. Try again."
 }
