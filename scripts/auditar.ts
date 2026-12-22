@@ -44,6 +44,27 @@ const EXCECOES: Excecao[] = [
     motivo: 'só o electron-builder usa, ao gerar o instalador (X12-5)',
     revisarAte: '2027-03-31',
   },
+  // O `plist` (3.x) só chega pelo electron-builder (app-builder-lib, @electron/osx-sign e @electron/universal), para
+  // pacotes de macOS (que nem montamos: só Windows e Linux), e não vai dentro do app; o conserto (5.0.1) pede que o
+  // electron-builder suba de linha principal (22/12/2026).
+  {
+    pasta: 'sistema/writer-os/casca',
+    pacote: 'plist',
+    motivo: 'só o electron-builder usa (empacotamento macOS, que não usamos), fora do app',
+    revisarAte: '2027-03-31',
+  },
+  {
+    pasta: 'sistema/writer-os/gravador',
+    pacote: 'plist',
+    motivo: 'só o electron-builder usa (empacotamento macOS, que não usamos), fora do app',
+    revisarAte: '2027-03-31',
+  },
+  {
+    pasta: 'sistema/motor',
+    pacote: 'plist',
+    motivo: 'só o electron-builder usa (empacotamento macOS, que não usamos), fora do app',
+    revisarAte: '2027-03-31',
+  },
 ];
 
 type Gravidade = 'info' | 'low' | 'moderate' | 'high' | 'critical';

@@ -19,8 +19,10 @@
  *                             direções, parada e respirando); embaixo, ela sentada nos assentos de verdade (`assentosDe`):
  *                             a carteira e o banco da sala do Notas, os bancos de lado e de frente da praça, o de pedra
  *                             dos jardins, o de veludo do Grande Hall e a mesa de leitura da Biblioteca (com o encosto)
- *   entrada[=<largura>]       a imagem do alto de ekfrase.com (`entrada.ts`, PI-1) com essa largura em pixels de arte
- *                             (padrão 480; 180 = o que o celular de 360 px mostra), no instante `--quadro`
+ *   entrada[=<largura>[x<altura>]][@x,y,w,h]
+ *                             a imagem do alto de ekfrase.com (`entrada.ts`, PI-1; no Desktop, D3, com a altura da
+ *                             janela) em pixels de arte (padrão 480 × 208; 180 = o que o celular de 360 px mostra;
+ *                             `@x,y,w,h` recorta uma peça dela, como o caminho ou a vegetação), no instante `--quadro`
  * `--recorte` (pixels da referência) recorta a referência antes de pôr ao lado. `--quadro=<segundos>` escolhe o
  * instante das chamas e da água (C2; sem ele, o quadro parado).
  * Saem `<pasta>/<nome>-dia.png` e `<nome>-noite.png` (código à esquerda, referência à direita).
@@ -77,15 +79,21 @@ const pagina = `(async () => {
       const dados = { areas: central.AREAS.map((a) => ({ id: a.id, onde: a.onde, cor: a.estandarte, aberta: a.estado === 'aberta', apps: a.apps.map(app) })), retratos: central.APPS_DO_CASTELO.map(app) };
       return dentro.desenharPlanta(dentro.montarPlanta(dados)).tela();
     }
-    const ent = PECA.match(/^entrada(?:=([0-9]+))?$/);
+    const ent = PECA.match(/^entrada(?:=([0-9]+)(?:x([0-9]+))?)?(?:@([0-9,]+))?$/);
     if (ent) {
-      // a entrada inteira (o céu, o fundo, a água da fonte, a frente e as luzes) no instante QUADRO
-      const q = entrada.montarEntrada(noite, Number(ent[1] ?? 480));
+      // a entrada inteira (o céu, o fundo, a água da fonte, a frente e as luzes) no instante QUADRO, ou um recorte dela
+      const q = entrada.montarEntrada(noite, Number(ent[1] ?? 480), ent[2] ? Number(ent[2]) : undefined);
       const t = document.createElement('canvas');
       t.width = q.w;
       t.height = q.h;
       q.desenhar(t.getContext('2d'), QUADRO);
-      return t;
+      if (!ent[3]) return t;
+      const [cx, cy, cw, ch] = ent[3].split(',').map(Number);
+      const p = document.createElement('canvas');
+      p.width = cw;
+      p.height = ch;
+      p.getContext('2d').drawImage(t, cx, cy, cw, ch, 0, 0, cw, ch);
+      return p;
     }
     const pessoa = PECA.match(/^pessoa=([A-Z]+)$/)?.[1];
     if (pessoa) {

@@ -69,6 +69,17 @@ const ESTRADA = cores('#6a4220', '#8c5a2c', '#ad7640', '#c69156', '#d9aa6c', '#e
 /** A grama da frente: mais viva e com mais contraste que a do pátio (a referência). */
 const GRAMA = cores('#2c561c', '#3d6c22', '#50842a', '#649c32', '#7eb43c', '#9cc850');
 const FLORES_DA_FRENTE = cores('#f4f1e4', '#f2d04a', '#d8402a', '#a77fd6', '#e98fb0', '#f07a3a');
+/** Rampas complementares às de `FOLHAGEM` para dar variedade de espécies entre as copas do primeiro plano (D3). */
+const COPA_BOSQUE = cores('#0d1f13', '#16311d', '#214627', '#2f5f33', '#417940', '#59954e', '#77b260', '#9fd078');
+const COPA_OLIVA = cores('#18260b', '#263a11', '#375119', '#4c6b22', '#65872c', '#82a338', '#a2bf4a', '#c4da68');
+const RAMPAS_DE_COPA: readonly (readonly RGB[])[] = [FOLHAGEM, COPA_BOSQUE, COPA_OLIVA, FOLHAGEM];
+/** Paletas de flores por espécie: cada moita florida do primeiro plano leva uma só espécie (como nos canteiros). */
+const ESPECIES_DE_FLOR: readonly (readonly [RGB, RGB])[] = [
+  [rgb('#d8402a'), rgb('#f4f1e4')], // roseira vermelha com toque branco
+  [rgb('#f4f1e4'), rgb('#f2d04a')], // flores brancas do campo com miolo amarelo
+  [rgb('#a77fd6'), rgb('#e6d4fa')], // lavanda silvestre
+  [rgb('#f2d04a'), rgb('#f07a3a')], // botões dourados
+];
 
 // ---------------------------------------------------------------------------------------------------------------
 // Ferramentas
@@ -494,34 +505,105 @@ function enfeitar(b: Buf, CX: number): Chama[] {
   return luzes;
 }
 
-/** A meia largura da estrada `dy` pixels abaixo do chão da muralha (alarga para quem vem). */
-const meiaDaEstrada = (dy: number) => 24 + dy * 0.6;
+/** A meia largura da estrada `dy` pixels abaixo do chão da muralha (alarga em perspectiva para quem vem). */
+const meiaDaEstrada = (dy: number) =>
+  dy <= 50 ? 24 + dy * 0.6 : 54 + (dy - 50) * 0.48 + Math.sin((dy - 50) * 0.045) * 2.2;
+
+/** Uma pedra de beira de estrada com volume (luz em cima à esquerda, sombra no chão e toque de musgo). */
+function pedraDaBeira(b: Buf, x: number, y: number, rx: number, ry: number, s: number): void {
+  b.sombra(x + rx * 0.3, y + ry * 0.55, rx * 1.15, ry * 0.65, 0.28);
+  for (let dy = -Math.ceil(ry); dy <= Math.ceil(ry); dy++) {
+    for (let dx = -Math.ceil(rx); dx <= Math.ceil(rx); dx++) {
+      const u = dx / rx;
+      const v = dy / ry;
+      const d2 = u * u + v * v;
+      const rr = 0.86 + ruido(x + dx + s, y + dy, 2, s + 1) * 0.26;
+      if (d2 > rr * rr) continue;
+      const nz = Math.sqrt(Math.max(0, 1 - Math.min(1, d2)));
+      let tom = 2.2 + (-u * 0.6 - v * 0.72 + nz * 0.45) * 2.1 + (h(x + dx, y + dy, s + 2) - 0.5) * 0.7;
+      if (d2 > 0.68 * rr * rr && (u > 0.2 || v > 0.3)) tom -= 1.1;
+      let cor = tonDe(C.pedra, tom);
+      if (v > -0.1 && u < 0.35 && h(x + dx, y + dy, s + 3) > 0.62) cor = mistura(cor, C.musgo[1]!, 0.48);
+      b.px(Math.round(x + dx), Math.round(y + dy), cor);
+    }
+  }
+}
+
+/** Um tufo de capim mais próximo de quem chega (lâminas que abrem em leque, claras na ponta). */
+function capimPerto(b: Buf, x: number, y: number, alto: number, s: number): void {
+  const laminas = 3 + ( alto >= 4 ? 2 : 0 );
+  for (let i = 0; i < laminas; i++) {
+    const incl = (i - (laminas - 1) / 2) * 0.75 + (h(i, s, 348) - 0.5) * 0.35;
+    const hL = Math.max(2, Math.round(alto * (0.72 + h(i, s, 349) * 0.38)));
+    for (let a = 0; a < hL; a++) {
+      const t = a / Math.max(1, hL - 1);
+      const px = Math.round(x + incl * t * 1.4);
+      const py = y - a;
+      b.px(px, py, tonDe(GRAMA, 1.3 + t * 3.1 - (incl > 0.3 ? 0.5 : 0)));
+    }
+  }
+}
+
+/** Uma florzinha de 3 × 3 no primeiro plano (pétalas iluminadas em cima à esquerda e miolo). */
+function florPerto(b: Buf, x: number, y: number, cor: RGB): void {
+  const clara = mistura(cor, rgb('#ffffff'), 0.38);
+  const sombra = mistura(cor, C.tintaVerde, 0.35);
+  b.px(x, y + 1, GRAMA[1]!);
+  b.px(x - 1, y, clara);
+  b.px(x, y - 1, clara);
+  b.px(x + 1, y, cor);
+  b.px(x, y + 1, sombra);
+  b.px(x, y, rgb('#f6e47a'));
+}
 
 /**
  * O chão da frente: a grama (como a dos terrenos) e a estrada de terra que chega ao arco, alargando para quem vem
- * (as bordas irregulares, os sulcos das rodas, o meio mais claro), a soleira de pedra do portão.
+ * (as bordas irregulares, os sulcos das rodas, o meio mais claro), a soleira de pedra do portão e, em telas mais altas
+ * (o Ekfrase Desktop, D3), o caminho estendido em perspectiva com seixos, pedras musgosas e tufos de capim.
  */
 function chao(b: Buf, CX: number): void {
   for (let y = G; y < b.hgt; y++) {
     const dy = y - G;
     const meia = meiaDaEstrada(dy);
-    const esq = -meia - (ruido(dy, 1, 3, 340) - 0.5) * 5;
-    const dir = meia + (ruido(dy, 2, 3, 341) - 0.5) * 5;
+    const amp = 5 + Math.max(0, dy - 46) * 0.035;
+    // ondulação larga das margens para a beira de grama avançar em curvas suaves sobre a terra batida
+    const curvaEsq = dy > 36 ? (ruido(dy, 1, 16, 348) - 0.5) * Math.min(11, (dy - 36) * 0.11) : 0;
+    const curvaDir = dy > 36 ? (ruido(dy, 2, 16, 349) - 0.5) * Math.min(11, (dy - 36) * 0.11) : 0;
+    // profundidade com perspectiva: perto do portão encolhe na vertical (y * 2); mais perto de quem chega, abre
+    const py = dy <= 50 ? y * 2 : (G + 50) * 2 + (dy - 50) * (2 - Math.min(1.05, (dy - 50) / 165));
+    const pyG = dy <= 50 ? y * 1.6 : (G + 50) * 1.6 + (dy - 50) * (1.6 - Math.min(0.8, (dy - 50) / 170));
+    const esq = -meia + curvaEsq - (ruido(dy, 1, 3 + dy * 0.015, 340) - 0.5) * amp;
+    const dir = meia + curvaDir + (ruido(dy, 2, 3 + dy * 0.015, 341) - 0.5) * amp;
     for (let x = 0; x < b.w; x++) {
       const dx = x - CX;
       const X = dx + 4096;
       let c: RGB;
       if (dx > esq && dx < dir) {
         const u = dx / meia;
-        let v = 2.4 + (manchas(X, y * 2, 14, 33) - 0.5) * 1.6 + (h(X, y, 34) - 0.5) * 0.8;
-        if (Math.abs(Math.abs(u) - 0.42) < 0.06 + dy * 0.0012) v -= 0.7; // os sulcos
-        else if (Math.abs(u) < 0.2) v += 0.35;
-        if (dx - esq < 2 || dir - dx < 2) v -= 0.9;
+        let v = 2.4 + (manchas(X, py, 14, 33) - 0.5) * 1.6 + (h(X, y, 34) - 0.5) * 0.8;
+        const pesoFrente = Math.min(1, Math.max(0, (dy - 36) / 34));
+        if (pesoFrente > 0) v += (ruido(X * 0.6, py * 0.5, 9, 36) - 0.5) * 0.62 * pesoFrente;
+        const largSulco = 0.06 + Math.min(0.085, dy * 0.00075);
+        const distSulco = Math.abs(u) - 0.42;
+        if (Math.abs(distSulco) < largSulco) {
+          v -= 0.72 * (1 - (Math.abs(distSulco) / largSulco) * 0.35); // os sulcos das rodas
+        } else if (pesoFrente > 0 && Math.abs(distSulco - largSulco * 1.2) < 0.035) {
+          v += 0.28 * pesoFrente; // a borda do sulco iluminada pela esquerda
+        } else if (Math.abs(u) < 0.22) {
+          v += 0.35;
+        }
+        const dEsq = dx - esq;
+        const dDir = dir - dx;
+        const beira = 2 + Math.max(0, dy - 50) * 0.02;
+        if (dEsq < beira || dDir < beira) v -= 0.95;
+        else if (pesoFrente > 0 && (dEsq < beira * 2.1 || dDir < beira * 2.1)) v -= 0.35 * pesoFrente;
+        // luz de cima à esquerda: a mata alta da esquerda projeta uma penumbra rendada suave na margem esquerda
+        if (pesoFrente > 0 && dEsq < 14 * pesoFrente) v -= (1 - dEsq / (14 * pesoFrente)) * 0.38 * pesoFrente;
         if (dy < 3) v -= 0.5; // a sombra da soleira
         c = tonDe(ESTRADA, v + 0.5);
       } else {
-        let v = 2.5 + (manchas(X, y * 1.6, 34, 31) - 0.5) * 3.4 + (h(X, y, 32) - 0.5) * 1.3;
-        if (ruido(X, y * 2, 5, 35) > 0.72) v -= 0.9; // as moitinhas escuras
+        let v = 2.5 + (manchas(X, pyG, 34, 31) - 0.5) * 3.4 + (h(X, y, 32) - 0.5) * 1.3;
+        if (ruido(X, pyG * 1.25, 5, 35) > 0.72) v -= 0.9; // as moitinhas escuras
         if (dy < 6) v -= (6 - dy) * 0.2;
         c = tonDe(GRAMA, v);
       }
@@ -534,10 +616,11 @@ function chao(b: Buf, CX: number): void {
     b.px(CX + x, G + 1, tonDe(C.arenito, (x + 27) % 9 === 0 ? 1.5 : 3.4));
     b.px(CX + x, G + 2, C.arenito[1]!);
   }
-  // as pedrinhas da estrada, as pedras das bordas, os tufos e as flores da grama
+  // as pedrinhas da estrada, as pedras das bordas, os tufos e as flores da grama (na faixa original até ENTRADA_A)
+  const fimTopo = Math.min(b.hgt, ENTRADA_A);
   for (let k = 0; k < b.w * 1.5; k++) {
     const x = Math.floor(h(k, 1, 342) * b.w);
-    const y = G + 4 + Math.floor(h(k, 2, 342) * (b.hgt - G - 6));
+    const y = G + 4 + Math.floor(h(k, 2, 342) * (fimTopo - G - 6));
     const dx = x - CX;
     const meia = meiaDaEstrada(y - G);
     const naEstrada = Math.abs(dx) < meia - 2;
@@ -557,10 +640,94 @@ function chao(b: Buf, CX: number): void {
       for (let j = 0; j < 5; j++) b.px(x + Math.floor(h(k, j, 346) * 6) - 3, y + Math.floor(h(k, j, 347) * 3) - 1, cor);
     }
   }
+  // na parte estendida (Desktop, abaixo de ENTRADA_A): seixos esparsos na estrada, pedras musgosas em pequenos grupos nas
+  // margens, capim mais alto e florzinhas em perspectiva
+  if (b.hgt > ENTRADA_A) {
+    // pedras e florzinhas ao pé da placa da estrada (como em `portao-e-muralha.png`)
+    pedraDaBeira(b, CX + 50, G + 31, 3.6, 2.2, 501);
+    pedraDaBeira(b, CX + 61, G + 32, 2.6, 1.7, 502);
+    florPerto(b, CX + 64, G + 29, FLORES_DA_FRENTE[2]!);
+    florPerto(b, CX + 48, G + 28, FLORES_DA_FRENTE[0]!);
+
+    const altExt = b.hgt - (ENTRADA_A - 6);
+    const qtd = Math.round(b.w * 1.65 * (altExt / 50));
+    const itens: { y: number; fn: () => void }[] = [];
+    for (let k = 0; k < qtd; k++) {
+      const x = Math.floor(h(k, 1, 510) * b.w);
+      const y = ENTRADA_A - 6 + Math.floor(h(k, 2, 510) * altExt);
+      if (y >= b.hgt - 1) continue;
+      const dy = y - G;
+      const esc = 1 + Math.min(1.05, (dy - 45) / 125);
+      const dx = x - CX;
+      const meia = meiaDaEstrada(dy);
+      const curva = dy > 36 ? (ruido(dy, dx < 0 ? 1 : 2, 16, dx < 0 ? 348 : 349) - 0.5) * Math.min(11, (dy - 36) * 0.11) : 0;
+      const beiraLocal = meia + (dx < 0 ? -curva : curva);
+      const distBeira = Math.abs(dx) - beiraLocal;
+      const r = h(k, 3, 510);
+      if (distBeira < -4) {
+        if (r < 0.072) {
+          itens.push({
+            y,
+            fn: () => {
+              if (h(k, 4, 510) < 0.62) pedrinha(b, x, y);
+              else {
+                const rx = 1.55 * esc;
+                const ry = 0.9 * esc;
+                b.elipse(x + 0.4, y + 0.5, rx, ry, ESTRADA[0]!);
+                b.elipse(x, y, rx, ry, mistura(C.pedra[2]!, ESTRADA[2]!, 0.38));
+                b.elipse(x - rx * 0.25, y - ry * 0.25, rx * 0.55, ry * 0.55, mistura(C.pedra[4]!, ESTRADA[4]!, 0.32));
+              }
+            },
+          });
+        }
+      } else if (Math.abs(distBeira) < 7 * esc && r < 0.095) {
+        const rx = (2.5 + h(k, 5, 510) * 2.3) * esc;
+        const ry = rx * (0.58 + h(k, 6, 510) * 0.14);
+        itens.push({
+          y,
+          fn: () => {
+            pedraDaBeira(b, x, y, rx, ry, 520 + k);
+            if (h(k, 11, 510) > 0.45) pedraDaBeira(b, x + (dx < 0 ? 1 : -1) * rx * 0.95, y + 1.2, rx * 0.55, ry * 0.55, 620 + k);
+          },
+        });
+      } else if (distBeira >= -1) {
+        if (r < 0.54) {
+          const alto = Math.round((2.2 + h(k, 7, 510) * 1.8) * esc);
+          itens.push({ y, fn: () => capimPerto(b, x, y, alto, 530 + k) });
+        } else if (r < 0.66) {
+          const cor = FLORES_DA_FRENTE[Math.floor(h(k, 8, 510) * FLORES_DA_FRENTE.length)]!;
+          itens.push({ y, fn: () => (esc > 1.3 && h(k, 9, 510) > 0.38 ? florPerto(b, x, y, cor) : flor(b, x, y, cor)) });
+        } else if (r < 0.72) {
+          const cor = FLORES_DA_FRENTE[Math.floor(h(k, 10, 510) * FLORES_DA_FRENTE.length)]!;
+          itens.push({
+            y,
+            fn: () => {
+              for (let j = 0; j < 6; j++) {
+                const fx = x + Math.round((h(k, j, 511) - 0.5) * 7 * esc);
+                const fy = y + Math.round((h(k, j, 512) - 0.5) * 3.5 * esc);
+                b.px(fx, fy, cor);
+              }
+            },
+          });
+        }
+      }
+    }
+    itens.sort((a, c) => a.y - c.y);
+    for (const it of itens) it.fn();
+  }
   // os tufos que invadem a beira da estrada
   for (let y = G + 4; y < b.hgt - 1; y += 2) {
-    const meia = meiaDaEstrada(y - G);
-    for (const lado of [-1, 1]) if (h(y, lado + 5, 343) > 0.45) tufo(b, CX + lado * Math.round(meia + (h(y, lado, 344) - 0.5) * 4), y, h(y, lado, 345));
+    const dy = y - G;
+    const meia = meiaDaEstrada(dy);
+    for (const lado of [-1, 1]) {
+      if (h(y, lado + 5, 343) > 0.38) {
+        const curva = dy > 36 ? (ruido(dy, lado < 0 ? 1 : 2, 16, lado < 0 ? 348 : 349) - 0.5) * Math.min(11, (dy - 36) * 0.11) : 0;
+        const beiraLocal = meia + (lado < 0 ? -curva : curva);
+        const bx = CX + lado * Math.round(beiraLocal + (h(y, lado, 344) - 0.55) * (dy > 50 ? 6.5 : 4));
+        if (y < ENTRADA_A) tufo(b, bx, y, h(y, lado, 345));
+        else capimPerto(b, bx, y, Math.round(2.5 + Math.min(2.5, (dy - 50) / 55)), 550 + y * 3 + lado);
+      }
+    }
   }
 }
 
@@ -689,7 +856,10 @@ function portao(b: Buf, CX: number, noite: boolean): Chama[] {
   const s = p.sprites[0]!;
   // a luz das lanternas na passagem e na estrada (o desenho do portão já tem a dele)
   for (const lado of [-1, 1]) b.brilho(CX + lado * 39 + 0.5, G - 42, noite ? 34 : 24, C.luzQuente, noite ? 0.45 : 0.12, true);
-  if (noite) b.brilho(CX, G + 8, 44, C.luzQuente, 0.28);
+  if (noite) {
+    b.brilho(CX, G + 8, 44, C.luzQuente, 0.28);
+    if (b.hgt > ENTRADA_A) b.brilho(CX, G + 26, 72, C.luzQuente, 0.13);
+  }
   for (const lado of [-1, 1]) b.sombra(CX + lado * 64 + 8, G + 4, 22, 5, 0.3);
   // o desenho tem 11 ladrilhos (o meio em 88) e o chão na fileira (0 + 4) × 16
   colar(b, s.buf, CX - 88 + s.x, G - 4 * T + s.y);
@@ -718,12 +888,41 @@ function moitas(b: Buf, CX: number): void {
 
 }
 
+/** Um topo de pinheiro escuro entre as copas folhosas do primeiro plano (quebra a repetição de copas redondas). */
+function pontaDePinheiro(dst: Buf, cx: number, base: number, alt: number, s: number): void {
+  const larg = Math.round(alt * 0.68);
+  const w = larg + 8;
+  const hh = alt + 6;
+  const b = new Buf(w, hh, dst.noite, 1);
+  const ox = w / 2;
+  const andares = 4;
+  for (let k = 0; k < andares; k++) {
+    const y0 = 2 + ((hh - 6) * k) / (andares + 0.5);
+    const y1 = 2 + ((hh - 6) * (k + 1.55)) / (andares + 0.5);
+    const meiaMax = (larg / 2) * (0.36 + (0.64 * (k + 1)) / andares);
+    for (let y = Math.floor(y0); y <= Math.ceil(y1); y++) {
+      const t = (y - y0) / Math.max(1, y1 - y0);
+      const serra = (y % 3) * 0.65;
+      const meia = meiaMax * t + (t > 0.68 ? serra : 0);
+      for (let x = Math.floor(ox - meia); x <= Math.ceil(ox + meia); x++) {
+        const f = (x - ox) / Math.max(1, meia);
+        let v = 2.35 - f * 1.45 - t * 0.85 + (h(x, y, s + 6) - 0.5) * 0.65;
+        if (t > 0.86) v -= 0.85;
+        b.px(x, y, tonDe(C.pinho, v));
+      }
+    }
+  }
+  b.contorno(C.tintaVerde);
+  dst.sombra(cx + larg * 0.14, base - 3, larg * 0.55, 7, 0.22);
+  colar(dst, b, Math.round(cx - ox), Math.round(base - hh + 2));
+}
+
 /** As árvores: a mata depois das torres dos cantos e as da frente, nas bordas (de trás para a frente). */
 function arvores(b: Buf, CX: number, noite: boolean): void {
   const p = pincel(noite);
   const borda = MURO + 26;
-  const max = Math.ceil(b.w / 2) + 40;
-  // a mata, atrás e dos lados (a partir da torre do canto)
+  const max = Math.ceil(b.w / 2) + 64;
+  // a mata, atrás e dos lados (a partir da torre do canto; nunca na frente dos torreões)
   for (const lado of [-1, 1]) {
     for (let d = borda - 14, k = 0; d < max; k++) {
       const pe = G - 6 + Math.floor(h(k, lado, 380) * 18);
@@ -731,25 +930,138 @@ function arvores(b: Buf, CX: number, noite: boolean): void {
       else arvore(p, CX + lado * d, pe, 15 + Math.floor(h(k, 4, 380) * 8), 380 + k * 2 + lado);
       d += 12 + Math.floor(h(k, 5, 380) * 10);
     }
-
   }
   // a placa da estrada, à direita (como na referência; a do jogo, perto da Guardiã)
   placa(p, objeto('placa', (CX + 56 - 8) / T, (G + 30 + 1 - T) / T, 1, 1));
   colarTodos(b, p);
   // a frente de tudo: as moitas floridas perto da estrada (as dos cantos são a borda do que o celular mostra) e as
   // copas grandes nas bordas, de folhas miúdas (o tronco fica abaixo do quadro)
-  const perto: [number, number, number, number, number][] = [];
+  type ItemFrente =
+    | { tipo: 'copa'; dx: number; y: number; rx: number; ry: number; flores: number; especie?: readonly [RGB, RGB]; rampa: readonly RGB[]; sombra: boolean; sem: number }
+    | { tipo: 'pinho'; dx: number; y: number; alt: number; sem: number };
+  const perto: ItemFrente[] = [];
+  let idxBase = 0;
+  const basicas: [number, number, number, number, number][] = [];
   for (const lado of [-1, 1]) {
-    perto.push([lado * 80, ENTRADA_A - 3, 15, 11, 4], [lado * 124, G + 30, 11, 8, 3], [lado * 150, ENTRADA_A - 10, 14, 10, 4]);
-    perto.push([lado * 82, G + 20, 9, 6, 3]);
+    basicas.push([lado * 80, ENTRADA_A - 3, 15, 11, 4], [lado * 124, G + 30, 11, 8, 3], [lado * 150, ENTRADA_A - 10, 14, 10, 4]);
+    basicas.push([lado * 82, G + 20, 9, 6, 3]);
     for (let d = 200, k = 0; d < max; k++) {
       const R = 28 + Math.floor(h(k, 2, 381) * 10);
-      perto.push([lado * d, ENTRADA_A + 4 - Math.floor(h(k, lado, 381) * 12), R, R * 0.85, 0]);
+      basicas.push([lado * d, ENTRADA_A + 4 - Math.floor(h(k, lado, 381) * 12), R, R * 0.85, 0]);
       d += 34 + Math.floor(h(k, 3, 381) * 16);
     }
   }
-  perto.sort((a, c) => a[1] - c[1]);
-  perto.forEach(([dx, y, rx, ry, flores], k) => copa(b, CX + dx, y - ry * 0.4, rx, ry, 470 + k * 7 + (dx < 0 ? 3 : 0), flores));
+  basicas.sort((a, c) => a[1] - c[1]);
+  for (const [dx, y, rx, ry, flores] of basicas) {
+    perto.push({ tipo: 'copa', dx, y, rx, ry, flores, rampa: FOLHAGEM, sombra: b.hgt > ENTRADA_A, sem: 470 + idxBase * 7 + (dx < 0 ? 3 : 0) });
+    idxBase++;
+  }
+
+  // D3: no Ekfrase Desktop (b.hgt > ENTRADA_A), a vegetação dos dois lados continua em camadas densas e variadas
+  // (folhosas grandes e médias, pontas de pinheiros escuros e moitas de uma espécie de flor cada) até cobrir os cantos
+  if (b.hgt > ENTRADA_A) {
+    let fila = 0;
+    for (let yFila = ENTRADA_A + 14; yFila <= b.hgt + 34; yFila += 17, fila++) {
+      const dy = Math.min(yFila - G, b.hgt - G + 14);
+      const meia = meiaDaEstrada(Math.min(dy, b.hgt - G));
+      // curva suave da clareira: larga perto da muralha, fechando aos poucos em torno do caminho
+      const tFecha = Math.min(1, Math.max(0, (dy - 46) / 96));
+      const fecha = tFecha * tFecha * (3 - 2 * tFecha);
+      const dMata = Math.round(198 * (1 - fecha) + (meia + 34) * fecha);
+      for (const lado of [-1, 1]) {
+        const sLado = lado < 0 ? 0 : 1;
+        const esp = ESPECIES_DE_FLOR[(fila + sLado * 2) % ESPECIES_DE_FLOR.length]!;
+        // moitas floridas na faixa de gramado entre a estrada e a borda das árvores
+        const dArbusto = Math.round(meia + 16 + h(fila, sLado, 580) * 11);
+        if (dArbusto < dMata - 8) {
+          const rxA = 12 + Math.floor(h(fila, sLado + 2, 581) * 7);
+          const ryA = Math.round(rxA * (0.7 + h(fila, sLado + 3, 581) * 0.1));
+          const yA = yFila - 7 + Math.round((h(fila, sLado + 4, 582) - 0.5) * 7);
+          const rampaA = RAMPAS_DE_COPA[Math.floor(h(fila, sLado + 6, 583) * RAMPAS_DE_COPA.length)]!;
+          perto.push({
+            tipo: 'copa',
+            dx: lado * dArbusto,
+            y: yA,
+            rx: rxA,
+            ry: ryA,
+            flores: h(fila, sLado + 8, 584) < 0.72 ? 2 : 0,
+            especie: esp,
+            rampa: rampaA,
+            sombra: true,
+            sem: 800 + fila * 31 + sLado * 13,
+          });
+          if (dMata - dArbusto > 34) {
+            const rxB = 16 + Math.floor(h(fila, sLado + 12, 585) * 8);
+            const espB = ESPECIES_DE_FLOR[(fila + sLado + 1) % ESPECIES_DE_FLOR.length]!;
+            perto.push({
+              tipo: 'copa',
+              dx: lado * Math.round((dArbusto + dMata) * 0.52 + (h(fila, sLado + 13, 585) - 0.5) * 8),
+              y: yFila - 2 + Math.round((h(fila, sLado + 14, 586) - 0.5) * 7),
+              rx: rxB,
+              ry: Math.round(rxB * 0.76),
+              flores: h(fila, sLado + 16, 587) < 0.5 ? 2 : 0,
+              especie: espB,
+              rampa: RAMPAS_DE_COPA[(fila + sLado + 1) % RAMPAS_DE_COPA.length]!,
+              sombra: true,
+              sem: 950 + fila * 29 + sLado * 17,
+            });
+          }
+        } else if (yFila <= b.hgt + 12) {
+          const rxM = 14 + Math.floor(h(fila, sLado + 18, 588) * 6);
+          perto.push({
+            tipo: 'copa',
+            dx: lado * Math.round(meia + rxM * 0.88 + 4 + h(fila, sLado + 20, 589) * 5),
+            y: yFila - 3,
+            rx: rxM,
+            ry: Math.round(rxM * 0.72),
+            flores: h(fila, sLado + 22, 590) < 0.65 ? 2 : 0,
+            especie: esp,
+            rampa: RAMPAS_DE_COPA[(fila + sLado) % RAMPAS_DE_COPA.length]!,
+            sombra: true,
+            sem: 1100 + fila * 23 + sLado * 11,
+          });
+        }
+        // o tapete denso de copas grandes e médias (sem buracos nos cantos) + pontas de pinheiro nas bordas externas
+        const recuo = (fila % 2) * 12 + Math.floor(h(fila, sLado, 591) * 7);
+        for (let d = dMata + recuo - 10, k = 0; d < max; k++) {
+          const escCopa = 1 + Math.min(0.26, (dy - 50) / 260);
+          // alterna copas largas e copas médias/altas para silhueta natural de bosque
+          const porte = h(fila * 19 + k, sLado + 1, 592);
+          const R = Math.round((porte < 0.3 ? 21 + porte * 20 : 28 + Math.floor(porte * 14)) * escCopa);
+          const propY = 0.73 + h(fila * 19 + k, sLado + 10, 596) * 0.19;
+          const yC = yFila + Math.round((h(fila * 19 + k, sLado + 4, 593) - 0.5) * 10);
+          const rampa = RAMPAS_DE_COPA[Math.floor(h(fila * 19 + k, sLado + 6, 594) * RAMPAS_DE_COPA.length)]!;
+          perto.push({
+            tipo: 'copa',
+            dx: lado * d,
+            y: yC,
+            rx: R,
+            ry: Math.round(R * propY),
+            flores: 0,
+            rampa,
+            sombra: true,
+            sem: 1300 + fila * 97 + k * 13 + sLado * 5,
+          });
+          // logo abaixo do bosque dos torreões, despontam alguns pinheiros altos de vários andares entre as folhosas
+          if (d > MURO + 10 && fila <= 1 && h(fila * 19 + k, sLado + 14, 598) < 0.28) {
+            perto.push({
+              tipo: 'pinho',
+              dx: lado * (d + 12),
+              y: yC + 4,
+              alt: Math.round((48 + h(fila * 19 + k, sLado + 15, 598) * 14) * escCopa),
+              sem: 1900 + fila * 43 + k * 7 + sLado,
+            });
+          }
+          d += Math.round((23 + Math.floor(h(fila * 19 + k, sLado + 12, 597) * 10)) * escCopa);
+        }
+      }
+    }
+  }
+  perto.sort((a, c) => a.y - c.y);
+  for (const item of perto) {
+    if (item.tipo === 'pinho') pontaDePinheiro(b, CX + item.dx, item.y, item.alt, item.sem);
+    else copa(b, CX + item.dx, item.y - item.ry * 0.4, item.rx, item.ry, item.sem, item.flores, item.rampa, item.sombra, item.especie);
+  }
 }
 
 /**
@@ -757,7 +1069,18 @@ function arvores(b: Buf, CX: number, noite: boolean): void {
  * elipse, cada um com luz e sombra, a copa inteira mais clara em cima à esquerda, as folhinhas de brilho, os vãos
  * escuros e, se `flores`, as florzinhas por cima; com o contorno verde-escuro.
  */
-function copa(dst: Buf, cx: number, cy: number, RX: number, RY: number, s: number, flores = 0): void {
+function copa(
+  dst: Buf,
+  cx: number,
+  cy: number,
+  RX: number,
+  RY: number,
+  s: number,
+  flores = 0,
+  folhas: readonly RGB[] = FOLHAGEM,
+  sombra = false,
+  especie?: readonly [RGB, RGB],
+): void {
   const W = Math.ceil(RX * 2 + 10);
   const H = Math.ceil(RY * 2 + 10);
   const b = new Buf(W, H, dst.noite, 1);
@@ -793,7 +1116,7 @@ function copa(dst: Buf, cx: number, cy: number, RX: number, RY: number, s: numbe
         if (f > 0.84 && local > 0.1) v += 1.3;
         else if (f < 0.1) v -= 1.2;
         if (d2 > 0.55 * rr * rr) v -= 1.2;
-        b.px(x, y, tonDe(FOLHAGEM, v));
+        b.px(x, y, tonDe(folhas, v));
       }
     }
   }
@@ -802,20 +1125,38 @@ function copa(dst: Buf, cx: number, cy: number, RX: number, RY: number, s: numbe
       const x = Math.round(c.x - c.r * 0.45 + h(k, c.x, s + 11) * c.r * 0.6);
       const y = Math.round(c.y - c.r * 0.55 + h(k, c.y, s + 12) * c.r * 0.5);
       if (b.opaco(x, y) && b.opaco(x + 1, y + 1)) {
-        b.px(x, y, FOLHAGEM[7]!);
-        b.px(x + 1, y, FOLHAGEM[6]!);
+        b.px(x, y, folhas[7]!);
+        b.px(x + 1, y, folhas[6]!);
       }
     }
   }
-  for (let k = 0; k < flores * RX; k++) {
-    const x = Math.round(ox + (h(k, 1, s + 13) - 0.6) * RX * 1.6);
-    const y = Math.round(oy + (h(k, 2, s + 13) - 0.6) * RY * 1.5);
-    if (!b.opaco(x, y) || !b.opaco(x + 1, y + 1)) continue;
-    const cor = FLORES_DA_FRENTE[Math.floor(h(k, 3, s + 13) * FLORES_DA_FRENTE.length)]!;
-    b.px(x, y, cor);
-    if (h(k, 4, s + 13) > 0.5) b.px(x + 1, y, mistura(cor, C.tinta, 0.25));
+  if (especie && flores > 0) {
+    // moita de espécie única (D3): cachinhos de flores 2×2 / 3×2 na parte iluminada da copa
+    const qtd = Math.round(flores * Math.sqrt(RX) * 2.2);
+    for (let k = 0; k < qtd; k++) {
+      const x = Math.round(ox + (h(k, 1, s + 13) - 0.58) * RX * 1.45);
+      const y = Math.round(oy + (h(k, 2, s + 13) - 0.62) * RY * 1.35);
+      if (!b.opaco(x, y) || !b.opaco(x + 1, y + 1) || !b.opaco(x - 1, y)) continue;
+      const baseCor = h(k, 3, s + 13) < 0.78 ? especie[0] : especie[1];
+      const clara = mistura(baseCor, rgb('#ffffff'), 0.35);
+      const escura = mistura(baseCor, C.tintaVerde, 0.3);
+      b.px(x - 1, y, clara);
+      b.px(x, y - 1, clara);
+      b.px(x, y, baseCor);
+      if (h(k, 4, s + 13) > 0.35) b.px(x + 1, y, escura);
+    }
+  } else {
+    for (let k = 0; k < flores * RX; k++) {
+      const x = Math.round(ox + (h(k, 1, s + 13) - 0.6) * RX * 1.6);
+      const y = Math.round(oy + (h(k, 2, s + 13) - 0.6) * RY * 1.5);
+      if (!b.opaco(x, y) || !b.opaco(x + 1, y + 1)) continue;
+      const cor = FLORES_DA_FRENTE[Math.floor(h(k, 3, s + 13) * FLORES_DA_FRENTE.length)]!;
+      b.px(x, y, cor);
+      if (h(k, 4, s + 13) > 0.5) b.px(x + 1, y, mistura(cor, C.tinta, 0.25));
+    }
   }
   b.contorno(C.tintaVerde);
+  if (sombra) dst.sombra(cx + RX * 0.16, cy + RY * 0.68, RX * 0.94, Math.min(14, RY * 0.42), 0.24);
   colar(dst, b, cx - ox, cy - oy);
 }
 
@@ -971,12 +1312,15 @@ function montarCeu(noite: boolean, W: number, CX: number): (c: CanvasRenderingCo
 }
 
 /** Os vaga-lumes da noite: andam devagar sobre a grama e ao pé da muralha, acendendo e apagando. */
-function vagalumes(W: number, CX: number): (c: CanvasRenderingContext2D, t: number) => void {
+function vagalumes(W: number, CX: number, H: number): (c: CanvasRenderingContext2D, t: number) => void {
   const lista: [number, number, number][] = [];
-  for (let k = 0; k < Math.round(W / 22); k++) {
+  const quantos = Math.round((W / 22) * ((H - G + 14) / (ENTRADA_A - G + 14)));
+  for (let k = 0; k < quantos; k++) {
     const x = Math.floor(h(k, 1, 460) * W);
-    if (Math.abs(x - CX) < 30) continue;
-    lista.push([x, G - 14 + Math.floor(h(k, 2, 460) * (ENTRADA_A - G + 8)), h(k, 3, 460) * 20]);
+    const y = G - 14 + Math.floor(h(k, 2, 460) * (H - G + 8));
+    const livre = H > ENTRADA_A ? meiaDaEstrada(Math.max(0, y - G)) + 4 : 30;
+    if (Math.abs(x - CX) < livre) continue;
+    lista.push([x, y, h(k, 3, 460) * 20]);
   }
   return (c, t) => {
     c.save();
@@ -1007,19 +1351,20 @@ export interface QuadroDaEntrada {
   desenhar(c: CanvasRenderingContext2D, t: number): void;
 }
 
-/** Monta a entrada para uma largura (em pixels de arte; o meio do portão fica no meio). Tema escuro = noite. */
-export function montarEntrada(noite: boolean, largura: number): QuadroDaEntrada {
+/** Monta a entrada para uma largura (e altura, no Desktop) em pixels de arte; o meio do portão fica no meio. */
+export function montarEntrada(noite: boolean, largura: number, altura: number = ENTRADA_A): QuadroDaEntrada {
   const W = Math.max(180, Math.ceil(largura / 2) * 2);
+  const H = Math.max(ENTRADA_A, Math.ceil(altura));
   const CX = W / 2;
   // o fundo: as serras, o castelo ao longe, as copas do jardim e a praça (que só aparece pelo arco)
-  const fundo = new Buf(W, ENTRADA_A, noite, 1);
+  const fundo = new Buf(W, H, noite, 1);
   serras(fundo, CX);
   casteloAoLonge(fundo, CX, noite);
   copasDoJardim(fundo, CX, noite);
   const agua = praca(fundo, CX, noite);
   const luzesDaPraca: Chama[] = [-1, 1].map((lado) => ({ x: CX + lado * 14, y: G - 26, tipo: 'luz', w: 0, hh: 0, fase: h(lado, 3, 332), luz: noite ? 0.3 : 0.08, raio: 9 }));
   // a frente: a muralha, o chão, a passagem com as folhas abertas, o portão, as torres dos cantos, as moitas e as árvores
-  const frente = new Buf(W, ENTRADA_A, noite, 1);
+  const frente = new Buf(W, H, noite, 1);
   muralha(frente, CX);
   const luzes = enfeitar(frente, CX);
   chao(frente, CX);
@@ -1030,12 +1375,12 @@ export function montarEntrada(noite: boolean, largura: number): QuadroDaEntrada 
   arvores(frente, CX, noite);
   const ceu = montarCeu(noite, W, CX);
   const fonte = aguaDaFonte(agua, noite);
-  const luzinhas = noite ? vagalumes(W, CX) : null;
+  const luzinhas = noite ? vagalumes(W, CX, H) : null;
   const telaFundo = fundo.tela();
   const telaFrente = frente.tela();
   return {
     w: W,
-    h: ENTRADA_A,
+    h: H,
     desenhar(c, t) {
       c.imageSmoothingEnabled = false;
       ceu(c, t);
@@ -1056,6 +1401,16 @@ export function escalaDaEntrada(larguraCss: number, alturaJanela: number): numbe
   return s;
 }
 
+/**
+ * Escala da entrada em tela cheia no Ekfrase Desktop (D3): cabe a muralha inteira na largura (>= 560 px de arte) e
+ * sobra pelo menos ~300 px de arte na altura (o castelo + o caminho e a vegetação em volta da caixa de entrada).
+ */
+export function escalaDaEntradaDesktop(larguraCss: number, alturaCaixa: number): number {
+  let s = Math.max(2, Math.floor(larguraCss / 560));
+  while (s > 2 && s * 300 > alturaCaixa) s--;
+  return s;
+}
+
 /** A medida do custo, para os roteiros de conferência (só no servidor de desenvolvimento). */
 export interface MedidaDaEntrada {
   /** A média de ms por quadro (só o desenho), os quadros medidos, o tempo de montar e a largura/escala. */
@@ -1063,22 +1418,29 @@ export interface MedidaDaEntrada {
   quadros: number;
   montar: number;
   w: number;
+  h: number;
   escala: number;
 }
 
 /**
- * Liga a entrada num `<canvas>` dentro de `caixa`: monta na largura da caixa (de novo se ela mudar), anima a ~30
- * quadros por segundo e para com a página escondida ou o quadro fora da tela; com `prefers-reduced-motion`, um quadro
- * parado. Devolve o desligar.
+ * Liga a entrada num `<canvas>` dentro de `caixa`: monta na largura (e na altura, com `telaCheia` no Desktop) da caixa
+ * (de novo se ela mudar), anima a ~30 quadros por segundo e para com a página escondida ou o quadro fora da tela; com
+ * `prefers-reduced-motion`, um quadro parado. Devolve o desligar.
  */
-export function ligarEntrada(caixa: HTMLElement, tela: HTMLCanvasElement, noite: boolean, aoMedir?: (m: MedidaDaEntrada) => void): () => void {
+export function ligarEntrada(
+  caixa: HTMLElement,
+  tela: HTMLCanvasElement,
+  noite: boolean,
+  aoMedir?: (m: MedidaDaEntrada) => void,
+  telaCheia = false,
+): () => void {
   const quieto = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ctx = tela.getContext('2d');
   if (!ctx) return () => undefined;
   let cena: QuadroDaEntrada | null = null;
   let escala = 2;
   const t0 = performance.now();
-  const medida: MedidaDaEntrada = { ms: 0, quadros: 0, montar: 0, w: 0, escala: 2 };
+  const medida: MedidaDaEntrada = { ms: 0, quadros: 0, montar: 0, w: 0, h: ENTRADA_A, escala: 2 };
   let soma = 0;
   const desenhar = (agora: number) => {
     if (!cena) return;
@@ -1091,14 +1453,17 @@ export function ligarEntrada(caixa: HTMLElement, tela: HTMLCanvasElement, noite:
   };
   const montar = () => {
     const css = caixa.clientWidth || window.innerWidth;
-    const s = escalaDaEntrada(css, window.innerHeight);
+    const cssA = caixa.clientHeight || window.innerHeight;
+    const s = telaCheia ? escalaDaEntradaDesktop(css, cssA) : escalaDaEntrada(css, window.innerHeight);
     const w = Math.ceil(css / s / 2) * 2 + 2;
-    if (cena && cena.w === w && s === escala) return;
+    const hh = telaCheia ? Math.max(ENTRADA_A, Math.ceil(cssA / s) + 1) : ENTRADA_A;
+    if (cena && cena.w === w && cena.h === hh && s === escala) return;
     escala = s;
     const ini = performance.now();
-    cena = montarEntrada(noite, w);
+    cena = montarEntrada(noite, w, hh);
     medida.montar = performance.now() - ini;
     medida.w = cena.w;
+    medida.h = cena.h;
     medida.escala = s;
     tela.width = cena.w;
     tela.height = cena.h;
