@@ -426,8 +426,8 @@ async function abrirDoSistema(argv: readonly unknown[]): Promise<boolean> {
   }
   abrirApp(CASA);
   const u = new URL(c.webContents.getURL() || `${ESQUEMA}://${CASA}/`);
-  // o "Abrir arquivo" (que mostra o recado) mora na entrada e na lista; noutra página, a lista abre no lugar
-  if ((u.pathname === '/' || u.pathname === '/apps') && !u.hash) c.webContents.send(CANAIS.haRecado);
+  // o "Abrir arquivo" (que mostra o recado) mora na lista do modo normal; noutra página (como a entrada D3), ela abre
+  if (u.pathname === '/apps' && !u.hash) c.webContents.send(CANAIS.haRecado);
   else void c.loadURL(`${ESQUEMA}://${CASA}/apps`);
   return true;
 }

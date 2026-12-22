@@ -16,7 +16,7 @@ import { CENAS, CLASSES_DO_ACERVO, TORRES, altura, caminho, formasDe, hallDe, la
 import { pastasDeLivros } from '../scripts/biblioteca';
 import { PAGINAS_LEGAIS, SECOES } from '../apps/castelo/src/legal';
 import { CHAVES_DIAG, FASES, FUNDACAO, LIMITES, PILARES } from '../apps/castelo/src/futuro';
-import { ENTRADA_A, escalaDaEntrada } from '../apps/castelo/src/entrada';
+import { ENTRADA_A, escalaDaEntrada, escalaDaEntradaDesktop } from '../apps/castelo/src/entrada';
 import { LINKS } from '../packages/interface/src/config';
 
 const raiz = fileURLToPath(new URL('../', import.meta.url));
@@ -221,6 +221,18 @@ describe('a entrada (PI-1: o portão novo na página inicial)', () => {
       const s = escalaDaEntrada(w, h);
       expect(s * ENTRADA_A).toBeLessThanOrEqual(h * 0.62);
       expect(w / s).toBeGreaterThanOrEqual(560);
+    }
+  });
+  it('no Ekfrase Desktop (D3), a entrada em tela cheia mantém a muralha inteira e >= 300 px de arte na altura', () => {
+    expect(escalaDaEntradaDesktop(1280, 780)).toBe(2);
+    expect(escalaDaEntradaDesktop(1349, 636)).toBe(2);
+    expect(escalaDaEntradaDesktop(1920, 980)).toBe(3);
+    expect(escalaDaEntradaDesktop(2560, 1340)).toBe(4);
+    expect(escalaDaEntradaDesktop(2560, 820)).toBe(2);
+    for (const [w, h] of [[1280, 780], [1920, 980], [2560, 1340], [3840, 2040]] as const) {
+      const s = escalaDaEntradaDesktop(w, h);
+      expect(w / s).toBeGreaterThanOrEqual(560);
+      expect(h / s).toBeGreaterThanOrEqual(300);
     }
   });
 });

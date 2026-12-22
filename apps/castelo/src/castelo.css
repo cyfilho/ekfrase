@@ -13,8 +13,9 @@ body,
   min-height: 100dvh;
 }
 
-/* No passeio, o mapa ocupa o resto da tela (sem rolar a página). */
-.castelo.rota-passeio {
+/* No passeio (e na tela inicial do Ekfrase Desktop, D3), o palco ocupa o resto da tela sem rolar a página. */
+.castelo.rota-passeio,
+.castelo.no-motor.rota-entrada {
   height: 100dvh;
 }
 
@@ -438,6 +439,44 @@ body,
     margin: -1.5rem 0.75rem 0;
     padding: 1.1rem 1rem 1.3rem;
   }
+}
+
+/* D3: no Ekfrase Desktop (só no Motor), o castelo da entrada ocupa a janela inteira abaixo do topo e a caixa
+   "Como você quer entrar?" flutua embaixo, sobre o caminho e a vegetação. */
+.entrada.entrada-desktop {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.entrada-desktop .entrada-quadro {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  align-items: flex-start;
+  border-bottom: 0;
+}
+
+.entrada-texto.entrada-caixa-desktop {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(0.85rem, 5.5vh, 2.75rem);
+  transform: translateX(-50%);
+  width: min(56rem, calc(100% - 2.5rem));
+  max-width: none;
+  max-height: calc(100% - 1.5rem);
+  overflow-y: auto;
+  margin: 0;
+  padding: 1.25rem 1.5rem 1.4rem;
+}
+
+.entrada-caixa-desktop h2 {
+  margin: 0 0 0.85rem;
+  font-size: 1.55rem;
 }
 
 /* ---------- a página inicial que conta tudo (PI-2, `inicio.tsx`): as seções que aparecem ao rolar ---------- */

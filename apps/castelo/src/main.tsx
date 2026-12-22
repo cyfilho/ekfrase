@@ -436,7 +436,7 @@ function App() {
   );
 
   return (
-    <div class={`castelo rota-${rota.tipo}`}>
+    <div class={`castelo rota-${rota.tipo}${noMotor() ? ' no-motor' : ''}`}>
       <TopoEkfrase t={t} tr={tr} app="castelo" antes={antes} entrar />
       {rota.tipo === 'entrada' && <Entrada />}
       {rota.tipo === 'apps' && <ListaApps />}
@@ -469,31 +469,46 @@ function App() {
 
 function Entrada() {
   const escuro = useTema();
+  const motor = noMotor();
   const caixa = useRef<HTMLDivElement>(null);
   const tela = useRef<HTMLCanvasElement>(null);
-  // o portão animado (PI-1): monta na largura da tela e anima só o céu, a água da fonte e as luzes; no servidor de
-  // desenvolvimento, `window.__entrada` diz o custo por quadro (para os roteiros de conferência)
+  // o portão animado (PI-1; no Desktop, D3, ocupa a janela inteira com o caminho e a vegetação até embaixo):
+  // no servidor de desenvolvimento, `window.__entrada` diz o custo por quadro (para os roteiros de conferência)
   const medir = import.meta.env.DEV ? (m: MedidaDaEntrada) => void ((window as unknown as { __entrada?: MedidaDaEntrada }).__entrada = { ...m }) : undefined;
-  useEffect(() => (caixa.current && tela.current ? ligarEntrada(caixa.current, tela.current, escuro, medir) : undefined), [escuro]);
+  useEffect(() => (caixa.current && tela.current ? ligarEntrada(caixa.current, tela.current, escuro, medir, motor) : undefined), [escuro, motor]);
   const escolha = passeioEscolhido();
   const escolhas = (
-        <div class="entrada-escolhas">
-          <a class={escolha === 'sim' ? 'escolha-nav lembrada' : 'escolha-nav'} href={ENDERECO_DO_JOGO}>
-            <IconePasseio tamanho={36} />
-            <span>
-              <strong>{t('castelo.entrada.passear')}</strong>
-              <small>{t('castelo.entrada.passear.texto')}</small>
-            </span>
-          </a>
-          <a class={escolha === 'nao' ? 'escolha-nav lembrada' : 'escolha-nav'} href={site.apps}>
-            <IconeLugar tamanho={36} />
-            <span>
-              <strong>{t('castelo.entrada.lista')}</strong>
-              <small>{t('castelo.entrada.lista.texto')}</small>
-            </span>
-          </a>
-        </div>
+    <div class="entrada-escolhas">
+      <a class={escolha === 'sim' ? 'escolha-nav lembrada' : 'escolha-nav'} href={ENDERECO_DO_JOGO}>
+        <IconePasseio tamanho={36} />
+        <span>
+          <strong>{t('castelo.entrada.passear')}</strong>
+          <small>{t('castelo.entrada.passear.texto')}</small>
+        </span>
+      </a>
+      <a class={escolha === 'nao' ? 'escolha-nav lembrada' : 'escolha-nav'} href={site.apps}>
+        <IconeLugar tamanho={36} />
+        <span>
+          <strong>{t('castelo.entrada.lista')}</strong>
+          <small>{t('castelo.entrada.lista.texto')}</small>
+        </span>
+      </a>
+    </div>
   );
+  // D3: no Ekfrase Desktop (o Motor), o castelo da entrada ocupa a tela inteira e embaixo fica só a caixa de escolha
+  if (motor) {
+    return (
+      <main class="entrada entrada-desktop" data-teste="entrada-desktop">
+        <div class="entrada-quadro" ref={caixa}>
+          <canvas ref={tela} role="img" aria-label={t('castelo.entrada.arte')} />
+        </div>
+        <section class="entrada-texto entrada-caixa-desktop">
+          <h2>{t('castelo.entrada.como')}</h2>
+          {escolhas}
+        </section>
+      </main>
+    );
+  }
   return (
     <main class="entrada">
       <div class="entrada-quadro" ref={caixa}>
@@ -502,15 +517,12 @@ function Entrada() {
       <section class="entrada-texto">
         <h1>Ekfrase</h1>
         <p class="lema">{t('castelo.entrada.lema')}</p>
-        <p>{t(noMotor() ? 'castelo.entrada.texto_desktop' : 'castelo.entrada.texto')}</p>
+        <p>{t('castelo.entrada.texto')}</p>
         <h2>{t('castelo.entrada.como')}</h2>
         {escolhas}
         {escolha && <p class="dica">{t('castelo.entrada.lembrada')}</p>}
-        {/* no Ekfrase Desktop (D2, pedido do Alcy): abrir um .ekfr logo na entrada, além da lista */}
-        {noMotor() && <AbrirArquivoNoMotor t={t} nome={nomeDoApp} />}
       </section>
-      {/* no Ekfrase Desktop (D2) a entrada é a de um app: as seções que contam o site ficam no site */}
-      {!noMotor() && <SecoesDoInicio t={t} escuro={escuro} nome={nomeTorre} escolhas={escolhas} idioma={tr.idioma()} />}
+      <SecoesDoInicio t={t} escuro={escuro} nome={nomeTorre} escolhas={escolhas} idioma={tr.idioma()} />
     </main>
   );
 }

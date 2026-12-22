@@ -279,7 +279,20 @@ try {
   ok(castelo.url() === 'app://castelo/', `o castelo de verdade se instala da pasta ao ligar e abre em app://castelo/ (${castelo.url()})`);
   await pronto();
   ok((await motor<Array<{ id: string }>>('instalados')).map((a) => a.id).join() === 'castelo', 'só o castelo instalado');
-  ok(await castelo.waitForSelector('.entrada [data-teste="motor-abrir-arquivo"]', { timeout: 5_000 }).then(() => true, () => false), 'a entrada do Desktop tem o "Abrir arquivo .ekfr"');
+  ok(await castelo.waitForSelector('[data-teste="entrada-desktop"]', { timeout: 5_000 }).then(() => true, () => false), 'a entrada do Desktop ocupa a tela (D3)');
+  const telaD3 = await castelo.evaluate(() => {
+    const c = document.querySelector<HTMLCanvasElement>('.entrada-desktop canvas');
+    const caixa = document.querySelector<HTMLElement>('.entrada-caixa-desktop');
+    const links = [...document.querySelectorAll<HTMLAnchorElement>('.entrada-caixa-desktop .entrada-escolhas a')].map((a) => a.getAttribute('href'));
+    return {
+      canvasA: c?.height ?? 0,
+      semH1: !document.querySelector('.entrada h1'),
+      temH2: !!caixa?.querySelector('h2')?.textContent?.trim(),
+      links,
+      semRolagem: document.documentElement.scrollHeight <= window.innerHeight + 1,
+    };
+  });
+  ok(telaD3.canvasA > 208 && telaD3.semH1 && telaD3.temH2 && telaD3.links.join() === '/#/patio,/apps' && telaD3.semRolagem, `a entrada D3 desenha o caminho até embaixo e só a caixa "Como você quer entrar?" (${JSON.stringify(telaD3)})`);
   ok((await castelo.locator('.inicio').count()) === 0, 'e não tem as seções que contam o site');
   const temPonte = await castelo.evaluate(() => {
     const m = (window as unknown as { ekfraseMotor?: Record<string, unknown> }).ekfraseMotor;
