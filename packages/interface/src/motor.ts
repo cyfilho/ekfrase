@@ -11,7 +11,7 @@ import { LINKS } from './config.ts';
 import { site } from './enderecos.ts';
 
 /** A versão do Motor que a página `/desktop` oferece (a tag `motor-v<versão>` do público). */
-export const MOTOR_VERSAO = '0.1.3';
+export const MOTOR_VERSAO = '0.1.4';
 
 /** Os arquivos do instalador no Release `motor-v<versão>` (os `artifactName` do `electron-builder.yml` do Motor). */
 export const INSTALADOR_DO_MOTOR = { windows: 'Ekfrase-Setup.exe', linux: 'Ekfrase.AppImage' } as const;
@@ -45,6 +45,9 @@ export interface PonteDoDesktop {
   /** D2b: a janela do castelo vem com a lista dos apps aberta (o Desktop de antes da 0.1.2 não tem). */
   apps?(): Promise<unknown>;
   receber(chave: string): Promise<unknown>;
+  /** X12-6: há atualização (do Desktop ou de um app) esperando a pessoa? Para a bolinha na engrenagem do topo. */
+  haAtualizacao?(): Promise<unknown>;
+  aoMudarAtualizacao?(f: () => void): () => void;
 }
 
 /** A ponte do Desktop, ou null (no site, ou um preload que não a pôs). */

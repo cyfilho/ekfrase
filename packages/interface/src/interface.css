@@ -73,6 +73,28 @@
   gap: 0.5rem;
 }
 
+/* a bolinha discreta na engrenagem do topo quando há atualização esperando (X12-6) */
+.ekf-icone .ekf-bolinha-desktop {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  background: var(--destaque);
+  border: var(--px) solid var(--papel);
+  pointer-events: none;
+}
+
+.ekf-menu-desktop .ekf-bolinha-desktop {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 0.45rem;
+  background: var(--destaque);
+  border: var(--px) solid var(--borda);
+  vertical-align: middle;
+}
+
 .ekf-sobre-desktop p {
   margin: 0 0 0.75rem;
 }

@@ -64,6 +64,14 @@ export const CANAIS = {
    * → `boolean`. Nunca o castelo.
    */
   desinstalar: 'motor:desinstalar',
+  /** pedido do castelo (X12-6): baixar (só a diferença quando há `.blockmap` e base) e preparar a atualização do Motor */
+  atualizarPrograma: 'motor:atualizar-programa',
+  /** pedido do castelo (X12-6): fechar o Writer salvando tudo, aplicar a atualização pronta do Motor e reiniciar → `boolean` */
+  reiniciarPrograma: 'motor:reiniciar-programa',
+  /** pedido de QUALQUER app (X12-6; a bolinha na engrenagem do topo): há atualização esperando a pessoa? → `boolean` */
+  haAtualizacao: 'motor:ha-atualizacao',
+  /** aviso do processo principal a todo app (X12-6): o estado da bolinha de atualização mudou */
+  avisoAtualizacao: 'motor:aviso-atualizacao',
 } as const;
 
 /** Uma linha da tela dos apps (D2b): instalado ou não, a versão, o tamanho e o que dá para fazer. */

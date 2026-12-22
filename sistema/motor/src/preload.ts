@@ -55,6 +55,13 @@ if (location.protocol === 'app:') {
       atualizacoes: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.pedirAtualizacoes),
       apps: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.pedirAtualizacoes, 'apps'),
       receber: (chave: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.receber, String(chave)),
+      haAtualizacao: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.haAtualizacao),
+      aoMudarAtualizacao: (f: unknown): (() => void) => {
+        if (typeof f !== 'function') return () => undefined;
+        const ouvir = () => void (f as () => void)();
+        ipcRenderer.on(CANAIS.avisoAtualizacao, ouvir);
+        return () => void ipcRenderer.removeListener(CANAIS.avisoAtualizacao, ouvir);
+      },
     }),
   );
   ipcRenderer.on(CANAIS.entrega, (_e, chave: unknown) => {
@@ -77,6 +84,8 @@ if (ehDoCastelo(location.href)) {
       atualizacoes: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.atualizacoes),
       procurar: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.procurar),
       atualizar: (id: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.atualizar, String(id)),
+      atualizarPrograma: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.atualizarPrograma),
+      reiniciarPrograma: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.reiniciarPrograma),
       usarModo: (m: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.modo, String(m)),
       abrirArquivo: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.abrirArquivo),
       recadoDoArquivo: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.recadoDoArquivo),

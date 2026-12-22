@@ -46,6 +46,7 @@ export function abrirMenuDoDesktop(parte: ParteDoDesktop = 'menu'): void {
 /** A engrenagem do topo e o menu. Só no Motor. */
 export function MenuDoDesktop({ t }: { t: T }) {
   const [parte, setParte] = useState<ParteDoDesktop | null>(null);
+  const [aviso, setAviso] = useState(false);
   useEffect(() => {
     // um menu só por página: o último topo desenhado é quem abre
     const f = (p: ParteDoDesktop) => setParte(p);
@@ -56,8 +57,24 @@ export function MenuDoDesktop({ t }: { t: T }) {
     }
     return () => void ouvintes.delete(f);
   }, []);
+  useEffect(() => {
+    const d = ponteDoDesktop();
+    if (!d?.haAtualizacao) return;
+    let ativo = true;
+    const ler = () =>
+      void d
+        .haAtualizacao!()
+        .then((v) => ativo && setAviso(v === true))
+        .catch(() => undefined);
+    ler();
+    const parar = d.aoMudarAtualizacao?.(ler);
+    return () => {
+      ativo = false;
+      parar?.();
+    };
+  }, []);
   if (!noMotor()) return null;
-  const rotulo = t('nucleo.desktop.menu');
+  const rotulo = t(aviso ? 'nucleo.desktop.menu_aviso' : 'nucleo.desktop.menu');
   const atualizacoes = () => {
     if (painelDeAtualizacoes) return setParte('atualizacoes');
     setParte(null);
@@ -73,6 +90,7 @@ export function MenuDoDesktop({ t }: { t: T }) {
     <>
       <button type="button" class="ekf-icone" title={rotulo} aria-label={rotulo} aria-haspopup="dialog" data-teste="menu-desktop" onClick={() => setParte('menu')}>
         <IconeEngrenagem />
+        {aviso && <span class="ekf-bolinha-desktop" data-teste="bolinha-atualizacao" aria-hidden="true" />}
       </button>
       {parte && (
         <Janela key={parte} titulo={titulo} t={t} fechar={() => setParte(null)}>
@@ -86,6 +104,7 @@ export function MenuDoDesktop({ t }: { t: T }) {
               </button>
               <button type="button" class="ekf-botao" data-teste="desktop-atualizacoes" onClick={atualizacoes}>
                 {t('nucleo.desktop.atualizacoes')}
+                {aviso && <span class="ekf-bolinha-desktop" aria-hidden="true" />}
               </button>
             </div>
           )}
