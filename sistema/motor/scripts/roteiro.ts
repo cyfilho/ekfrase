@@ -787,7 +787,8 @@ try {
   await casteloDif.waitForSelector('[data-teste="atualizar-desktop"]', { timeout: 10_000 });
   ok(bytesExeTransferidos === 0, 'no modo Perguntar antes, achar a 0.2.0 do Desktop ainda não baixa o instalador');
   ok(
-    (await casteloDif.locator('[data-teste="bolinha-atualizacao"]').count()) === 1 &&
+    // As duas esperam: no Windows do CI a bolinha do castelo chega um quadro depois do botão (motor-v0.1.5, 23/12).
+    (await casteloDif.waitForSelector('[data-teste="bolinha-atualizacao"]', { timeout: 5_000 }).then(() => true, () => false)) &&
       (await wDif.waitForSelector('[data-teste="bolinha-atualizacao"]', { timeout: 5_000 }).then(() => true, () => false)),
     'a bolinha discreta acende na engrenagem do Castelo e do Writer ao mesmo tempo',
   );
