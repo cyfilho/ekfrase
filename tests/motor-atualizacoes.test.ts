@@ -454,6 +454,59 @@ describe('D2b: instalar e desinstalar pela tela dos apps', () => {
     expect(await a.instalar('notas', null)).toMatchObject({ ok: true });
   });
 
+  it('o Desktop aberto de novo logo depois de uma busca ainda oferece os apps, sem rede, e o que sai volta a ter "Instalar" (22/12/2026)', async () => {
+    const agora = () => Date.parse('2026-12-21T12:00:00Z');
+    const { raiz, g, a } = await motor(agora);
+    publicar('motor-v0.1.2', [{ id: 'notas', versao: '0.1.0' }, { id: 'writer', versao: '0.1.0' }], '2026-12-21');
+    await a.procurar();
+    await a.instalar('writer', null);
+    // fecha e abre de novo (a próxima busca só daqui a 6 horas) com o GitHub fora do ar
+    foraDoAr = true;
+    pedidos = [];
+    const g2 = new Gerenciador(raiz, T.chave);
+    await g2.abrir();
+    const a2 = new AtualizacoesDoMotor({ raiz, gerenciador: g2, buscar: (u, i) => fetch(u, i), api: base, agora });
+    await a2.abrir();
+    expect(a2.proximaEm()).toBeGreaterThan(0);
+    expect(pedidos).toEqual([]);
+    expect(a2.estado().novos.map((n) => n.id)).toEqual(['notas']);
+    // desinstalar o Writer: ele volta à lista e reinstala pelo Release guardado
+    expect(await g2.tirar('writer')).toBe(true);
+    await a2.reler();
+    expect(a2.estado().novos.map((n) => n.id)).toEqual(['notas', 'writer']);
+    foraDoAr = false;
+    expect(await a2.instalar('writer', null)).toMatchObject({ ok: true, app: { id: 'writer', versao: '0.1.0' } });
+    void g;
+  });
+
+  it('o atualizacoes.json de antes (sem o Release guardado) procura uma vez ao ligar; o Release guardado mexido é ignorado', async () => {
+    const agora = () => Date.parse('2026-12-21T12:00:00Z');
+    const { raiz } = await motor(agora);
+    writeFileSync(join(raiz, 'atualizacoes.json'), JSON.stringify({ v: 1, modo: 'automaticas', ultimaBusca: agora() - 60_000, falhas: 0, release: { tag: 'outro-v1.0.0', versao: '1.0.0', arquivos: [] } }));
+    const g = new Gerenciador(raiz, T.chave);
+    await g.abrir();
+    const a = new AtualizacoesDoMotor({ raiz, gerenciador: g, buscar: (u, i) => fetch(u, i), api: base, agora });
+    await a.abrir();
+    expect(a.estado().novos).toEqual([]);
+    expect(a.proximaEm()).toBe(0);
+    publicar('motor-v0.1.2', [{ id: 'notas', versao: '0.1.0' }], '2026-12-21');
+    await a.ciclo();
+    expect(a.estado().novos.map((n) => n.id)).toEqual(['notas']);
+    // depois dela, o intervalo de sempre
+    expect(a.proximaEm()).toBeGreaterThan(0);
+    // a busca que não acha nada também não se repete na mesma sessão
+    const { raiz: r2 } = await motor(agora);
+    writeFileSync(join(r2, 'atualizacoes.json'), JSON.stringify({ v: 1, modo: 'perguntar', ultimaBusca: agora() - 60_000, falhas: 0 }));
+    const g3 = new Gerenciador(r2, T.chave);
+    await g3.abrir();
+    const a3 = new AtualizacoesDoMotor({ raiz: r2, gerenciador: g3, buscar: (u, i) => fetch(u, i), api: base, agora });
+    await a3.abrir();
+    releases = [];
+    expect(a3.proximaEm()).toBe(0);
+    await a3.ciclo();
+    expect(a3.proximaEm()).toBeGreaterThan(0);
+  });
+
   it('o tamanho no disco do app instalado', async () => {
     const { g } = await motor();
     await g.instalar(pastaDePacotes([{ id: 'notas', versao: '0.1.0' }]), 'notas');

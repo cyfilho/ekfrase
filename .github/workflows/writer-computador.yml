@@ -122,6 +122,7 @@ jobs:
               --notes "Versão de TESTE, para conferir antes de publicar. O Writer instalado DESTA página recebe as próximas versões de teste sozinho; o Writer comum ignora esta versão."
             exit 0
           fi
-          gh release create "$GITHUB_REF_NAME" arquivos/* --repo "$GITHUB_REPOSITORY" \
+          # --latest=false: o "latest" do público é do Writer OS (ver o writer-os.yml)
+          gh release create "$GITHUB_REF_NAME" arquivos/* --repo "$GITHUB_REPOSITORY" --latest=false \
             --title "Ekfrase Writer $versao no computador" \
             --notes "Windows: Ekfrase-Writer-Setup.exe. Linux: Ekfrase-Writer.AppImage. Na primeira vez, o Windows mostra o aviso do SmartScreen (o instalador ainda não tem certificado): Mais informações, Executar assim mesmo. Depois disso, o Writer se atualiza sozinho (ou pergunta antes, se você preferir: Ajustes, Atualizações). O lacre de cada arquivo (.minisig) confere com a chave em sistema/writer-os/imagem/minisign.pub. Passo a passo em https://ekfrase.com/writer/computador"

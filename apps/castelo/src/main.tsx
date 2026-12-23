@@ -68,8 +68,13 @@ const t = tr.t;
 // instalar no celular (DEC-P092): o ícone "Ekfrase" abre o castelo
 ligarAppNoCelular({ app: 'castelo', base: import.meta.env.BASE_URL, producao: import.meta.env.PROD, idioma: () => tr.idioma(), aoTrocarIdioma: (f) => tr.aoTrocar(f) });
 const nomeTorre = (id: string) => t(`castelo.lugar.${id}.nome`);
-/** O nome de um app da lista do Motor: o da torre, se o castelo o conhece; senão, o id. */
-const nomeDoApp = (id: string) => (TORRES.some((x) => x.id === id) ? nomeTorre(id) : id);
+/** O nome de um app da lista do Motor: o da torre, se o castelo o conhece; senão, o `nucleo.app.<id>` (o próprio castelo); senão, o id. */
+const nomeDoApp = (id: string) => {
+  if (TORRES.some((x) => x.id === id)) return nomeTorre(id);
+  const chave = `nucleo.app.${id}`;
+  const nome = t(chave);
+  return nome === chave ? id : nome;
+};
 /** O nome de uma cena do castelo central (a faixa do alto). */
 const nomeDaCena = (c: Cena): string =>
   c.id === 'castelo' ? t('castelo.cena.castelo') : c.id === 'castelo-retratos' ? t('castelo.cena.retratos') : c.area ? t(`castelo.area.${c.area}.nome`) : '';

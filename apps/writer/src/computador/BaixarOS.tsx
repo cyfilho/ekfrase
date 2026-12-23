@@ -11,13 +11,11 @@ import { LINKS, PaginaApp, entradaDoApp } from '@ekfrase/interface';
 import { useEffect, useRef } from 'preact/hooks';
 import logo from '../img/logo-writer.png';
 import { t, tr } from '../textos.ts';
-import { enderecoDe, LISTA_DE_RELEASES, useRelease } from './releases.ts';
+import { enderecoDoWriterOS, LISTA_DE_RELEASES } from './releases.ts';
 
 const GRAVAR_MD = `${LINKS.codigo}/blob/main/sistema/writer-os/imagem/GRAVAR.md`;
 
 export function BaixarOS() {
-  const rel = useRelease('writer-os-v', ['Gravador-Writer-OS.exe', 'Gravador-Writer-OS.AppImage']);
-  const naoPublicado = rel === null;
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.querySelector<HTMLElement>('h1')?.focus(), []);
   return (
@@ -30,23 +28,14 @@ export function BaixarOS() {
             <li>{t('writer.os-pagina.passo-2')}</li>
             <li>{t('writer.os-pagina.passo-3')}</li>
           </ol>
-          {naoPublicado ? (
-            <p class="ekf-aviso" data-teste="os-nao-publicado">
-              {t('writer.os-pagina.nao-publicado')}
-            </p>
-          ) : (
-            <>
-              <div class="ekf-linha">
-                <a class="ekf-botao principal" href={enderecoDe(rel, 'Gravador-Writer-OS.exe')} data-teste="baixar-gravador-windows">
-                  {t('writer.os-pagina.windows')}
-                </a>
-                <a class="ekf-botao" href={enderecoDe(rel, 'Gravador-Writer-OS.AppImage')} data-teste="baixar-gravador-linux">
-                  {t('writer.os-pagina.linux')}
-                </a>
-              </div>
-              {rel && rel !== 'sem-resposta' && <p class="ekf-nota">{t('writer.os-pagina.versao', { versao: rel.versao })}</p>}
-            </>
-          )}
+          <div class="ekf-linha">
+            <a class="ekf-botao principal" href={enderecoDoWriterOS('Gravador-Writer-OS.exe')} data-teste="baixar-gravador-windows">
+              {t('writer.os-pagina.windows')}
+            </a>
+            <a class="ekf-botao" href={enderecoDoWriterOS('Gravador-Writer-OS.AppImage')} data-teste="baixar-gravador-linux">
+              {t('writer.os-pagina.linux')}
+            </a>
+          </div>
         </section>
         <section class="ekf-pagina">
           <h2>{t('writer.os-pagina.midias.titulo')}</h2>

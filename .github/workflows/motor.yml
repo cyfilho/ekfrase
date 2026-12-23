@@ -192,6 +192,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           versao="${GITHUB_REF_NAME#motor-v}"
-          gh release create "$GITHUB_REF_NAME" arquivos/* --repo "$GITHUB_REPOSITORY" \
+          # --latest=false: o "latest" do público é do Writer OS (a página ekfrase.com/writer/os baixa o Gravador por ele);
+          # o Motor acha o Release dele pelo prefixo motor-v, e a página /desktop, pela versão fixa
+          gh release create "$GITHUB_REF_NAME" arquivos/* --repo "$GITHUB_REPOSITORY" --latest=false \
             --title "Ekfrase $versao no computador" \
             --notes "Windows: Ekfrase-Setup.exe. Linux: Ekfrase.AppImage. Na primeira vez, o Windows mostra o aviso do SmartScreen (o instalador ainda não tem certificado): Mais informações, Executar assim mesmo. Depois disso, o próprio Ekfrase Desktop (ekfrase-motor-$versao.atualizacao.json e os .blockmap, baixando só os blocos que mudaram) e os apps dentro dele (catalogo-apps.json e os .ekfr) se atualizam pelo programa, que confere o lacre (.minisig) com a chave em sistema/writer-os/imagem/minisign.pub. Passo a passo em https://ekfrase.com/desktop"
