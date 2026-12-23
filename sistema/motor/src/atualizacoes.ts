@@ -117,6 +117,32 @@ interface Ajustes {
   modo: ModoDoMotor;
   ultimaBusca: number | null;
   falhas: number;
+  /**
+   * O Release da última busca que deu certo, só com o catálogo, o lacre e os `.ekfr` (de onde baixar). Com o catálogo que
+   * ficou em `baixados/`, refaz ao ligar a lista do que dá para instalar sem esperar a próxima busca (que pode estar a
+   * até 6 horas, ou nunca, no "Só quando eu mandar"). Antes, a lista só existia na memória: o Desktop aberto de novo
+   * logo depois de uma busca não oferecia nada, nem o app que acabou de sair (Alcy, 22/12/2026).
+   */
+  release: Lancamento | null;
+}
+
+/** Só o que a lista dos apps precisa do Release (o catálogo, o lacre e os pacotes); o resto não vai ao disco. */
+function releaseParaGuardar(l: Lancamento): Lancamento {
+  return { tag: l.tag, versao: l.versao, arquivos: l.arquivos.filter((a) => a.nome === CATALOGO || a.nome === LACRE || a.nome.endsWith('.ekfr')).map((a) => ({ nome: a.nome, url: a.url, tamanho: a.tamanho })) };
+}
+
+/** O Release guardado em `atualizacoes.json`, conferido campo a campo (o arquivo pode ser velho ou ter sido mexido). */
+export function lerReleaseGuardado(x: unknown): Lancamento | null {
+  if (!x || typeof x !== 'object') return null;
+  const r = x as { tag?: unknown; versao?: unknown; arquivos?: unknown };
+  if (typeof r.tag !== 'string' || typeof r.versao !== 'string' || !ehVersao(r.versao) || r.tag !== `${PREFIXO}${r.versao}` || !Array.isArray(r.arquivos)) return null;
+  const arquivos: Lancamento['arquivos'] = [];
+  for (const a of r.arquivos.slice(0, 200) as unknown[]) {
+    const b = a as { nome?: unknown; url?: unknown; tamanho?: unknown } | null;
+    if (!b || typeof b.nome !== 'string' || typeof b.url !== 'string' || typeof b.tamanho !== 'number' || !Number.isFinite(b.tamanho) || b.tamanho < 0) return null;
+    arquivos.push({ nome: b.nome, url: b.url, tamanho: b.tamanho });
+  }
+  return { tag: r.tag, versao: r.versao, arquivos };
 }
 
 export interface OpcoesDasAtualizacoes {
@@ -141,7 +167,7 @@ export interface OpcoesDasAtualizacoes {
 
 export class AtualizacoesDoMotor {
   readonly #o: OpcoesDasAtualizacoes;
-  #ajustes: Ajustes = { v: 1, modo: 'automaticas', ultimaBusca: null, falhas: 0 };
+  #ajustes: Ajustes = { v: 1, modo: 'automaticas', ultimaBusca: null, falhas: 0, release: null };
   #procurando: Promise<EstadoDasAtualizacoes> | null = null;
   #disponiveis: AtualizacaoDisponivel[] = [];
   #novos: AppNoRelease[] = [];
@@ -149,6 +175,8 @@ export class AtualizacoesDoMotor {
   #voltas: VoltaAtras[] = [];
   /** o Release e o catálogo da última busca que deu certo (de onde se baixam os pacotes) */
   #ultimo: { lancamento: Lancamento; catalogo: CatalogoDosApps } | null = null;
+  /** já procurou desde que o Motor ligou (a busca de quem não tem a lista guardada é uma só por sessão) */
+  #buscouNestaSessao = false;
   #estadoPrograma: EstadoDoPrograma | null;
   #achadoPrograma: { lancamento: Lancamento; manifesto: Manifesto; arquivo: ArquivoDaAtualizacao; mapa: ArquivoDaAtualizacao | null; textoManifesto: string; sigManifesto: string } | null = null;
   #prontaPrograma: ProntaDoPrograma | null = null;
@@ -210,11 +238,43 @@ export class AtualizacoesDoMotor {
         modo: ehModoDoMotor(x.modo) ? x.modo : 'automaticas',
         ultimaBusca: typeof x.ultimaBusca === 'number' && Number.isFinite(x.ultimaBusca) ? x.ultimaBusca : null,
         falhas: typeof x.falhas === 'number' && x.falhas >= 0 ? Math.min(x.falhas, 100) : 0,
+        release: lerReleaseGuardado(x.release),
       };
     } catch {
       // primeiro uso: automáticas
     }
+    await this.#retomarUltimaBusca();
     await this.#limparOuRetomarPrograma();
+  }
+
+  /**
+   * A lista do que dá para instalar (e as versões novas) da última busca que deu certo, sem rede: o Release guardado e o
+   * catálogo que ficou em `baixados/`, conferido de novo pelo gerenciador (o lacre da Ekfrase). Sem um dos dois, ou se não
+   * conferir, a lista espera a próxima busca, como antes.
+   */
+  async #retomarUltimaBusca(): Promise<void> {
+    const l = this.#ajustes.release;
+    if (!l || !l.arquivos.every((a) => this.#urlAceita(a.url))) return;
+    try {
+      const c = await this.#o.gerenciador.catalogoDaPasta(this.#baixados);
+      if (!c.ok) return;
+      this.#ultimo = { lancamento: l, catalogo: c.catalogo };
+      await this.#usarCatalogo(l, c.catalogo);
+    } catch {
+      // a pasta sumiu ou não deu para ler: a próxima busca refaz
+    }
+  }
+
+  /** As versões novas dos instalados e os apps que dá para instalar, pelo catálogo conferido de um Release. */
+  async #usarCatalogo(l: Lancamento, catalogo: CatalogoDosApps): Promise<void> {
+    const disponiveis: AtualizacaoDisponivel[] = [];
+    const instalados = await this.#o.gerenciador.instalados();
+    for (const a of instalados) {
+      const item = escolherVersao(catalogo, a.id, a.versao, new Set(a.naoTentar));
+      if (item && arquivoDe(l, `${item.id}-${item.versao}.ekfr`)) disponiveis.push({ id: a.id, de: a.versao, para: item.versao });
+    }
+    this.#disponiveis = disponiveis;
+    this.#novos = this.#novosDe(catalogo, l, new Set(instalados.map((a) => a.id)));
   }
 
   async #limparOuRetomarPrograma(): Promise<void> {
@@ -406,14 +466,9 @@ export class AtualizacoesDoMotor {
         return this.estado();
       }
       this.#ultimo = { lancamento: l, catalogo: c.catalogo };
-      const disponiveis: AtualizacaoDisponivel[] = [];
-      const instalados = await this.#o.gerenciador.instalados();
-      for (const a of instalados) {
-        const item = escolherVersao(c.catalogo, a.id, a.versao, new Set(a.naoTentar));
-        if (item && arquivoDe(l, `${item.id}-${item.versao}.ekfr`)) disponiveis.push({ id: a.id, de: a.versao, para: item.versao });
-      }
-      this.#novos = this.#novosDe(c.catalogo, l, new Set(instalados.map((a) => a.id)));
-      this.#fim(null, disponiveis);
+      this.#ajustes.release = releaseParaGuardar(l);
+      await this.#usarCatalogo(l, c.catalogo);
+      this.#fim(null, this.#disponiveis);
     } catch {
       // sem rede, o GitHub fora do ar, uma resposta estranha: tudo é "não deu para procurar agora"
       if (this.#estadoPrograma && this.#estadoPrograma.situacao !== 'pronta') {
@@ -618,6 +673,7 @@ export class AtualizacoesDoMotor {
   #fim(erro: EstadoDasAtualizacoes['erro'], disponiveis: AtualizacaoDisponivel[]): void {
     this.#erro = erro;
     this.#disponiveis = disponiveis;
+    this.#buscouNestaSessao = true;
     this.#ajustes.ultimaBusca = this.#agora();
     this.#ajustes.falhas = erro === 'sem-rede' ? this.#ajustes.falhas + 1 : 0;
     void this.#gravar().catch(() => undefined);
@@ -676,6 +732,9 @@ export class AtualizacoesDoMotor {
     if (this.#ajustes.modo === 'manual') return null;
     const u = this.#ajustes.ultimaBusca;
     if (u === null) return 0;
+    // sem a lista da última busca (o `atualizacoes.json` de antes da 0.1.5, ou o `baixados/` que sumiu), procura já ao
+    // ligar, uma vez nesta sessão: senão a tela dos apps ficaria sem nada para instalar até a busca das 6 horas
+    if (!this.#ultimo && !this.#buscouNestaSessao && this.#ajustes.falhas === 0) return 0;
     const intervalo = this.#ajustes.falhas > 0 ? proximaBusca(this.#ajustes.falhas) : INTERVALO_MS;
     return Math.max(0, u + intervalo - this.#agora());
   }

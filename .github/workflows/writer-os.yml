@@ -282,6 +282,8 @@ jobs:
           fi
           # o aviso de segurança confere a imagem nova (e fecha o aviso aberto, se ela está em dia); o trap roda depois do create
           trap 'gh workflow run writer-os-seguranca.yml --repo "$GITHUB_REPOSITORY" --ref main || echo "::warning::o aviso de segurança não rodou"' EXIT
-          gh release create "$GITHUB_REF_NAME" arquivos/* --repo "$GITHUB_REPOSITORY" \
+          # --latest: a página ekfrase.com/writer/os baixa o Gravador pelo releases/latest (a CSP do site não deixa perguntar à
+          # API do GitHub); o motor.yml e o writer-computador.yml criam os deles com --latest=false
+          gh release create "$GITHUB_REF_NAME" arquivos/* --repo "$GITHUB_REPOSITORY" --latest \
             --title "Ekfrase Writer OS $versao" \
             --notes "Para criar o pendrive: baixe o Gravador (Windows: Gravador-Writer-OS.exe; Linux: Gravador-Writer-OS.AppImage), que baixa e confere a imagem sozinho. Para o Rufus ou o balenaEtcher: o .img.xz (confira o .sha256 e o lacre .minisig com a chave em sistema/writer-os/imagem/minisign.pub). Passo a passo em https://ekfrase.com/writer/os/"
