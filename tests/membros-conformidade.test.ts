@@ -7,6 +7,9 @@
  * implementação em outra linguagem confere com o mesmo arquivo.
  *
  * Com `EKFRASE_GERAR_CASOS=1`, o arquivo é escrito de novo (só quando o formato mudar de propósito: é contrato).
+ *
+ * `casos-v2.json` é a lista `v: 2` da X9-1 e `casos-v2-admin.json` a da B7 (o administrador e a árvore 2); os dois
+ * primeiros não mudam com a B7.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -27,12 +30,14 @@ import {
   type Identidade,
 } from '../packages/identidade/src/index.ts';
 import {
+  arvoreDaEpoca,
   cabeNoRegistro,
   chaveAbertos,
   chaveDeCapituloFechado,
   chaveDeEscopoDoDono,
   chaveDoDocNoEscopo,
   codigoDoSegredo,
+  derivarDeCaps,
   derivarDoEscopoAberto,
   entregarEscopo,
   escopoDoDoc,
@@ -43,15 +48,20 @@ import {
   lerLinkV2,
   lerRegistro,
   montarEntrada,
+  montarEntradaComArvore,
   montarEntradaV2,
   nomeDoEspacoDe,
+  papelNoDoc,
   type EntradaDeMembros,
   type EntradaDeMembrosV2,
+  type EstadoDosMembros,
+  type Papel,
 } from '../packages/sincronia/src/index.ts';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 
 const ARQUIVO = new URL('../docs/protocolo/membros/casos.json', import.meta.url);
 const ARQUIVO_V2 = new URL('../docs/protocolo/membros/casos-v2.json', import.meta.url);
+const ARQUIVO_V2_ADMIN = new URL('../docs/protocolo/membros/casos-v2-admin.json', import.meta.url);
 const semente = (n: number, b: number) => new Uint8Array(n).map((_, i) => (b + i) & 0xff);
 
 function gerar() {
@@ -421,5 +431,331 @@ describe('a lista de membros v2: os casos congelados (docs/protocolo/membros/cas
       doc: k.linkV2.doc,
       chaves: k.linkV2.chaves,
     });
+  });
+});
+
+/**
+ * B7 (`casos-v2-admin.json`): o administrador, as épocas sorteadas, o escopo `caps` e a árvore 2, com o campo `arvore`. As
+ * caixas das entregas são bytes fixos: a lista confere para quem vai cada chave, de que escopo e época, e nunca abre a
+ * caixa (a cifra sorteia bytes a cada vez, e o arquivo precisa sair igual). Abrir as caixas é dos testes de unidade.
+ */
+function gerarV2Admin() {
+  const pessoa = (b: number) => identidadeDaSemente(semente(16, b));
+  const aparelho = (b: number) => identidadeDaSemente(semente(32, b));
+  const ana = pessoa(0x12);
+  const bia = pessoa(0x23);
+  const caio = pessoa(0x34);
+  const davi = pessoa(0x45);
+  const erik = pessoa(0x56);
+  const g1Ana = chaveDeCaixa(semente(16, 0x12), 1);
+  const quem = (p: Identidade, a: Identidade, nome: string) => ({ identidade: a, certificado: apresentarAparelho(p, a, nome, 1_796_000_000_000) });
+  const qa = quem(ana, aparelho(0x52), 'PC da Ana');
+  const qb = quem(bia, aparelho(0x62), 'Notebook da Bia');
+  const qc = quem(caio, aparelho(0x72), 'Celular do Caio');
+  const qd = quem(davi, aparelho(0x82), 'Tablet do Davi');
+  const qe = quem(erik, aparelho(0x92), 'PC do Erik');
+  const sal = paraBase64url(semente(16, 0x93));
+  const espaco = nomeDoEspacoDe(ana.endereco, sal) as string;
+  const segredos = [0xa2, 0xb2, 0xc2, 0xd2, 0xe2, 0xf2, 0x13, 0x24].map((b) => semente(32, b));
+  const T = 1_796_300_000_000;
+  const TAG = '0011223344556677';
+  const CAP = `cap:${TAG}`;
+  const DOC_HIST = '019e0000-0000-4000-8000-000000000001';
+  const DOC_PLAN = `p.${DOC_HIST}`;
+  const DOC_CENA = `k.${TAG}.019e0000-0000-4000-8000-000000000011`;
+  const DOC_COM = `c.${TAG}.019e0000-0000-4000-8000-000000000011`;
+  const CAIXA = paraBase64url(semente(80, 0xe7));
+  const ent = (p: Identidade, escopo: string, epoca: number) => ({ para: p.endereco, escopo, epoca, geracao: 1, caixa: CAIXA });
+  const pub = (p: Identidade) => publicasParaJson(p.publicas);
+  const e1 = EPOCAS_POR_GERACAO;
+  const [e2, e3, e4, e5, e6] = [1, 2, 3, 4, 5].map((i) => e1 + i) as [number, number, number, number, number];
+  type Campos = Parameters<typeof montarEntradaComArvore>[4];
+
+  // a lista principal: a Bia administra, o Davi entra como segundo administrador, o Caio comenta nos capítulos (`caps`)
+  const reg: EntradaDeMembrosV2[] = [];
+  const ult = (r: EntradaDeMembrosV2[]) => (r.length ? { n: r.length, id: idDaEntrada(r[r.length - 1] as EntradaDeMembros) } : null);
+  const por = (q: typeof qa, acao: Parameters<typeof montarEntradaComArvore>[3], c: Campos) => {
+    const e = montarEntradaComArvore(q, espaco, ult(reg), acao, c, T + reg.length * 1000);
+    reg.push(e);
+    return e;
+  };
+  const ate = T + 86_400_000;
+  por(qa, 'dono', { pessoa: pub(ana), papel: 'dono', sal, epoca: e1 });
+  const c1 = por(qa, 'convite', { papel: 'admin', escopos: ['*'], codigo: codigoDoSegredo(segredos[0]!), ate });
+  por(qb, 'aceita', { pessoa: pub(bia), papel: 'admin', escopos: ['*'], alvo: c1.n, segredo: paraBase64url(segredos[0]!), chaves: [ent(bia, 'abertos', e1)] });
+  const c2 = por(qb, 'convite', { papel: 'escritor', escopos: ['caps'], codigo: codigoDoSegredo(segredos[1]!), ate });
+  por(qc, 'aceita', { pessoa: pub(caio), papel: 'escritor', escopos: ['caps'], alvo: c2.n, segredo: paraBase64url(segredos[1]!), chaves: [ent(caio, 'caps', e1)] });
+  const c3 = por(qb, 'convite', { papel: 'leitor', escopos: ['capa'], codigo: codigoDoSegredo(segredos[2]!), ate });
+  por(qb, 'cancela', { alvo: c3.n });
+  por(qb, 'papel', { pessoa: pub(caio), papel: 'comentador', escopos: ['capa', 'caps'], chaves: [ent(caio, 'capa', e1)] });
+  // a Bia fecha o capítulo: época sorteada, a chave vai também à Ana
+  por(qb, 'escopo', { escopo: CAP, fechado: true, epoca: e2, chaves: [ent(ana, CAP, e2), ent(bia, CAP, e2)] });
+  const c4 = por(qb, 'convite', { papel: 'leitor', escopos: ['capa'], codigo: codigoDoSegredo(segredos[3]!), ate });
+  por(qe, 'aceita', { pessoa: pub(erik), papel: 'leitor', escopos: ['capa'], alvo: c4.n, segredo: paraBase64url(segredos[3]!), chaves: [ent(erik, 'capa', e1)] });
+  // a Bia tira o Erik: época global sorteada (abertos e o capítulo fechado vão à Ana)
+  por(qb, 'sai', {
+    pessoa: pub(erik),
+    epoca: e3,
+    chaves: [ent(ana, 'abertos', e3), ent(bia, 'abertos', e3), ent(ana, CAP, e3), ent(bia, CAP, e3), ent(caio, 'capa', e3), ent(caio, 'caps', e3)],
+  });
+  const c5 = por(qa, 'convite', { papel: 'admin', escopos: ['*'], codigo: codigoDoSegredo(segredos[4]!), ate });
+  por(qd, 'aceita', { pessoa: pub(davi), papel: 'admin', escopos: ['*'], alvo: c5.n, segredo: paraBase64url(segredos[4]!), chaves: [ent(davi, 'abertos', e3)] });
+  // a Bia completa as chaves do Davi (o papel não muda)
+  por(qb, 'papel', { pessoa: pub(davi), papel: 'admin', escopos: ['*'], chaves: [ent(davi, CAP, e3)] });
+  // a Ana abre uma época global: sai do segredo dela, e ela não recebe nada
+  por(qa, 'epoca', {
+    epoca: e4,
+    chaves: [ent(bia, 'abertos', e4), ent(davi, 'abertos', e4), ent(bia, CAP, e4), ent(davi, CAP, e4), ent(caio, 'capa', e4), ent(caio, 'caps', e4)],
+  });
+  // a Bia reabre o capítulo: sorteada; o Caio, com `caps`, recebe
+  por(qb, 'escopo', { escopo: CAP, fechado: false, epoca: e5, chaves: [ent(ana, CAP, e5), ent(bia, CAP, e5), ent(davi, CAP, e5), ent(caio, CAP, e5)] });
+  const c6 = por(qa, 'convite', { papel: 'admin', escopos: ['*'], codigo: codigoDoSegredo(segredos[5]!), ate });
+
+  // a migração de uma lista da X9-1 (sem o campo), com um editor antigo
+  const mig: EntradaDeMembrosV2[] = [];
+  const porV2 = (q: typeof qa, acao: Parameters<typeof montarEntradaV2>[3], c: Parameters<typeof montarEntradaV2>[4]) => {
+    const e = montarEntradaV2(q, espaco, ult(mig), acao, c, T + mig.length * 1000);
+    mig.push(e);
+    return e;
+  };
+  const porMig = (q: typeof qa, acao: Parameters<typeof montarEntradaComArvore>[3], c: Campos) => {
+    const e = montarEntradaComArvore(q, espaco, ult(mig), acao, c, T + mig.length * 1000);
+    mig.push(e);
+    return e;
+  };
+  porV2(qa, 'dono', { pessoa: pub(ana), papel: 'dono', sal, epoca: e1 });
+  const m1 = porV2(qa, 'convite', { papel: 'editor', escopos: ['*'], codigo: codigoDoSegredo(segredos[6]!), ate });
+  porV2(qb, 'aceita', { pessoa: pub(bia), papel: 'editor', escopos: ['*'], alvo: m1.n, segredo: paraBase64url(segredos[6]!), chaves: [ent(bia, 'abertos', e1)] });
+  porMig(qa, 'convite', { papel: 'leitor', escopos: ['capa'], codigo: codigoDoSegredo(segredos[2]!), ate });
+  const antesDaArvore2 = mig.length;
+  porMig(qa, 'epoca', { epoca: e2, chaves: [ent(bia, 'abertos', e2)] });
+  const m2 = porMig(qa, 'convite', { papel: 'leitor', escopos: ['caps'], codigo: codigoDoSegredo(segredos[7]!), ate });
+  porMig(qa, 'papel', { pessoa: pub(bia), papel: 'editor', escopos: ['*'], chaves: [ent(bia, 'abertos', e2)] });
+
+  const recusadas: Array<{ nome: string; lista: 'principal' | 'migracao'; ate: number | null; entrada: unknown; erro: string }> = [];
+  const T2 = T + 60_000;
+  const r = (nome: string, entrada: unknown, erro: string) => recusadas.push({ nome, lista: 'principal', ate: null, entrada, erro });
+  const fim = ult(reg);
+  const comArvore = (q: typeof qa, acao: Parameters<typeof montarEntradaComArvore>[3], c: Campos) => montarEntradaComArvore(q, espaco, fim, acao, c, T2);
+  const conv = (papel: Papel, escopos: string[]) => ({ papel, escopos, codigo: codigoDoSegredo(segredos[2]!), ate: T * 2 });
+  r('o administrador convida outro administrador', comArvore(qb, 'convite', conv('admin', ['*'])), 'quem');
+  r('o administrador cancela o convite de um administrador', comArvore(qb, 'cancela', { alvo: c6.n }), 'quem');
+  r('o administrador promove a administrador', comArvore(qb, 'papel', { pessoa: pub(caio), papel: 'admin', escopos: ['*'], chaves: [] }), 'quem');
+  r('o administrador rebaixa outro administrador', comArvore(qb, 'papel', { pessoa: pub(davi), papel: 'escritor', escopos: ['*'], chaves: [] }), 'quem');
+  r('o administrador muda o próprio papel', comArvore(qb, 'papel', { pessoa: pub(bia), papel: 'escritor', escopos: ['*'], chaves: [] }), 'quem');
+  r('o administrador tira outro administrador', comArvore(qb, 'sai', { pessoa: pub(davi), epoca: e6, chaves: [ent(ana, 'abertos', e6), ent(bia, 'abertos', e6)] }), 'quem');
+  r('o administrador tira a si mesmo (sai)', comArvore(qb, 'sai', { pessoa: pub(bia), epoca: e6, chaves: [ent(ana, 'abertos', e6)] }), 'quem');
+  r('quem não cuida da lista convida', comArvore(qc, 'convite', conv('leitor', ['capa'])), 'quem');
+  r('o dono como alvo de papel', comArvore(qb, 'papel', { pessoa: pub(ana), papel: 'leitor', escopos: ['capa'], chaves: [] }), 'regra');
+  r('o administrador com escopo estreito', comArvore(qa, 'convite', conv('admin', ['capa'])), 'regra');
+  r('o administrador com * e mais um escopo', comArvore(qa, 'convite', conv('admin', ['*', CAP])), 'regra');
+  r('convite de editor na árvore 2', comArvore(qa, 'convite', conv('editor', ['*'])), 'regra');
+  r('época sorteada sem a chave do dono', comArvore(qb, 'epoca', { epoca: e6, chaves: [ent(bia, 'abertos', e6), ent(davi, 'abertos', e6)] }), 'regra');
+  r('capítulo fechado pelo administrador sem a chave do dono', comArvore(qb, 'escopo', { escopo: CAP, fechado: true, epoca: e6, chaves: [ent(bia, CAP, e6)] }), 'regra');
+  r('o dono recebe chave na época que ele abre', comArvore(qa, 'epoca', { epoca: e6, chaves: [ent(ana, 'abertos', e6)] }), 'regra');
+  r('capítulo fechado entregue a quem só tem caps', comArvore(qa, 'escopo', { escopo: CAP, fechado: true, epoca: e6, chaves: [ent(caio, CAP, e6)] }), 'regra');
+  r('a chave de caps numa época de capítulo', comArvore(qb, 'papel', { pessoa: pub(caio), papel: 'comentador', escopos: ['capa', 'caps'], chaves: [ent(caio, 'caps', e5)] }), 'regra');
+  r('a chave abertos a quem só tem caps', comArvore(qa, 'epoca', { epoca: e6, chaves: [ent(caio, 'abertos', e6)] }), 'regra');
+  r('papel com a chave de uma época que ainda não existe', comArvore(qb, 'papel', { pessoa: pub(caio), papel: 'comentador', escopos: ['capa', 'caps'], chaves: [ent(caio, 'capa', e6)] }), 'regra');
+  r('papel com a chave abertos numa época só de capítulo', comArvore(qb, 'papel', { pessoa: pub(davi), papel: 'admin', escopos: ['*'], chaves: [ent(davi, 'abertos', e5)] }), 'regra');
+  r(
+    'aceite com a chave de uma época que ainda não existe',
+    comArvore(qe, 'aceita', { pessoa: pub(erik), papel: 'admin', escopos: ['*'], alvo: c6.n, segredo: paraBase64url(segredos[5]!), chaves: [ent(erik, 'abertos', e6)] }),
+    'regra',
+  );
+  r('época sorteada sem a chave de quem assina', comArvore(qb, 'epoca', { epoca: e6, chaves: [ent(ana, 'abertos', e6), ent(davi, 'abertos', e6)] }), 'regra');
+  r('capítulo fechado pelo administrador sem a chave de quem assina', comArvore(qb, 'escopo', { escopo: CAP, fechado: true, epoca: e6, chaves: [ent(ana, CAP, e6)] }), 'regra');
+  r('entrada sem o campo arvore depois dele', montarEntradaV2(qa, espaco, fim, 'cancela', { alvo: c6.n }, T2), 'regra');
+  r('o campo arvore 2 numa ação que não abre época', { ...comArvore(qa, 'cancela', { alvo: c6.n }), arvore: 2 }, 'formato');
+  r('o campo arvore 1', { ...comArvore(qa, 'epoca', { epoca: e6 }), arvore: 1 }, 'formato');
+  r('o campo arvore null numa ação que abre época', { ...comArvore(qa, 'epoca', { epoca: e6 }), arvore: null }, 'formato');
+  r('o administrador sem o campo arvore', montarEntradaV2(qa, espaco, fim, 'convite', conv('admin', ['*']), T2), 'formato');
+  r('o escopo caps sem o campo arvore', montarEntradaV2(qa, espaco, fim, 'convite', conv('leitor', ['caps']), T2), 'formato');
+  r('a chave caps sem o campo arvore', montarEntradaV2(qa, espaco, fim, 'epoca', { epoca: e6, chaves: [ent(caio, 'caps', e6)] }, T2), 'formato');
+  const rm = (nome: string, ateN: number | null, entrada: unknown, erro: string) => recusadas.push({ nome, lista: 'migracao', ate: ateN, entrada, erro });
+  const naMig = (n: number) => ({ n, id: idDaEntrada(mig[n - 1] as EntradaDeMembros) });
+  rm('caps com a época global da árvore 1', antesDaArvore2, montarEntradaComArvore(qa, espaco, naMig(antesDaArvore2), 'convite', conv('leitor', ['caps']), T2), 'regra');
+  rm('sem o campo arvore depois da migração', antesDaArvore2, montarEntradaV2(qa, espaco, naMig(antesDaArvore2), 'epoca', { epoca: e2 }, T2), 'regra');
+  rm(
+    'a chave caps numa época da árvore 1',
+    null,
+    montarEntradaComArvore(qc, espaco, ult(mig), 'aceita', { pessoa: pub(caio), papel: 'leitor', escopos: ['caps'], alvo: m2.n, segredo: paraBase64url(segredos[7]!), chaves: [ent(caio, 'caps', e1)] }, T2),
+    'regra',
+  );
+  rm('o editor antigo muda de escopos', null, montarEntradaComArvore(qa, espaco, ult(mig), 'papel', { pessoa: pub(bia), papel: 'editor', escopos: ['capa'], chaves: [] }, T2), 'regra');
+  rm('um editor novo na árvore 2', null, montarEntradaComArvore(qa, espaco, ult(mig), 'convite', conv('editor', ['*']), T2), 'regra');
+
+  const kAb = chaveAbertos(g1Ana.segredo, espaco, e1);
+  const kCaps = derivarDoEscopoAberto(kAb, 'caps', 2);
+  const kCap = derivarDeCaps(kCaps, CAP);
+  return {
+    versao: 2,
+    nota: 'As caixas das entregas são bytes fixos: a lista não abre caixa (README de membros §6.7).',
+    pessoas: Object.fromEntries(
+      (
+        [
+          ['ana', ana, 0x12],
+          ['bia', bia, 0x23],
+          ['caio', caio, 0x34],
+          ['davi', davi, 0x45],
+          ['erik', erik, 0x56],
+        ] as const
+      ).map(([nome, p, b]) => [nome, { semente: bytesToHex(semente(16, b)), endereco: p.endereco }]),
+    ),
+    espaco,
+    sal,
+    registro: reg,
+    ids: reg.map(idDaEntrada),
+    estado: {
+      dono: ana.endereco,
+      membros: {
+        [bia.endereco]: { papel: 'admin', escopos: ['*'] },
+        [caio.endereco]: { papel: 'comentador', escopos: ['capa', 'caps'] },
+        [davi.endereco]: { papel: 'admin', escopos: ['*'] },
+      },
+      saidas: { [erik.endereco]: { papel: 'leitor', epoca: e3 } },
+      fechados: [] as string[],
+      epocas: [e1, e2, e3, e4, e5],
+      epocasGlobais: [e1, e3, e4],
+      epocasSorteadas: [e2, e3, e5],
+      epocasArvore2: [e1, e2, e3, e4, e5],
+      atual: e5,
+    },
+    // o papel de cada pessoa em cada documento, com a lista inteira (`papelNoDoc`); `epoca` = a do envelope
+    papeisNosDocs: [
+      { pessoa: ana.endereco, doc: DOC_HIST, epoca: null, papel: 'dono' },
+      { pessoa: bia.endereco, doc: DOC_HIST, epoca: null, papel: 'admin' },
+      { pessoa: bia.endereco, doc: DOC_CENA, epoca: null, papel: 'admin' },
+      { pessoa: davi.endereco, doc: DOC_PLAN, epoca: null, papel: 'admin' },
+      { pessoa: caio.endereco, doc: DOC_HIST, epoca: null, papel: 'leitor' },
+      { pessoa: caio.endereco, doc: `c.${DOC_HIST}`, epoca: null, papel: 'comentador' },
+      { pessoa: caio.endereco, doc: DOC_CENA, epoca: null, papel: 'leitor' },
+      { pessoa: caio.endereco, doc: DOC_COM, epoca: null, papel: 'comentador' },
+      { pessoa: caio.endereco, doc: DOC_COM, epoca: e4, papel: null },
+      { pessoa: caio.endereco, doc: DOC_PLAN, epoca: null, papel: null },
+      { pessoa: erik.endereco, doc: DOC_HIST, epoca: e1, papel: 'leitor' },
+      { pessoa: erik.endereco, doc: DOC_HIST, epoca: e3, papel: null },
+    ] as Array<{ pessoa: string; doc: string; epoca: number | null; papel: Papel | null }>,
+    migracao: {
+      registro: mig,
+      ids: mig.map(idDaEntrada),
+      estado: {
+        membros: { [bia.endereco]: { papel: 'editor', escopos: ['*'] } },
+        epocasGlobais: [e1, e2],
+        epocasArvore2: [e2],
+      },
+      // o editor antigo vale como escritor, e no `historia` só lê
+      papeisNosDocs: [
+        { pessoa: bia.endereco, doc: DOC_HIST, epoca: null, papel: 'leitor' },
+        { pessoa: bia.endereco, doc: `c.${DOC_HIST}`, epoca: null, papel: 'escritor' },
+        { pessoa: bia.endereco, doc: DOC_CENA, epoca: null, papel: 'escritor' },
+        { pessoa: bia.endereco, doc: DOC_PLAN, epoca: null, papel: 'escritor' },
+      ] as Array<{ pessoa: string; doc: string; epoca: number | null; papel: Papel | null }>,
+    },
+    recusadas,
+    // a árvore 2: K_caps de K_abertos, o capítulo aberto de K_caps (na árvore 1, o capítulo saía direto de K_abertos)
+    chavesArvore2: {
+      geracao1: bytesToHex(g1Ana.segredo),
+      epoca: e1,
+      tag: TAG,
+      kAbertos: bytesToHex(kAb),
+      kCaps: bytesToHex(kCaps),
+      kCapa: bytesToHex(derivarDoEscopoAberto(kAb, 'capa', 2)),
+      kPlan: bytesToHex(derivarDoEscopoAberto(kAb, 'plan', 2)),
+      kCap: bytesToHex(kCap),
+      kCapArvore1: bytesToHex(derivarDoEscopoAberto(kAb, CAP, 1)),
+      kCapFechado: bytesToHex(chaveDeEscopoDoDono(g1Ana.segredo, espaco, CAP, e1, true, 2).chave),
+      docs: [
+        { doc: DOC_CENA, chave: bytesToHex(chaveDoDocNoEscopo(kCap, DOC_CENA, e1).chave) },
+        { doc: DOC_COM, chave: bytesToHex(chaveDoDocNoEscopo(kCap, DOC_COM, e1).chave) },
+      ],
+    },
+    linkV2: {
+      texto: escreverLinkV2({ espaco, n: c2.n, segredo: segredos[1]!, doc: DOC_HIST, chaves: [{ espaco, escopo: 'caps', epoca: e1, chave: kCaps }] }),
+      chaves: [{ escopo: 'caps', epoca: e1, chave: paraBase64url(kCaps) }],
+    },
+  };
+}
+
+type CasosV2Admin = ReturnType<typeof gerarV2Admin>;
+
+describe('B7: o administrador e a árvore 2, os casos congelados (docs/protocolo/membros/casos-v2-admin.json)', () => {
+  it('o arquivo existe (ou é gerado com EKFRASE_GERAR_CASOS=1) e o mesmo código dá os mesmos bytes', () => {
+    const novo = gerarV2Admin();
+    if (process.env['EKFRASE_GERAR_CASOS'] === '1' || !existsSync(ARQUIVO_V2_ADMIN)) writeFileSync(ARQUIVO_V2_ADMIN, `${JSON.stringify(novo, null, 2)}\n`);
+    const c = JSON.parse(readFileSync(ARQUIVO_V2_ADMIN, 'utf8')) as CasosV2Admin;
+    const txt = (x: unknown) => new TextDecoder().decode(bytesCanonicos(x as never));
+    expect(txt(c.registro)).toBe(txt(novo.registro));
+    expect(txt(c.migracao.registro)).toBe(txt(novo.migracao.registro));
+    expect(txt(c.recusadas)).toBe(txt(novo.recusadas));
+  });
+
+  const k3 = (): CasosV2Admin => JSON.parse(readFileSync(ARQUIVO_V2_ADMIN, 'utf8')) as CasosV2Admin;
+  const ler = (espaco: string, registro: readonly unknown[]): EstadoDosMembros => {
+    const r = lerRegistro(espaco, registro);
+    if (!r.ok || !r.estado) throw new Error(`lista recusada: ${r.ok ? 'vazia' : `${r.erro} na ${r.n}`}`);
+    return r.estado;
+  };
+
+  it('a lista confere e dá o estado do arquivo: papéis, épocas sorteadas e árvore', () => {
+    const k = k3();
+    expect(k.registro.map((e) => idDaEntrada(e as EntradaDeMembros))).toEqual(k.ids);
+    const s = ler(k.espaco, k.registro);
+    expect(s.comArvore).toBe(true);
+    expect(s.dono.endereco).toBe(k.estado.dono);
+    expect(Object.fromEntries([...s.membros].map(([e, m]) => [e, { papel: m.papel, escopos: m.escopos }]))).toEqual(k.estado.membros);
+    expect(Object.fromEntries([...s.saidas].map(([e, x]) => [e, { papel: x.papel, epoca: x.epoca }]))).toEqual(k.estado.saidas);
+    expect([...s.fechados]).toEqual(k.estado.fechados);
+    expect(s.epocas).toEqual(k.estado.epocas);
+    expect(s.epocasGlobais).toEqual(k.estado.epocasGlobais);
+    expect([...s.epocasSorteadas].sort((a, b) => a - b)).toEqual(k.estado.epocasSorteadas);
+    expect([...s.epocasArvore2].sort((a, b) => a - b)).toEqual(k.estado.epocasArvore2);
+    expect(s.atual).toBe(k.estado.atual);
+    for (const x of k.papeisNosDocs) expect([x.pessoa, x.doc, x.epoca, papelNoDoc(s, x.pessoa, x.doc, x.epoca ?? undefined)]).toEqual([x.pessoa, x.doc, x.epoca, x.papel]);
+
+    const m = ler(k.espaco, k.migracao.registro);
+    expect(k.migracao.registro.map((e) => idDaEntrada(e as EntradaDeMembros))).toEqual(k.migracao.ids);
+    expect(Object.fromEntries([...m.membros].map(([e, x]) => [e, { papel: x.papel, escopos: x.escopos }]))).toEqual(k.migracao.estado.membros);
+    expect(m.epocasGlobais).toEqual(k.migracao.estado.epocasGlobais);
+    expect([...m.epocasArvore2]).toEqual(k.migracao.estado.epocasArvore2);
+    expect(m.epocasGlobais.map((e) => arvoreDaEpoca(m, e))).toEqual([1, 2]);
+    for (const x of k.migracao.papeisNosDocs) expect([x.pessoa, x.doc, papelNoDoc(m, x.pessoa, x.doc, x.epoca ?? undefined)]).toEqual([x.pessoa, x.doc, x.papel]);
+  });
+
+  it('cada entrada recusada dá o erro do arquivo', () => {
+    const k = k3();
+    expect(k.recusadas.length).toBeGreaterThan(20);
+    // cada lista (e cada tamanho dela) é lida uma vez só: conferir as assinaturas de novo a cada recusada passava do tempo no CI
+    const lidas = new Map<string, ReturnType<typeof ler>>();
+    for (const x of k.recusadas) {
+      const chave = `${x.lista}:${x.ate}`;
+      let s = lidas.get(chave);
+      if (!s) {
+        const registro = x.lista === 'principal' ? k.registro : k.migracao.registro;
+        s = ler(k.espaco, x.ate === null ? registro : registro.slice(0, x.ate));
+        lidas.set(chave, s);
+      }
+      expect([x.nome, cabeNoRegistro(s, k.espaco, x.entrada)]).toEqual([x.nome, { ok: false, erro: x.erro }]);
+    }
+  });
+
+  it('as chaves da árvore 2 e o link com caps', () => {
+    const k = k3();
+    const c = k.chavesArvore2;
+    const g1 = hexToBytes(c.geracao1);
+    const ab = chaveAbertos(g1, k.espaco, c.epoca);
+    const cap = `cap:${c.tag}`;
+    expect(bytesToHex(ab)).toBe(c.kAbertos);
+    expect(bytesToHex(derivarDoEscopoAberto(ab, 'caps', 2))).toBe(c.kCaps);
+    expect(bytesToHex(derivarDoEscopoAberto(ab, 'capa', 2))).toBe(c.kCapa);
+    expect(bytesToHex(derivarDoEscopoAberto(ab, 'plan', 2))).toBe(c.kPlan);
+    expect(bytesToHex(derivarDeCaps(hexToBytes(c.kCaps), cap))).toBe(c.kCap);
+    expect(bytesToHex(derivarDoEscopoAberto(ab, cap, 2))).toBe(c.kCap);
+    expect(bytesToHex(derivarDoEscopoAberto(ab, cap, 1))).toBe(c.kCapArvore1);
+    expect(c.kCap).not.toBe(c.kCapArvore1);
+    expect(bytesToHex(chaveDeEscopoDoDono(g1, k.espaco, cap, c.epoca, true, 2).chave)).toBe(c.kCapFechado);
+    for (const d of c.docs) expect(bytesToHex(chaveDoDocNoEscopo(hexToBytes(c.kCap), d.doc, c.epoca).chave)).toBe(d.chave);
+    const l = lerLinkV2(k.linkV2.texto);
+    expect(l?.chaves.map((x) => ({ escopo: x.escopo, epoca: x.epoca, chave: paraBase64url(x.chave) }))).toEqual(k.linkV2.chaves);
   });
 });

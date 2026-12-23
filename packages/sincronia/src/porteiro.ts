@@ -10,23 +10,29 @@
  */
 import { conferirCertificado, conferirRevogacao, type ChavesPublicas } from '@ekfrase/identidade';
 
-export const PAPEIS = ['dono', 'escritor', 'editor', 'comentador', 'leitor'] as const;
+/**
+ * Os papéis. O `admin` (o Administrador, B7) só existe na lista `v: 2`: cuida da história inteira como o dono, menos
+ * do próprio dono e dos outros administradores (`docs/protocolo/membros/README.md` §6.7).
+ */
+export const PAPEIS = ['dono', 'admin', 'escritor', 'editor', 'comentador', 'leitor'] as const;
 export type Papel = (typeof PAPEIS)[number];
 
 /**
  * Os papéis que mudam o documento por padrão. O comentador só escreve em documentos abertos com
- * `papeisQueEscrevem: PAPEIS_QUE_COMENTAM` (`comentarios` e `conversa`, X9), nunca no texto da cena.
+ * `papeisQueEscrevem: PAPEIS_QUE_COMENTAM` (`comentarios` e `conversa`, X9), nunca no texto da cena. Na `v: 2`, o
+ * porteiro devolve `escritor` para o `editor` antigo (B7): o `editor` daqui é o do Maker.
  */
-export const PAPEIS_QUE_ESCREVEM: ReadonlySet<Papel> = new Set<Papel>(['dono', 'escritor', 'editor']);
+export const PAPEIS_QUE_ESCREVEM: ReadonlySet<Papel> = new Set<Papel>(['dono', 'admin', 'escritor', 'editor']);
 
 /** Os papéis que comentam (documentos `comentarios` e `conversa`, X9): o comentador escreve ali, nunca no texto. */
-export const PAPEIS_QUE_COMENTAM: ReadonlySet<Papel> = new Set<Papel>(['dono', 'editor', 'escritor', 'comentador']);
+export const PAPEIS_QUE_COMENTAM: ReadonlySet<Papel> = new Set<Papel>(['dono', 'admin', 'editor', 'escritor', 'comentador']);
 
 /**
  * Os papéis que fazem BASE (R2e A4): a base diz "o documento inteiro é isto", então só quem cuida do documento a faz. O
- * escritor manda mudanças. No espaço de uma pessoa só, ela é a dona.
+ * escritor manda mudanças. No espaço de uma pessoa só, ela é a dona. Na `v: 2`, o dono e o administrador (o `editor`
+ * antigo vale como escritor, B7).
  */
-export const PAPEIS_QUE_FAZEM_BASE: ReadonlySet<Papel> = new Set<Papel>(['dono', 'editor']);
+export const PAPEIS_QUE_FAZEM_BASE: ReadonlySet<Papel> = new Set<Papel>(['dono', 'admin', 'editor']);
 
 /** Dois certificados dizendo que o mesmo aparelho é de pessoas diferentes: ficou o primeiro (R2e M4). */
 export interface ConflitoDeAparelho {
