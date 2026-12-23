@@ -20,6 +20,9 @@ extraResources:
     to: nativo
   - from: pacotes
     to: pacotes
+  # D4: o ícone de cada app (scripts/arte/gerar.mjs), para o atalho "Ekfrase <app>", a janela e a barra de tarefas
+  - from: build/icones
+    to: icones
 asar: true
 compression: maximum
 # X12-6: só os idiomas que o Ekfrase usa (tira 52 .pak do Chromium, ~49 MB instalados, sem mexer no Electron)
@@ -56,6 +59,15 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Ekfrase
+  # D4: a cara do Ekfrase (scripts/arte/gerar.mjs, pixel art por código, DEC-P007): a faixa das páginas de boas-vindas e do
+  # fim, a do desinstalador (de noite), o cabeçalho das outras páginas e o ícone. Os textos das páginas e a limpeza dos
+  # atalhos dos apps ao desinstalar ficam no build/installer.nsh (que o electron-builder lê sozinho).
+  installerSidebar: build/installerSidebar.bmp
+  uninstallerSidebar: build/uninstallerSidebar.bmp
+  installerHeader: build/installerHeader.bmp
+  installerIcon: build/installerIcon.ico
+  uninstallerIcon: build/uninstallerIcon.ico
+  include: build/installer.nsh
   installerLanguages:
     - pt_BR
     - en_US

@@ -16,6 +16,10 @@
  *   8. o castelo de verdade (X12-3, a build do site como pacote): se instala da pasta de pacotes ao ligar, só ele ganha a
  *      ponte do Motor (a lista, abrir, instalar), os pedidos ruins são recusados, e na lista dos apps o instalado abre, o
  *      da pasta mostra o balcão que instala e abre, e o do catálogo e o que não tem pacote mostram o balcão que explica.
+ *   9 a 12. a volta atrás, o Writer de verdade, o .ekfr pelo duplo clique e o Motor que se atualiza pela diferença;
+ *  13. D4: a primeira busca assim que o castelo desenha (com o "procurando" na tela), o atalho de cada app (criado ao
+ *      instalar, uma vez para os de antes, tirado ao desinstalar; `--app=<id>` abre só ele; o atalho velho vira recado) e,
+ *      sem internet, a tela que diz isso e oferece a pasta de pacotes.
  *
  * Opções: `--sem-montar` (usa o dist/ do Motor e o apps/castelo/dist que existem).
  */
@@ -805,6 +809,135 @@ try {
   const relatoTxt = readFileSync(caminhoRelato, 'utf8');
   ok(relatoTxt.includes('pronta 0.2.0 diferencial') && relatoTxt.includes('instalar 0.2.0 abrir=sim'), `o relato registrou o download diferencial e a instalação com reabertura (${relatoTxt.trim().replace(/\n/g, ' | ')})`);
   ghDif.close();
+
+  // ⑬ D4 (pedidos do Alcy de 23/12/2026). (a) A busca na hora: sem a lista guardada, a primeira busca sai assim que o castelo
+  // desenha (antes, 15 s), e a tela dos apps diz que está procurando enquanto isso. O "GitHub" de mentira demora 2,5 s para
+  // responder, para dar tempo de ver o "procurando".
+  const ghD4 = createServer((req, res) => {
+    const porta = (ghD4.address() as { port: number }).port;
+    if (req.url?.startsWith('/repos/cyfilho/ekfrase/releases')) {
+      const assets = readdirSync(doRelease).map((n) => ({ name: n, browser_download_url: `http://127.0.0.1:${porta}/rel/${n}`, size: readFileSync(join(doRelease, n)).length }));
+      setTimeout(() => {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify([{ tag_name: 'motor-v0.1.6', draft: false, prerelease: false, assets }]));
+      }, 2_500);
+      return;
+    }
+    const nome = req.url?.startsWith('/rel/') ? req.url.slice(5) : '';
+    if (!/^[a-z0-9.-]+$/.test(nome) || !existsSync(join(doRelease, nome))) {
+      res.statusCode = 404;
+      return res.end();
+    }
+    const b = readFileSync(join(doRelease, nome));
+    res.setHeader('content-length', String(b.length));
+    res.end(b);
+  });
+  await new Promise<void>((r) => ghD4.listen(0, '127.0.0.1', r));
+  const pastaDosAtalhos = join(trab, 'atalhos');
+  const comD4 = (nome: string, apiD4: string) => ({
+    perfil: join(trab, nome),
+    pacotes: pacotesDoCastelo,
+    env: { EKFRASE_MOTOR_API: apiD4, EKFRASE_MOTOR_BUSCA: '1', EKFRASE_MOTOR_ATALHOS: pastaDosAtalhos },
+  });
+  const configD4 = comD4('perfil-d4', `http://127.0.0.1:${(ghD4.address() as { port: number }).port}`);
+  const ligouEm = Date.now();
+  app = await abrirMotor(configD4);
+  app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+  let casteloD4 = await app.firstWindow();
+  await casteloD4.waitForSelector('.castelo', { timeout: 20_000 });
+  await pronto();
+  const irParaApps = async (p: Page) => {
+    await p.evaluate(() => {
+      history.pushState(null, '', '/apps');
+      dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await p.waitForSelector('[data-teste="apps-motor"]', { timeout: 10_000 });
+  };
+  await irParaApps(casteloD4);
+  const procurando = await casteloD4.waitForSelector('[data-teste="apps-motor-procurando"]', { timeout: 3_000 }).then((x) => x.textContent(), () => null);
+  ok((procurando ?? '').trim().length > 5, `na primeira vez, a tela dos apps diz que está procurando ("${(procurando ?? '').trim()}")`);
+  ok((await casteloD4.getAttribute('[data-teste="apps-motor"]', 'aria-busy')) === 'true', 'e a lista fica marcada como ocupada (aria-busy) para o leitor de tela');
+  const achou = await casteloD4.waitForSelector(linha('biblioteca'), { timeout: 12_000 }).then(() => true, () => false);
+  const levou = Date.now() - ligouEm;
+  ok(achou && levou < 14_000, `a primeira busca sai sem esperar os 15 s: a biblioteca do Release aparece em ${Math.round(levou / 100) / 10} s`);
+  ok((await casteloD4.locator('[data-teste="apps-motor-procurando"]').count()) === 0, 'e o "procurando" some quando a lista chega');
+
+  // (b) um atalho para cada app: instalar pela tela dos apps cria o do menu (na pasta Ekfrase) e o da área de trabalho
+  const pedirD4 = (f: string, ...a: unknown[]) => casteloD4.evaluate(([g, x]) => (window as unknown as { ekfraseMotor: Record<string, (...y: unknown[]) => Promise<unknown>> }).ekfraseMotor[g as string]!(...(x as unknown[])), [f, a] as const);
+  const instalouBiblio = (await pedirD4('instalar', 'biblioteca')) as { ok: boolean };
+  ok(instalouBiblio.ok, 'instala a biblioteca pela tela dos apps');
+  const atalhosDaBiblio = await motor<string[]>('atalhosDe', 'biblioteca');
+  const doMenu = atalhosDaBiblio.find((c) => c.startsWith(join(pastaDosAtalhos, 'menu')));
+  const daArea = atalhosDaBiblio.find((c) => c.startsWith(join(pastaDosAtalhos, 'area')));
+  ok(atalhosDaBiblio.length === 2 && !!doMenu && !!daArea && atalhosDaBiblio.every((c) => existsSync(c)), `os dois atalhos da biblioteca existem (${atalhosDaBiblio.map((c) => c.slice(pastaDosAtalhos.length)).join(', ')})`);
+  if (process.platform === 'win32') {
+    ok(!!doMenu && doMenu.includes(join('menu', 'Ekfrase', 'Ekfrase ')) && doMenu.endsWith('.lnk'), 'no Windows, o do menu fica na pasta Ekfrase do Menu Iniciar, com o nome "Ekfrase <app>"');
+    const lnk = await app.evaluate(({ shell }, c) => {
+      const l = shell.readShortcutLink(c);
+      return { target: l.target, args: l.args, appUserModelId: l.appUserModelId, icon: l.icon ?? '', exe: process.execPath };
+    }, doMenu ?? '');
+    ok(lnk.target === lnk.exe && lnk.args === '--app=biblioteca' && lnk.appUserModelId === 'com.ekfrase.biblioteca' && lnk.icon.endsWith('biblioteca.ico'), `o .lnk abre o Desktop com --app=biblioteca, o ícone dela e o com.ekfrase.biblioteca (${JSON.stringify({ args: lnk.args, appUserModelId: lnk.appUserModelId })})`);
+  } else {
+    const texto = readFileSync(doMenu ?? '', 'utf8');
+    ok(texto.includes('[Desktop Entry]') && texto.includes(' --app=biblioteca') && /^Exec="/m.test(texto) && /^Icon=.*ekfrase-biblioteca\.png$/m.test(texto), 'no Linux, o .desktop abre o AppImage com --app=biblioteca e o ícone copiado');
+    ok(existsSync(join(pastaDosAtalhos, 'icones', 'ekfrase-biblioteca.png')), 'e o ícone ficou fora do AppImage');
+  }
+  // um atalho velho (o app que não está mais instalado) passado a este Motor: o castelo abre na tela dos apps com o recado
+  const doisMotores = (argumento: string) =>
+    spawnSync(electron(), [MOTOR, argumento], {
+      env: { ...doSistema, EKFRASE_MOTOR_PERFIL: configD4.perfil, EKFRASE_MOTOR_PACOTES: pacotesDoCastelo, EKFRASE_MOTOR_CHAVE: join(trab, 'chave.pub'), EKFRASE_MOTOR_TESTE: '1' },
+      timeout: 30_000,
+    });
+  const recadoNaLista = async () => {
+    const r = await casteloD4.waitForSelector('.abrir-arquivo [role="status"]', { timeout: 10_000 }).then((x) => x.textContent(), () => '');
+    return (r ?? '').trim();
+  };
+  ok(doisMotores('--app=notas').status === 0, 'o segundo Motor, com o atalho de um app que não está instalado, passa o pedido a este e fecha');
+  const recadoAtalho = await recadoNaLista();
+  ok(casteloD4.url() === 'app://castelo/apps' && recadoAtalho.length > 10 && (await janelas()) === 1, `o castelo diz que o app daquele atalho não está instalado ("${recadoAtalho}")`);
+  await app.close();
+
+  // (c) o atalho abre só aquele app, sem o castelo. E na primeira vez da 0.1.6 (sem o registro dos atalhos), os apps que já
+  // estavam instalados ganham os deles, uma vez só
+  rmSync(join(configD4.perfil, 'motor', 'atalhos.json'), { force: true });
+  rmSync(join(pastaDosAtalhos, 'menu'), { recursive: true, force: true });
+  for (const c of atalhosDaBiblio) rmSync(c, { force: true });
+  app = await abrirMotor(configD4, '--app=biblioteca');
+  app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+  const biblio = await app.firstWindow();
+  await biblio.waitForFunction(() => document.documentElement.dataset['app'] === 'biblioteca@0.1.0', null, { timeout: 15_000 });
+  await pronto();
+  ok(biblio.url().startsWith('app://biblioteca/biblioteca/') && (await janelas()) === 1, `o Desktop ligado pelo atalho abre só a biblioteca, sem o castelo (${biblio.url()})`);
+  ok(atalhosDaBiblio.every((c) => existsSync(c)), 'a 0.1.6 aberta pela primeira vez cria os atalhos dos apps que já estavam instalados');
+  // a pessoa apaga o da área de trabalho: ele não volta sozinho
+  rmSync(daArea ?? '', { force: true });
+  // o mesmo atalho de novo, com a biblioteca aberta: só traz a janela para a frente
+  ok(doisMotores('--app=biblioteca').status === 0 && (await janelas()) === 1, 'o atalho da biblioteca aberta não abre outra janela');
+  await app.close();
+  app = await abrirMotor(configD4);
+  app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+  casteloD4 = await app.firstWindow();
+  await casteloD4.waitForSelector('.castelo', { timeout: 20_000 });
+  await pronto();
+  ok(!existsSync(daArea ?? '') && existsSync(doMenu ?? ''), 'o atalho que a pessoa apagou não volta ao abrir de novo; o outro continua');
+  // desinstalar o app tira os dois atalhos
+  ok((await pedirD4('desinstalar', 'biblioteca', true)) === true, 'desinstala a biblioteca pela tela dos apps');
+  ok(atalhosDaBiblio.every((c) => !existsSync(c)) && (await motor<string[]>('atalhosDe', 'biblioteca')).length === 0, 'e os atalhos dela saem');
+  await app.close();
+  ghD4.close();
+
+  // (d) sem internet na primeira vez: a tela diz isso e oferece o que a pasta de pacotes tem
+  app = await abrirMotor(comD4('perfil-d4-sem-rede', 'http://127.0.0.1:9'));
+  app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+  const casteloSemRede = await app.firstWindow();
+  await casteloSemRede.waitForSelector('.castelo', { timeout: 20_000 });
+  await pronto();
+  await irParaApps(casteloSemRede);
+  const semRede = await casteloSemRede.waitForSelector('[data-teste="apps-motor-sem-rede"]', { timeout: 12_000 }).then((x) => x.textContent(), () => null);
+  ok((semRede ?? '').trim().length > 10, `sem internet, a tela dos apps diz isso ("${(semRede ?? '').trim().slice(0, 90)}")`);
+  const idsSemRede = await casteloSemRede.$$eval('[data-teste="apps-motor"] li', (l) => l.map((x) => (x.getAttribute('data-teste') ?? '').replace('app-motor-', '')));
+  ok(idsSemRede.join() === 'castelo,notas', `e oferece o que a pasta de pacotes tem (${idsSemRede.join()})`);
+  ok((await casteloSemRede.locator('[data-teste="apps-motor-procurar"]').count()) === 1, 'com o botão para procurar de novo');
 } catch (e) {
   falhas.push(String(e));
   console.error(e);

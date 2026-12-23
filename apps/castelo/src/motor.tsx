@@ -95,7 +95,12 @@ export interface EstadoDasAtualizacoes {
   readonly erro: 'sem-rede' | 'catalogo' | null;
   readonly voltas: ReadonlyArray<{ readonly id: string; readonly falhou: string; readonly versao: string }>;
   readonly programa?: EstadoDoPrograma;
+  /** D4: sem a lista do Release, o que a tela dos apps diz no lugar dela; `null` = há lista */
+  readonly semLista: SemLista;
 }
+
+export type SemLista = 'procurando' | 'sem-rede' | 'catalogo' | 'manual' | null;
+const SEM_LISTA: readonly SemLista[] = ['procurando', 'sem-rede', 'catalogo', 'manual'];
 
 const ID = /^[a-z][a-z0-9-]{1,31}$/;
 const VERSAO = /^\d{1,4}\.\d{1,5}\.\d{1,6}$/;
@@ -184,6 +189,7 @@ export function lerEstado(x: unknown): EstadoDasAtualizacoes | null {
     erro: o['erro'] === 'sem-rede' || o['erro'] === 'catalogo' ? o['erro'] : null,
     voltas,
     ...(programa ? { programa } : {}),
+    semLista: (SEM_LISTA as readonly unknown[]).includes(o['semLista']) ? (o['semLista'] as SemLista) : null,
   };
 }
 
@@ -576,6 +582,8 @@ export function AbrirArquivoNoMotor({ t, nome }: { t: T; nome: (id: string) => s
     if (r.ok === true) return setRecado({ texto: t('castelo.motor.arquivo.abriu', { nome: nome(app) }), erro: false });
     if (r.motivo === 'importar') return setRecado({ texto: t('castelo.motor.arquivo.importar', { nome: nome(app) }), erro: false });
     if (r.motivo === 'nao-instalado') return setRecado({ texto: t('castelo.motor.arquivo.nao_instalado', { nome: nome(app) }), erro: true });
+    // D4: o atalho de um app que saiu
+    if (r.motivo === 'atalho' && app) return setRecado({ texto: t('castelo.motor.arquivo.atalho', { nome: nome(app) }), erro: true });
     if (r.motivo === 'grande' || r.motivo === 'ilegivel') return setRecado({ texto: t(`castelo.motor.arquivo.${r.motivo}`), erro: true });
     if (r.motivo === 'versao-nova' || r.erro === 'envelope-novo') return setRecado({ texto: t('castelo.motor.arquivo.versao_nova', { nome: app ? nome(app) : 'Ekfrase' }), erro: true });
     if (r.motivo === 'arquivo' && typeof r.erro === 'string' && /^[a-z-]{1,40}$/.test(r.erro)) return setRecado({ texto: t(`castelo.arquivo.erro.${r.erro}`), erro: true });
@@ -615,8 +623,23 @@ export function AppsNoMotor({ t, nome, idioma }: { t: T; nome: (id: string) => s
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [recado, setRecado] = useState<{ texto: string; erro: boolean } | null>(null);
   const [tirando, setTirando] = useState<string | null>(null);
+  const [buscando, setBuscando] = useState(false);
   if (!ponte) return null;
   const p = ponte;
+  // D4: sem a lista do Release (o primeiro uso), a tela diz o que está acontecendo, nunca uma lista vazia calada
+  const semLista = buscando ? 'procurando' : (atualizacoes?.semLista ?? null);
+  const daPasta = l.apps.some((a) => a.versao === null && a.oferta !== null);
+  const procurar = async (): Promise<void> => {
+    setBuscando(true);
+    try {
+      await p.procurar();
+    } catch {
+      // o estado que volta do Motor diz o que houve
+    } finally {
+      setBuscando(false);
+      await lerDoMotor();
+    }
+  };
   const fazer = async (id: string, f: () => Promise<unknown>, ok: string): Promise<void> => {
     setRecado(null);
     setOcupado(id);
@@ -634,8 +657,24 @@ export function AppsNoMotor({ t, nome, idioma }: { t: T; nome: (id: string) => s
   };
   const abrir = (id: string) => void p.abrir(id, `/${id}/app`).catch(() => false);
   return (
-    <section class="apps-motor" aria-label={t('castelo.motor.apps.titulo')} data-teste="apps-motor">
-      {l.apps.length === 0 && <p class="dica">{t('castelo.motor.apps.vazio')}</p>}
+    <section class="apps-motor" aria-label={t('castelo.motor.apps.titulo')} aria-busy={semLista === 'procurando'} data-teste="apps-motor">
+      {semLista === 'procurando' && (
+        <p class="dica apps-motor-procurando" role="status" data-teste="apps-motor-procurando">
+          <span class="apps-motor-roda" aria-hidden="true" />
+          {t('castelo.motor.apps.procurando')}
+        </p>
+      )}
+      {semLista !== null && semLista !== 'procurando' && (
+        <div class="apps-motor-sem-lista" data-teste={`apps-motor-${semLista}`}>
+          <p class={semLista === 'manual' ? 'dica' : 'erro'} role="status">
+            {t(semLista === 'manual' ? 'castelo.motor.apps.manual' : semLista === 'catalogo' ? 'castelo.motor.apps.erro_catalogo' : daPasta ? 'castelo.motor.apps.sem_rede_pasta' : 'castelo.motor.apps.sem_rede_lista')}
+          </p>
+          <button type="button" class="botao pequeno" data-teste="apps-motor-procurar" onClick={() => void procurar()}>
+            {t('castelo.motor.atualizacoes.procurar')}
+          </button>
+        </div>
+      )}
+      {l.apps.length === 0 && semLista === null && <p class="dica">{t('castelo.motor.apps.vazio')}</p>}
       <ul class="apps-motor-lista">
         {l.apps.map((a) => {
           const tamanho = tamanhoEmMB(a.tamanho, idioma);

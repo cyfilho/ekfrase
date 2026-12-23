@@ -129,7 +129,9 @@ export type ResultadoDoArquivo =
   | { readonly ok: true; readonly app: string }
   | { readonly ok: false; readonly motivo: 'cancelou' | 'grande' | 'ilegivel' }
   | { readonly ok: false; readonly motivo: 'arquivo'; readonly erro: string }
-  | { readonly ok: false; readonly motivo: 'app-desconhecido' | 'tipo-desconhecido' | 'versao-nova' | 'nao-instalado' | 'importar'; readonly app: string };
+  | { readonly ok: false; readonly motivo: 'app-desconhecido' | 'tipo-desconhecido' | 'versao-nova' | 'nao-instalado' | 'importar'; readonly app: string }
+  /** D4: o atalho de um app que não está mais instalado (um atalho velho); o castelo abre na lista e diz isso */
+  | { readonly ok: false; readonly motivo: 'atalho'; readonly app: string };
 
 /** Os apps que recebem um arquivo entregue (`/<app>/app/abrir/<chave>`, o `receber` do `@ekfrase/arquivo`). */
 export const RECEBEM_ARQUIVO: ReadonlySet<string> = new Set(['writer', 'maker']);

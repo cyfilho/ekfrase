@@ -167,8 +167,9 @@ export class Arte {
    * ICO do Windows com várias escalas (D2c: o ícone do arquivo `.ekfr`): cada entrada é um PNG (o Windows aceita desde o
    * Vista); o lado de 256 se grava como 0 no cabeçalho.
    */
-  ico(escalas) {
-    const imagens = escalas.map((e) => ({ lado: this.l * e, dados: this.png(e) }));
+  ico(escalas, opcoes = {}) {
+    // `opcoes` vai ao `png` (D4: o fundo e o lado dos ícones dos apps, os mesmos do celular)
+    const imagens = escalas.map((e) => ({ lado: Math.round((opcoes.lado ?? this.l) * e), dados: this.png(e, opcoes) }));
     const cabeca = Buffer.alloc(6 + 16 * imagens.length);
     cabeca.writeUInt16LE(1, 2);
     cabeca.writeUInt16LE(imagens.length, 4);

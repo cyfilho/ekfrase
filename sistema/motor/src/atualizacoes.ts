@@ -90,6 +90,23 @@ export interface EstadoDasAtualizacoes {
   readonly voltas: readonly VoltaAtras[];
   /** o próprio programa do Motor (X12-6); `null` fora do instalador (sem o simulado). */
   readonly programa: EstadoDoPrograma | null;
+  /**
+   * Sem a lista do Release (o primeiro uso, ou quem vem de antes da 0.1.5), o que a tela dos apps diz no lugar dela (D4):
+   * `procurando` (a primeira busca corre ou vai correr assim que o castelo desenhar), `sem-rede`, `catalogo` (o catálogo
+   * baixado não conferiu) ou `manual` (no "Só quando eu mandar", só procura quando a pessoa pede). `null` = há lista (ou a
+   * busca terminou e o Release não oferece nada).
+   */
+  readonly semLista: 'procurando' | 'sem-rede' | 'catalogo' | 'manual' | null;
+}
+
+/**
+ * Quanto esperar pela próxima busca sozinha (D4). Ao ligar, a busca esperava sempre ao menos 15 s (a janela primeiro). Sem a
+ * lista guardada, a tela dos apps ficava só com o castelo nesse tempo (o print do Alcy às 12:57 de 23/12/2026): então,
+ * sem lista e com o castelo já desenhado, procura já. Nunca mais que um dia de uma vez (o relógio do Node não passa de ~24 dias).
+ */
+export function esperaDaBusca(em: number, semLista: boolean, casteloDesenhou: boolean): number {
+  const ja = semLista && casteloDesenhou ? Math.max(em, 0) : Math.max(em, 15_000);
+  return Math.min(ja, 24 * 60 * 60 * 1000);
 }
 
 /** Há atualização esperando a pessoa (para a bolinha discreta na engrenagem do topo, X12-6)? */
@@ -342,7 +359,21 @@ export class AtualizacoesDoMotor {
       erro: this.#erro,
       voltas: [...this.#voltas],
       programa: this.#estadoPrograma ? { ...this.#estadoPrograma } : null,
+      semLista: this.#semLista(),
     };
+  }
+
+  /** Há a lista do Release (da última busca que deu certo, ou guardada de outra sessão)? */
+  temLista(): boolean {
+    return this.#ultimo !== null;
+  }
+
+  #semLista(): EstadoDasAtualizacoes['semLista'] {
+    if (this.#ultimo) return null;
+    if (this.#procurando) return 'procurando';
+    if (this.#erro) return this.#erro;
+    if (this.#buscouNestaSessao) return null;
+    return this.#ajustes.modo === 'manual' ? 'manual' : 'procurando';
   }
 
   /** A atualização do próprio Motor já baixada, conferida e preparada, ou `null`. */

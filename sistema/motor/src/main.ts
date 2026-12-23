@@ -28,13 +28,17 @@
  *   EKFRASE_MOTOR_API=<url>        a API do GitHub (um servidor de teste), no lugar de api.github.com
  *   EKFRASE_MOTOR_ESPERA=<ms>      quanto a versão nova tem para dizer que abriu (padrão 10 s)
  *   EKFRASE_MOTOR_TESTE=1          o roteiro: fica aberto sem janela e `globalThis.ekfraseMotor` instala, abre e tira
+ *   EKFRASE_MOTOR_BUSCA=1          no roteiro, as buscas sozinhas valem (D4: a primeira, quando o castelo desenha)
+ *   EKFRASE_MOTOR_ATALHOS=<pasta>  os atalhos dos apps (D4) vão para `<pasta>/menu` e `<pasta>/area`; fora do instalador,
+ *                                  sem ela, nenhum atalho se cria (o computador de quem desenvolve fica como está)
  *   EKFRASE_MOTOR_DEVTOOLS=1       DevTools
  */
+import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
-import { app, BrowserWindow, dialog, ipcMain, session, type IpcMainEvent, type IpcMainInvokeEvent, type Session } from 'electron';
-import { mkdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { chmod, copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, session, shell, type IpcMainEvent, type IpcMainInvokeEvent, type Session } from 'electron';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { EXTENSAO, EXTENSOES_ANTIGAS, identificar, MAX_ENTRADA, quemAbre } from '@ekfrase/arquivo';
 import { GuardaDeChaves } from '@ekfrase/atualizacoes';
 import { ID_APP, lerChaveMinisign, type ChaveMinisign } from '@ekfrase/motor';
@@ -43,7 +47,8 @@ import { arquivoDoApp, caminhoDoPedido } from '../../writer-os/casca/src/motor/s
 import { baseDoApp, caminhoNoApp, ehDaRede, ESQUEMA, particaoDoApp, pedidoDaPagina } from './enderecos.ts';
 import { Gerenciador, type ResultadoDaInstalacao } from './gerenciador.ts';
 import { CANAIS, CASA, CHAVE_DA_ENTREGA, ehDoCastelo, podeDesinstalar, RECEBEM_ARQUIVO, resultadoParaOCastelo, type ListaDoMotor, type ResultadoDoArquivo, type ResultadoParaOCastelo } from './castelo.ts';
-import { AtualizacoesDoMotor, haAvisoDeAtualizacao, type EstadoDasAtualizacoes } from './atualizacoes.ts';
+import { AtualizacoesDoMotor, esperaDaBusca, haAvisoDeAtualizacao, type EstadoDasAtualizacoes } from './atualizacoes.ts';
+import { appDosArgumentos, arquivoDesktop, ARG_APP, AtalhosDosApps, idDoModeloDoApp, nomeDoAtalho, type PastasDosAtalhos } from './atalhos.ts';
 import { arquivoDosArgumentos } from './arquivo-do-sistema.ts';
 import { montarLista } from './lista.ts';
 import { configurarProgramaDoMotor } from './programa.ts';
@@ -63,6 +68,7 @@ if (process.platform === 'win32') app.setAppUserModelId('com.ekfrase.motor');
 registrarEsquema(ESQUEMA);
 const devTools = env('EKFRASE_MOTOR_DEVTOOLS') === '1';
 const teste = env('EKFRASE_MOTOR_TESTE') === '1';
+const buscaNoTeste = env('EKFRASE_MOTOR_BUSCA') === '1';
 travarApp(devTools);
 
 // um Motor só: dois mexeriam na mesma pasta dos apps
@@ -99,6 +105,87 @@ const versoes = new Map<string, string>();
 let writer: WriterNoMotor | null = null;
 /** Os apps cuja versão de agora chegou por uma atualização e ainda não disse que abriu (X12-4). */
 const pendentes = new Set<string>();
+
+/** Os ícones dos apps (D4, de `scripts/arte/gerar.mjs`): no instalador, `resources/icones`; fora dele, `build/icones`. */
+const pastaDosIcones = empacotado ? join(process.resourcesPath, 'icones') : join(__dirname, '..', 'build', 'icones');
+function iconeDoApp(id: string, tipo: 'ico' | 'png'): string | null {
+  if (!ID_APP.test(id)) return null;
+  const c = join(pastaDosIcones, `${id}.${tipo}`);
+  return existsSync(c) ? c : null;
+}
+/** As mensagens do idioma do sistema (o nome do app no atalho; o diálogo de sair). */
+const mensagens = () => (app.getLocale().toLowerCase().startsWith('pt') ? ptNucleo : enNucleo) as Record<string, string>;
+/** O nome de um app no idioma do sistema ("Writer", "Notas", "Library"…). */
+const nomeDoApp = (id: string): string => mensagens()[`app.${id}`] ?? id.charAt(0).toUpperCase() + id.slice(1);
+
+/** Os atalhos dos apps (D4), ligados no `whenReady` (o caminho das pastas vem do Electron); null = não se criam aqui. */
+let atalhos: AtalhosDosApps | null = null;
+/** No AppImage, o arquivo que o atalho abre (o `$APPIMAGE`; no roteiro, o executável do Electron). */
+const appimage = process.platform === 'linux' ? (empacotado ? process.env['APPIMAGE'] : (env('EKFRASE_MOTOR_ATALHOS') ? process.execPath : undefined)) : undefined;
+
+/** As pastas dos atalhos desta pessoa, ou null (fora do instalador sem `EKFRASE_MOTOR_ATALHOS`, ou o Linux sem AppImage). */
+function pastasDosAtalhos(): PastasDosAtalhos | null {
+  const deTeste = env('EKFRASE_MOTOR_ATALHOS');
+  if (deTeste) {
+    const area = join(deTeste, 'area');
+    mkdirSync(area, { recursive: true });
+    return { menu: join(deTeste, 'menu'), area, icones: join(deTeste, 'icones') };
+  }
+  if (!empacotado) return null;
+  if (process.platform === 'win32') return { menu: join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'), area: app.getPath('desktop') };
+  if (process.platform !== 'linux' || !appimage) return null;
+  const dados = process.env['XDG_DATA_HOME'] || join(app.getPath('home'), '.local', 'share');
+  let area = app.getPath('desktop');
+  try {
+    // a área de trabalho no idioma da pessoa ("Área de Trabalho", "Desktop"…)
+    const d = execFileSync('xdg-user-dir', ['DESKTOP'], { encoding: 'utf8', timeout: 3000 }).trim();
+    if (d.startsWith('/')) area = d;
+  } catch {
+    // sem o xdg-user-dir: a do Electron
+  }
+  return { menu: join(dados, 'applications'), area, icones: join(dados, 'icons', 'hicolor', '256x256', 'apps') };
+}
+
+/** Grava um atalho: o `.lnk` no Windows (com o ícone e o AppUserModelID do app), o `.desktop` no Linux. */
+async function gravarAtalho(pastas: PastasDosAtalhos, caminho: string, id: string, nome: string): Promise<boolean> {
+  if (process.platform === 'win32') {
+    return shell.writeShortcutLink(caminho, 'create', {
+      target: process.execPath,
+      cwd: dirname(process.execPath),
+      args: `${ARG_APP}${id}`,
+      description: nomeDoAtalho(nome),
+      icon: iconeDoApp(id, 'ico') ?? process.execPath,
+      iconIndex: 0,
+      appUserModelId: idDoModeloDoApp(id),
+    });
+  }
+  if (!appimage) return false;
+  // o ícone sai do AppImage (montado num lugar que muda a cada vez) para a pasta de ícones da pessoa
+  let icone: string | null = null;
+  const png = iconeDoApp(id, 'png');
+  if (png && pastas.icones) {
+    icone = join(pastas.icones, `ekfrase-${id}.png`);
+    try {
+      await mkdir(pastas.icones, { recursive: true });
+      await copyFile(png, icone);
+    } catch {
+      icone = null;
+    }
+  }
+  const texto = arquivoDesktop({ id, nome, appimage, icone, comentario: mensagens()['desktop.nome'] ?? 'Ekfrase Desktop' });
+  if (!texto) return false;
+  await writeFile(caminho, texto, { mode: 0o755 });
+  await chmod(caminho, 0o755);
+  // o GNOME só abre o .desktop da área de trabalho marcado como confiável; sem o gio, a pessoa confirma no primeiro clique
+  if (caminho.startsWith(pastas.area)) spawn('gio', ['set', caminho, 'metadata::trusted', 'true'], { stdio: 'ignore' }).on('error', () => undefined);
+  return true;
+}
+
+/** Os atalhos de um app que a pessoa instalou pela tela dos apps (D4). */
+async function criarAtalhos(id: string): Promise<void> {
+  if (id === CASA || !atalhos) return;
+  await atalhos.criar(id, nomeDoApp(id)).catch((e: unknown) => console.error(`Os atalhos do ${id} não se criaram: ${String(e)}`));
+}
 
 async function lerPastas(): Promise<void> {
   const novas = new Map<string, string>();
@@ -215,6 +302,20 @@ function abrirApp(id: string, caminho?: unknown): BrowserWindow | null {
     argumentos: [`--ekfrase-desktop=${app.getVersion()}`, `--ekfrase-app=${id}`, `--ekfrase-app-versao=${versoes.get(id) ?? ''}`, ...(comoWriter ? comoWriter.argumentos(versoes.get(id) ?? '') : [])],
   });
   janelas.set(id, janela);
+  // D4: o ícone do app na janela e, no Windows, o mesmo AppUserModelID do atalho (a barra de tarefas mostra o ícone do app
+  // e agrupa cada app à parte do castelo)
+  if (id !== CASA) {
+    const png = iconeDoApp(id, 'png');
+    if (png) janela.setIcon(nativeImage.createFromPath(png));
+    if (process.platform === 'win32') {
+      janela.setAppDetails({
+        appId: idDoModeloDoApp(id),
+        appIconPath: iconeDoApp(id, 'ico') ?? process.execPath,
+        appIconIndex: 0,
+        ...(empacotado ? { relaunchCommand: `"${process.execPath}" ${ARG_APP}${id}`, relaunchDisplayName: nomeDoAtalho(nomeDoApp(id)) } : {}),
+      });
+    }
+  }
   comoWriter?.ligarJanela(janela);
   if (pendentes.has(id)) vigia.vigiar(id);
   // a versão nova também pode chegar com a janela aberta: cada carga da página numa versão pendente é vigiada
@@ -281,6 +382,8 @@ ipcMain.handle(CANAIS.instalar, async (e, id: unknown): Promise<ResultadoParaOCa
   const r = await atualizacoes.instalar(id, pacotes);
   if (r.ok) {
     await lerPastas();
+    // D4: instalar pela tela dos apps cria "Ekfrase <nome>" no Menu Iniciar e na área de trabalho
+    await criarAtalhos(id);
     avisarOCastelo();
   }
   return resultadoParaOCastelo(r);
@@ -454,17 +557,35 @@ async function abrirDoSistema(argv: readonly unknown[]): Promise<boolean> {
   if (!caminho) return false;
   const r = await abrirCaminho(caminho);
   if (r.ok) return true;
+  mostrarRecado(r);
+  return true;
+}
+
+/** O castelo na lista `/apps`, que pede o recado (o arquivo que não abriu, o atalho de um app que não está instalado). */
+function mostrarRecado(r: ResultadoDoArquivo): void {
   recadoDoArquivo = r;
   const c = janelas.get(CASA);
   if (!c || c.isDestroyed()) {
     abrirApp(CASA, '/apps');
-    return true;
+    return;
   }
   abrirApp(CASA);
   const u = new URL(c.webContents.getURL() || `${ESQUEMA}://${CASA}/`);
   // o "Abrir arquivo" (que mostra o recado) mora na lista do modo normal; noutra página (como a entrada D3), ela abre
   if (u.pathname === '/apps' && !u.hash) c.webContents.send(CANAIS.haRecado);
   else void c.loadURL(`${ESQUEMA}://${CASA}/apps`);
+}
+
+/**
+ * O atalho de um app (D4): `--app=<id>` abre a janela daquele app, ou a traz para a frente, sem o castelo. O app que não está
+ * instalado (um atalho velho) abre o castelo na tela dos apps, com o recado. Devolve se havia um `--app`.
+ */
+function abrirPeloAtalho(argv: readonly unknown[]): boolean {
+  const id = appDosArgumentos(argv);
+  if (!id) return false;
+  if (pastas.has(id) && abrirApp(id)) return true;
+  if (!pastas.has(CASA)) return false;
+  mostrarRecado({ ok: false, motivo: 'atalho', app: id });
   return true;
 }
 
@@ -499,20 +620,28 @@ ipcMain.on(CANAIS.abriu, (e) => {
     return;
   }
   const j = janelas.get(host);
-  if (!j || j.isDestroyed() || j.webContents !== e.sender || !vigia.abriu(host)) return;
+  if (!j || j.isDestroyed() || j.webContents !== e.sender) return;
+  // D4: sem a lista do Release, a primeira busca começa assim que o castelo desenha (antes, esperava 15 s)
+  if (host === CASA && !casteloDesenhou) {
+    casteloDesenhou = true;
+    if (!atualizacoes.temLista()) agendar();
+  }
+  if (!vigia.abriu(host)) return;
   void gerenciador.confirmar(host).then(() => lerPastas());
 });
 
 /** O relógio das buscas sozinhas (nada no "Só quando eu mandar"; nos testes, só quando o roteiro pede). */
 let relogio: ReturnType<typeof setTimeout> | null = null;
+/** O castelo já desenhou nesta sessão (o aviso `motor:abriu` dele). */
+let casteloDesenhou = false;
 function agendar(): void {
   if (relogio) clearTimeout(relogio);
   relogio = null;
-  if (teste) return;
+  if (teste && !buscaNoTeste) return;
   const em = atualizacoes.proximaEm();
   if (em === null) return;
-  // ao ligar, espera um pouco (a janela primeiro); nunca mais que um dia de uma vez (o relógio do Node não passa de ~24 dias)
-  relogio = setTimeout(() => void atualizacoes.ciclo().finally(agendar), Math.min(Math.max(em, 15_000), 24 * 60 * 60 * 1000));
+  // com a lista, espera ao menos 15 s ao ligar (a janela primeiro); sem ela, procura assim que o castelo desenhar (D4)
+  relogio = setTimeout(() => void atualizacoes.ciclo().finally(agendar), esperaDaBusca(em, !atualizacoes.temLista(), casteloDesenhou));
 }
 
 /** Tira um app: fecha a janela dele, sai do registro, apaga a pasta. Os dados da sessão dele ficam (são da pessoa). */
@@ -524,6 +653,12 @@ async function tirar(id: string): Promise<boolean> {
   janelas.delete(id);
   pastas.delete(id);
   const ok = await gerenciador.tirar(id);
+  // D4: os atalhos do app saem junto (no Linux, também o ícone copiado)
+  if (atalhos) {
+    await atalhos.tirar(id, nomeDoApp(id)).catch(() => undefined);
+    const p = pastasDosAtalhos();
+    if (process.platform === 'linux' && p?.icones) await rm(join(p.icones, `ekfrase-${id}.png`), { force: true }).catch(() => undefined);
+  }
   await lerPastas();
   await atualizacoes.reler();
   avisarOCastelo();
@@ -549,7 +684,7 @@ const motorPronto = new Promise<void>((r) => (avisarPronto = r));
 // outro Motor foi aberto (um duplo clique num .ekfr, o atalho): ele fecha e passa os argumentos a este
 app.on('second-instance', (_e, argv) => {
   void motorPronto
-    .then(() => abrirDoSistema(argv))
+    .then(async () => abrirPeloAtalho(argv) || (await abrirDoSistema(argv)))
     .then((tinha) => {
       if (tinha) return;
       const j = [...janelas.values()].find((x) => !x.isDestroyed());
@@ -657,6 +792,13 @@ void app.whenReady().then(async () => {
     if (!r.ok) console.error(`O castelo não se instalou: ${r.motivo}${r.detalhe ? ` (${r.detalhe})` : ''}`);
   }
   await lerPastas();
+  // D4: os atalhos de cada app; na primeira vez da 0.1.6, os dos apps que já estavam instalados (uma vez só)
+  const pastasAtalhos = pastasDosAtalhos();
+  if (pastasAtalhos) {
+    atalhos = new AtalhosDosApps({ raiz: join(app.getPath('userData'), 'motor'), plataforma: process.platform, pastas: pastasAtalhos, gravador: { gravar: (c, id, nome) => gravarAtalho(pastasAtalhos, c, id, nome) } });
+    await atalhos.abrir();
+    await atalhos.primeiraVez([...pastas.keys()].filter((id) => id !== CASA).sort().map((id) => ({ id, nome: nomeDoApp(id) }))).catch((e: unknown) => console.error(`Os atalhos não se criaram: ${String(e)}`));
+  }
   await atualizacoes.abrir();
   atualizacoes.aoMudar(avisarOCastelo);
   agendar();
@@ -672,13 +814,14 @@ void app.whenReady().then(async () => {
         atualizarPrograma: () => atualizacoes.atualizarPrograma(),
         prontaDoPrograma: () => atualizacoes.prontaDoPrograma(),
         ciclo: () => atualizacoes.ciclo(),
+        atalhosDe: (id: string) => atalhos?.deApp(id) ?? [],
         janelas,
         writer: () => writer,
       }
     : pronto;
   avisarPronto();
-  // o .ekfr do duplo clique (D2c) abre no app dono; sem arquivo (ou se nada abriu), a casa
-  await abrirDoSistema(process.argv);
+  // o atalho de um app (D4) abre só ele; o .ekfr do duplo clique (D2c) abre no app dono; sem nenhum dos dois, a casa
+  if (!abrirPeloAtalho(process.argv)) await abrirDoSistema(process.argv);
   const primeiro = pastas.has(CASA) ? CASA : [...pastas.keys()].sort()[0];
   if (primeiro && ![...janelas.values()].some((j) => !j.isDestroyed())) abrirApp(primeiro);
   else if (!primeiro && !teste) {

@@ -1913,6 +1913,41 @@ ul.livros-conversa {
   gap: 0.4rem;
 }
 
+/* D4: a primeira busca dos apps (sem a lista do Release) e o que a tela diz sem internet */
+.apps-motor-procurando {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.apps-motor-roda {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border: 3px solid var(--borda);
+  border-top-color: var(--destaque);
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .apps-motor-roda {
+    animation: apps-motor-gira 0.9s linear infinite;
+  }
+}
+
+@keyframes apps-motor-gira {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.apps-motor-sem-lista {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  margin-bottom: 0.8rem;
+}
+
 /* O destaque do Ekfrase Desktop (D1): no começo da página inicial e no topo de /apps */
 .destaque-desktop {
   display: grid;

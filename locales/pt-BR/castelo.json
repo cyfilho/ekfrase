@@ -759,5 +759,11 @@
   "motor.atualizacoes.desktop.reiniciar": "Reiniciar para atualizar",
   "motor.atualizacoes.desktop.erro.lacre": "A atualização do Ekfrase Desktop não passou na conferência do lacre da Ekfrase e foi descartada. Nada mudou neste computador.",
   "motor.atualizacoes.desktop.erro.sem_espaco": "O computador não deixou gravar a atualização do Ekfrase Desktop (o disco pode estar cheio).",
-  "motor.atualizacoes.desktop.erro.falhou": "Não deu para preparar a atualização do Ekfrase Desktop agora. Tente de novo."
+  "motor.atualizacoes.desktop.erro.falhou": "Não deu para preparar a atualização do Ekfrase Desktop agora. Tente de novo.",
+  "motor.apps.procurando": "Procurando os apps do Ekfrase na internet…",
+  "motor.apps.sem_rede_lista": "Sem internet, não deu para ver os apps que você pode instalar. Quando a conexão voltar, procure de novo.",
+  "motor.apps.sem_rede_pasta": "Sem internet, não deu para ver todos os apps que você pode instalar. Abaixo estão os que vieram com o Ekfrase Desktop. Quando a conexão voltar, procure de novo para ver o resto.",
+  "motor.apps.erro_catalogo": "A lista dos apps chegou, mas não passou na conferência do lacre da Ekfrase e foi ignorada. Nada mudou neste computador. Você pode procurar de novo.",
+  "motor.apps.manual": "Você escolheu procurar só quando mandar. Para ver os apps que você pode instalar, procure agora.",
+  "motor.arquivo.atalho": "Este atalho é do {nome}, que não está mais instalado. Você pode instalar o {nome} de novo nesta lista."
 }
