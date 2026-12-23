@@ -427,6 +427,8 @@ const erroDeCompartilhar = (x: unknown): string => t(x instanceof ErroDoMaker ? 
 
 const PAPEIS: Readonly<Record<Papel, string>> = {
   dono: 'share.role.owner',
+  // o administrador só existe na lista `v: 2` (Writer); o mundo do Maker é `v: 1`
+  admin: 'share.role.editor',
   editor: 'share.role.editor',
   leitor: 'share.role.reader',
   escritor: 'share.role.editor',

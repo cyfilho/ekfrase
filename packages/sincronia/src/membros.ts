@@ -14,6 +14,10 @@
  *   `escritor`, `comentador`, `leitor`), entregas por escopo (`chave-escopo:<espaco>:<escopo>:<época>`) com árvore HKDF
  *   (`K_abertos` → `K_capa`/`K_plan`/`K_cap` e `K_cap_fechado` → `K_doc`), mais as ações `escopo` (fechar/abrir capítulo)
  *   e `sair` (o próprio membro sai).
+ * - **v: 2 com o campo `arvore` (B7, 23/12/2026; README §6.7):** o administrador (`admin`), as épocas que ele sorteia e
+ *   entrega também ao dono, o escopo `caps` (todos os capítulos abertos, também os que vierem) e a árvore 2 das chaves
+ *   (`K_caps` entre `K_abertos` e `K_cap`). A entrada sem o campo é a da X9-1, que não muda um byte; depois da primeira
+ *   entrada com o campo, toda entrada da lista o tem.
  *
  * O `PorteiroDoEspaco` lê a lista no lugar do `PorteiroSimples`, com a mesma interface.
  */
@@ -55,8 +59,15 @@ export const ACOES_DE_MEMBROS = ['dono', 'convite', 'cancela', 'aceita', 'papel'
 export type AcaoDeMembros = (typeof ACOES_DE_MEMBROS)[number];
 /** Os papéis de convite da v1 (Maker). */
 export const PAPEIS_DE_CONVITE: readonly Papel[] = ['editor', 'leitor'];
-/** Os papéis de convite da v2 (Writer X9). */
-export const PAPEIS_DE_CONVITE_V2: readonly Papel[] = ['editor', 'escritor', 'comentador', 'leitor'];
+/** Os papéis de convite da v2 na entrada sem `arvore` (Writer X9-1). */
+export const PAPEIS_DE_CONVITE_X9: readonly Papel[] = ['editor', 'escritor', 'comentador', 'leitor'];
+/**
+ * Os papéis de convite da v2 na entrada com `arvore` (B7): o `admin` entra e o `editor` sai (o que já existe continua
+ * lido e vale como `escritor`; README §6.7).
+ */
+export const PAPEIS_DE_CONVITE_V2: readonly Papel[] = ['admin', 'escritor', 'comentador', 'leitor'];
+/** As ações que abrem uma época: na entrada com `arvore`, o campo vale `2` nelas e `null` nas outras. */
+export const ACOES_QUE_ABREM_EPOCA: readonly AcaoDeMembros[] = ['dono', 'sai', 'epoca', 'escopo'];
 /** Tetos (os mesmos da ponte): entradas por espaço, entregas por entrada, escopos por entrada, bytes de uma entrada. */
 export const ENTRADAS_MAXIMO = 1000;
 export const ENTREGAS_MAXIMO = 200;
@@ -76,7 +87,7 @@ export interface Entrega {
   readonly geracao: number;
   /** base64url da caixa (identidade §5). */
   readonly caixa: string;
-  /** Na `v: 2`, o escopo da chave entregue (`abertos`, `capa`, `plan`, `cap:<tag>`). */
+  /** Na `v: 2`, o escopo da chave entregue (`abertos`, `capa`, `plan`, `cap:<tag>` e, com `arvore`, `caps`). */
   readonly escopo?: string;
 }
 
@@ -128,6 +139,11 @@ export interface EntradaDeMembrosV2 {
   readonly alvo: number | null;
   readonly segredo: string | null;
   readonly chaves: readonly EntregaV2[];
+  /**
+   * B7: ausente na entrada da X9-1 (as épocas dela são da árvore 1). Presente, vale `2` nas ações que abrem época
+   * (`ACOES_QUE_ABREM_EPOCA`, a época é da árvore 2) e `null` nas outras.
+   */
+  readonly arvore?: 2 | null;
   readonly assinatura: string;
 }
 
@@ -156,12 +172,14 @@ const CAMPOS_V2 = [
   'chaves',
   'assinatura',
 ] as const;
+/** A entrada `v: 2` com a árvore (B7): os 20 da X9-1 e o `arvore`. */
+const CAMPOS_V2_ARVORE = [...CAMPOS_V2, 'arvore'] as const;
 const CAMPOS_DA_ENTREGA_V1 = ['para', 'epoca', 'geracao', 'caixa'] as const;
 const CAMPOS_DA_ENTREGA_V2 = ['para', 'escopo', 'epoca', 'geracao', 'caixa'] as const;
 
 /** O que se preenche para montar uma entrada (o resto vem `null`/vazio). */
 export type CamposDaEntrada = Partial<
-  Pick<EntradaDeMembrosV2, 'pessoa' | 'papel' | 'escopos' | 'escopo' | 'fechado' | 'sal' | 'epoca' | 'codigo' | 'ate' | 'alvo' | 'segredo'>
+  Pick<EntradaDeMembrosV2, 'pessoa' | 'papel' | 'escopos' | 'escopo' | 'fechado' | 'sal' | 'epoca' | 'codigo' | 'ate' | 'alvo' | 'segredo' | 'arvore'>
 > & {
   readonly v?: 1 | 2;
   readonly chaves?: readonly Entrega[];
@@ -220,9 +238,18 @@ export interface EstadoDosMembros {
   readonly epocasDeEscopo: ReadonlyMap<string, readonly { readonly epoca: number; readonly fechado: boolean }[]>;
   readonly atual: number;
   readonly convites: ReadonlyMap<number, ConviteDoEspaco>;
-  /** As entregas que valem (do dono, ou da própria pessoa). */
+  /** As entregas que valem (do dono, de um administrador ativo na entrada que as traz, ou da própria pessoa). */
   readonly entregas: readonly Entrega[];
   readonly ultimo: { readonly n: number; readonly id: string };
+  /** B7: a lista já tem entradas com o campo `arvore` (daí em diante, todas têm). */
+  readonly comArvore: boolean;
+  /** B7: as épocas da árvore 2 (abertas por uma entrada com `arvore: 2`); as outras são da árvore 1. */
+  readonly epocasArvore2: ReadonlySet<number>;
+  /**
+   * B7: as épocas SORTEADAS, abertas por um administrador: a chave não sai do segredo do dono, e o dono a recebe numa
+   * entrega como qualquer membro (`preencherChaveiro`).
+   */
+  readonly epocasSorteadas: ReadonlySet<number>;
 }
 
 export type RegistroLido = { readonly ok: true; readonly estado: EstadoDosMembros | null } | { readonly ok: false; readonly erro: ErroDosMembros; readonly n: number };
@@ -237,21 +264,26 @@ const DOC = /^[A-Za-z0-9._-]{1,128}$/;
 /** A tag de um capítulo: 16 letras hex minúsculas (8 bytes; RA-1/B3: nunca `p`, que é o planejamento em `c.p.<uuid>`). */
 export const TAG_DE_CAPITULO = /^[0-9a-f]{16}$/;
 const ESCOPO_CAP = /^cap:[0-9a-f]{16}$/;
-/** Os escopos de um membro (RA-1/B4): só `*`, `capa`, `plan` e `cap:<tag>`. */
-const ESCOPO_DE_MEMBRO = /^(?:\*|capa|plan|cap:[0-9a-f]{16})$/;
-/** Os escopos de uma chave entregue: `abertos`, `capa`, `plan` e `cap:<tag>`. */
-const ESCOPO_DE_CHAVE = /^(?:abertos|capa|plan|cap:[0-9a-f]{16})$/;
+/** Os escopos de um membro na entrada sem `arvore` (RA-1/B4): só `*`, `capa`, `plan` e `cap:<tag>`. */
+const ESCOPO_DE_MEMBRO_X9 = /^(?:\*|capa|plan|cap:[0-9a-f]{16})$/;
+/** Os escopos de um membro na entrada com `arvore` (B7): também `caps`. */
+const ESCOPO_DE_MEMBRO = /^(?:\*|capa|plan|caps|cap:[0-9a-f]{16})$/;
+/** Os escopos de uma chave entregue na entrada sem `arvore`: `abertos`, `capa`, `plan` e `cap:<tag>`. */
+const ESCOPO_DE_CHAVE_X9 = /^(?:abertos|capa|plan|cap:[0-9a-f]{16})$/;
+/** Os escopos de uma chave na entrada com `arvore` e no link (B7): também `caps`. */
+const ESCOPO_DE_CHAVE = /^(?:abertos|capa|plan|caps|cap:[0-9a-f]{16})$/;
 const TAG_CAP = TAG_DE_CAPITULO;
 
-function escopoDeChaveValido(x: unknown): x is string {
-  return typeof x === 'string' && ESCOPO_DE_CHAVE.test(x);
+function escopoDeChaveValido(x: unknown, comArvore = true): x is string {
+  return typeof x === 'string' && (comArvore ? ESCOPO_DE_CHAVE : ESCOPO_DE_CHAVE_X9).test(x);
 }
 
-function escoposValidos(x: unknown): x is readonly string[] {
+function escoposValidos(x: unknown, comArvore: boolean): x is readonly string[] {
   if (!Array.isArray(x) || x.length < 1 || x.length > ESCOPOS_MAXIMO) return false;
+  const regra = comArvore ? ESCOPO_DE_MEMBRO : ESCOPO_DE_MEMBRO_X9;
   const vistos = new Set<string>();
   for (const s of x) {
-    if (typeof s !== 'string' || !ESCOPO_DE_MEMBRO.test(s) || vistos.has(s)) return false;
+    if (typeof s !== 'string' || !regra.test(s) || vistos.has(s)) return false;
     vistos.add(s);
   }
   return true;
@@ -323,30 +355,40 @@ export function ehDocDeComentario(doc: string): boolean {
   return doc.startsWith('c.');
 }
 
-/** O membro com `escopos` pode ver/acessar o `escopo` dado, considerando os capítulos `fechados`? */
+/**
+ * O membro com `escopos` pode ver/acessar o `escopo` dado, considerando os capítulos `fechados`? `*` dá a capa, o
+ * planejamento e todo capítulo aberto; `caps` (B7) dá todo capítulo aberto, também os que vierem; `cap:<tag>` explícito
+ * dá o capítulo mesmo fechado. O administrador, que vê tudo, não passa por aqui (`podeVerDoc`, `papelNoDoc`).
+ */
 export function temAcessoAoEscopo(escopo: string, escopos: readonly string[], fechados: ReadonlySet<string>): boolean {
   if (escopos.includes(escopo)) return true;
+  const capAberto = escopo.startsWith('cap:') && !fechados.has(escopo);
+  if (escopos.includes('caps') && capAberto) return true;
   if (!escopos.includes('*')) return false;
-  if (escopo === 'capa' || escopo === 'plan') return true;
-  return escopo.startsWith('cap:') && !fechados.has(escopo);
+  if (escopo === 'capa' || escopo === 'plan' || escopo === 'caps') return true;
+  return capAberto;
 }
 
-/** O membro com `(papel, escopos)` pode ler o documento `doc`? */
+/** O membro com `(papel, escopos)` pode ler o documento `doc`? O dono e o administrador (B7) leem todos. */
 export function podeVerDoc(doc: string, papel: Papel | null, escopos: readonly string[] | null, fechados: ReadonlySet<string>): boolean {
   if (papel === null) return false;
   if (papel === 'dono' || escopos === null) return true;
   const escopo = escopoDoDoc(doc);
-  return escopo !== null && temAcessoAoEscopo(escopo, escopos, fechados);
+  if (escopo === null) return false;
+  return papel === 'admin' || temAcessoAoEscopo(escopo, escopos, fechados);
 }
 
-/** O membro com `(papel, escopos)` pode gravar atualizações no documento `doc`? */
+/**
+ * O membro com `(papel, escopos)` pode gravar atualizações no documento `doc`? Na `v: 2` (com `escopos`), o documento
+ * `historia` (a capa sem `c.`: a ficha e o esqueleto dos capítulos) é só do dono e do administrador (B7): o escritor (o
+ * Coautor) e o `editor` antigo, com qualquer escopo, só leem ali.
+ */
 export function podeEscreverDoc(doc: string, papel: Papel | null, escopos: readonly string[] | null, fechados: ReadonlySet<string>): boolean {
   if (!podeVerDoc(doc, papel, escopos, fechados)) return false;
-  if (papel === 'dono') return true;
+  if (papel === 'dono' || papel === 'admin') return true;
   if (papel === 'leitor') return false;
   if (papel === 'comentador') return ehDocDeComentario(doc);
-  // escritor ou editor sem acesso amplo ('*') não escreve na capa da história (mas pode comentar/conversar em c.*)
-  if (escopos !== null && !escopos.includes('*') && escopoDoDoc(doc) === 'capa' && !ehDocDeComentario(doc)) return false;
+  if (escopos !== null && escopoDoDoc(doc) === 'capa' && !ehDocDeComentario(doc)) return false;
   return papel === 'editor' || papel === 'escritor';
 }
 
@@ -365,11 +407,57 @@ export function chaveAbertos(segredoDaGeracao: Uint8Array, espaco: string, epoca
   return hkdf(sha256, segredoDaGeracao, SAL_DA_PESSOA, utf8ToBytes(`espaco:${espaco}:abertos:${epoca}`), 32);
 }
 
-/** Deriva `K_capa`, `K_plan` ou `K_cap(tag)` a partir de `K_abertos(e)`. */
-export function derivarDoEscopoAberto(kAbertos: Uint8Array, escopo: string): Uint8Array {
+/** A árvore das chaves de uma época: 1 (X9-1) ou 2 (B7, com `K_caps`). */
+export type Arvore = 1 | 2;
+
+/**
+ * Deriva `K_capa`, `K_plan` ou `K_cap(tag)` a partir de `K_abertos(e)`; na árvore 2 (B7), também `K_caps`, e o
+ * capítulo sai de `K_caps`: `K_cap(tag, e) = HKDF(K_caps(e), "ekfrase/escopo/v1", "cap:" + tag)`.
+ */
+export function derivarDoEscopoAberto(kAbertos: Uint8Array, escopo: string, arvore: Arvore = 1): Uint8Array {
   if (kAbertos.length !== 32) throw new RangeError('K_abertos tem 32 bytes');
-  if (escopo !== 'capa' && escopo !== 'plan' && !ESCOPO_CAP.test(escopo)) throw new RangeError(`escopo aberto inválido: "${escopo}"`);
+  if (escopo === 'capa' || escopo === 'plan') return hkdf(sha256, kAbertos, SAL_DO_ESCOPO, utf8ToBytes(escopo), 32);
+  if (escopo === 'caps') {
+    if (arvore !== 2) throw new RangeError('o escopo caps só existe na árvore 2');
+    return hkdf(sha256, kAbertos, SAL_DO_ESCOPO, utf8ToBytes('caps'), 32);
+  }
+  if (!ESCOPO_CAP.test(escopo)) throw new RangeError(`escopo aberto inválido: "${escopo}"`);
+  if (arvore === 2) return derivarDeCaps(hkdf(sha256, kAbertos, SAL_DO_ESCOPO, utf8ToBytes('caps'), 32), escopo);
   return hkdf(sha256, kAbertos, SAL_DO_ESCOPO, utf8ToBytes(escopo), 32);
+}
+
+/** Na árvore 2 (B7): `K_cap(tag, e) = HKDF(K_caps(e), "ekfrase/escopo/v1", "cap:" + tag)`. */
+export function derivarDeCaps(kCaps: Uint8Array, escopo: string): Uint8Array {
+  if (kCaps.length !== 32) throw new RangeError('K_caps tem 32 bytes');
+  if (!ESCOPO_CAP.test(escopo)) throw new RangeError(`escopo de capítulo inválido: "${escopo}"`);
+  return hkdf(sha256, kCaps, SAL_DO_ESCOPO, utf8ToBytes(escopo), 32);
+}
+
+/**
+ * A chave do escopo `escopo` a partir de uma chave em mãos `de` da mesma época (B7; o que o membro e o administrador
+ * fazem): a própria, ou derivada de `abertos` (capa, plan, caps na árvore 2, capítulo aberto) ou de `caps` (capítulo
+ * aberto, árvore 2). `null` se não dá: outra época, outro espaço, ou um capítulo `fechado` (a chave dele não sai das abertas).
+ */
+export function derivarChaveDeEscopo(de: ChaveDeEscopo, escopo: string, arvore: Arvore, fechado = false): Uint8Array | null {
+  if (de.escopo === escopo) return de.chave;
+  if (fechado) return null;
+  if (de.escopo === 'abertos') {
+    if (escopo === 'abertos' || (escopo === 'caps' && arvore !== 2) || !escopoDeChaveValido(escopo)) return null;
+    return derivarDoEscopoAberto(de.chave, escopo, arvore);
+  }
+  if (de.escopo === 'caps' && arvore === 2 && ESCOPO_CAP.test(escopo)) return derivarDeCaps(de.chave, escopo);
+  return null;
+}
+
+/**
+ * Sorteia a chave de um escopo numa época aberta por um administrador (B7, README §6.7): ele não tem o segredo do dono.
+ * Numa época global, `abertos` e cada capítulo fechado; numa entrada `escopo`, o capítulo.
+ */
+export function sortearChaveDeEscopo(espaco: string, escopo: string, epoca: number): ChaveDeEscopo {
+  if (!NOME_DO_ESPACO.test(espaco)) throw new RangeError(`espaço inválido: "${espaco}"`);
+  if (escopo !== 'abertos' && !ESCOPO_CAP.test(escopo)) throw new RangeError(`só abertos ou um capítulo é sorteado: "${escopo}"`);
+  if (!inteiro(epoca, EPOCAS_POR_GERACAO, 0xffffffff) || geracaoDaEpoca(epoca) === null) throw new RangeError(`época compartilhada inválida: ${epoca}`);
+  return { espaco, escopo, epoca, chave: randomBytes(32) };
 }
 
 /** `K_cap_fechado(tag, e) = HKDF(segredo_g, "ekfrase/da-pessoa/v1", "espaco:" + espaco + ":cap:" + tag + ":" + e, 32)`. */
@@ -382,16 +470,19 @@ export function chaveDeCapituloFechado(segredoDaGeracao: Uint8Array, espaco: str
   return hkdf(sha256, segredoDaGeracao, SAL_DA_PESSOA, utf8ToBytes(`espaco:${espaco}:cap:${limpa}:${epoca}`), 32);
 }
 
-/** A chave de escopo do dono (`abertos`, `capa`, `plan`, `cap:<tag>` aberto ou fechado) para a época `epoca >= 2²⁰`. */
-export function chaveDeEscopoDoDono(segredoDaGeracao: Uint8Array, espaco: string, escopo: string, epoca: number, fechado = false): ChaveDeEscopo {
-  if (!escopoDeChaveValido(escopo)) throw new RangeError(`escopo inválido: "${escopo}"`);
+/**
+ * A chave de escopo do dono (`abertos`, `capa`, `plan`, `cap:<tag>` aberto ou fechado e, na árvore 2, `caps`) para a
+ * época `epoca >= 2²⁰` que ele abriu (a sorteada por um administrador chega numa entrega).
+ */
+export function chaveDeEscopoDoDono(segredoDaGeracao: Uint8Array, espaco: string, escopo: string, epoca: number, fechado = false, arvore: Arvore = 1): ChaveDeEscopo {
+  if (!escopoDeChaveValido(escopo, arvore === 2)) throw new RangeError(`escopo inválido: "${escopo}"`);
   if (fechado) {
     if (!ESCOPO_CAP.test(escopo)) throw new RangeError(`só capítulo pode ser fechado: "${escopo}"`);
     return { espaco, escopo, epoca, chave: chaveDeCapituloFechado(segredoDaGeracao, espaco, escopo, epoca) };
   }
   const kAbertos = chaveAbertos(segredoDaGeracao, espaco, epoca);
   if (escopo === 'abertos') return { espaco, escopo, epoca, chave: kAbertos };
-  return { espaco, escopo, epoca, chave: derivarDoEscopoAberto(kAbertos, escopo) };
+  return { espaco, escopo, epoca, chave: derivarDoEscopoAberto(kAbertos, escopo, arvore) };
 }
 
 /** `K_doc(doc, e) = HKDF(K_escopo(e), "ekfrase/chave-doc-escopo/v1", doc + ":" + e, 32)`. */
@@ -465,6 +556,8 @@ export function montarEntrada(
       escopo: campos.escopo ?? null,
       fechado: campos.fechado ?? null,
       chaves: (campos.chaves ?? []) as readonly EntregaV2[],
+      // B7: sem `arvore` nos campos, a entrada da X9-1 (20 campos, os casos congelados não mudam)
+      ...(campos.arvore !== undefined ? { arvore: campos.arvore } : {}),
     };
     return { ...corpo, assinatura: paraBase64url(assinar(quem.identidade, CONTEXTO_MEMBROS, corpoDe(corpo))) };
   }
@@ -489,6 +582,21 @@ export function montarEntradaV2(
   return montarEntrada(quem, espaco, depois, acao, { ...campos, v: 2 }, quando) as EntradaDeMembrosV2;
 }
 
+/**
+ * Monta uma entrada `v: 2` com o campo `arvore` (B7; é o que o app novo escreve sempre): `2` nas ações que abrem época,
+ * `null` nas outras.
+ */
+export function montarEntradaComArvore(
+  quem: Assinante,
+  espaco: string,
+  depois: { readonly n: number; readonly id: string } | null,
+  acao: AcaoDeMembros,
+  campos: Omit<CamposDaEntrada, 'v' | 'arvore'> = {},
+  quando: number = Date.now(),
+): EntradaDeMembrosV2 {
+  return montarEntradaV2(quem, espaco, depois, acao, { ...campos, arvore: ACOES_QUE_ABREM_EPOCA.includes(acao) ? 2 : null }, quando);
+}
+
 /** Entrega a chave de uma época para a pessoa da declaração de caixa (conferida aqui); `null` se a declaração não vale. */
 export function entregarEpoca(chave: ChaveDeDocumento, declaracao: unknown): Entrega | null {
   const d = conferirDeclaracaoDeCaixa(declaracao);
@@ -505,12 +613,12 @@ export function entregarParaMim(chave: ChaveDeDocumento, pessoa: string, geracao
 
 type Lida = { readonly ok: true; readonly e: EntradaDeMembros; readonly autor: string; readonly autorPublicas: ChavesPublicas } | { readonly ok: false; readonly erro: ErroDosMembros };
 
-function lerEntrega(x: unknown, versao: 1 | 2): Entrega | null {
+function lerEntrega(x: unknown, versao: 1 | 2, comArvore: boolean): Entrega | null {
   const campos = versao === 2 ? CAMPOS_DA_ENTREGA_V2 : CAMPOS_DA_ENTREGA_V1;
   if (!ehObjeto(x) || !soEstes(x, campos)) return null;
   const minEpoca = versao === 2 ? EPOCAS_POR_GERACAO : 0;
   if (typeof x['para'] !== 'string' || !ENDERECO.test(x['para']) || !inteiro(x['epoca'], minEpoca, 0xffffffff) || geracaoDaEpoca(x['epoca']) === null || !inteiro(x['geracao'], 1, 1_000_000)) return null;
-  if (versao === 2 && !escopoDeChaveValido(x['escopo'])) return null;
+  if (versao === 2 && !escopoDeChaveValido(x['escopo'], comArvore)) return null;
   const c = x['caixa'];
   if (typeof c !== 'string' || c.length > CAIXA_MAXIMA || !doBase64url(c)) return null;
   return versao === 2 ? { para: x['para'], escopo: x['escopo'] as string, epoca: x['epoca'], geracao: x['geracao'], caixa: c } : { para: x['para'], epoca: x['epoca'], geracao: x['geracao'], caixa: c };
@@ -544,19 +652,23 @@ export function lerEntrada(x: unknown): Lida {
     if (!ehObjeto(x)) return { ok: false, erro: 'formato' };
     const v = x['v'];
     if (v !== 1 && v !== 2) return { ok: false, erro: 'formato' };
-    if (!soEstes(x, v === 2 ? CAMPOS_V2 : CAMPOS_V1)) return { ok: false, erro: 'formato' };
+    // B7: a entrada `v: 2` tem os 20 campos da X9-1 ou esses e o `arvore`
+    const comArvore = v === 2 && Object.prototype.hasOwnProperty.call(x, 'arvore');
+    if (!soEstes(x, v === 1 ? CAMPOS_V1 : comArvore ? CAMPOS_V2_ARVORE : CAMPOS_V2)) return { ok: false, erro: 'formato' };
     const acao = x['acao'];
     const acoes = v === 2 ? (ACOES_DE_MEMBROS as readonly string[]) : (ACOES_DE_MEMBROS_V1 as readonly string[]);
     if (typeof acao !== 'string' || !acoes.includes(acao)) return { ok: false, erro: 'formato' };
+    if (comArvore && x['arvore'] !== ((ACOES_QUE_ABREM_EPOCA as readonly string[]).includes(acao) ? 2 : null)) return { ok: false, erro: 'formato' };
     if (typeof x['espaco'] !== 'string' || !NOME_DO_ESPACO.test(x['espaco']) || !inteiro(x['n'], 1, ENTRADAS_MAXIMO) || !inteiro(x['quando'], 0, Number.MAX_SAFE_INTEGER)) return { ok: false, erro: 'formato' };
     if (typeof x['anterior'] !== 'string' || (x['n'] === 1 ? x['anterior'] !== '' : !b64uCom(x['anterior'], 32))) return { ok: false, erro: 'formato' };
     const pessoa = x['pessoa'] === null ? null : publicasDoJson(x['pessoa']);
     if (x['pessoa'] !== null && !pessoa) return { ok: false, erro: 'formato' };
     const papel = x['papel'];
-    const papeisValidos = v === 2 ? ['dono', 'editor', 'escritor', 'comentador', 'leitor'] : ['dono', 'editor', 'leitor'];
+    const papeisValidos =
+      v === 1 ? ['dono', 'editor', 'leitor'] : comArvore ? ['dono', 'admin', 'editor', 'escritor', 'comentador', 'leitor'] : ['dono', 'editor', 'escritor', 'comentador', 'leitor'];
     if (papel !== null && !papeisValidos.includes(papel as string)) return { ok: false, erro: 'formato' };
     if (v === 2) {
-      if (x['escopos'] !== null && !escoposValidos(x['escopos'])) return { ok: false, erro: 'formato' };
+      if (x['escopos'] !== null && !escoposValidos(x['escopos'], comArvore)) return { ok: false, erro: 'formato' };
       if (x['escopo'] !== null && (typeof x['escopo'] !== 'string' || !ESCOPO_CAP.test(x['escopo']))) return { ok: false, erro: 'formato' };
       if (x['fechado'] !== null && typeof x['fechado'] !== 'boolean') return { ok: false, erro: 'formato' };
     }
@@ -570,7 +682,7 @@ export function lerEntrada(x: unknown): Lida {
     if (!Array.isArray(lista) || lista.length > ENTREGAS_MAXIMO) return { ok: false, erro: 'formato' };
     const chaves: Entrega[] = [];
     for (const c of lista) {
-      const l = lerEntrega(c, v);
+      const l = lerEntrega(c, v, comArvore);
       if (!l) return { ok: false, erro: 'formato' };
       chaves.push(l);
     }
@@ -619,13 +731,34 @@ interface EstadoMutavel {
   convites: Map<number, ConviteDoEspaco>;
   entregas: Entrega[];
   ultimo: { n: number; id: string };
+  comArvore: boolean;
+  epocasArvore2: Set<number>;
+  epocasSorteadas: Set<number>;
 }
 
 const atualDe = (s: { epocas: readonly number[] }) => s.epocas[s.epocas.length - 1] as number;
+const ultimaGlobalDe = (s: { epocasGlobais: readonly number[]; epocas: readonly number[] }) => s.epocasGlobais[s.epocasGlobais.length - 1] ?? atualDe(s);
 
-function podeReceberChave(escopoDaChave: string, escoposDoMembro: readonly string[], fechados: ReadonlySet<string>): boolean {
-  if (escopoDaChave === 'abertos') return escoposDoMembro.includes('*');
-  return temAcessoAoEscopo(escopoDaChave, escoposDoMembro, fechados);
+/**
+ * O membro `m` (papel e escopos) pode receber a chave do escopo `escopoDaChave`, com os capítulos `fechados`? O
+ * administrador (B7) recebe todas, também as dos capítulos fechados; `abertos` é de quem tem `*`; `caps`, de quem tem
+ * `*` ou `caps`.
+ */
+function podeReceberChave(escopoDaChave: string, m: { readonly papel: Papel; readonly escopos: readonly string[] | null }, fechados: ReadonlySet<string>): boolean {
+  if (!m.escopos) return false;
+  if (m.papel === 'admin') return true;
+  if (escopoDaChave === 'abertos') return m.escopos.includes('*');
+  return temAcessoAoEscopo(escopoDaChave, m.escopos, fechados);
+}
+
+/** A árvore das chaves da época `epoca` do espaço (B7): 2 se a entrada que a abriu tinha `arvore: 2`. */
+export function arvoreDaEpoca(estado: Pick<EstadoDosMembros, 'epocasArvore2'>, epoca: number): Arvore {
+  return estado.epocasArvore2.has(epoca) ? 2 : 1;
+}
+
+/** A pessoa cuida da lista (B7: o dono ou um administrador ativo)? */
+export function cuidaDaLista(estado: EstadoDosMembros, pessoa: string): boolean {
+  return pessoa === estado.dono.endereco || (estado.versao === 2 && estado.membros.get(pessoa)?.papel === 'admin');
 }
 
 function registrarFechadosNaEpoca(s: EstadoMutavel, epoca: number): void {
@@ -637,11 +770,12 @@ function registrarFechadosNaEpoca(s: EstadoMutavel, epoca: number): void {
 }
 
 /**
- * Aplica uma entrada já lida ao estado (as regras da especificação §3 / v2), ou diz por que não cabe. `estado` `null` =
- * a lista vazia (só cabe a `dono`).
+ * Aplica uma entrada já lida ao estado (as regras da especificação §3, §6.2 e §6.7), ou diz por que não cabe. `estado`
+ * `null` = a lista vazia (só cabe a `dono`).
  */
 function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco: string): EstadoMutavel | ErroDosMembros {
   const { e, autor } = l;
+  const comArvore = e.v === 2 && e.arvore !== undefined;
   if (e.espaco !== espaco) return 'ordem';
   if (!s) {
     if (e.n !== 1 || e.anterior !== '') return 'ordem';
@@ -664,24 +798,69 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       convites: new Map(),
       entregas: [],
       ultimo: { n: 1, id: idDaEntrada(e) },
+      comArvore,
+      epocasArvore2: new Set(comArvore ? [e.epoca as number] : []),
+      epocasSorteadas: new Set(),
     };
   }
   if (e.n !== s.ultimo.n + 1 || e.anterior !== s.ultimo.id) return 'ordem';
   if (e.v !== s.versao) return 'regra';
+  // B7: depois da primeira entrada com `arvore`, toda entrada da lista o tem
+  if (s.comArvore && !comArvore) return 'regra';
   const doDono = autor === s.dono.endereco;
+  // B7: o administrador ativo cuida da lista como o dono, menos do dono e dos outros administradores
+  const doAdmin = !doDono && s.versao === 2 && s.membros.get(autor)?.papel === 'admin';
+  const cuida = doDono || doAdmin;
   const pessoa = e.pessoa ? (publicasDoJson(e.pessoa) as ChavesPublicas) : null;
   const alvoDe = pessoa ? enderecoDe(pessoa) : null;
   const atual = atualDe(s);
-  const papeisDeConvite = e.v === 2 ? PAPEIS_DE_CONVITE_V2 : PAPEIS_DE_CONVITE;
+  const papeisDeConvite = e.v === 1 ? PAPEIS_DE_CONVITE : comArvore ? PAPEIS_DE_CONVITE_V2 : PAPEIS_DE_CONVITE_X9;
   const chavesPara = (podem: (para: string, ch: Entrega) => boolean, epoca?: number) =>
     e.chaves.every((c) => podem(c.para, c) && (epoca === undefined || c.epoca === epoca));
+  // B7: a chave `caps` só existe numa época global da árvore 2 (a que esta entrada abre, ou uma de antes)
+  const abreGlobal = e.acao === 'sai' || e.acao === 'epoca';
+  const capsNaEpoca = (ep: number) => (s.epocasGlobais.includes(ep) && s.epocasArvore2.has(ep)) || (comArvore && abreGlobal && ep === e.epoca);
+  if (e.v === 2 && e.chaves.some((c) => (c as EntregaV2).escopo === 'caps' && !capsNaEpoca(c.epoca))) return 'regra';
+  // B7: fora das entradas que abrem época, uma entrega só cita uma época que já existe para o escopo dela. Uma época
+  // futura ficaria como a de agora no aparelho de quem recebe, e um administrador removido leria o que viesse depois.
+  const existeNoEscopo = (c: Entrega) =>
+    s.epocasGlobais.includes(c.epoca) || (s.epocasDeEscopo.get((c as EntregaV2).escopo) ?? []).some((h) => h.epoca === c.epoca);
+  if (comArvore && !ACOES_QUE_ABREM_EPOCA.includes(e.acao) && !e.chaves.every(existeNoEscopo)) return 'regra';
+  /** Os escopos de quem entra ou muda cabem? (B7: o administrador só com `['*']`; o `caps` só com a época global da árvore 2) */
+  const escoposCabem = (papel: Papel, escopos: readonly string[]) => {
+    if (papel === 'admin' && !(escopos.length === 1 && escopos[0] === '*')) return false;
+    return !escopos.includes('caps') || arvoreDaEpoca(s, ultimaGlobalDe(s)) === 2;
+  };
+  /**
+   * B7: numa época sorteada, cada chave sorteada (`abertos` e as dos fechados, ou a do capítulo) vai também ao dono e ao
+   * administrador que assina: a entrega a ele é o que mostra ao `rotacoesPendentes` que ele tem a chave, se for rebaixado.
+   */
+  const entregaAoDonoEAQuemAssina = (escopos: readonly string[]) =>
+    [s.dono.endereco, autor].every((para) =>
+      escopos.every((esc) => e.chaves.some((c) => c.para === para && (c as EntregaV2).escopo === esc && c.epoca === e.epoca)),
+    );
+  /** Quem recebe uma chave da época nova (`v: 2`): o dono, só na época sorteada; um membro que pode (`fora` = quem sai). */
+  const recebeNaEpoca = (p: string, ch: Entrega, fechados: ReadonlySet<string>, fora?: string) => {
+    if (p === s.dono.endereco) return doAdmin;
+    if (p === fora) return false;
+    const m = s.membros.get(p);
+    return !!m && podeReceberChave((ch as EntregaV2).escopo, m, fechados);
+  };
+  const abrirEpoca = (epoca: number, global: boolean) => {
+    s.epocas.push(epoca);
+    if (global) s.epocasGlobais.push(epoca);
+    if (comArvore) s.epocasArvore2.add(epoca);
+    if (doAdmin) s.epocasSorteadas.add(epoca);
+  };
   const ultimo = { n: e.n, id: idDaEntrada(e) };
   switch (e.acao) {
     case 'dono':
       return 'ordem';
     case 'convite': {
-      if (!doDono) return 'quem';
+      if (!cuida) return 'quem';
+      if (e.papel === 'admin' && !doDono) return 'quem';
       if (!papeisDeConvite.includes(e.papel as Papel)) return 'regra';
+      if (e.v === 2 && !escoposCabem(e.papel as Papel, e.escopos as readonly string[])) return 'regra';
       s.convites.set(e.n, {
         n: e.n,
         papel: e.papel as Papel,
@@ -694,9 +873,10 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       break;
     }
     case 'cancela': {
-      if (!doDono) return 'quem';
+      if (!cuida) return 'quem';
       const c = s.convites.get(e.alvo as number);
       if (!c || c.usado || c.cancelado) return 'regra';
+      if (c.papel === 'admin' && !doDono) return 'quem';
       s.convites.set(c.n, { ...c, cancelado: true });
       break;
     }
@@ -709,7 +889,9 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       if (e.v === 2) {
         const escopos = e.escopos as readonly string[];
         if (!c.escopos || !escoposIguais(escopos, c.escopos)) return 'regra';
-        if (!chavesPara((p, ch) => p === alvoDe && podeReceberChave((ch as EntregaV2).escopo, escopos, s.fechados))) return 'regra';
+        if (!escoposCabem(c.papel, escopos)) return 'regra';
+        const quem = { papel: c.papel, escopos };
+        if (!chavesPara((p, ch) => p === alvoDe && podeReceberChave((ch as EntregaV2).escopo, quem, s.fechados))) return 'regra';
       } else if (!chavesPara((p) => p === alvoDe)) {
         return 'regra';
       }
@@ -725,41 +907,44 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       break;
     }
     case 'papel': {
-      if (!doDono) return 'quem';
+      if (!cuida) return 'quem';
       const m = alvoDe ? s.membros.get(alvoDe) : undefined;
-      if (!m || !papeisDeConvite.includes(e.papel as Papel)) return 'regra';
+      if (!m) return 'regra';
+      const novo = e.papel as Papel;
       if (e.v === 2) {
         const escopos = e.escopos as readonly string[];
-        if (!chavesPara((p, ch) => p === alvoDe && podeReceberChave((ch as EntregaV2).escopo, escopos, s.fechados))) return 'regra';
-        s.membros.set(m.endereco, { ...m, papel: e.papel as Papel, escopos: [...escopos], n: e.n });
+        const igual = novo === m.papel && m.escopos !== null && escoposIguais(escopos, m.escopos);
+        // B7: só o dono faz, muda ou rebaixa um administrador; outro administrador só completa as chaves dele (nada muda)
+        if (!doDono && (m.papel === 'admin' || novo === 'admin') && !(igual && novo === 'admin')) return 'quem';
+        // B7: o `editor` antigo fica como está (a entrada só completa as chaves); um `editor` novo não entra
+        if (!papeisDeConvite.includes(novo) && !(comArvore && novo === 'editor' && igual)) return 'regra';
+        if (!escoposCabem(novo, escopos)) return 'regra';
+        const quem = { papel: novo, escopos };
+        if (!chavesPara((p, ch) => p === alvoDe && podeReceberChave((ch as EntregaV2).escopo, quem, s.fechados))) return 'regra';
+        s.membros.set(m.endereco, { ...m, papel: novo, escopos: [...escopos], n: e.n });
       } else {
+        if (!papeisDeConvite.includes(novo)) return 'regra';
         if (!chavesPara((p) => p === alvoDe)) return 'regra';
-        s.membros.set(m.endereco, { ...m, papel: e.papel as Papel, n: e.n });
+        s.membros.set(m.endereco, { ...m, papel: novo, n: e.n });
       }
       s.entregas.push(...e.chaves);
       break;
     }
     case 'sai': {
-      if (!doDono) return 'quem';
+      if (!cuida) return 'quem';
       const m = alvoDe ? s.membros.get(alvoDe) : undefined;
-      if (!m || (e.epoca as number) <= atual) return 'regra';
+      if (!m) return 'regra';
+      if (m.papel === 'admin' && !doDono) return 'quem';
+      if ((e.epoca as number) <= atual) return 'regra';
       if (e.v === 2) {
-        if (
-          !chavesPara((p, ch) => {
-            if (p === m.endereco) return false;
-            const outro = s.membros.get(p);
-            return !!outro && !!outro.escopos && podeReceberChave((ch as EntregaV2).escopo, outro.escopos, s.fechados);
-          }, e.epoca as number)
-        ) {
-          return 'regra';
-        }
+        if (!chavesPara((p, ch) => recebeNaEpoca(p, ch, s.fechados, m.endereco), e.epoca as number)) return 'regra';
+        if (doAdmin && !entregaAoDonoEAQuemAssina(['abertos', ...s.fechados])) return 'regra';
       } else if (!chavesPara((p) => p !== m.endereco && s.membros.has(p), e.epoca as number)) {
         return 'regra';
       }
       s.membros.delete(m.endereco);
       s.saidas.set(m.endereco, { papel: m.papel, escopos: m.escopos, epoca: e.epoca as number, publicas: m.publicas });
-      s.epocas.push(e.epoca as number);
-      s.epocasGlobais.push(e.epoca as number);
+      abrirEpoca(e.epoca as number, true);
       if (e.v === 2) registrarFechadosNaEpoca(s, e.epoca as number);
       s.entregas.push(...e.chaves);
       break;
@@ -773,44 +958,31 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       break;
     }
     case 'epoca': {
-      if (!doDono) return 'quem';
+      if (!cuida) return 'quem';
       if ((e.epoca as number) <= atual) return 'regra';
       if (e.v === 2) {
-        if (
-          !chavesPara((p, ch) => {
-            const m = s.membros.get(p);
-            return !!m && !!m.escopos && podeReceberChave((ch as EntregaV2).escopo, m.escopos, s.fechados);
-          }, e.epoca as number)
-        ) {
-          return 'regra';
-        }
+        if (!chavesPara((p, ch) => recebeNaEpoca(p, ch, s.fechados), e.epoca as number)) return 'regra';
+        if (doAdmin && !entregaAoDonoEAQuemAssina(['abertos', ...s.fechados])) return 'regra';
       } else if (!chavesPara((p) => s.membros.has(p), e.epoca as number)) {
         return 'regra';
       }
-      s.epocas.push(e.epoca as number);
-      s.epocasGlobais.push(e.epoca as number);
+      abrirEpoca(e.epoca as number, true);
       if (e.v === 2) registrarFechadosNaEpoca(s, e.epoca as number);
       s.entregas.push(...e.chaves);
       break;
     }
     case 'escopo': {
-      if (!doDono) return 'quem';
+      if (!cuida) return 'quem';
       if (e.v !== 2 || (e.epoca as number) <= atual) return 'regra';
       const tag = e.escopo as string;
       const fechado = e.fechado as boolean;
-      if (
-        !chavesPara((p, ch) => {
-          if ((ch as EntregaV2).escopo !== tag) return false;
-          const m = s.membros.get(p);
-          if (!m || !m.escopos) return false;
-          return fechado ? m.escopos.includes(tag) : m.escopos.includes('*') || m.escopos.includes(tag);
-        }, e.epoca as number)
-      ) {
-        return 'regra';
-      }
-      if (fechado) s.fechados.add(tag);
-      else s.fechados.delete(tag);
-      s.epocas.push(e.epoca as number);
+      const depois = new Set(s.fechados);
+      if (fechado) depois.add(tag);
+      else depois.delete(tag);
+      if (!chavesPara((p, ch) => (ch as EntregaV2).escopo === tag && recebeNaEpoca(p, ch, depois), e.epoca as number)) return 'regra';
+      if (doAdmin && !entregaAoDonoEAQuemAssina([tag])) return 'regra';
+      s.fechados = depois;
+      abrirEpoca(e.epoca as number, false);
       const h = s.epocasDeEscopo.get(tag) ?? [];
       h.push({ epoca: e.epoca as number, fechado });
       s.epocasDeEscopo.set(tag, h);
@@ -818,6 +990,7 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       break;
     }
   }
+  if (comArvore) s.comArvore = true;
   s.ultimo = ultimo;
   return s;
 }
@@ -865,6 +1038,9 @@ function congelar(s: EstadoMutavel): EstadoDosMembros {
     entregas: [...s.entregas],
     ultimo: s.ultimo,
     atual: atualDe(s),
+    comArvore: s.comArvore,
+    epocasArvore2: new Set(s.epocasArvore2),
+    epocasSorteadas: new Set(s.epocasSorteadas),
   };
 }
 
@@ -885,6 +1061,9 @@ function descongelar(s: EstadoDosMembros): EstadoMutavel {
     convites: new Map(s.convites),
     entregas: [...s.entregas],
     ultimo: s.ultimo,
+    comArvore: s.comArvore,
+    epocasArvore2: new Set(s.epocasArvore2),
+    epocasSorteadas: new Set(s.epocasSorteadas),
   };
 }
 
@@ -914,8 +1093,11 @@ function fechadoNaEpoca(estado: EstadoDosMembros, escopo: string, epoca?: number
 /**
  * O papel da pessoa num documento específico (`PorteiroDoEspaco` na `v: 2` e na `v: 1`):
  * - na `v: 1`, delega para `papelNoEspaco`;
- * - na `v: 2`, confere o escopo do documento na época do envelope e restringe `escritor`/`editor` sem `'*'` a `'leitor'`
- *   na capa da história (`historia`);
+ * - na `v: 2`, confere o escopo do documento na época do envelope; o administrador (B7) é `'admin'` em todo documento
+ *   válido, também nos capítulos fechados;
+ * - o `editor` antigo da `v: 2` vale como `'escritor'` (B7: o editor deixou de existir no Writer, e o Coautor não faz base);
+ * - o `escritor` (e o `editor` antigo), com qualquer escopo, é `'leitor'` no `historia` (a capa sem `c.`: a ficha e o
+ *   esqueleto dos capítulos), que só o dono e o administrador escrevem (B7);
  * - o `comentador` só é `comentador` nos documentos `c.*` (comentários e conversa); nos de texto (capa, planejamento,
  *   capítulo, cena) é `'leitor'`, para que nem um app que abra o texto com `PAPEIS_QUE_COMENTAM` deixe ele escrever (RA-1/B5).
  */
@@ -928,19 +1110,19 @@ export function papelNoDoc(estado: EstadoDosMembros, pessoa: string, doc: string
   if (!ativo || !ativo.escopos) return null;
   const escopo = escopoDoDoc(doc);
   if (escopo === null) return null;
+  if (ativo.papel === 'admin') return 'admin';
   const fechados = fechadoNaEpoca(estado, escopo, epoca) ? new Set([escopo]) : new Set<string>();
   if (!temAcessoAoEscopo(escopo, ativo.escopos, fechados)) return null;
   if (ativo.papel === 'comentador' && !ehDocDeComentario(doc)) return 'leitor';
-  if (escopo === 'capa' && !ehDocDeComentario(doc) && (ativo.papel === 'escritor' || ativo.papel === 'editor') && !ativo.escopos.includes('*')) {
-    return 'leitor';
-  }
-  return ativo.papel;
+  const papel: Papel = ativo.papel === 'editor' ? 'escritor' : ativo.papel;
+  if (papel === 'escritor' && escopo === 'capa' && !ehDocDeComentario(doc)) return 'leitor';
+  return papel;
 }
 
-/** A época atual usada para cifrar documentos de um escopo. */
+/** A época atual usada para cifrar documentos de um escopo (`abertos`, `capa`, `plan` e `caps`: a global). */
 export function epocaAtualDoEscopo(estado: EstadoDosMembros, escopo: string): number {
   const global = estado.epocasGlobais[estado.epocasGlobais.length - 1] ?? estado.atual;
-  if (estado.versao === 1 || escopo === 'abertos' || escopo === 'capa' || escopo === 'plan') return global;
+  if (estado.versao === 1 || escopo === 'abertos' || escopo === 'capa' || escopo === 'plan' || escopo === 'caps') return global;
   const hist = estado.epocasDeEscopo.get(escopo);
   const ult = hist?.[hist.length - 1]?.epoca ?? 0;
   return Math.max(global, ult);
@@ -985,7 +1167,7 @@ export function rotacoesPendentes(estado: EstadoDosMembros): RotacoesPendentes {
       const m = estado.membros.get(en.para);
       if (!m || !m.escopos) continue;
       if (en.epoca < epocaAtualDoEscopo(estado, en.escopo)) continue;
-      if (podeReceberChave(en.escopo, m.escopos, estado.fechados)) continue;
+      if (podeReceberChave(en.escopo, m, estado.fechados)) continue;
       if (estado.fechados.has(en.escopo)) fechados.add(en.escopo);
       else global = true;
     }
@@ -993,28 +1175,49 @@ export function rotacoesPendentes(estado: EstadoDosMembros): RotacoesPendentes {
   return { global, fechados: global ? [] : [...fechados].sort() };
 }
 
-/** Os escopos/épocas que faltam ser entregues a um membro `v: 2` (ex.: entrou por link antigo ou houve rotação). */
+/**
+ * Os escopos/épocas que faltam ser entregues a um membro `v: 2` (ex.: entrou por link antigo ou houve rotação). Quem tem
+ * `*` (e o administrador, B7) pede `abertos`; quem tem `caps` pede `caps`; os dois pedem ainda o capítulo reaberto depois
+ * da última época global. O administrador pede também cada capítulo fechado; os outros, só os fechados que têm por nome.
+ */
 export function escoposFaltando(estado: EstadoDosMembros, pessoa: string): { readonly escopo: string; readonly epoca: number; readonly fechado: boolean }[] {
   if (estado.versao === 1) return [];
   const m = estado.membros.get(pessoa);
   if (!m || !m.escopos) return [];
   const eGlobal = epocaAtualDoEscopo(estado, 'abertos');
+  const admin = m.papel === 'admin';
   const reqs: Array<{ escopo: string; epoca: number; fechado: boolean }> = [];
-  if (m.escopos.includes('*')) {
-    reqs.push({ escopo: 'abertos', epoca: eGlobal, fechado: false });
+  const pedir = (escopo: string, epoca: number, fechado: boolean) => {
+    if (!reqs.some((r) => r.escopo === escopo && r.epoca === epoca)) reqs.push({ escopo, epoca, fechado });
+  };
+  if (admin || m.escopos.includes('*')) {
+    pedir('abertos', eGlobal, false);
     for (const [tag, hist] of estado.epocasDeEscopo) {
       const ult = hist[hist.length - 1];
       if (!ult) continue;
       if (ult.fechado) {
-        if (m.escopos.includes(tag)) reqs.push({ escopo: tag, epoca: Math.max(eGlobal, ult.epoca), fechado: true });
+        if (admin || m.escopos.includes(tag)) pedir(tag, Math.max(eGlobal, ult.epoca), true);
       } else if (ult.epoca > eGlobal) {
-        reqs.push({ escopo: tag, epoca: ult.epoca, fechado: false });
+        pedir(tag, ult.epoca, false);
       }
     }
   } else {
+    const comCaps = m.escopos.includes('caps');
     for (const s of m.escopos) {
-      if (s !== 'capa' && s !== 'plan' && !ESCOPO_CAP.test(s)) continue;
-      reqs.push({ escopo: s, epoca: epocaAtualDoEscopo(estado, s), fechado: estado.fechados.has(s) });
+      if (s === 'capa' || s === 'plan' || s === 'caps') {
+        pedir(s, eGlobal, false);
+      } else if (ESCOPO_CAP.test(s)) {
+        const fechado = estado.fechados.has(s);
+        const epoca = epocaAtualDoEscopo(estado, s);
+        // com `caps`, o capítulo aberto da época global sai da chave de `caps`
+        if (fechado || !comCaps || epoca > eGlobal) pedir(s, epoca, fechado);
+      }
+    }
+    if (comCaps) {
+      for (const [tag, hist] of estado.epocasDeEscopo) {
+        const ult = hist[hist.length - 1];
+        if (ult && !ult.fechado && ult.epoca > eGlobal) pedir(tag, ult.epoca, false);
+      }
     }
   }
   return reqs.filter((r) => !estado.entregas.some((en) => en.para === pessoa && en.escopo === r.escopo && en.epoca === r.epoca));
@@ -1084,12 +1287,14 @@ export function preencherChaveiro(
       if (!inteiro(g, 1, 1_000_000) || segredo.length !== 32 || g - 1 >= inicial || g - 1 >= EPOCAS_POR_GERACAO) continue;
       if (c.daEpoca(g - 1) === undefined) c.guardar(chaveDaPessoa(segredo, doc, g - 1));
     }
+    // a época sorteada por um administrador (B7) não sai do segredo do dono: a chave dela chega numa entrega, abaixo
+    const doDono = (e: number) => e >= EPOCAS_POR_GERACAO && !estado.epocasSorteadas.has(e) && c.daEpoca(e) === undefined;
     if (escopo === 'capa' || escopo === 'plan') {
       for (const e of estado.epocasGlobais) {
-        if (e < EPOCAS_POR_GERACAO || c.daEpoca(e) !== undefined) continue;
+        if (!doDono(e)) continue;
         const segredo = geracoes.get(geracaoDaEpoca(e) as number);
         if (!segredo) continue;
-        const kEscopo = chaveDeEscopoDoDono(segredo, estado.espaco, escopo, e, false);
+        const kEscopo = chaveDeEscopoDoDono(segredo, estado.espaco, escopo, e, false, arvoreDaEpoca(estado, e));
         c.guardar(chaveDoDocNoEscopo(kEscopo.chave, doc, e));
       }
     } else if (escopo.startsWith('cap:')) {
@@ -1097,21 +1302,21 @@ export function preencherChaveiro(
       const cobertas = new Set<number>();
       for (const h of hist) {
         cobertas.add(h.epoca);
-        if (h.epoca < EPOCAS_POR_GERACAO || c.daEpoca(h.epoca) !== undefined) continue;
+        if (!doDono(h.epoca)) continue;
         const segredo = geracoes.get(geracaoDaEpoca(h.epoca) as number);
         if (!segredo) continue;
-        const kEscopo = chaveDeEscopoDoDono(segredo, estado.espaco, escopo, h.epoca, h.fechado);
+        const kEscopo = chaveDeEscopoDoDono(segredo, estado.espaco, escopo, h.epoca, h.fechado, arvoreDaEpoca(estado, h.epoca));
         c.guardar(chaveDoDocNoEscopo(kEscopo.chave, doc, h.epoca));
       }
       for (const e of estado.epocasGlobais) {
-        if (cobertas.has(e) || e < EPOCAS_POR_GERACAO || c.daEpoca(e) !== undefined) continue;
+        if (cobertas.has(e) || !doDono(e)) continue;
         const segredo = geracoes.get(geracaoDaEpoca(e) as number);
         if (!segredo) continue;
-        const kEscopo = chaveDeEscopoDoDono(segredo, estado.espaco, escopo, e, false);
+        const kEscopo = chaveDeEscopoDoDono(segredo, estado.espaco, escopo, e, false, arvoreDaEpoca(estado, e));
         c.guardar(chaveDoDocNoEscopo(kEscopo.chave, doc, e));
       }
     }
-    return;
+    if (estado.epocasSorteadas.size === 0) return;
   }
 
   const chavesDeEscopo: ChaveDeEscopo[] = extrasDeEscopo.filter((k) => k.espaco === estado.espaco);
@@ -1123,16 +1328,19 @@ export function preencherChaveiro(
     const k = abrirCaixaComSegredo(segredo, contextoDaEntregaDeEscopo(estado.espaco, en.escopo, en.epoca), caixa);
     if (k && k.length === 32) chavesDeEscopo.push({ espaco: estado.espaco, escopo: en.escopo, epoca: en.epoca, chave: k });
   }
-  // guarda primeiro as chaves específicas do escopo e depois deriva de `abertos`
+  // guarda primeiro as chaves específicas do escopo e depois deriva de `caps` (B7, árvore 2) e de `abertos`
   for (const k of chavesDeEscopo) {
     if (k.escopo !== escopo || c.daEpoca(k.epoca) !== undefined) continue;
     c.guardar(chaveDoDocNoEscopo(k.chave, doc, k.epoca));
   }
   const hist = escopo.startsWith('cap:') ? estado.epocasDeEscopo.get(escopo) : undefined;
-  for (const k of chavesDeEscopo) {
-    if (k.escopo !== 'abertos' || c.daEpoca(k.epoca) !== undefined) continue;
-    if (escopo.startsWith('cap:') && hist?.some((h) => h.epoca === k.epoca && h.fechado)) continue;
-    c.guardar(chaveDoDocNoEscopo(derivarDoEscopoAberto(k.chave, escopo), doc, k.epoca));
+  const fechadoEm = (epoca: number) => !!hist?.some((h) => h.epoca === epoca && h.fechado);
+  for (const de of ['caps', 'abertos']) {
+    for (const k of chavesDeEscopo) {
+      if (k.escopo !== de || c.daEpoca(k.epoca) !== undefined || fechadoEm(k.epoca)) continue;
+      const kEscopo = derivarChaveDeEscopo(k, escopo, arvoreDaEpoca(estado, k.epoca));
+      if (kEscopo) c.guardar(chaveDoDocNoEscopo(kEscopo, doc, k.epoca));
+    }
   }
 }
 
