@@ -67,12 +67,17 @@ Só pelos envelopes, sem relógio:
 ## 5. O que este aparelho faz ao receber um fim (`decidirFim`)
 
 Entra: o retrato (§4.4), o motivo, se é fim do `_espaco`, `meu`, o último `seq` **deste aparelho** no documento (contando
-o que ainda não subiu; `0` se nunca escreveu), se a pessoa deste aparelho é a dona do espaço, se ela escreveu em algum
-documento do espaço, a resposta dela já gravada no índice `ciclo` (§6) e o estado (§4).
+o que ainda não subiu; `0` se nunca escreveu), se a pessoa deste aparelho é a dona do espaço, `escreviNoEspaco` (ela tem
+papel de escrever no espaço e algum envelope dela está num documento dele) e `papel`, a resposta dela já gravada no índice
+`ciclo` (§6) e o estado (§4).
+
+- **Papel de escrever** é o dos `PAPEIS_QUE_ESCREVEM` do porteiro: o dono, o administrador, o escritor (o coautor) e o editor
+  de antes. O comentador e o leitor nunca contam, mesmo que tenham comentado ou sugerido (P-AP2, DEC-P098): eles não criaram
+  nada ali.
 
 1. A pessoa já respondeu a este fim em outro aparelho: segue a resposta, sem perguntar.
-2. Fim do `_espaco` e a pessoa não é a dona, mas escreveu no espaço: **`perguntar-copia`** ("Guardar uma cópia" ou "Deixar
-   apagar"), mesmo com `meu` dentro do retrato.
+2. Fim do `_espaco` e a pessoa não é a dona, mas tem papel de escrever e escreveu no espaço: **`perguntar-copia`** ("Guardar
+   uma cópia" ou "Deixar apagar"), mesmo com `meu` dentro do retrato.
 3. `meu` ≤ retrato[eu]: **`esconder`** (em silêncio).
 4. `meu` > retrato[eu] e motivo `trocado`: **`resgatar`** (o que só este aparelho tem vira uma cópia ao lado do sucessor,
    sem perguntar).

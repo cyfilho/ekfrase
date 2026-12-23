@@ -370,6 +370,8 @@ edição ganhar sempre, quem editou responde.
    compartilhada, a exclusão feita pelo dono **nunca é silenciosa** para os membros que escreveram nela, mesmo que estejam
    online e não tenham editado depois. Eles escolhem "Guardar uma cópia" ou "Deixar apagar", e o aparelho deles guarda o
    conteúdo até responderem. Antes de apagar, o dono vê "N pessoas escreveram nesta história e poderão guardar uma cópia".
+   Quem escreveu é quem tem papel de escrever (coautor, administrador ou o editor de antes) e escreveu no espaço. O
+   comentador fica de fora, porque comentou e sugeriu, mas não criou nada ali (P-AP2).
 3. **Aparelho sumido:** depois de 1 ano sem aparecer, o aviso "O aparelho X não aparece desde tal dia. Esquecer?".
 4. **O conflito aparece só no aparelho que editou.**
 5. As 7 histórias que o Alcy apagou podem sair de vez quando a base nova existir.
@@ -401,7 +403,8 @@ são fins de documento (um lote, uma lápide por documento, uma confirmação s�
    aparelho anotou e só informam; a pergunta existe por causa do retrato.
 4. Escreveu além do retrato e o motivo é `trocado`: não pergunta. O que só este aparelho tem vira uma cópia ao lado do
    sucessor (o que o Notas e o Writer já fazem hoje, cada um do seu jeito, na conversão para o rico).
-5. Fim do espaço feito pelo dono, e a pessoa deste aparelho escreveu em qualquer documento do espaço sem ser a dona:
+5. Fim do espaço feito pelo dono, e a pessoa deste aparelho, sem ser a dona, tem papel de escrever e escreveu em algum
+   documento do espaço (o comentador e o leitor, não):
    pergunta "Guardar uma cópia" ou "Deixar apagar" (decisão 2), mesmo sem nada além do retrato. A resposta vale para a
    pessoa, não para o aparelho: fica no índice dela (o documento `ciclo`, abaixo), e os outros aparelhos dela não perguntam
    de novo. Até responder, o aparelho guarda o conteúdo, mesmo depois das 48 h.
@@ -447,22 +450,21 @@ comuns, do `packages/interface`. O app **não** guarda marca de apagado, **não*
 **Fora da regra.** Os itens dentro de um documento (o personagem e a ideia do Writer, a pasta do Notas) não são documentos:
 apagar um deles é uma edição do Yjs como outra qualquer, e o app cuida. A regra vale para documentos e espaços.
 
-**As perguntas desta parte** (com a minha recomendação; respondidas, entram aqui e na DEC nova):
-- **P-AP1.** O Notas passa da lixeira de 30 dias para a de 48 h da base? *Recomendo sim*, porque é a regra de todo app. As
-  notas que já estão na lixeira ficam até completar os 30 dias, que foi o prazo que a pessoa viu ao apagar.
-- **P-AP2.** O comentador que comentou numa história também pode guardar uma cópia quando o dono a apaga? *Recomendo sim*, só
-  do que ele já via.
-- **P-AP3.** Uma cena ou um capítulo que o dono, um administrador ou um coautor apaga numa história compartilhada: quem
-  escreveu ali e não editou depois é avisado? *Recomendo que não haja pergunta*: a exclusão aparece nas "Alterações" da
+**As respostas do Alcy às perguntas desta parte (23/12/2026, DEC-P098):**
+- **P-AP1. Sim:** o Notas passa da lixeira de 30 dias para a de 48 h da base. As notas que já estão na lixeira ficam até
+  completar os 30 dias, que foi o prazo que a pessoa viu ao apagar; as que forem apagadas depois seguem as 48 h.
+- **P-AP2. Não:** o comentador não guarda cópia quando o dono apaga a história. "Comentador não é dono de história, ele
+  comentou, deu sugestões, mas não criou nada ali." A cópia é de quem tem papel de escrever (coautor, administrador ou o
+  editor de antes) e escreveu no espaço.
+- **P-AP3. Como recomendado:** a cena ou o capítulo que o dono, um administrador ou um coautor apaga numa história
+  compartilhada não gera pergunta para quem escreveu ali e não editou depois. A exclusão aparece nas "Alterações" da
   história e fica 48 h na lixeira da história, que o autor e os administradores podem restaurar. A pergunta fica para o
   conflito (quem editou depois) e para a história inteira (decisão 2).
-- **P-AP4.** Esquecer um aparelho sumido é revogá-lo? *Recomendo sim*: um aparelho que ninguém vê há um ano não deve mais
-  abrir nada.
-- **P-AP5.** O retrato é a lista "aparelho → último número", em vez do vetor de estado do Yjs em bytes. Dá no mesmo para a
-  decisão e deixa a ponte guardar os órfãos sem abrir nada. *Recomendo assim.*
-- **P-AP6.** A ordem: as etapas AP depois da B7 (B7-2 a B7-4) ou antes? *Recomendo depois.* A B7 já está no meio e mexe no
-  mesmo núcleo do Writer. A perda calada acontece só quando um aparelho apaga e outro escreveu sem internet no mesmo
-  documento, o que é raro enquanto a lixeira do Notas ainda é de 30 dias.
+- **P-AP4. Sim:** esquecer um aparelho sumido é revogá-lo.
+- **P-AP5. Sim:** o retrato é a lista "aparelho → último número", em vez do vetor de estado do Yjs em bytes. Dá no mesmo
+  para a decisão e deixa a ponte guardar os órfãos sem abrir nada.
+- **P-AP6. Sim:** as etapas AP vêm depois da B7 (B7-2 a B7-4). A B7 já está no meio e mexe no mesmo núcleo do Writer, e a
+  perda calada é rara enquanto a lixeira do Notas ainda é de 30 dias.
 
 ---
 
