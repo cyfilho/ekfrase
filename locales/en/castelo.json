@@ -759,5 +759,11 @@
   "motor.atualizacoes.desktop.reiniciar": "Restart to update",
   "motor.atualizacoes.desktop.erro.lacre": "The Ekfrase Desktop update did not pass the Ekfrase signature verification and was discarded. Nothing changed on this computer.",
   "motor.atualizacoes.desktop.erro.sem_espaco": "The computer could not write the Ekfrase Desktop update (the disk may be full).",
-  "motor.atualizacoes.desktop.erro.falhou": "Could not prepare the Ekfrase Desktop update right now. Try again."
+  "motor.atualizacoes.desktop.erro.falhou": "Could not prepare the Ekfrase Desktop update right now. Try again.",
+  "motor.apps.procurando": "Looking for the Ekfrase apps online…",
+  "motor.apps.sem_rede_lista": "Without internet, the Desktop couldn't see which apps you can install. When you're back online, check again.",
+  "motor.apps.sem_rede_pasta": "Without internet, the Desktop couldn't see every app you can install. Below are the ones that came with Ekfrase Desktop. When you're back online, check again to see the rest.",
+  "motor.apps.erro_catalogo": "The list of apps arrived, but it did not pass the Ekfrase seal check and was ignored. Nothing changed on this computer. You can check again.",
+  "motor.apps.manual": "You chose to check only when you ask. To see the apps you can install, check now.",
+  "motor.arquivo.atalho": "This shortcut is for {nome}, which is no longer installed. You can install {nome} again from this list."
 }

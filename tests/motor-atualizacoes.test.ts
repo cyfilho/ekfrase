@@ -20,7 +20,7 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import { gerarBlockmap, lerBlockmap, nomeDoManifesto } from '@ekfrase/atualizacoes';
 import { gravarEkfr } from '../packages/arquivo/src/ekfr.ts';
 import { entradasDoPacoteApp, envelopeDoPacote, lerChaveMinisign, lerManifestoApp, type ManifestoApp } from '../packages/motor/src/index.ts';
-import { AtualizacoesDoMotor, haAvisoDeAtualizacao, origemDaInstalacao } from '../sistema/motor/src/atualizacoes.ts';
+import { AtualizacoesDoMotor, esperaDaBusca, haAvisoDeAtualizacao, origemDaInstalacao } from '../sistema/motor/src/atualizacoes.ts';
 import { podeDesinstalar } from '../sistema/motor/src/castelo.ts';
 import { montarLista } from '../sistema/motor/src/lista.ts';
 import { CATALOGO, Gerenciador, LACRE } from '../sistema/motor/src/gerenciador.ts';
@@ -552,6 +552,67 @@ describe('D2b: instalar e desinstalar pela tela dos apps', () => {
   });
 });
 
+describe('D4: a busca na hora, sem a lista guardada', () => {
+  it('sem lista e com o castelo desenhado, procura já; com a lista, espera ao menos 15 s; nunca mais que um dia', () => {
+    expect(esperaDaBusca(0, true, true)).toBe(0);
+    expect(esperaDaBusca(0, true, false)).toBe(15_000);
+    expect(esperaDaBusca(0, false, true)).toBe(15_000);
+    expect(esperaDaBusca(60_000, true, true)).toBe(60_000);
+    expect(esperaDaBusca(-5, true, true)).toBe(0);
+    expect(esperaDaBusca(9 * 24 * 60 * 60 * 1000, false, true)).toBe(24 * 60 * 60 * 1000);
+  });
+
+  it('o primeiro uso: "procurando" até a busca acabar, e depois a lista', async () => {
+    const { a } = await motor();
+    expect(a.temLista()).toBe(false);
+    expect(a.estado().semLista).toBe('procurando');
+    expect(a.proximaEm()).toBe(0);
+    publicar('motor-v0.1.6', [{ id: 'notas', versao: '0.1.0' }], '2026-12-23');
+    const busca = a.procurar();
+    expect(a.estado()).toMatchObject({ procurando: true, semLista: 'procurando' });
+    await busca;
+    expect(a.temLista()).toBe(true);
+    expect(a.estado()).toMatchObject({ semLista: null, novos: [{ id: 'notas', versao: '0.1.0' }] });
+  });
+
+  it('sem internet: "sem-rede" (e a lista guardada, se houver, continua valendo)', async () => {
+    const { a, raiz, g } = await motor();
+    foraDoAr = true;
+    await a.procurar();
+    expect(a.estado().semLista).toBe('sem-rede');
+    foraDoAr = false;
+    publicar('motor-v0.1.6', [{ id: 'notas', versao: '0.1.0' }], '2026-12-23');
+    await a.procurar();
+    expect(a.estado().semLista).toBeNull();
+    // o atualizacoes.json grava por trás (numa fila): espera a gravação antes de abrir de novo
+    await new Promise((r) => setTimeout(r, 200));
+    // aberto de novo, sem internet: a lista guardada vale, e a tela não diz "sem internet" no lugar dela
+    const a2 = new AtualizacoesDoMotor({ raiz, gerenciador: g, buscar: (u, i) => fetch(u, i), api: base });
+    await a2.abrir();
+    foraDoAr = true;
+    await a2.procurar();
+    expect(a2.estado()).toMatchObject({ erro: 'sem-rede', semLista: null, novos: [{ id: 'notas' }] });
+  });
+
+  it('o catálogo que não confere é "catalogo"; o Release sem nada não deixa a tela procurando para sempre', async () => {
+    const { a } = await motor();
+    publicar('motor-v0.1.6', [{ id: 'notas', versao: '0.1.0' }], '2026-12-23', OUTRA);
+    await a.procurar();
+    expect(a.estado().semLista).toBe('catalogo');
+    releases = [];
+    const { a: vazio } = await motor();
+    await vazio.procurar();
+    expect(vazio.estado()).toMatchObject({ erro: null, semLista: null });
+  });
+
+  it('no "Só quando eu mandar", a tela pede para procurar (e não finge que está procurando)', async () => {
+    const { a } = await motor();
+    await a.usarModo('manual');
+    expect(a.proximaEm()).toBeNull();
+    expect(a.estado().semLista).toBe('manual');
+  });
+});
+
 describe('o castelo lê o estado das atualizações conferido', () => {
   it('o que não tem a forma certa fica de fora', () => {
     expect(lerEstado(null)).toBeNull();
@@ -565,7 +626,11 @@ describe('o castelo lê o estado das atualizações conferido', () => {
         disponiveis: [{ id: 'notas', de: '0.1.0', para: '0.2.0' }, { id: '../x', de: '0.1.0', para: '0.2.0' }],
         voltas: [{ id: 'notas', falhou: '0.2.0', versao: '0.1.0' }, { id: 'notas', falhou: 'x', versao: '0.1.0' }],
       }),
-    ).toEqual({ modo: 'perguntar', procurando: false, ultimaBusca: 5, erro: null, disponiveis: [{ id: 'notas', de: '0.1.0', para: '0.2.0' }], voltas: [{ id: 'notas', falhou: '0.2.0', versao: '0.1.0' }] });
+    ).toEqual({ modo: 'perguntar', procurando: false, ultimaBusca: 5, erro: null, disponiveis: [{ id: 'notas', de: '0.1.0', para: '0.2.0' }], voltas: [{ id: 'notas', falhou: '0.2.0', versao: '0.1.0' }], semLista: null });
+    // D4: o que a tela dos apps diz sem a lista; um valor que não existe vira null
+    expect(lerEstado({ modo: 'automaticas', semLista: 'procurando' })?.semLista).toBe('procurando');
+    expect(lerEstado({ modo: 'automaticas', semLista: 'sem-rede' })?.semLista).toBe('sem-rede');
+    expect(lerEstado({ modo: 'automaticas', semLista: 'qualquer' })?.semLista).toBeNull();
     expect(
       lerEstado({
         modo: 'automaticas',

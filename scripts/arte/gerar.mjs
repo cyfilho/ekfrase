@@ -579,4 +579,99 @@ const arquivo = iconeDoArquivo();
 const MOTOR_BUILD = join(RAIZ, 'sistema', 'motor', 'build');
 gravar(MOTOR_BUILD, 'ekfr.ico', arquivo.ico([1, 2, 4, 8]));
 gravar(MOTOR_BUILD, 'ekfr.png', arquivo.png(8));
+
+// D4 (pedido do Alcy em 23/12/2026): um atalho para cada app no Ekfrase Desktop, com o ícone do app (o mesmo desenho e o
+// mesmo fundo do ícone do celular). O `.ico` vai no atalho e na barra de tarefas do Windows; o PNG de 256, na janela e no
+// `.desktop` do Linux. O instalador os leva em `resources/icones` (o `extraResources` do electron-builder.yml).
+const ICONES_DOS_ATALHOS = { writer: [writer, W.noite, 96], notas: [notas, N.caixa, 96], maker: [maker, '#1f4b57', 96], biblioteca: [biblioteca, B.capaE, 96] };
+for (const [id, [arte, fundo, lado]] of Object.entries(ICONES_DOS_ATALHOS)) {
+  gravar(join(MOTOR_BUILD, 'icones'), `${id}.ico`, arte.ico([32, 48, 64, 96, 128, 256].map((t) => t / lado), { fundo, lado }));
+  gravar(join(MOTOR_BUILD, 'icones'), `${id}.png`, arte.png(256 / lado, { fundo, lado }));
+}
+
+// D4: o instalador com a cara do Ekfrase (o NSIS assistido): a faixa da esquerda das páginas de boas-vindas e do fim
+// (164 × 314, BMP), a do desinstalador (de noite), o cabeçalho das outras páginas (150 × 57) e o ícone dos dois.
+const instalador = faixaDoInstalador(false);
+gravar(MOTOR_BUILD, 'installerSidebar.bmp', instalador.bmp(2, E.tinta));
+gravar(MOTOR_BUILD, 'uninstallerSidebar.bmp', faixaDoInstalador(true).bmp(2, E.tinta));
+gravar(MOTOR_BUILD, 'installerHeader.bmp', cabecalhoDoInstalador().bmp(1, '#ffffff'));
+const iconeDoInstalador = iconeEkfrase.ico([1, 1.5, 2, 4, 8], { fundo: E.tinta, lado: 32 });
+gravar(MOTOR_BUILD, 'installerIcon.ico', iconeDoInstalador);
+gravar(MOTOR_BUILD, 'uninstallerIcon.ico', iconeDoInstalador);
+}
+
+/**
+ * A faixa da esquerda do instalador (D4): 82 × 157 de arte (2 px de tela cada, 164 × 314). O castelo da logo no alto de
+ * uma colina, a estrada de terra que sobe até o portão e o céu do fim da tarde (o desinstalador: de noite, com a lua).
+ * Luz do alto à esquerda, como toda a arte do Ekfrase.
+ */
+export function faixaDoInstalador(noite) {
+  const L = 82;
+  const A = 157;
+  const a = new Arte(L, A);
+  const HORIZONTE = 104;
+  // o céu em faixas, com o pontilhado de Bayer na passagem de uma para a outra (pixel art, sem degradê liso)
+  const ceu = noite ? ['#0f1a28', '#16263a', '#1f3550', '#2c4766', '#3b5a78'] : ['#1f3347', '#36506a', '#6f7f93', '#c99a7f', '#f2b880'];
+  const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const corDoCeu = (x, y) => {
+    const t = (Math.min(y, HORIZONTE) / HORIZONTE) * (ceu.length - 1);
+    const i = Math.min(ceu.length - 2, Math.floor(t));
+    return (t - i) * 16 > bayer[(y % 4) * 4 + (x % 4)] ? ceu[i + 1] : ceu[i];
+  };
+  a.ret(0, 0, L - 1, HORIZONTE, corDoCeu);
+  // as estrelas (mais de noite) e o astro: o sol baixo atrás das colinas, ou a lua crescente no alto
+  for (let y = 2; y < (noite ? 70 : 34); y++)
+    for (let x = 1; x < L - 1; x++) if (ruido(x, y, 31) > (noite ? 0.985 : 0.993)) a.pinta(x, y, noite && ruido(x, y, 5) > 0.5 ? '#fff4d6' : '#d8e2ef');
+  if (noite) {
+    a.circulo(63, 22, 6.5, '#f4ecd4');
+    a.circulo(60, 22, 2, '#e2d6b6');
+    a.circulo(66.5, 19.5, 5.5, corDoCeu);
+  }
+  // as serras ao longe, azuladas
+  for (let x = 0; x < L; x++) {
+    const h = Math.round(HORIZONTE - 10 + 4 * Math.sin(x / 9 + 1.3) + 2 * Math.sin(x / 4.1));
+    a.ret(x, h, x, A - 1, noite ? '#22364c' : '#5f6f80');
+  }
+  // a colina do castelo e o campo em volta
+  const grama = noite ? ['#26402f', '#1c3125', '#142419'] : ['#6c9a5c', '#4f7d55', '#335c45'];
+  for (let x = 0; x < L; x++) {
+    const topo = Math.round(HORIZONTE - 2 + 0.012 * (x - 41) * (x - 41));
+    for (let y = topo; y < A; y++) {
+      const fundo = (y - topo) / (A - topo);
+      const c = fundo < 0.25 ? grama[0] : fundo < 0.6 ? grama[1] : grama[2];
+      a.pinta(x, y, ruido(x, y, 3) > 0.9 ? grama[Math.min(2, (fundo < 0.6 ? 1 : 2))] : c);
+    }
+  }
+  // a estrada de terra, larga embaixo e estreita no portão (a perspectiva), com as pedrinhas
+  const terra = noite ? ['#6d5a40', '#54442f'] : ['#d8b47a', '#b98f58'];
+  const PORTA = 112;
+  for (let y = PORTA; y < A; y++) {
+    const t = (y - PORTA) / (A - PORTA);
+    const meio = 41 + Math.round(6 * Math.sin(t * 2.4) * t);
+    const meia = 2 + Math.round(t * t * 22);
+    for (let x = meio - meia; x <= meio + meia; x++) a.pinta(x, y, x > meio + meia * 0.4 ? terra[1] : terra[0]);
+    if (ruido(meio, y, 9) > 0.7) a.pinta(meio - meia + Math.floor(ruido(y, meio) * meia * 2), y, terra[1]);
+  }
+  // moitas e flores no campo (as cores da bandeira do Ekfrase)
+  for (let y = PORTA + 8; y < A - 2; y++)
+    for (let x = 1; x < L - 1; x++) {
+      if (a.ler(x, y) === terra[0] || a.ler(x, y) === terra[1]) continue;
+      const r = ruido(x, y, 17);
+      if (r > 0.985) a.pinta(x, y, noite ? '#9fb3c8' : E.bandeiraL);
+      else if (r > 0.975) a.pinta(x, y, noite ? '#7d8fa3' : '#f4dcaa');
+    }
+  // o castelo da logo, de pé sobre a colina
+  a.colar(logoEkfrase, 9, PORTA - 46);
+  if (noite) {
+    // de noite, as janelas acesas
+    for (let y = PORTA - 46; y < PORTA; y++) for (let x = 9; x < 73; x++) if (a.ler(x, y) === E.janela) a.pinta(x, y, '#f2c972');
+  }
+  return a;
+}
+
+/** O cabeçalho das páginas do meio do instalador (D4): 150 × 57, o castelo da logo à direita, no fundo branco do NSIS. */
+export function cabecalhoDoInstalador() {
+  const a = new Arte(150, 57);
+  a.colar(logoEkfrase, 150 - 64 - 8, 5);
+  return a;
 }
