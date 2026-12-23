@@ -1,0 +1,217 @@
+{
+  "versao": 0,
+  "nota": "Casos da decisão (docs/protocolo/ciclo/README.md §4 a §8). As letras A, B, C... fazem as vezes dos endereços dos aparelhos; F1, F2, V1 são ids de envelopes. Os casos em bytes entram na AP-1.",
+  "estado": {
+    "casos": [
+      {
+        "nome": "sem fim, vivo",
+        "entra": { "fins": [], "voltas": [], "nuvem": "sem-nuvem", "horasDesdeOFim": null },
+        "sai": { "estado": "vivo", "retrato": {}, "motivo": null }
+      },
+      {
+        "nome": "um fim, dentro das 48 h",
+        "entra": { "fins": [{ "id": "F1", "motivo": "apagado", "retrato": { "A": 5, "B": 2 } }], "voltas": [], "nuvem": "lixeira", "horasDesdeOFim": 3 },
+        "sai": { "estado": "lixeira", "retrato": { "A": 5, "B": 2 }, "motivo": "apagado" }
+      },
+      {
+        "nome": "a nuvem diz definitivo, mesmo com o relógio daqui atrasado",
+        "entra": { "fins": [{ "id": "F1", "motivo": "apagado", "retrato": { "A": 5 } }], "voltas": [], "nuvem": "definitivo", "horasDesdeOFim": 1 },
+        "sai": { "estado": "definitivo", "retrato": { "A": 5 }, "motivo": "apagado" }
+      },
+      {
+        "nome": "sem nuvem, o relógio daqui passou das 48 h",
+        "entra": { "fins": [{ "id": "F1", "motivo": "apagado", "retrato": { "A": 5 } }], "voltas": [], "nuvem": "sem-nuvem", "horasDesdeOFim": 49 },
+        "sai": { "estado": "definitivo", "retrato": { "A": 5 }, "motivo": "apagado" }
+      },
+      {
+        "nome": "a volta desfaz o fim",
+        "entra": { "fins": [{ "id": "F1", "motivo": "apagado", "retrato": { "A": 5 } }], "voltas": [{ "id": "V1", "fim": "F1" }], "nuvem": "lixeira", "horasDesdeOFim": 3 },
+        "sai": { "estado": "vivo", "retrato": {}, "motivo": null }
+      },
+      {
+        "nome": "apagado de novo depois da volta: vale o fim novo",
+        "entra": {
+          "fins": [
+            { "id": "F1", "motivo": "apagado", "retrato": { "A": 5 } },
+            { "id": "F2", "motivo": "apagado", "retrato": { "A": 8, "B": 1 } }
+          ],
+          "voltas": [{ "id": "V1", "fim": "F1" }],
+          "nuvem": "lixeira",
+          "horasDesdeOFim": 1
+        },
+        "sai": { "estado": "lixeira", "retrato": { "A": 8, "B": 1 }, "motivo": "apagado" }
+      },
+      {
+        "nome": "dois aparelhos apagaram juntos: a junção dos retratos",
+        "entra": {
+          "fins": [
+            { "id": "F1", "motivo": "apagado", "retrato": { "A": 5, "B": 2 } },
+            { "id": "F2", "motivo": "apagado", "retrato": { "A": 3, "B": 4, "C": 1 } }
+          ],
+          "voltas": [],
+          "nuvem": "lixeira",
+          "horasDesdeOFim": 2
+        },
+        "sai": { "estado": "lixeira", "retrato": { "A": 5, "B": 4, "C": 1 }, "motivo": "apagado" }
+      },
+      {
+        "nome": "um trocou e o outro apagou: vale apagado",
+        "entra": {
+          "fins": [
+            { "id": "F1", "motivo": "trocado", "sucessor": "N1", "retrato": { "A": 5 } },
+            { "id": "F2", "motivo": "apagado", "retrato": { "B": 2 } }
+          ],
+          "voltas": [],
+          "nuvem": "lixeira",
+          "horasDesdeOFim": 2
+        },
+        "sai": { "estado": "lixeira", "retrato": { "A": 5, "B": 2 }, "motivo": "apagado" }
+      },
+      {
+        "nome": "dois trocaram para o mesmo sucessor: trocado",
+        "entra": {
+          "fins": [
+            { "id": "F1", "motivo": "trocado", "sucessor": "N1", "retrato": { "A": 5 } },
+            { "id": "F2", "motivo": "trocado", "sucessor": "N1", "retrato": { "B": 2 } }
+          ],
+          "voltas": [],
+          "nuvem": "lixeira",
+          "horasDesdeOFim": 2
+        },
+        "sai": { "estado": "lixeira", "retrato": { "A": 5, "B": 2 }, "motivo": "trocado", "sucessor": "N1" }
+      }
+    ]
+  },
+  "decidir": {
+    "casos": [
+      {
+        "nome": "nunca escreveu: esconde",
+        "entra": { "eu": "C", "meu": 0, "retrato": { "A": 5 }, "motivo": "apagado", "espaco": false, "souDona": false, "escreviNoEspaco": false, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "esconder" }
+      },
+      {
+        "nome": "tudo o que escreveu estava no retrato: esconde",
+        "entra": { "eu": "B", "meu": 4, "retrato": { "A": 5, "B": 4 }, "motivo": "apagado", "espaco": false, "souDona": true, "escreviNoEspaco": true, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "esconder" }
+      },
+      {
+        "nome": "escreveu além do retrato, nas 48 h: conflito, manter restaura",
+        "entra": { "eu": "B", "meu": 7, "retrato": { "A": 5, "B": 4 }, "motivo": "apagado", "espaco": false, "souDona": true, "escreviNoEspaco": true, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "conflito", "manter": "restaurar" }
+      },
+      {
+        "nome": "escreveu além do retrato, depois das 48 h: conflito, manter faz documento novo",
+        "entra": { "eu": "B", "meu": 7, "retrato": { "A": 5, "B": 4 }, "motivo": "apagado", "espaco": false, "souDona": true, "escreviNoEspaco": true, "resposta": null, "estado": "definitivo" },
+        "sai": { "resultado": "conflito", "manter": "novo" }
+      },
+      {
+        "nome": "o retrato não cita este aparelho, que escreveu: conflito",
+        "entra": { "eu": "W", "meu": 3, "retrato": { "A": 5 }, "motivo": "apagado", "espaco": false, "souDona": true, "escreviNoEspaco": true, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "conflito", "manter": "restaurar" }
+      },
+      {
+        "nome": "outro aparelho escreveu além do retrato, este não: esconde (o conflito é só de quem editou)",
+        "entra": { "eu": "B", "meu": 4, "retrato": { "A": 5, "B": 4 }, "outros": { "C": 9 }, "motivo": "apagado", "espaco": false, "souDona": true, "escreviNoEspaco": true, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "esconder" }
+      },
+      {
+        "nome": "trocado, escreveu além do retrato: resgata sem perguntar",
+        "entra": { "eu": "B", "meu": 6, "retrato": { "A": 5, "B": 4 }, "motivo": "trocado", "espaco": false, "souDona": true, "escreviNoEspaco": true, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "resgatar" }
+      },
+      {
+        "nome": "trocado, tudo no retrato: esconde",
+        "entra": { "eu": "B", "meu": 4, "retrato": { "A": 5, "B": 4 }, "motivo": "trocado", "espaco": false, "souDona": true, "escreviNoEspaco": true, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "esconder" }
+      },
+      {
+        "nome": "o dono apagou a história, o coautor escreveu nela e nada depois: pergunta a cópia",
+        "entra": { "eu": "K", "meu": 12, "retrato": { "A": 30, "K": 12 }, "motivo": "apagado", "espaco": true, "souDona": false, "escreviNoEspaco": true, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "perguntar-copia" }
+      },
+      {
+        "nome": "o mesmo, depois das 48 h: ainda pergunta (o aparelho guardou)",
+        "entra": { "eu": "K", "meu": 12, "retrato": { "A": 30, "K": 12 }, "motivo": "apagado", "espaco": true, "souDona": false, "escreviNoEspaco": true, "resposta": null, "estado": "definitivo" },
+        "sai": { "resultado": "perguntar-copia" }
+      },
+      {
+        "nome": "o coautor também escreveu além do retrato: uma pergunta só, a da cópia",
+        "entra": { "eu": "K", "meu": 15, "retrato": { "A": 30, "K": 12 }, "motivo": "apagado", "espaco": true, "souDona": false, "escreviNoEspaco": true, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "perguntar-copia" }
+      },
+      {
+        "nome": "a pessoa já respondeu noutro aparelho: segue a resposta",
+        "entra": { "eu": "K2", "meu": 0, "retrato": { "A": 30, "K": 12 }, "motivo": "apagado", "espaco": true, "souDona": false, "escreviNoEspaco": true, "resposta": "deixar", "estado": "lixeira" },
+        "sai": { "resultado": "esconder" }
+      },
+      {
+        "nome": "o leitor que nunca escreveu no espaço: esconde",
+        "entra": { "eu": "L", "meu": 0, "retrato": { "A": 30 }, "motivo": "apagado", "espaco": true, "souDona": false, "escreviNoEspaco": false, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "esconder" }
+      },
+      {
+        "nome": "outro aparelho da própria dona escreveu além do retrato do espaço: conflito",
+        "entra": { "eu": "B", "meu": 9, "retrato": { "A": 30, "B": 7 }, "motivo": "apagado", "espaco": true, "souDona": true, "escreviNoEspaco": true, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "conflito", "manter": "restaurar" }
+      }
+    ]
+  },
+  "espaco": {
+    "casos": [
+      { "nome": "tudo escondido", "entra": { "documentos": ["esconder", "esconder"] }, "sai": { "resultado": "esconder" } },
+      { "nome": "um documento em conflito", "entra": { "documentos": ["esconder", "conflito", "resgatar"] }, "sai": { "resultado": "conflito" } },
+      { "nome": "a cópia do coautor vence o conflito", "entra": { "documentos": ["conflito", "perguntar-copia"] }, "sai": { "resultado": "perguntar-copia" } },
+      { "nome": "só resgates", "entra": { "documentos": ["resgatar", "esconder"] }, "sai": { "resultado": "resgatar" } }
+    ]
+  },
+  "lapide": {
+    "casos": [
+      {
+        "nome": "falta um aparelho ativo: fica",
+        "entra": { "podemEscrever": ["A", "B", "C"], "revogados": [], "cientes": ["A", "B"], "voltas": [] },
+        "sai": { "sai": false, "esperando": ["C"] }
+      },
+      {
+        "nome": "o que faltava foi revogado (esquecido): sai",
+        "entra": { "podemEscrever": ["A", "B", "C"], "revogados": ["C"], "cientes": ["A", "B"], "voltas": [] },
+        "sai": { "sai": true, "esperando": [] }
+      },
+      {
+        "nome": "a volta também conta",
+        "entra": { "podemEscrever": ["A", "B"], "revogados": [], "cientes": ["A"], "voltas": ["B"] },
+        "sai": { "sai": true, "esperando": [] }
+      },
+      {
+        "nome": "o leitor não precisa confirmar",
+        "entra": { "podemEscrever": ["A"], "leitores": ["L"], "revogados": [], "cientes": ["A"], "voltas": [] },
+        "sai": { "sai": true, "esperando": [] }
+      }
+    ]
+  },
+  "sumido": {
+    "casos": [
+      { "nome": "visto há 300 dias: não avisa", "entra": { "hoje": "2027-12-23", "vistoEm": "2027-02-26" }, "sai": { "avisar": false } },
+      { "nome": "visto há 366 dias: avisa", "entra": { "hoje": "2027-12-24", "vistoEm": "2026-12-23" }, "sai": { "avisar": true } },
+      { "nome": "nunca anotado (aparelho de antes do visto_em): conta a partir do dia em que a ponte passou a anotar", "entra": { "hoje": "2027-06-01", "vistoEm": null, "anotaDesde": "2027-01-10" }, "sai": { "avisar": false } }
+    ]
+  },
+  "orfaos": {
+    "casos": [
+      {
+        "nome": "o aparelho que subiu além do retrato e ainda não mandou o ciente: os envelopes dele ficam",
+        "entra": { "retrato": { "A": 5, "W": 2 }, "guardados": { "A": [1, 2, 3, 4, 5], "W": [1, 2, 3, 4] }, "cientes": ["A"] },
+        "sai": { "ficam": { "W": [3, 4] } }
+      },
+      {
+        "nome": "depois do ciente dele, saem",
+        "entra": { "retrato": { "A": 5, "W": 2 }, "guardados": { "A": [1, 2, 3, 4, 5], "W": [1, 2, 3, 4] }, "cientes": ["A", "W"] },
+        "sai": { "ficam": {} }
+      },
+      {
+        "nome": "nada além do retrato: tudo sai",
+        "entra": { "retrato": { "A": 5, "W": 4 }, "guardados": { "A": [1, 2, 3, 4, 5], "W": [1, 2, 3, 4] }, "cientes": [] },
+        "sai": { "ficam": {} }
+      }
+    ]
+  }
+}

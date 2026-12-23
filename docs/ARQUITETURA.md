@@ -296,7 +296,7 @@ Cada mudança Yjs vira um **envelope**:
 
 ```
 { v, doc, época, aparelho, seq (do aparelho: 1, 2, 3…), anterior (hash do envelope anterior do mesmo aparelho),
-  tipo: atualizacao | base | membros | presenca,
+  tipo: atualizacao | base | membros | presenca | fim | volta | ciente (os três últimos: §6.8, planejados em 23/12),
   cifrado (XChaCha20-Poly1305 com a chave da época; o cabeçalho entra como dado associado),
   assinatura (Ed25519 do aparelho) }
 ```
@@ -335,6 +335,134 @@ Cada mudança Yjs vira um **envelope**:
   ele pela ponte da casca, como o `ArmazemPonte` de hoje.
 - **O app quase não muda.** A interface `Armazem` e o domínio `Escrita` do Writer continuam sendo a cara do app, agora por
   cima do `Documento`.
+
+### 6.8 Apagar e trocar um documento: o ciclo de vida fica na base (desenho de 23/12/2026)
+A especificação exata, com os casos, está em `docs/protocolo/ciclo/`. As etapas são a AP-1 a AP-7 (`COMECAR.md`). O que já
+se repete nos apps está em `docs/revisao/repetido-nos-apps.md`.
+
+**Em palavras simples.** Hoje cada app apaga do seu jeito. O Notas tem uma lixeira de 30 dias e marcas no caderno. O Writer
+marca a história como apagada e nunca a tira da nuvem, por isso o passeio contava "Histórias verificadas: 3 de 7" com a
+estante vazia. O Maker tira o mundo da nuvem na hora. E há um defeito que vale para todos: quando a nuvem recusa uma mudança
+porque o documento foi apagado, o transporte a dá por enviada sem avisar ninguém (`packages/transporte/src/ponte.ts`, a
+recusa `apagado`). O texto que alguém escreveu sem internet num documento que outro aparelho apagou some calado.
+
+Daqui em diante, apagar um documento é da base (a sincronia, o transporte e a ponte), igual em todo app, e se comporta como
+no OneDrive. Quem apaga deixa uma lápide assinada que diz até onde tinha visto o documento: o retrato. Cada aparelho que
+recebe a lápide olha só o que ele mesmo escreveu. Se tudo já estava no retrato, ele apaga em silêncio. Se escreveu alguma
+coisa que quem apagou não viu, ele pergunta. Quem decide é o retrato, nunca o relógio, porque o relógio de um aparelho pode
+estar errado.
+
+**O que já existe e o que aproveitamos.** A ideia não é nova. O Syncthing guarda uma lápide com vetor de versão por arquivo e,
+quando um aparelho apaga e outro edita, deixa a edição ganhar sempre, sem perguntar. O CouchDB marca o documento apagado com
+uma lápide (`_deleted`) e guarda o conflito. O Matrix tem a lápide de sala com o endereço da sala que a substitui
+(`m.room.tombstone`), que é o nosso `trocado`. O Yjs não tem "apagar documento": quem o usa com servidor apaga a sala
+inteira lá, e o caso "apagado sem internet contra editado sem internet" não tem resposta pronta. Nenhuma dessas peças serve
+inteira, porque o nosso envelope é assinado e cifrado e a ponte não abre nada. Aproveitamos a regra (o retrato no lugar do
+relógio, como o vetor de versão) e a escrevemos sobre os envelopes que já temos. A diferença de produto é nossa: em vez de a
+edição ganhar sempre, quem editou responde.
+
+**As decisões do Alcy (23/12/2026):**
+1. **Lixeira de 48 horas.** Durante as 48 h o conteúdo fica na nuvem e todo aparelho esconde o documento. Restaurar desfaz a
+   lápide. Um conflito nesse prazo responde "Manter" restaurando o mesmo documento; depois dele, a nuvem apaga, e "Manter"
+   faz um documento novo (id novo). Trinta dias pesam demais numa nuvem gratuita; um prazo maior só se um dia houver
+   assinatura.
+2. **O coautor pode guardar uma cópia** na conta dele, para ninguém sequestrar o trabalho do outro. Numa história
+   compartilhada, a exclusão feita pelo dono **nunca é silenciosa** para os membros que escreveram nela, mesmo que estejam
+   online e não tenham editado depois. Eles escolhem "Guardar uma cópia" ou "Deixar apagar", e o aparelho deles guarda o
+   conteúdo até responderem. Antes de apagar, o dono vê "N pessoas escreveram nesta história e poderão guardar uma cópia".
+3. **Aparelho sumido:** depois de 1 ano sem aparecer, o aviso "O aparelho X não aparece desde tal dia. Esquecer?".
+4. **O conflito aparece só no aparelho que editou.**
+5. As 7 histórias que o Alcy apagou podem sair de vez quando a base nova existir.
+
+**Três envelopes novos, na cadeia de cada aparelho.** Os tipos `5` fim, `6` volta e `7` ciente entram no envelope do §6.4,
+com `seq` e `anterior` como os outros, e por isso andam por qualquer caminho (a nuvem, o pendrive, o fio entre dois
+aparelhos) sem regra nova no transporte.
+- **fim** (a lápide): o motivo (`apagado` ou `trocado`), o retrato e, no `trocado`, o documento que continua este (o
+  sucessor). O retrato é a lista "aparelho → último número que eu tinha", os mesmos marcos de uma base (§6.5 e
+  `envelopes/` §2). Ele vai em claro e assinado: o servidor já vê o aparelho e o número de todo envelope, então não aprende
+  nada novo, e com ele consegue guardar o que quem apagou não viu (ver "A ponte" abaixo). O nome mostrado e a hora de quem
+  apagou vão cifrados e servem só para a tela.
+- **volta** (restaurar): cita o id de um fim. Um fim vale enquanto nenhuma volta o cita. Apagar de novo é um fim novo, com
+  um retrato que já inclui a volta. A ordem sai das cadeias, sem relógio.
+- **ciente:** "este aparelho já tratou este fim" (escondeu, respondeu ou guardou a cópia). Serve para a lápide poder sair.
+
+**Documento ou espaço.** O app apaga o que para a pessoa é uma coisa só. No Notas é uma nota, ou seja, um documento. No
+Writer é a história e no Maker é o mundo, e cada um deles é um espaço inteiro. O fim de um espaço vai num documento reservado
+(`_espaco`), com um retrato por documento, e só o dono do espaço o faz. Uma cena ou um capítulo apagados dentro da história
+são fins de documento (um lote, uma lápide por documento, uma confirmação só na tela).
+
+**O que cada aparelho faz quando recebe um fim** (a função pura `decidirFim`, com casos em `docs/protocolo/ciclo/casos.json`):
+1. Compara o último número que **este aparelho** escreveu no documento, contando o que ainda não subiu, com o que o retrato
+   diz dele. O que outros aparelhos escreveram não entra na conta, porque cada um decide por si (decisão 4).
+2. Tudo dentro do retrato: esconde em silêncio, manda o ciente e, passadas as 48 h, apaga daqui.
+3. Escreveu além do retrato e o motivo é `apagado`: aparece "Resolver conflitos" ("Você apagou X no aparelho Y em tal dia,
+   mas voltou a editá-lo no aparelho W em tal dia. Manter ou apagar definitivamente?"). Manter dentro das 48 h manda uma
+   volta. Depois delas, faz um documento novo com o que este aparelho tem. Apagar manda o ciente. As datas são as que cada
+   aparelho anotou e só informam; a pergunta existe por causa do retrato.
+4. Escreveu além do retrato e o motivo é `trocado`: não pergunta. O que só este aparelho tem vira uma cópia ao lado do
+   sucessor (o que o Notas e o Writer já fazem hoje, cada um do seu jeito, na conversão para o rico).
+5. Fim do espaço feito pelo dono, e a pessoa deste aparelho escreveu em qualquer documento do espaço sem ser a dona:
+   pergunta "Guardar uma cópia" ou "Deixar apagar" (decisão 2), mesmo sem nada além do retrato. A resposta vale para a
+   pessoa, não para o aparelho: fica no índice dela (o documento `ciclo`, abaixo), e os outros aparelhos dela não perguntam
+   de novo. Até responder, o aparelho guarda o conteúdo, mesmo depois das 48 h.
+6. Mais de um fim valendo no mesmo documento: o retrato é a junção deles, o maior número de cada aparelho.
+
+**A lixeira de 48 h.** A nuvem conta as 48 h pelo relógio dela, a partir de quando recebeu o fim. O relógio só decide quando
+o conteúdo sai, nunca quem perde o quê. Num aparelho sem nuvem (só pendrive ou rede local), a conta é pelo relógio do próprio
+aparelho. Quem apagou vê a lixeira e pode restaurar nas 48 h. Os outros membros só deixam de ver o documento.
+
+**Trocar** (o motivo `trocado`) é o mesmo mecanismo para o documento que continua noutro: a nota antiga que vira rica, a nota
+trancada (o documento novo só com o cifrado), a cena da X8 que vira `formato: 2` ao compartilhar e a cena que muda de
+capítulo. Hoje cada um desses tem o seu vetor guardado, a sua cópia de resgate e a sua limpeza de 30 ou 90 dias, no Notas e
+no Writer. Com o fim `trocado`, a base faz tudo uma vez só.
+
+**O índice `ciclo` da pessoa.** Um documento só da pessoa (`indiceDaPessoa(g1, 'ciclo')`, como o `notas-caderno` e o
+`maker-mundos`), com o que ela apagou e ainda está na lixeira, as perguntas abertas e as respostas dela. É dele que sai a
+tela da lixeira de cada app e é ele que impede a mesma pergunta em dois aparelhos.
+
+**A lápide sai** quando todos os aparelhos ativos de quem pode escrever no documento mandaram o ciente ou a volta. Ativo é o
+aparelho que não foi revogado nem tirado. Leitores e comentadores que não escreveram no documento não precisam confirmar,
+porque não têm o que perder. O aparelho que não aparece há 1 ano gera o aviso para a dona dele, em "Seus aparelhos";
+esquecer é revogar, como o "Tirar este aparelho" de hoje, e a lápide deixa de esperar por ele. A marca `doc_apagados` da
+ponte continua para sempre: o id de um documento apagado nunca volta a valer naquele espaço.
+
+**A ponte** (AP-2):
+- aceita os três tipos no `docs/enviar`;
+- depois de um fim, recusa a mudança nova com `fim` e o id da lápide, nunca mais com um `apagado` calado;
+- esconde o documento, ou o espaço, e o mostra de novo com a volta;
+- passadas as 48 h, apaga o conteúdo, menos os **órfãos**: os envelopes de um aparelho com número além do retrato que ainda
+  não mandou o ciente. É o caso do aparelho que escreveu, subiu e quebrou antes de saber do fim. Sem isso, essa escrita
+  existiria só na nuvem e sairia junto;
+- tira a lápide quando os cientes fecham;
+- anota quando cada aparelho apareceu pela última vez (`visto_em`, uma gravação por dia), para o aviso de 1 ano;
+- o `docs/apagar` de hoje continua para os apps antigos, mas vira uma lápide feita pelo servidor, com a fronteira dele naquela
+  hora como retrato e as mesmas 48 h.
+
+**O que o app faz, e o que deixa de fazer.** O app chama `apagar`, `restaurar` e `trocar` da base e passa poucos ganchos: o
+nome que a tela mostra, o que fazer no índice dele ao esconder, ao voltar e ao manter como documento novo, e onde registrar a
+cópia do coautor. As telas ("Resolver conflitos", a lixeira, o aviso do dono, o aviso do coautor, o aparelho sumido) são
+comuns, do `packages/interface`. O app **não** guarda marca de apagado, **não** tem prazo próprio, **não** chama
+`docs/apagar` e **não** guarda vetor para resgatar.
+
+**Fora da regra.** Os itens dentro de um documento (o personagem e a ideia do Writer, a pasta do Notas) não são documentos:
+apagar um deles é uma edição do Yjs como outra qualquer, e o app cuida. A regra vale para documentos e espaços.
+
+**As perguntas desta parte** (com a minha recomendação; respondidas, entram aqui e na DEC nova):
+- **P-AP1.** O Notas passa da lixeira de 30 dias para a de 48 h da base? *Recomendo sim*, porque é a regra de todo app. As
+  notas que já estão na lixeira ficam até completar os 30 dias, que foi o prazo que a pessoa viu ao apagar.
+- **P-AP2.** O comentador que comentou numa história também pode guardar uma cópia quando o dono a apaga? *Recomendo sim*, só
+  do que ele já via.
+- **P-AP3.** Uma cena ou um capítulo que o dono, um administrador ou um coautor apaga numa história compartilhada: quem
+  escreveu ali e não editou depois é avisado? *Recomendo que não haja pergunta*: a exclusão aparece nas "Alterações" da
+  história e fica 48 h na lixeira da história, que o autor e os administradores podem restaurar. A pergunta fica para o
+  conflito (quem editou depois) e para a história inteira (decisão 2).
+- **P-AP4.** Esquecer um aparelho sumido é revogá-lo? *Recomendo sim*: um aparelho que ninguém vê há um ano não deve mais
+  abrir nada.
+- **P-AP5.** O retrato é a lista "aparelho → último número", em vez do vetor de estado do Yjs em bytes. Dá no mesmo para a
+  decisão e deixa a ponte guardar os órfãos sem abrir nada. *Recomendo assim.*
+- **P-AP6.** A ordem: as etapas AP depois da B7 (B7-2 a B7-4) ou antes? *Recomendo depois.* A B7 já está no meio e mexe no
+  mesmo núcleo do Writer. A perda calada acontece só quando um aparelho apaga e outro escreveu sem internet no mesmo
+  documento, o que é raro enquanto a lixeira do Notas ainda é de 30 dias.
 
 ---
 
@@ -943,6 +1071,7 @@ A ordem do Alcy: (1) o núcleo e cada app em Yjs e plugins; (2) o núcleo offlin
 | **X8** (**feita em 04/12**: desenhada em 03/12, `docs/writer/PLANO.md` §14; respondida em 04/12, DEC-P084; as três partes, X8-1 a X8-3, em 04/12) | o Writer: os dados no Yjs (a migração do §12, o `y-codemirror.next`, as versões; web, computador e Writer OS) | a migração com os arquivos congelados; dois aparelhos que escreveram sem rede se juntam sem duplicar e sem perder nada (o primeiro que volta migra, o outro põe por cima); `npm run teclado` | Opus, Extra High |
 | **X9** (**feita em 07/12**: X9-1 a X9-4; DEC-P089) | o Writer: escrever junto (§12.3) | duas pessoas na mesma cena; o leitor não escreve; o capítulo fechado não chega a quem não pode | Opus, alto |
 | **X10** (**feita em 07/12**) | a Biblioteca, o castelo e a conta (as leituras, as anotações, o `pessoal`; o castelo pelos manifestos) | as anotações de antes estão lá | Sonnet, médio (com este plano à mão) |
+| **AP** (desenhada em 23/12; AP-1 a AP-7 no `COMECAR.md`) | apagar e trocar um documento na base (§6.8, `docs/protocolo/ciclo/`): os envelopes fim, volta e ciente, a lixeira de 48 h, o conflito pelo retrato, a cópia do coautor, a ponte com os órfãos; o Notas, o Writer e o Maker passam a usar; o que se repete nos apps vai para a base (`docs/revisao/repetido-nos-apps.md`) | os casos de `ciclo/casos.json`; três aparelhos na memória (um apaga, um escreveu sem internet, um só lê): nada some e só o que escreveu pergunta; a história apagada sai da estante e do passeio | Opus, Extra High (AP-1 e AP-5); Opus, alto (as outras) |
 | **Parte 2: o núcleo offline (Fase 1 da Rede Ekfrase: X12 → X13 → X14, com Writer, Notas e Maker na rede local)** | | | |
 | **X12** (em cinco partes, §11.8) | o Motor desktop v0 (`sistema/motor`, da casca do Writer): os pacotes dos apps, o castelo offline, o gerenciador, as atualizações dos pacotes; o Writer dentro; os instaladores pelo público | instala sem internet a partir de uma pasta; o castelo mostra só os instalados; a atualização de um app chega e volta se falhar | Opus, alto |
 | **X13** | o Servidor Ekfrase (`sistema/servidor`): o contrato da ponte que os apps usam + `docs/*` + WebSocket + os apps; dentro do Motor e sozinho; **+ descritor de nó (`docs/protocolo/nos/`) e papel `guarda` no protocolo (§20.2)** | `tests/ponte.test.ts` passa contra a ponte e contra ele | Opus, alto |
