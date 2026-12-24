@@ -322,7 +322,8 @@ try {
   ok(castelo.url() === 'app://castelo/', `o castelo de verdade se instala da pasta ao ligar e abre em app://castelo/ (${castelo.url()})`);
   await pronto();
   ok((await motor<Array<{ id: string }>>('instalados')).map((a) => a.id).join() === 'castelo', 'só o castelo instalado');
-  ok(await castelo.waitForSelector('[data-teste="entrada-desktop"]', { timeout: 5_000 }).then(() => true, () => false), 'a entrada do Desktop ocupa a tela (D3)');
+  // o primeiro desenho da entrada, sem placa de vídeo (o Linux do CI), já passou dos 5 s
+  ok(await castelo.waitForSelector('[data-teste="entrada-desktop"]', { timeout: 20_000 }).then(() => true, () => false), 'a entrada do Desktop ocupa a tela (D3)');
   const telaD3 = await castelo.evaluate(() => {
     const c = document.querySelector<HTMLCanvasElement>('.entrada-desktop canvas');
     const caixa = document.querySelector<HTMLElement>('.entrada-caixa-desktop');
