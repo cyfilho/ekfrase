@@ -13,7 +13,7 @@ import type { T } from '@ekfrase/interface/tipos.ts';
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { CORES, type NotasNoNucleo, type Pasta } from '../caderno.ts';
-import { IconeArquivo, IconeLixeira, IconeMais, IconeNotaNova, IconePasta, IconeSomar } from './icones.tsx';
+import { IconeArquivo, IconeColuna, IconeLixeira, IconeMais, IconeNotaNova, IconePasta, IconeSomar } from './icones.tsx';
 
 /** O id da nota arrastada da lista (só o Notas entende: soltar em outro lugar não faz nada). */
 export const TIPO_ARRASTADO = 'application/x-ekfrase-nota';
@@ -25,6 +25,8 @@ interface Props {
   readonly atual: string;
   readonly abrir: (qual: string) => void;
   readonly novaNota: () => void;
+  /** Recolhe esta coluna (o botão só aparece onde há três colunas). */
+  readonly recolher: () => void;
   /** Pergunta e tira a pasta. */
   readonly tirar: (p: Pasta) => void;
   readonly recado: (texto: string) => void;
@@ -68,7 +70,7 @@ function CampoDoNome({ rotulo, nome, pronto }: { rotulo: string; nome: string; p
   );
 }
 
-export function Pastas({ t, notas, atual, abrir, novaNota, tirar, recado }: Props) {
+export function Pastas({ t, notas, atual, abrir, novaNota, recolher, tirar, recado }: Props) {
   const raiz = useRef<HTMLElement>(null);
   /** A pasta que está mudando de nome, ou `nova`. */
   const [editando, setEditando] = useState<string | null>(null);
@@ -165,6 +167,9 @@ export function Pastas({ t, notas, atual, abrir, novaNota, tirar, recado }: Prop
         <h2>{t('notas.pastas')}</h2>
         <button type="button" class="ekf-icone nt-so-uma" title={t('notas.nova.dica')} aria-label={t('notas.nova')} onClick={novaNota}>
           <IconeNotaNova />
+        </button>
+        <button type="button" class="ekf-icone nt-recolher-pastas" title={t('notas.pastas.recolher')} aria-label={t('notas.pastas.recolher')} onClick={recolher} data-teste="recolher-pastas">
+          <IconeColuna />
         </button>
       </div>
       <ul>

@@ -6,6 +6,8 @@
  * recebe o `ir`. Todo texto vem do `t` (chaves `notas.*`).
  *
  * - **As pastas** (`Pastas.tsx`): "Todas as notas", cada pasta com a contagem, a lixeira e "Nova pasta".
+ * - **As colunas se recolhem** no computador: a das pastas quando quiser, a da lista com uma nota aberta (fica só a nota). A
+ *   escolha é lembrada neste aparelho.
  * - **A lista:** as fixadas primeiro (depois a que mudou por último), a cor de cada nota, a busca sem acento no texto
  *   inteiro, "Nota nova" (Alt+N), e o menu: a senha das trancadas, exportar e importar. A nota se arrasta para uma pasta.
  * - **A nota:** o editor rico (`rico.ts`, N2: ProseMirror no Yjs) com a barra (o painel Aa, `Aa.tsx`; as caixinhas; a
@@ -40,6 +42,7 @@ import {
   IconeCadeado,
   IconeCadeadoAberto,
   IconeCaixa,
+  IconeColuna,
   IconeCor,
   IconeLampada,
   IconeLixeira,
@@ -51,7 +54,7 @@ import {
   IconeVoltar,
 } from './icones.tsx';
 import { Pastas, TIPO_ARRASTADO } from './Pastas.tsx';
-import { horaCurta, nomeDeArquivo, paraIdeia, type Vista } from './puro.ts';
+import { escreverRecolhidas, horaCurta, lerRecolhidas, nomeDeArquivo, paraIdeia, type Recolhidas, type Vista } from './puro.ts';
 import { JanelaDaSenha, FormDaSenha, type ModoDaSenha } from './Tranca.tsx';
 
 export interface PropsDasNotas {
@@ -100,6 +103,27 @@ export interface AcoesDaNota {
 const EKFR = 'application/vnd.ekfrase.ekfr';
 const MD = 'text/markdown;charset=utf-8';
 
+/** As colunas recolhidas, lembradas neste aparelho. */
+const CHAVE_DAS_COLUNAS = 'ekfrase.notas.recolhidas';
+
+function lerColunas(): Recolhidas {
+  try {
+    return lerRecolhidas(localStorage.getItem(CHAVE_DAS_COLUNAS));
+  } catch {
+    return { pastas: false, lista: false };
+  }
+}
+
+function guardarColunas(r: Recolhidas): void {
+  try {
+    const s = escreverRecolhidas(r);
+    if (s) localStorage.setItem(CHAVE_DAS_COLUNAS, s);
+    else localStorage.removeItem(CHAVE_DAS_COLUNAS);
+  } catch {
+    // sem o armazenamento: vale só nesta tela
+  }
+}
+
 /** As notas que "Nota nova" criou nesta página: se saírem vazias, somem (P2). */
 const recemCriadas = new Set<string>();
 
@@ -128,6 +152,8 @@ interface Ctx {
   readonly vista: Vista;
   /** A pasta da lista: um id, `todas` ou `sem` (a última escolhida, também com uma nota aberta). */
   readonly pasta: string;
+  /** Recolhe ou mostra uma coluna. */
+  readonly recolher: (qual: keyof Recolhidas, sim: boolean) => void;
   readonly pedir: (p: Pedido) => void;
   readonly recado: (texto: string) => void;
   /** A senha (criar ou abrir) antes de `f`, se a tranca não está aberta. */
@@ -148,6 +174,20 @@ export function TelaDasNotas(p: PropsDasNotas) {
   const [recado, setRecado] = useState<string | null>(null);
   const relogio = useRef<ReturnType<typeof setTimeout> | null>(null);
   const raiz = useRef<HTMLDivElement>(null);
+  const [colunas, setColunas] = useState<Recolhidas>(lerColunas);
+  /** O botão que recebe o foco depois de recolher ou mostrar (o que foi usado some com a coluna). */
+  const focarBotao = useRef<string | null>(null);
+  useEffect(() => {
+    const qual = focarBotao.current;
+    focarBotao.current = null;
+    if (qual) raiz.current?.querySelector<HTMLElement>(qual)?.focus();
+  }, [colunas]);
+  const recolher = (qual: keyof Recolhidas, sim: boolean) => {
+    const novas = { ...colunas, [qual]: sim };
+    guardarColunas(novas);
+    focarBotao.current = `.nt-${sim ? 'mostrar' : 'recolher'}-${qual}`;
+    setColunas(novas);
+  };
   const escolhida = useRef('todas');
   if (p.vista.tela === 'lista') escolhida.current = p.vista.pasta ?? 'todas';
   // a pasta que saiu (aqui ou em outro aparelho): todas
@@ -175,6 +215,7 @@ export function TelaDasNotas(p: PropsDasNotas) {
     ir: p.ir,
     vista: p.vista,
     pasta,
+    recolher,
     pedir: setPedido,
     recado: (texto) => {
       setRecado(texto);
@@ -236,7 +277,7 @@ export function TelaDasNotas(p: PropsDasNotas) {
   });
 
   return (
-    <div ref={raiz} class={`nt-notas${p.estreita ? ' nt-estreita' : ''}${p.aviso ? ' nt-com-aviso' : ''}`} data-vista={p.vista.tela} data-lado={lado}>
+    <div ref={raiz} class={`nt-notas${p.estreita ? ' nt-estreita' : ''}${p.aviso ? ' nt-com-aviso' : ''}${colunas.pastas ? ' nt-sem-pastas' : ''}${colunas.lista && p.vista.tela === 'nota' ? ' nt-sem-lista' : ''}`} data-vista={p.vista.tela} data-lado={lado}>
       {p.aviso && <div class="nt-faixa">{p.aviso}</div>}
       <div class="nt-col-pastas">
         <Pastas
@@ -245,6 +286,7 @@ export function TelaDasNotas(p: PropsDasNotas) {
           atual={p.vista.tela === 'lixeira' ? 'lixeira' : pasta}
           abrir={(qual) => p.ir(qual === 'lixeira' ? { tela: 'lixeira' } : { tela: 'lista', pasta: qual })}
           novaNota={() => void novaNota()}
+          recolher={() => recolher('pastas', true)}
           tirar={(x) =>
             setPedido({
               tipo: 'confirmar',
@@ -286,12 +328,17 @@ export function TelaDasNotas(p: PropsDasNotas) {
 
 // ---------- a lista ----------
 
-/** A seta de voltar às pastas (só onde as pastas não estão à vista). */
+/** O caminho para as pastas quando elas não estão à vista: a seta (uma coluna de cada vez) ou o botão que as mostra (recolhidas). */
 function VoltaAsPastas({ c }: { c: Ctx }) {
   return (
-    <button type="button" class="ekf-icone nt-volta-pastas" title={c.t('notas.pastas.voltar')} aria-label={c.t('notas.pastas.voltar')} onClick={() => c.ir({ tela: 'lista' })} data-teste="volta-pastas">
-      <IconeVoltar />
-    </button>
+    <>
+      <button type="button" class="ekf-icone nt-volta-pastas" title={c.t('notas.pastas.voltar')} aria-label={c.t('notas.pastas.voltar')} onClick={() => c.ir({ tela: 'lista' })} data-teste="volta-pastas">
+        <IconeVoltar />
+      </button>
+      <button type="button" class="ekf-icone nt-mostrar-pastas" title={c.t('notas.pastas.mostrar')} aria-label={c.t('notas.pastas.mostrar')} onClick={() => c.recolher('pastas', false)} data-teste="mostrar-pastas">
+        <IconePasta />
+      </button>
+    </>
   );
 }
 
@@ -342,9 +389,8 @@ function Lista({ c, novaNota, pastaDaNova }: { c: Ctx; novaNota: () => Promise<v
       <div class="nt-lista-topo">
         <VoltaAsPastas c={c} />
         <h1 title={titulo}>{titulo}</h1>
-        <button type="button" class="ekf-botao principal nt-nova" title={t('notas.nova.dica')} onClick={() => void novaNota()} data-teste="nota-nova">
+        <button type="button" class="ekf-botao principal nt-nova" title={t('notas.nova.dica')} aria-label={t('notas.nova')} onClick={() => void novaNota()} data-teste="nota-nova">
           <IconeNotaNova />
-          <span>{t('notas.nova')}</span>
         </button>
         <Menu rotulo={t('notas.menu')} icone={<IconeMais />}>
           {(fechar) => (
@@ -366,6 +412,11 @@ function Lista({ c, novaNota, pastaDaNova }: { c: Ctx; novaNota: () => Promise<v
             </>
           )}
         </Menu>
+        {c.vista.tela === 'nota' && (
+          <button type="button" class="ekf-icone nt-recolher-lista" title={t('notas.lista.recolher')} aria-label={t('notas.lista.recolher')} onClick={() => c.recolher('lista', true)} data-teste="recolher-lista">
+            <IconeColuna />
+          </button>
+        )}
         <input ref={escolher} type="file" hidden multiple accept=".ekfr,.md,.markdown,.txt,text/markdown,text/plain" onChange={importar} />
       </div>
       <label class="nt-busca">
@@ -771,9 +822,14 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
   });
 
   const voltar = (
-    <button type="button" class="ekf-icone nt-so-celular" title={t('notas.voltar')} aria-label={t('notas.voltar')} onClick={() => c.ir({ tela: 'lista', pasta: c.pasta })}>
-      <IconeVoltar />
-    </button>
+    <>
+      <button type="button" class="ekf-icone nt-so-celular" title={t('notas.voltar')} aria-label={t('notas.voltar')} onClick={() => c.ir({ tela: 'lista', pasta: c.pasta })}>
+        <IconeVoltar />
+      </button>
+      <button type="button" class="ekf-icone nt-mostrar-lista" title={t('notas.lista.mostrar')} aria-label={t('notas.lista.mostrar')} onClick={() => c.recolher('lista', false)} data-teste="mostrar-lista">
+        <IconeColuna />
+      </button>
+    </>
   );
 
   if (estado === 'sumiu' || !n) {

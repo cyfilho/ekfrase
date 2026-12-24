@@ -159,5 +159,9 @@
   "barra.formatado": "Back to formatted text",
   "editor.rotulo-markdown": "The note text in Markdown",
   "nota.em-markdown": "In Markdown",
-  "aa.so-em-lista": "only on list items"
+  "aa.so-em-lista": "only on list items",
+  "pastas.recolher": "Hide folders",
+  "pastas.mostrar": "Show folders",
+  "lista.recolher": "Hide the note list",
+  "lista.mostrar": "Show the note list"
 }

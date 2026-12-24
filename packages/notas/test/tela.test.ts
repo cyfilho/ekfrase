@@ -6,7 +6,7 @@
  */
 import { Y } from '@ekfrase/sincronia';
 import { describe, expect, it } from 'vitest';
-import { caminhoDaVista, deltaParaMudancas, horaCurta, nomeDeArquivo, vistaDoCaminho, type Mudanca, type Vista } from '../src/tela/puro.ts';
+import { caminhoDaVista, deltaParaMudancas, escreverRecolhidas, horaCurta, lerRecolhidas, nomeDeArquivo, vistaDoCaminho, type Mudanca, type Vista } from '../src/tela/puro.ts';
 
 /** Aplica as mudanças do CodeMirror (todas em relação ao texto de antes, como o `dispatch`). */
 function aplicar(texto: string, mudancas: readonly Mudanca[]): string {
@@ -54,6 +54,13 @@ describe('N4: a vista no endereço', () => {
 
   it('o que não é endereço das notas vira o começo', () => {
     for (const c of ['', 'pasta', 'pasta/', 'pasta/x', 'pasta/lixeira', 'qualquer', `${id}x`]) expect(vistaDoCaminho(c)).toEqual({ tela: 'lista' });
+  });
+});
+
+describe('as colunas recolhidas', () => {
+  it('o guardado vai e volta, e o que não se entende é nada recolhido', () => {
+    for (const pastas of [true, false]) for (const lista of [true, false]) expect(lerRecolhidas(escreverRecolhidas({ pastas, lista }))).toEqual({ pastas, lista });
+    for (const x of [null, '', 'lixo', '{}']) expect(lerRecolhidas(x)).toEqual({ pastas: false, lista: false });
   });
 });
 
