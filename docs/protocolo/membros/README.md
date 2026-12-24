@@ -321,7 +321,7 @@ são bytes fixos: a lista não abre caixa, e a cifra sorteia bytes a cada vez.
 - **A lista inteira chega a todo membro.** Para conferir quem escreve e achar as próprias chaves, o aparelho precisa da lista
   assinada inteira, e ela mostra a quem souber ler o JSON o endereço, o papel e os escopos de cada membro, e que existem entradas
   `escopo` (os capítulos fechados, pela tag, sem título nem lugar). Decisão do Alcy (23/12/2026): os **nomes** dos comentadores e
-  leitores ficam só no servidor e não vão a outros comentadores e leitores (a ponte, na B7-2); nos comentários e na conversa, o
+  leitores ficam só no servidor e não vão a outros comentadores e leitores (a ponte 0.24.0, na B7-2: transporte §5.9); nos comentários e na conversa, o
   que outro comentador escreveu aparece como "Comentador", sem o nome (o núcleo, na B7-3). Esconder também os endereços e os
   papéis pediria uma lista por pessoa, fora deste plano.
 - O tipo de envelope `membros` (3) continua reservado: a lista anda em JSON pela ponte; no pacote e no par ela vai junto
