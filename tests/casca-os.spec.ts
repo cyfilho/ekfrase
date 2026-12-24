@@ -1379,13 +1379,19 @@ async function percorrerAberturaTravada(
     // entra na conta pelo menu do sistema
     await r.tecla('Control+Alt+s');
     if (await r.esperar('menu-sistema', 5000)) {
+      await r.focoChega('os-desligar');
       for (let i = 0; i < 10 && !(await r.focoEm('os-conta-entrar')); i++) await r.tecla('ArrowDown');
       await r.tecla('Enter');
       await p.waitForSelector('input[name="email"]', { timeout: 6000 }).catch(() => null);
+      // a janela põe o foco no primeiro botão dela um instante depois de aparecer: digitar antes disso perdia o e-mail (no
+      // Linux do CI, em 24/12/2026, a conta não entrava)
+      await p.waitForFunction(() => !!document.activeElement?.closest('.ekf-janela'), null, { timeout: 2500, polling: 50 }).catch(() => null);
       for (let i = 0; i < 10 && !(await p.evaluate(() => document.activeElement?.getAttribute('name') === 'email')); i++) await r.tecla('Tab');
       await p.keyboard.type('ana@exemplo.local');
       await r.tecla('Tab');
       await p.keyboard.type('segredo123');
+      const campos = await p.evaluate(() => ['email', 'senha'].map((n) => document.querySelector<HTMLInputElement>(`.ekf-janela input[name="${n}"]`)?.value ?? null));
+      r.ok(campos[0] === 'ana@exemplo.local' && campos[1] === 'segredo123', `o e-mail e a senha chegaram aos campos (${campos[0]}, ${campos[1]?.length ?? 0} letras)`);
       await r.tecla('Enter');
     } else r.ok(false, 'Ctrl+Alt+S abriu o menu para entrar na conta');
 
