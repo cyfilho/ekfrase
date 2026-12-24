@@ -515,7 +515,13 @@ final class Chaves
         if (Banco::valor('SELECT 1 FROM id_pessoas WHERE endereco = :e AND conta_id <> :c', ['e' => $k['pessoa']['endereco'], 'c' => $conta]) !== null) {
             Resposta::erro('chaves', 409);
         }
+        $antes = Banco::valor('SELECT endereco FROM id_pessoas WHERE conta_id = :c', ['c' => $conta]);
         Banco::executar('DELETE FROM id_pessoas WHERE conta_id = :c', ['c' => $conta]);
+        if ($antes !== null && (string) $antes !== $k['pessoa']['endereco']) {
+            // B7-2b: a lista assinada de cada espaço é da pessoa, não da conta. Com outra pessoa, a conta sai dos espaços
+            // dos outros e só volta por um convite. Depois do DELETE de cima, que o `docs/membros` espera (a trava dele).
+            Banco::executar("DELETE FROM doc_membros WHERE conta_id = :c AND papel <> 'dono'", ['c' => $conta]);
+        }
         Banco::executar(
             'INSERT INTO id_pessoas (conta_id, endereco, assinar, cifrar, caixa, geracao) VALUES (:c, :e, :a, :f, :x, 1)',
             ['c' => $conta, 'e' => $k['pessoa']['endereco'], 'a' => $k['pessoa']['json']['assinar'], 'f' => $k['pessoa']['json']['cifrar'], 'x' => $k['caixa']]
@@ -656,7 +662,8 @@ final class Chaves
 
     /**
      * POST chaves/pessoa {entrar, chaves}: o cofre trancado sem kit e sem outro aparelho: a conta começa uma pessoa
-     * nova (um kit novo). Os aparelhos da pessoa de antes saem; o que estava cifrado para ela não abre mais.
+     * nova (um kit novo). Os aparelhos da pessoa de antes saem; o que estava cifrado para ela não abre mais. A conta sai
+     * dos espaços dos outros (B7-2b, no `gravarPacote`); os dela continuam dela.
      */
     public static function novaPessoa(): void
     {
@@ -675,6 +682,8 @@ final class Chaves
         $pdo = Banco::pdo();
         $pdo->beginTransaction();
         try {
+            // a presença é por aparelho: sai antes dos aparelhos (B7-2b)
+            Banco::executar('DELETE FROM doc_presenca WHERE aparelho IN (SELECT endereco FROM id_aparelhos WHERE conta_id = :c)', ['c' => $conta]);
             Banco::executar('DELETE FROM id_aparelhos WHERE conta_id = :c', ['c' => $conta]);
             Banco::executar('DELETE FROM id_caixa_chaves WHERE conta_id = :c', ['c' => $conta]);
             Banco::executar('DELETE FROM id_pedidos WHERE conta_id = :c', ['c' => $conta]);
