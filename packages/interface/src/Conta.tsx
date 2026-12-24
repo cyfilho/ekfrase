@@ -6,13 +6,14 @@
  * O Vernákula tem a tela de entrar dele e usa este formulário para criar conta e no convite.
  */
 import type { VNode } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { ambienteFechado } from './ambiente.ts';
 import { site } from './enderecos.ts';
 import { PassosDoCadastro } from './Cadastro.tsx';
 import { criarConta, entrar, modoDoCadastro, pedirCadastro, redefinir } from './chaves.ts';
 import { mostrarSituacao } from './Chaves.tsx';
 import { esqueciSenha, type Conta } from './ponte.ts';
+import { ErroDeRede, EscolhaDoServidor, lerServidorDoDesktop } from './ServidorDoDesktop.tsx';
 import type { T } from './tipos.ts';
 
 /** Os códigos com texto em `nucleo.conta.erro.<código>` (os da conta de sempre e os das chaves, X2). */
@@ -63,7 +64,8 @@ let antesDoFormulario: ((modo: ModoConta) => VNode | null) | null = null;
 /**
  * Um pedaço a mais ANTES do formulário de entrar e de criar conta, em todo lugar onde ele aparece
  * (a tela inicial do app, o botão da conta no topo). A casca do computador do Writer põe aqui o
- * "Servidor: ekfrase.com / Outro…" (no site não há: o navegador esbarra no CORS).
+ * "Servidor: ekfrase.com / Outro…" (no site não há: o navegador esbarra no CORS). Sem nada definido, os apps do Ekfrase
+ * Desktop mostram a escolha do servidor do Desktop inteiro (D5, `EscolhaDoServidor`; no site ela é vazia).
  */
 export function definirAntesDoEntrar(f: ((modo: ModoConta) => VNode | null) | null): void {
   antesDoFormulario = f;
@@ -101,6 +103,9 @@ export function FormConta({
   const [lembrar, setLembrar] = useState(true);
   const [robo, setRobo] = useState('');
   const [erro, setErro] = useState('');
+  // o pedido não chegou ao servidor: no Desktop, o erro diz qual servidor e deixa trocar (D5)
+  const [semRede, setSemRede] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const [aviso, setAviso] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [progresso, setProgresso] = useState<number | null>(null);
@@ -114,16 +119,27 @@ export function FormConta({
     if (modo === 'criar' && !convite && cadastro === null) void modoDoCadastro().then((r) => r.ok && setCadastro(r.modo));
   }, [modo, convite, cadastro]);
 
+  // D5: no Desktop, o e-mail que já entrou noutro app vem preenchido (falta só a senha)
+  useEffect(() => {
+    if (!emailInicial) void lerServidorDoDesktop().then((s) => s?.email && setEmail((e) => e || s.email));
+  }, []);
+
+  const falhou = (codigo: string, extra: Record<string, unknown>): void => {
+    setSemRede(codigo === 'rede');
+    setErro(textoDoErro(t, codigo, extra));
+  };
+
   const trocar = (m: ModoConta) => {
     setModo(m);
     setErro('');
     setAviso('');
   };
 
+  const antes = antesDoFormulario ? antesDoFormulario(modo) : modo === 'esqueci' ? null : <EscolhaDoServidor t={t} />;
   if (modo === 'criar' && pedido) {
     return (
       <>
-        {antesDoFormulario?.(modo)}
+        {antes}
         <PassosDoCadastro t={t} app={app} idioma={idioma} nome={pedido.nome} email={pedido.email} aoEntrar={aoEntrar} aoVoltar={() => (setPedido(null), setErro(''))} />
       </>
     );
@@ -142,7 +158,7 @@ export function FormConta({
       const r = await esqueciSenha(email, app, idioma);
       setOcupado(false);
       if (r.ok) setAviso(t('nucleo.conta.esqueci.enviado'));
-      else setErro(textoDoErro(t, r.erro, r));
+      else falhou(r.erro, r);
       return;
     }
     const o = { idioma, aoProgredir: setProgresso };
@@ -151,13 +167,13 @@ export function FormConta({
       const m = await modoDoCadastro();
       if (!m.ok) {
         setOcupado(false);
-        return setErro(textoDoErro(t, m.erro, m));
+        return falhou(m.erro, m);
       }
       setCadastro(m.modo);
       if (m.modo === 'email') {
         const p = await pedirCadastro({ nome: v('nome').trim(), email, idioma, app, site: v('site') });
         setOcupado(false);
-        if (!p.ok) return setErro(textoDoErro(t, p.erro, p));
+        if (!p.ok) return falhou(p.erro, p);
         if (p.modo === 'email') return setPedido({ nome: v('nome').trim(), email: email.toLowerCase() });
         setCadastro('direto');
         return; // um servidor que mudou de ideia: o campo da senha aparece
@@ -176,13 +192,13 @@ export function FormConta({
     if (r.ok) {
       aoEntrar(r.conta);
       mostrarSituacao(t, r.situacao, idioma); // o kit (a pessoa nasceu) ou o cofre trancado, por cima de tudo
-    } else setErro(textoDoErro(t, r.erro, r));
+    } else falhou(r.erro, r);
   }
 
   return (
     <>
-      {antesDoFormulario?.(modo)}
-      <form class="ekf-form" onSubmit={enviar} noValidate>
+      {antes}
+      <form ref={form} class="ekf-form" onSubmit={enviar} noValidate>
         {modo === 'esqueci' && <p class="ekf-dica">{t('nucleo.conta.esqueci.explicacao')}</p>}
         {modo === 'criar' && (
           <label class="ekf-campo">
@@ -248,7 +264,8 @@ export function FormConta({
           </p>
         )}
         <BarraDaSenha t={t} fracao={progresso} />
-        {erro && (
+        {erro && semRede && <ErroDeRede t={t} texto={erro} aoTentar={() => form.current?.requestSubmit()} />}
+        {erro && !semRede && (
           <p class="ekf-erro" role="alert">
             {erro}
           </p>

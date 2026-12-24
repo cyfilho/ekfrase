@@ -1080,5 +1080,6 @@
   "inicio.pc.titulo": "Your stories",
   "inicio.pc.texto": "Open your stories. What you write stays on this computer, encrypted with your password, and also in your account if you signed in.",
   "cmd.inicio_pc": "Go to the start",
-  "entrada.descricao_pc": "An app for writing fiction without distractions. Organize chapters and scenes, keep ideas in a bank and write on a full-screen page, with nothing around it."
+  "entrada.descricao_pc": "An app for writing fiction without distractions. Organize chapters and scenes, keep ideas in a bank and write on a full-screen page, with nothing around it.",
+  "computador.servidor.erro.recusado": "The address was not checked, because you did not allow it."
 }

@@ -11,7 +11,7 @@ import { LINKS } from './config.ts';
 import { site } from './enderecos.ts';
 
 /** A versão do Motor que a página `/desktop` oferece (a tag `motor-v<versão>` do público). */
-export const MOTOR_VERSAO = '0.1.6';
+export const MOTOR_VERSAO = '0.1.7';
 
 /** Os arquivos do instalador no Release `motor-v<versão>` (os `artifactName` do `electron-builder.yml` do Motor). */
 export const INSTALADOR_DO_MOTOR = { windows: 'Ekfrase-Setup.exe', linux: 'Ekfrase.AppImage' } as const;
@@ -31,6 +31,13 @@ export const computadorDoEkfrase = (): { aoEscolher: () => void } | null => (noM
 /** O endereço completo da página, para quem está fora do site (o Writer de antes, na casca, mostra e copia; não abre link). */
 export const ENDERECO_DO_COMPUTADOR = `https://ekfrase.com${PAGINA_DO_COMPUTADOR}`;
 
+/** O servidor do Desktop inteiro (D5): a base da API de agora, a padrão e o último e-mail que entrou nele ('' = nenhum). */
+export interface ServidorDoDesktop {
+  readonly servidor: string;
+  readonly padrao: string;
+  readonly email: string;
+}
+
 /**
  * A PONTE DO EKFRASE DESKTOP (D2): o que o preload do Motor põe em todo app (`window.ekfraseDesktop`): as versões, pedir as
  * atualizações (a janela do castelo vem com o painel) e receber um `.ekfr` que o Desktop entregou a este app (cada app tem
@@ -48,6 +55,12 @@ export interface PonteDoDesktop {
   /** X12-6: há atualização (do Desktop ou de um app) esperando a pessoa? Para a bolinha na engrenagem do topo. */
   haAtualizacao?(): Promise<unknown>;
   aoMudarAtualizacao?(f: () => void): () => void;
+  /** D5 (o Desktop de antes da 0.1.7 não tem): o servidor de todos os apps, conferir um endereço, usar um conferido (`null` = o padrão). */
+  servidor?(): Promise<unknown>;
+  conferirServidor?(endereco: string): Promise<unknown>;
+  usarServidor?(base: string | null): Promise<unknown>;
+  /** D5: o e-mail da conta que entrou, para o formulário dos outros apps (`null` = saiu). */
+  lembrarEmail?(email: string | null): Promise<unknown>;
 }
 
 /** A ponte do Desktop, ou null (no site, ou um preload que não a pôs). */

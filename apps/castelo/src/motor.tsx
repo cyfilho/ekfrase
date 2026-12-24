@@ -67,6 +67,20 @@ export interface PonteDoMotor {
   /** D2c: o que aconteceu com o `.ekfr` do duplo clique que não abriu (uma vez), e o aviso de que há um. */
   recadoDoArquivo?(): Promise<unknown>;
   aoRecado?(f: () => void): () => void;
+  /** D5: a barra de instalar, atualizar e desinstalar (`Andamento` do Motor). */
+  aoAndar?(f: (a: unknown) => void): () => void;
+}
+
+export type FaseDoAndamento = 'baixando' | 'conferindo' | 'instalando' | 'tirando' | 'fim' | 'erro';
+const FASES: readonly FaseDoAndamento[] = ['baixando', 'conferindo', 'instalando', 'tirando', 'fim', 'erro'];
+
+/** Onde está a instalação (ou a desinstalação) de um app (D5; `sistema/motor/src/andamento.ts`). */
+export interface Andamento {
+  readonly id: string;
+  readonly fase: FaseDoAndamento;
+  readonly pct: number;
+  readonly feito: number;
+  readonly total: number;
 }
 
 export type ModoDoMotor = 'automaticas' | 'perguntar' | 'manual';
@@ -193,6 +207,14 @@ export function lerEstado(x: unknown): EstadoDasAtualizacoes | null {
   };
 }
 
+/** O andamento que chegou do Motor, conferido; `null` se não tem a forma certa. */
+export function lerAndamento(x: unknown): Andamento | null {
+  const o = (x ?? null) as Record<string, unknown> | null;
+  if (!o || !id(o['id']) || !(FASES as readonly unknown[]).includes(o['fase'])) return null;
+  const num = (v: unknown, max: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(0, v)) : 0);
+  return { id: o['id'], fase: o['fase'] as FaseDoAndamento, pct: Math.floor(num(o['pct'], 100)), feito: num(o['feito'], Number.MAX_SAFE_INTEGER), total: num(o['total'], Number.MAX_SAFE_INTEGER) };
+}
+
 // ---------- o estado (um só, para a casca inteira) ----------
 
 let ponte: PonteDoMotor | null = null;
@@ -205,6 +227,18 @@ const mudou = () => {
 };
 
 let atualizacoes: EstadoDasAtualizacoes | null = null;
+/** Os apps que estão sendo instalados, atualizados ou desinstalados agora (D5), por id. */
+const andamentos = new Map<string, Andamento>();
+
+function andou(x: unknown): void {
+  const a = lerAndamento(x);
+  if (!a) return;
+  // no fim, a barra cheia fica até a lista nova chegar; no erro, quem pediu mostra o motivo no lugar dela
+  if (a.fase === 'erro') andamentos.delete(a.id);
+  else andamentos.set(a.id, a);
+  mudou();
+  if (a.fase === 'fim') void lerDoMotor().then(() => andamentos.get(a.id) === a && andamentos.delete(a.id) && mudou());
+}
 
 async function lerDoMotor(): Promise<void> {
   if (!ponte) return;
@@ -243,6 +277,7 @@ export function ligarMotor(ids: () => Iterable<string>): boolean {
   if (!ponte) return false;
   void lerDoMotor();
   ponte.aoMudar(() => void lerDoMotor());
+  ponte.aoAndar?.(andou);
   // D2: as atualizações ficam no menu do Desktop; outro app as pede (aviso) ou o castelo abre já com elas (`?atualizacoes`)
   ponte.aoMostrarAtualizacoes?.((parte) => abrirMenuDoDesktop(parte === 'apps' ? 'apps' : 'atualizacoes'));
   const busca = new URLSearchParams(location.search);
@@ -297,9 +332,32 @@ export function useListaDoMotor(): ListaDoMotor {
   return lista;
 }
 
-// ---------- o balcão "Instalar" ----------
-
 type T = (chave: string, vars?: Record<string, string | number>) => string;
+
+/**
+ * A barra de instalar, atualizar e desinstalar (D5): a fase em palavras (ao baixar, quanto do pacote já chegou) e o número,
+ * que o leitor de tela lê pelo `progressbar`. Antes do primeiro aviso do Motor, "Começando…".
+ */
+function BarraDoAndamento({ t, app, nome, idioma }: { t: T; app: string; nome: string; idioma: string }) {
+  const a = andamentos.get(app);
+  const pct = a?.pct ?? 0;
+  const texto = !a
+    ? t('castelo.motor.andamento.comecando')
+    : a.fase === 'baixando'
+      ? t('castelo.motor.andamento.baixando', { feito: tamanhoEmMB(a.feito, idioma) ?? '', total: tamanhoEmMB(a.total, idioma) ?? '' })
+      : t(`castelo.motor.andamento.${a.fase === 'fim' ? 'terminando' : a.fase}`);
+  return (
+    <div class="andamento-motor" data-teste={`andamento-${app}`} data-fase={a?.fase ?? 'comecando'}>
+      <span>{texto}</span>
+      <span aria-hidden="true">{pct}%</span>
+      <div class="ekf-barra" role="progressbar" aria-label={nome} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-valuetext={`${pct}%. ${texto}`}>
+        <span style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+// ---------- o balcão "Instalar" ----------
 
 const ERROS: Readonly<Record<MotivoDaRecusa, string>> = {
   conferencia: 'castelo.motor.erro.conferencia',
@@ -310,7 +368,7 @@ const ERROS: Readonly<Record<MotivoDaRecusa, string>> = {
 };
 
 /** O balcão "Instalar" do Motor (no site, nunca aparece). `nome(id)`: o nome do app. */
-export function BalcaoDoMotor({ t, nome }: { t: T; nome: (id: string) => string }) {
+export function BalcaoDoMotor({ t, nome, idioma }: { t: T; nome: (id: string) => string; idioma: string }) {
   useListaDoMotor();
   const [instalando, setInstalando] = useState(false);
   const [erro, setErro] = useState('');
@@ -363,6 +421,7 @@ export function BalcaoDoMotor({ t, nome }: { t: T; nome: (id: string) => string 
       <section ref={caixa} class="balcao-motor painel" role="dialog" aria-modal="true" aria-labelledby="balcao-motor-titulo" data-teste="balcao-motor">
         <h2 id="balcao-motor-titulo">{n}</h2>
         <p>{t(texto, { nome: n })}</p>
+        {instalando && <BarraDoAndamento t={t} app={alvo.id} nome={n} idioma={idioma} />}
         {erro && (
           <p class="erro" role="alert">
             {erro}
@@ -371,7 +430,7 @@ export function BalcaoDoMotor({ t, nome }: { t: T; nome: (id: string) => string 
         <div class="acoes">
           {pode && (
             <button type="button" class="botao principal" disabled={instalando} onClick={() => void instalar()}>
-              {t(instalando ? 'castelo.motor.instalando' : 'castelo.motor.instalar')}
+              {t(instalando ? 'castelo.motor.instalando' : erro ? 'castelo.motor.andamento.tentar' : 'castelo.motor.instalar')}
             </button>
           )}
           <button type="button" class="botao" onClick={fechar}>
@@ -398,7 +457,7 @@ const ERROS_DO_PROGRAMA: Readonly<Record<ErroDoPrograma, string>> = {
  * "Procurar agora", a atualização diferencial do Ekfrase Desktop (com "Reiniciar para atualizar"), as versões novas dos
  * apps com "Atualizar" e as voltas atrás (a versão que não abriu).
  */
-export function AtualizacoesNoMotor({ t, nome }: { t: T; nome: (id: string) => string }) {
+export function AtualizacoesNoMotor({ t, nome, idioma }: { t: T; nome: (id: string) => string; idioma: string }) {
   useListaDoMotor();
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [erro, setErro] = useState('');
@@ -530,9 +589,10 @@ export function AtualizacoesNoMotor({ t, nome }: { t: T; nome: (id: string) => s
           {e.disponiveis.map((d) => (
             <li key={d.id}>
               <span>{t('castelo.motor.atualizacoes.nova', { nome: nome(d.id), para: d.para, de: d.de })}</span>
-              <button type="button" class="botao pequeno principal" disabled={ocupado !== null} onClick={() => void atualizar(d.id)}>
-                {t(ocupado === d.id ? 'castelo.motor.instalando' : 'castelo.motor.atualizacoes.atualizar')}
+              <button type="button" class="botao pequeno principal" disabled={ocupado !== null || andamentos.has(d.id)} onClick={() => void atualizar(d.id)}>
+                {t(ocupado === d.id || andamentos.has(d.id) ? 'castelo.motor.instalando' : 'castelo.motor.atualizacoes.atualizar')}
               </button>
+              {(ocupado === d.id || andamentos.has(d.id)) && <BarraDoAndamento t={t} app={d.id} nome={nome(d.id)} idioma={idioma} />}
             </li>
           ))}
         </ul>
@@ -623,6 +683,9 @@ export function AppsNoMotor({ t, nome, idioma }: { t: T; nome: (id: string) => s
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [recado, setRecado] = useState<{ texto: string; erro: boolean } | null>(null);
   const [tirando, setTirando] = useState<string | null>(null);
+  // D5: o erro de um app fica na linha dele, no lugar da barra, com o "Tentar de novo"
+  const [falha, setFalha] = useState<{ id: string; texto: string; repetir: () => void } | null>(null);
+  const [reiniciando, setReiniciando] = useState(false);
   const [buscando, setBuscando] = useState(false);
   if (!ponte) return null;
   const p = ponte;
@@ -642,6 +705,7 @@ export function AppsNoMotor({ t, nome, idioma }: { t: T; nome: (id: string) => s
   };
   const fazer = async (id: string, f: () => Promise<unknown>, ok: string): Promise<void> => {
     setRecado(null);
+    setFalha(null);
     setOcupado(id);
     let r: { ok?: unknown; motivo?: unknown } = {};
     try {
@@ -653,11 +717,31 @@ export function AppsNoMotor({ t, nome, idioma }: { t: T; nome: (id: string) => s
     await lerDoMotor();
     if (r.ok === true) return setRecado({ texto: t(ok, { nome: nome(id) }), erro: false });
     const chave = r.motivo === 'sem-rede' ? 'castelo.motor.apps.sem_rede' : typeof r.motivo === 'string' && r.motivo in ERROS ? ERROS[r.motivo as MotivoDaRecusa] : ERROS.id;
-    setRecado({ texto: t(chave, { nome: nome(id) }), erro: true });
+    setFalha({ id, texto: t(chave, { nome: nome(id) }), repetir: () => void fazer(id, f, ok) });
+  };
+  const programa = atualizacoes?.programa;
+  const reiniciar = async (): Promise<void> => {
+    setReiniciando(true);
+    try {
+      await p.reiniciarPrograma!();
+    } catch {
+      // o estado que volta do Motor diz o que houve
+    } finally {
+      setReiniciando(false);
+      await lerDoMotor();
+    }
   };
   const abrir = (id: string) => void p.abrir(id, `/${id}/app`).catch(() => false);
   return (
     <section class="apps-motor" aria-label={t('castelo.motor.apps.titulo')} aria-busy={semLista === 'procurando'} data-teste="apps-motor">
+      {programa?.situacao === 'pronta' && programa.nova && p.reiniciarPrograma && (
+        <div class="apps-motor-faixa" role="status" data-teste="faixa-reiniciar">
+          <span>{t('castelo.motor.atualizacoes.desktop.pronta', { para: programa.nova })}</span>
+          <button type="button" class="botao pequeno" data-teste="faixa-reiniciar-botao" disabled={reiniciando} onClick={() => void reiniciar()}>
+            {t('castelo.motor.atualizacoes.desktop.reiniciar')}
+          </button>
+        </div>
+      )}
       {semLista === 'procurando' && (
         <p class="dica apps-motor-procurando" role="status" data-teste="apps-motor-procurando">
           <span class="apps-motor-roda" aria-hidden="true" />
@@ -679,6 +763,8 @@ export function AppsNoMotor({ t, nome, idioma }: { t: T; nome: (id: string) => s
         {l.apps.map((a) => {
           const tamanho = tamanhoEmMB(a.tamanho, idioma);
           const versao = a.versao ?? a.oferta ?? '';
+          // o Motor também atualiza sozinho (o modo automático): a barra aparece e os botões travam do mesmo jeito
+          const andando = ocupado === a.id || andamentos.has(a.id);
           return (
             <li key={a.id} class="painel" data-teste={`app-motor-${a.id}`}>
               <div class="apps-motor-nome">
@@ -691,26 +777,37 @@ export function AppsNoMotor({ t, nome, idioma }: { t: T; nome: (id: string) => s
               </div>
               <div class="acoes">
                 {a.versao === null && (
-                  <button type="button" class="botao pequeno principal" disabled={ocupado !== null} aria-busy={ocupado === a.id} onClick={() => void fazer(a.id, () => p.instalar(a.id), 'castelo.motor.apps.instalou')}>
-                    {t(ocupado === a.id ? 'castelo.motor.instalando' : 'castelo.motor.instalar')}
+                  <button type="button" class="botao pequeno principal" disabled={ocupado !== null || andando} aria-busy={andando} onClick={() => void fazer(a.id, () => p.instalar(a.id), 'castelo.motor.apps.instalou')}>
+                    {t(andando ? 'castelo.motor.instalando' : 'castelo.motor.instalar')}
                   </button>
                 )}
                 {a.versao !== null && a.oferta !== null && (
-                  <button type="button" class="botao pequeno principal" disabled={ocupado !== null} aria-busy={ocupado === a.id} onClick={() => void fazer(a.id, () => p.atualizar(a.id), 'castelo.motor.atualizacoes.vale')}>
-                    {t(ocupado === a.id ? 'castelo.motor.instalando' : 'castelo.motor.atualizacoes.atualizar')}
+                  <button type="button" class="botao pequeno principal" disabled={ocupado !== null || andando} aria-busy={andando} onClick={() => void fazer(a.id, () => p.atualizar(a.id), 'castelo.motor.atualizacoes.vale')}>
+                    {t(andando ? 'castelo.motor.instalando' : 'castelo.motor.atualizacoes.atualizar')}
                   </button>
                 )}
                 {a.versao !== null && !a.casa && (
-                  <button type="button" class="botao pequeno" onClick={() => abrir(a.id)}>
+                  <button type="button" class="botao pequeno" disabled={andamentos.get(a.id)?.fase === 'tirando'} onClick={() => abrir(a.id)}>
                     {t('castelo.motor.balcao.abrir')}
                   </button>
                 )}
                 {a.versao !== null && !a.casa && p.desinstalar && (
-                  <button type="button" class="botao pequeno" disabled={ocupado !== null} onClick={() => setTirando(a.id)}>
+                  <button type="button" class="botao pequeno" disabled={ocupado !== null || andando} onClick={() => setTirando(a.id)}>
                     {t('castelo.motor.apps.desinstalar')}
                   </button>
                 )}
               </div>
+              {andando && <BarraDoAndamento t={t} app={a.id} nome={nome(a.id)} idioma={idioma} />}
+              {!andando && falha?.id === a.id && (
+                <div class="andamento-motor-erro" data-teste={`falha-${a.id}`}>
+                  <p class="erro" role="alert">
+                    {falha.texto}
+                  </p>
+                  <button type="button" class="botao pequeno" disabled={ocupado !== null} onClick={falha.repetir}>
+                    {t('castelo.motor.andamento.tentar')}
+                  </button>
+                </div>
+              )}
             </li>
           );
         })}

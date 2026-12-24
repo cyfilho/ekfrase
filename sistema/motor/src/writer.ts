@@ -8,7 +8,8 @@
  * o portal cativo, a VPN e as atualizações do instalador (no Motor, o Writer se atualiza como os outros apps, pelo pacote).
  *
  * - A página do Writer é a do pacote instalado, em `app://writer/writer/`, na sessão `persist:app-writer` do Motor; os
- *   pedidos dela ao `/api/` vêm para cá (`api`) e saem pela sessão da rede, só para a origem do servidor escolhido.
+ *   pedidos dela ao `/api/` vêm para cá (`api`) e saem pela sessão da rede, só para a API do servidor escolhido (D5: o
+ *   servidor é um só para o Desktop inteiro, `servidor.ts`; trocar aqui troca em todos os apps).
  * - Os canais só aceitam a janela do Writer, o quadro principal, numa página `app://writer/` (`daPagina`).
  * - A pasta: na primeira vez, a da casca (`writer-herdar.ts`); a marca de pasta em uso (`tomarPasta`, nos `DadosDoWriter`)
  *   não deixa a casca e o Motor abrirem a mesma pasta juntos.
@@ -16,30 +17,28 @@
  *   Motor continua (o castelo pode estar aberto) e a janela pode abrir de novo.
  *
  * Variáveis (só fora do instalador): `EKFRASE_MOTOR_WRITER_DOCUMENTOS` (a pasta sugerida), `EKFRASE_MOTOR_WRITER_PASTA`
- * ("Escolher outra pasta…" devolve esta), `EKFRASE_MOTOR_WRITER_SERVIDOR` (o servidor padrão), `EKFRASE_MOTOR_CASCA` (a
+ * ("Escolher outra pasta…" devolve esta), `EKFRASE_MOTOR_CASCA` (a
  * pasta de usuário da casca de onde herdar, no lugar de `<appData>/Ekfrase Writer`).
  */
 import { app, dialog, ipcMain, session, type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
-import { baseDoServidor, type Mudanca } from '@ekfrase/writer-nucleo';
-import { join } from 'node:path';
+import type { Mudanca } from '@ekfrase/writer-nucleo';
 import { cookiesParaGuardar } from '../../writer-os/casca/src/motor/cookies.ts';
 import type { Cofre } from '../../writer-os/casca/src/motor/cofre.ts';
 import { anotar, ehDoApp } from '../../writer-os/casca/src/motor/janela.ts';
-import { lerLembrado } from '../../writer-os/casca/src/motor/pastas.ts';
 import { origemDe, Rede } from '../../writer-os/casca/src/motor/rede.ts';
 import { chamarCanal, criarCanais } from '../../writer-os/casca/src/writer/canais.ts';
 import { DadosDoWriter } from '../../writer-os/casca/src/writer/dados.ts';
 import { ESQUEMA } from './enderecos.ts';
-import { herdarDaCasca, lembradoDaCasca, lembradoDoMotor, type Heranca } from './writer-herdar.ts';
+import type { RedeDosApps } from './rede-dos-apps.ts';
+import { destinoPermitido, respostaDaApi, type ServidorDoDesktop } from './servidor.ts';
+import { lembradoDoMotor } from './writer-herdar.ts';
 
 export const WRITER = 'writer';
-const PADRAO = 'https://ekfrase.com/api/v1/';
 /** O nome do Motor na marca de pasta em uso (a casca diz `Ekfrase Writer`). */
 const PROGRAMA = 'Ekfrase';
 
 export interface OpcoesDoWriter {
   userData: string;
-  appData: string;
   documentos: string;
   /** O binário do SQLite cifrado (`nativo/better_sqlite3.node`). */
   nativo: string;
@@ -47,14 +46,19 @@ export interface OpcoesDoWriter {
   env: (nome: string) => string | undefined;
   /** A janela do Writer de agora (o Motor tem uma por app). */
   janela: () => BrowserWindow | null;
+  /** D5: o servidor do Desktop inteiro, quem confere um endereço novo e quem troca em todos os apps. */
+  servidor: ServidorDoDesktop;
+  redes: RedeDosApps;
+  trocarServidor: (base: string) => Promise<boolean>;
 }
 
 export interface WriterNoMotor {
   readonly dados: DadosDoWriter;
   readonly rede: Rede;
-  readonly heranca: Heranca;
   /** Um pedido da página a `app://writer/api/…` (o `caminho` é o que vem depois de `/api/`, com a busca). */
   api(pedido: Request, caminho: string): Promise<Response>;
+  /** D5: o servidor do Desktop mudou: os cookies do de antes vão ao cofre, e a rede passa ao novo. */
+  mudarServidor(): Promise<void>;
   /** Os argumentos da janela (vão ao `process.argv` do preload). */
   argumentos(versao: string): string[];
   /** A janela nova do Writer: fechar passa pela página e tranca os textos. */
@@ -65,9 +69,7 @@ export interface WriterNoMotor {
 
 export function ligarWriter(o: OpcoesDoWriter): WriterNoMotor {
   const lembrado = lembradoDoMotor(o.userData);
-  const casca = o.env('EKFRASE_MOTOR_CASCA');
-  const heranca = herdarDaCasca(lembrado, casca ? join(casca, 'casca.json') : lembradoDaCasca(o.appData));
-  const padrao = baseDoServidor(o.env('EKFRASE_MOTOR_WRITER_SERVIDOR') ?? '') ?? PADRAO;
+  const padrao = o.servidor.padrao;
   // a sessão da rede: só na memória (os cookies da conta moram no cofre da pasta, cifrados)
   const sessaoRede = session.fromPartition('ekfrase-rede-writer');
   let dadosRef: DadosDoWriter | null = null;
@@ -78,7 +80,7 @@ export function ligarWriter(o: OpcoesDoWriter): WriterNoMotor {
   };
   const rede = new Rede({
     sessao: sessaoRede,
-    base: lerLembrado(lembrado).servidor ?? padrao,
+    base: o.servidor.base,
     aoBloquear: (url, onde) => anotar({ tipo: onde === 'pagina' ? 'rede-pagina' : 'rede', alvo: url }),
     aoMudarCookie: () => {
       cancelarCookies();
@@ -142,9 +144,17 @@ export function ligarWriter(o: OpcoesDoWriter): WriterNoMotor {
     if (saindo) app.quit();
   };
 
+  /** O servidor que a página pediu (`servidor:usar`): quem troca é o Desktop, em todos os apps, depois. */
+  let pedido: string | null = null;
   const canais = criarCanais({
     dados,
-    rede,
+    rede: {
+      get servidor() {
+        return rede.servidor;
+      },
+      usar: (base) => void (pedido = base),
+      conferir: () => Promise.reject(new Error('servidor:conferir')),
+    },
     padrao,
     lembrado,
     writerOS: null,
@@ -160,11 +170,15 @@ export function ligarWriter(o: OpcoesDoWriter): WriterNoMotor {
       return r.canceled ? null : (r.filePaths[0] ?? null);
     },
     depoisDeTrocarServidor: async () => {
-      await trocarCookies(dados.cofreAberto);
-      setTimeout(() => o.janela()?.webContents.reload(), 50);
+      const base = pedido;
+      pedido = null;
+      if (base) await o.trocarServidor(base);
     },
     podeFechar: () => void (fechando ? fecharDeVez() : undefined),
   });
+
+  // conferir um endereço é igual em todo app (só o que foi conferido pode ser escolhido)
+  canais.pedidos['servidor:conferir'] = (endereco: unknown) => o.redes.conferir(typeof endereco === 'string' && endereco.length <= 500 ? endereco : '', WRITER);
 
   /** O pedido veio da janela do Writer, do quadro principal, numa página `app://writer/`? */
   const daPagina = (e: IpcMainInvokeEvent | IpcMainEvent): boolean => {
@@ -186,8 +200,16 @@ export function ligarWriter(o: OpcoesDoWriter): WriterNoMotor {
   return {
     dados,
     rede,
-    heranca,
-    api: (pedido, caminho) => rede.levar(pedido, caminho),
+    api: async (p, caminho) => {
+      if (destinoPermitido(caminho, rede.servidor)) return respostaDaApi(await rede.levar(p, caminho));
+      anotar({ tipo: 'rede', alvo: caminho });
+      return Response.error();
+    },
+    mudarServidor: async () => {
+      await guardarCookies(dados.cofreAberto);
+      rede.usar(o.servidor.base);
+      await trocarCookies(dados.cofreAberto);
+    },
     argumentos: (versao) => [`--ekfrase-versao=${versao}`, '--ekfrase-motor=1'],
     ligarJanela(janela) {
       janela.on('close', (e) => {

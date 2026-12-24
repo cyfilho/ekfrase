@@ -11,6 +11,7 @@
  */
 
 import { esquecerChavesDesteAparelho } from './aparelho.ts';
+import { ponteDoDesktop } from './motor.ts';
 
 export interface Conta {
   id: number;
@@ -126,6 +127,8 @@ function avisarAppAberto(conta: number): void {
  */
 export function mudarConta(conta: Conta | null): void {
   mudar({ carregando: false, conta });
+  // D5: no Desktop, os outros apps já abrem com este e-mail no formulário de entrar
+  if (conta) void ponteDoDesktop()?.lembrarEmail?.(conta.email).catch(() => undefined);
   if (conta) avisarAppAberto(conta.id);
 }
 
@@ -165,6 +168,7 @@ export async function podeSair(): Promise<boolean> {
 export async function sair(): Promise<void> {
   await pedir('POST', 'conta/sair', {});
   esquecerChavesDesteAparelho();
+  void ponteDoDesktop()?.lembrarEmail?.(null).catch(() => undefined);
   mudar({ carregando: false, conta: null });
 }
 

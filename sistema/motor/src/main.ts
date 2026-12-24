@@ -19,6 +19,9 @@
  * - As atualizações (X12-4, `atualizacoes.ts`): o catálogo do Release `motor-v*` do público, nos três modos; a versão nova
  *   vale quando o app abrir de novo e, se não disser que abriu (o preload avisa) em `ESPERA`, volta à anterior.
  *
+ * - A rede (D5): todo app fala com o servidor do Desktop (`servidor.ts`, um só para todos) pelo `/api/` e com mais nada
+ *   (`rede-dos-apps.ts`); cada app com a sua conta (`contas.ts`).
+ *
  * Abre o castelo, se estiver instalado, ou o primeiro app instalado; sem nenhum, fecha.
  *
  * Variáveis para os testes e o desenvolvimento (valem só fora do instalador, menos a do perfil):
@@ -31,28 +34,38 @@
  *   EKFRASE_MOTOR_BUSCA=1          no roteiro, as buscas sozinhas valem (D4: a primeira, quando o castelo desenha)
  *   EKFRASE_MOTOR_ATALHOS=<pasta>  os atalhos dos apps (D4) vão para `<pasta>/menu` e `<pasta>/area`; fora do instalador,
  *                                  sem ela, nenhum atalho se cria (o computador de quem desenvolve fica como está)
+ *   EKFRASE_MOTOR_SERVIDOR=<url>   o servidor padrão dos apps, no lugar do ekfrase.com (ou, o nome de antes,
+ *                                  EKFRASE_MOTOR_WRITER_SERVIDOR)
  *   EKFRASE_MOTOR_DEVTOOLS=1       DevTools
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, session, shell, type IpcMainEvent, type IpcMainInvokeEvent, type Session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, safeStorage, session, shell, type IpcMainEvent, type IpcMainInvokeEvent, type Session } from 'electron';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { EXTENSAO, EXTENSOES_ANTIGAS, identificar, MAX_ENTRADA, quemAbre } from '@ekfrase/arquivo';
 import { GuardaDeChaves } from '@ekfrase/atualizacoes';
+import { baseDoServidor } from '@ekfrase/writer-nucleo';
 import { ID_APP, lerChaveMinisign, type ChaveMinisign } from '@ekfrase/motor';
 import { anotar, criarJanela, CSP, registrarEsquema, travarApp, travarPermissoes, travas } from '../../writer-os/casca/src/motor/janela.ts';
+import { lerLembrado } from '../../writer-os/casca/src/motor/pastas.ts';
+import { origemDe } from '../../writer-os/casca/src/motor/rede.ts';
 import { arquivoDoApp, caminhoDoPedido } from '../../writer-os/casca/src/motor/servir.ts';
+import { AndamentoDoApp, type Andamento } from './andamento.ts';
+import { ContasDosApps } from './contas.ts';
 import { baseDoApp, caminhoNoApp, ehDaRede, ESQUEMA, particaoDoApp, pedidoDaPagina } from './enderecos.ts';
-import { Gerenciador, type ResultadoDaInstalacao } from './gerenciador.ts';
-import { CANAIS, CASA, CHAVE_DA_ENTREGA, ehDoCastelo, podeDesinstalar, RECEBEM_ARQUIVO, resultadoParaOCastelo, type ListaDoMotor, type ResultadoDoArquivo, type ResultadoParaOCastelo } from './castelo.ts';
+import { Gerenciador, type OuvinteDoAndamento, type ResultadoDaInstalacao } from './gerenciador.ts';
+import { CANAIS, CASA, CHAVE_DA_ENTREGA, ehDoCastelo, podeDesinstalar, RECEBEM_ARQUIVO, resultadoParaOCastelo, type ListaDoMotor, type ResultadoDoArquivo, type ResultadoParaOCastelo, type ServidorParaOApp } from './castelo.ts';
 import { AtualizacoesDoMotor, esperaDaBusca, haAvisoDeAtualizacao, type EstadoDasAtualizacoes } from './atualizacoes.ts';
 import { appDosArgumentos, arquivoDesktop, ARG_APP, AtalhosDosApps, idDoModeloDoApp, nomeDoAtalho, type PastasDosAtalhos } from './atalhos.ts';
 import { arquivoDosArgumentos } from './arquivo-do-sistema.ts';
 import { montarLista } from './lista.ts';
 import { configurarProgramaDoMotor } from './programa.ts';
-import { VigiaDaAbertura } from './vigia.ts';
+import { RedeDosApps, type ServidorConferido } from './rede-dos-apps.ts';
+import { semCifraNoCaminho, SERVIDOR_PADRAO, ServidorDoDesktop } from './servidor.ts';
+import { carregaPagina, VigiaDaAbertura } from './vigia.ts';
+import { herdarDaCasca, lembradoDaCasca, lembradoDoMotor } from './writer-herdar.ts';
 import { ligarWriter, WRITER, type WriterNoMotor } from './writer.ts';
 import ptNucleo from '../../../locales/pt-BR/nucleo.json' with { type: 'json' };
 import enNucleo from '../../../locales/en/nucleo.json' with { type: 'json' };
@@ -89,7 +102,7 @@ function chavesDoCatalogo(): ChaveMinisign[] {
   });
 }
 
-const gerenciador = new Gerenciador(join(app.getPath('userData'), 'motor'), chavesDoCatalogo);
+const gerenciador = new Gerenciador(join(app.getPath('userData'), 'motor'), chavesDoCatalogo, app.getVersion());
 /**
  * A pasta de pacotes: de onde se instala (o castelo pede pelo id; o caminho nunca vem da página). No instalador (X12-5), a
  * que vem dentro dele (`resources/pacotes`: o catálogo assinado e os pacotes do Release em que o instalador foi montado).
@@ -103,8 +116,23 @@ const janelas = new Map<string, BrowserWindow>();
 const versoes = new Map<string, string>();
 /** O Writer (X12-5): o processo principal dele (a pasta, a senha, os textos cifrados, a rede), ligado quando o app fica pronto. */
 let writer: WriterNoMotor | null = null;
+/** O servidor do Desktop e a rede dos outros apps (D5), ligados quando o app fica pronto (depois da herança do Writer). */
+let servidor: ServidorDoDesktop | null = null;
+let contas: ContasDosApps | null = null;
+let redes: RedeDosApps | null = null;
 /** Os apps cuja versão de agora chegou por uma atualização e ainda não disse que abriu (X12-4). */
 const pendentes = new Set<string>();
+/**
+ * A versão que a página de cada janela carregou, e a pasta dela (D5): a janela aberta segue servida da versão dela até
+ * carregar de novo, mesmo que uma atualização chegue no meio (os pedaços que a página ainda vai pedir são daquela versão).
+ */
+const servidas = new Map<string, { readonly versao: string; readonly pasta: string }>();
+/** As janelas que ainda mostram a página do servidor de antes (D5): nenhum pedido delas sai até carregarem de novo. */
+const doServidorDeAntes = new Set<string>();
+function anotarServida(id: string): void {
+  const pasta = pastas.get(id);
+  if (pasta) servidas.set(id, { versao: versoes.get(id) ?? '', pasta });
+}
 
 /** Os ícones dos apps (D4, de `scripts/arte/gerar.mjs`): no instalador, `resources/icones`; fora dele, `build/icones`. */
 const pastaDosIcones = empacotado ? join(process.resourcesPath, 'icones') : join(__dirname, '..', 'build', 'icones');
@@ -219,18 +247,25 @@ const atualizacoes = new AtualizacoesDoMotor({
   guarda,
   programa,
   buscar: (url, init) => fetch(url, init),
+  aoAndar: (a) => andar(a),
   ...(env('EKFRASE_MOTOR_API') ? { api: env('EKFRASE_MOTOR_API') as string } : {}),
 });
 
 /**
  * A vigia da versão nova (X12-4): o app que abre numa versão pendente tem alguns segundos para desenhar (o preload avisa,
- * `motor:abriu`); se não desenhar, volta à anterior, que abre no lugar, e aquela versão nunca mais se tenta.
+ * `motor:abriu`); se não desenhar, volta à anterior, que abre no lugar, e aquela versão não se tenta mais neste
+ * Motor (a próxima versão do Motor tenta uma vez de novo, D5).
  */
 const ESPERA = Number(env('EKFRASE_MOTOR_ESPERA')) > 0 ? Number(env('EKFRASE_MOTOR_ESPERA')) : 10_000;
-const vigia = new VigiaDaAbertura(ESPERA, (id) => void voltarApp(id));
+const vigia = new VigiaDaAbertura(ESPERA, (id, versao) => void voltarApp(id, versao), {
+  carregando: (id) => {
+    const j = janelas.get(id);
+    return !!j && !j.isDestroyed() && j.webContents.isLoadingMainFrame();
+  },
+});
 
-async function voltarApp(id: string): Promise<void> {
-  const v = await gerenciador.voltar(id);
+async function voltarApp(id: string, versao: string): Promise<void> {
+  const v = await gerenciador.voltar(id, versao);
   await lerPastas();
   if (!v) return;
   console.error(`O ${id} ${v.falhou} não abriu; voltou para a ${v.versao}.`);
@@ -258,10 +293,16 @@ function sessaoDoApp(id: string): Session | null {
     if (u.host !== id) return new Response('', { status: 404 });
     const caminho = caminhoDoPedido(u.pathname);
     if (caminho === null) return new Response('', { status: 404 });
-    // a rede: só o Writer tem (X12-5), pelo processo principal dele; nos outros apps, como uma rede desligada
-    if (ehDaRede(caminho)) return id === WRITER && writer ? writer.api(pedido, u.pathname.slice('/api/'.length) + u.search) : Response.error();
-    // a pasta é lida a cada pedido: depois de tirar o app, nada mais sai dela
-    const pasta = pastas.get(id);
+    // depois de tirar o app, nada mais sai dele: nem um arquivo, nem um pedido ao servidor
+    if (!pastas.has(id)) return new Response('', { status: 404 });
+    // a rede (D5): só a API do servidor do Desktop, pelo processo principal
+    if (ehDaRede(caminho)) {
+      if (doServidorDeAntes.has(id)) return Response.error();
+      const daApi = u.pathname.slice('/api/'.length) + u.search;
+      if (id === WRITER) return writer ? writer.api(pedido, daApi) : Response.error();
+      return redes ? redes.levar(id, pedido, daApi) : Response.error();
+    }
+    const pasta = servidas.get(id)?.pasta ?? pastas.get(id);
     if (!pasta) return new Response('', { status: 404 });
     const a = await arquivoDoApp(pasta, baseDoApp(id), caminho);
     if (!a) return new Response('', { status: 404 });
@@ -290,6 +331,7 @@ function abrirApp(id: string, caminho?: unknown): BrowserWindow | null {
   const sessao = sessaoDoApp(id);
   if (!sessao) return null;
   const comoWriter = id === WRITER && writer ? writer : null;
+  anotarServida(id);
   const janela = criarJanela({
     sessao,
     esquema: ESQUEMA,
@@ -317,14 +359,25 @@ function abrirApp(id: string, caminho?: unknown): BrowserWindow | null {
     }
   }
   comoWriter?.ligarJanela(janela);
-  if (pendentes.has(id)) vigia.vigiar(id);
-  // a versão nova também pode chegar com a janela aberta: cada carga da página numa versão pendente é vigiada
-  janela.webContents.on('did-start-loading', () => {
-    if (pendentes.has(id)) vigia.vigiar(id);
+  const vigiar = () => {
+    if (pendentes.has(id)) vigia.vigiar(id, versoes.get(id) ?? '');
+  };
+  vigiar();
+  // a versão nova também pode chegar com a janela aberta: vale (e é vigiada) quando a página carregar de novo, nunca numa
+  // troca de tela dentro da mesma página (D5; `vigia.ts`)
+  janela.webContents.on('did-start-navigation', (d) => {
+    if (!carregaPagina(d)) return;
+    doServidorDeAntes.delete(id);
+    anotarServida(id);
+    vigiar();
   });
   janela.on('closed', () => {
-    if (janelas.get(id) === janela) janelas.delete(id);
-    vigia.parar(id);
+    if (janelas.get(id) === janela) {
+      janelas.delete(id);
+      servidas.delete(id);
+      doServidorDeAntes.delete(id);
+      vigia.parar(id);
+    }
   });
   return janela;
 }
@@ -337,6 +390,59 @@ async function instalar(pasta: string, id: string): Promise<ResultadoDaInstalaca
     avisarOCastelo();
   }
   return r;
+}
+
+/** O andamento de instalar, atualizar e desinstalar (D5), para a barra da tela dos apps. */
+function andar(a: Andamento): void {
+  const c = janelas.get(CASA);
+  if (c && !c.isDestroyed()) c.webContents.send(CANAIS.andamento, a);
+}
+
+/**
+ * Troca o servidor do Desktop inteiro (D5): só para o padrão ou para um endereço conferido. Cada app passa à conta que tinha
+ * naquele servidor (ou a nenhuma), e as janelas abertas recarregam, para nenhuma página seguir com a conta do outro.
+ */
+async function trocarServidor(base: unknown): Promise<boolean> {
+  const nova = servidor?.escolhivel(base) ?? null;
+  if (!servidor || nova === null) return false;
+  try {
+    servidor.usar(nova);
+  } catch {
+    return false; // o disco não deixou guardar a escolha
+  }
+  for (const id of janelas.keys()) doServidorDeAntes.add(id);
+  try {
+    await writer?.mudarServidor();
+    await redes?.mudarServidor();
+  } finally {
+    // espera a resposta chegar à página que pediu
+    setTimeout(() => {
+      for (const j of janelas.values()) if (!j.isDestroyed()) j.webContents.reload();
+    }, 50);
+  }
+  return true;
+}
+
+/**
+ * A pergunta antes do primeiro contato com um servidor novo (D5, da revisão de segurança): é uma janela do sistema, com o
+ * endereço inteiro, e não da página, que poderia responder por ela mesma. O Cancelar é o botão que vale no Enter e no Esc.
+ */
+async function perguntarOrigem(origem: string, id: string): Promise<boolean> {
+  const j = janelas.get(id);
+  if (!j || j.isDestroyed()) return false;
+  const msgs = app.getLocale().toLowerCase().startsWith('pt') ? ptNucleo : enNucleo;
+  const detalhe = msgs['desktop.servidor.pergunta.detalhe'].replace('{app}', nomeDoApp(id));
+  const r = await dialog.showMessageBox(j, {
+    type: 'warning',
+    title: msgs['desktop.nome'],
+    message: msgs['desktop.servidor.pergunta.mensagem'].replace('{origem}', origem),
+    detail: semCifraNoCaminho(origem) ? `${detalhe}\n\n${msgs['desktop.servidor.pergunta.http']}` : detalhe,
+    buttons: [msgs['desktop.servidor.pergunta.continuar'], msgs['cancelar']],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  return r.response === 0;
 }
 
 /** A lista do castelo (ou o estado das atualizações) mudou: avisa o castelo e a engrenagem do topo de todo app (X12-6). */
@@ -395,9 +501,15 @@ ipcMain.handle(CANAIS.instalar, async (e, id: unknown): Promise<ResultadoParaOCa
  */
 ipcMain.handle(CANAIS.desinstalar, async (e, id: unknown, guardar: unknown): Promise<boolean> => {
   if (!doCastelo(e) || !podeDesinstalar(id) || !pastas.has(id)) return false;
-  const ok = await tirar(id);
-  if (ok && guardar === false) await apagarDadosDoApp(id);
-  return ok;
+  const andamento = new AndamentoDoApp(id, andar);
+  let ok = false;
+  try {
+    ok = await tirar(id, andamento);
+    if (ok && guardar === false) await apagarDadosDoApp(id);
+    return ok;
+  } finally {
+    andamento.fim(ok);
+  }
 });
 ipcMain.handle(CANAIS.atualizacoes, (e): EstadoDasAtualizacoes | null => (doCastelo(e) ? atualizacoes.estado() : null));
 ipcMain.handle(CANAIS.procurar, async (e): Promise<EstadoDasAtualizacoes | null> => (doCastelo(e) ? atualizacoes.procurar() : null));
@@ -448,6 +560,26 @@ function appQuePediu(e: IpcMainInvokeEvent | IpcMainEvent): string | null {
   if (u.protocol !== `${ESQUEMA}:` || !j || j.isDestroyed() || j.webContents !== e.sender || e.sender.session !== sessoes.get(u.host)) return null;
   return u.host;
 }
+
+/** D5: o servidor do Desktop e o último e-mail que entrou nele (para o formulário de entrar de cada app). */
+ipcMain.handle(CANAIS.servidor, (e): ServidorParaOApp | null => {
+  if (!appQuePediu(e) || !servidor || !contas) return null;
+  return { servidor: servidor.base, padrao: servidor.padrao, email: contas.email(origemDe(servidor.base) ?? '') };
+});
+ipcMain.handle(CANAIS.conferirServidor, async (e, endereco: unknown): Promise<ServidorConferido> => {
+  const quem = appQuePediu(e);
+  if (!quem || !redes || typeof endereco !== 'string' || endereco.length > 500) return { ok: false, erro: 'endereco' };
+  return redes.conferir(endereco, quem);
+});
+ipcMain.handle(CANAIS.usarServidor, async (e, base: unknown): Promise<boolean> => {
+  if (!appQuePediu(e)) return false;
+  return trocarServidor(base);
+});
+ipcMain.handle(CANAIS.lembrarEmail, (e, email: unknown): boolean => {
+  if (!appQuePediu(e) || !servidor || !contas) return false;
+  contas.lembrarEmail(origemDe(servidor.base) ?? '', email);
+  return true;
+});
 
 ipcMain.handle(CANAIS.haAtualizacao, (e): boolean => {
   const quem = appQuePediu(e);
@@ -626,8 +758,9 @@ ipcMain.on(CANAIS.abriu, (e) => {
     casteloDesenhou = true;
     if (!atualizacoes.temLista()) agendar();
   }
-  if (!vigia.abriu(host)) return;
-  void gerenciador.confirmar(host).then(() => lerPastas());
+  const versao = vigia.abriu(host);
+  if (versao === null) return;
+  void gerenciador.confirmar(host, versao).then(() => lerPastas());
 });
 
 /** O relógio das buscas sozinhas (nada no "Só quando eu mandar"; nos testes, só quando o roteiro pede). */
@@ -641,18 +774,19 @@ function agendar(): void {
   const em = atualizacoes.proximaEm();
   if (em === null) return;
   // com a lista, espera ao menos 15 s ao ligar (a janela primeiro); sem ela, procura assim que o castelo desenhar (D4)
-  relogio = setTimeout(() => void atualizacoes.ciclo().finally(agendar), esperaDaBusca(em, !atualizacoes.temLista(), casteloDesenhou));
+  relogio = setTimeout(() => void atualizacoes.ciclo().then(lerPastas).finally(agendar), esperaDaBusca(em, !atualizacoes.temLista(), casteloDesenhou));
 }
 
 /** Tira um app: fecha a janela dele, sai do registro, apaga a pasta. Os dados da sessão dele ficam (são da pessoa). */
-async function tirar(id: string): Promise<boolean> {
+async function tirar(id: string, ouvinte?: OuvinteDoAndamento): Promise<boolean> {
   // os textos do Writer trancam antes (a janela sai sem passar pela página)
   if (id === WRITER) await writer?.fechar();
   const j = janelas.get(id);
   if (j && !j.isDestroyed()) j.destroy();
   janelas.delete(id);
   pastas.delete(id);
-  const ok = await gerenciador.tirar(id);
+  servidas.delete(id);
+  const ok = await gerenciador.tirar(id, ouvinte);
   // D4: os atalhos do app saem junto (no Linux, também o ícone copiado)
   if (atalhos) {
     await atalhos.tirar(id, nomeDoApp(id)).catch(() => undefined);
@@ -672,6 +806,8 @@ async function apagarDadosDoApp(id: string): Promise<void> {
   const s = session.fromPartition(particao);
   await s.clearStorageData();
   await s.clearCache();
+  // D5: a conta dele também (a do Writer mora no cofre da pasta dos textos, que fica)
+  await redes?.esquecer(id);
 }
 
 /** Para os testes (`electronApp.evaluate`): o que foi bloqueado; no roteiro, também instalar, abrir e tirar. */
@@ -773,9 +909,27 @@ app.on('window-all-closed', () => {
 });
 
 void app.whenReady().then(async () => {
+  // a pasta e o servidor do Writer de antes (a casca), só na primeira vez; o servidor passa a valer para todos (D5)
+  const lembrado = lembradoDoMotor(app.getPath('userData'));
+  const casca = env('EKFRASE_MOTOR_CASCA');
+  herdarDaCasca(lembrado, casca ? join(casca, 'casca.json') : lembradoDaCasca(app.getPath('appData')));
+  servidor = new ServidorDoDesktop({
+    arquivo: join(app.getPath('userData'), 'motor', 'servidor.json'),
+    padrao: baseDoServidor(env('EKFRASE_MOTOR_SERVIDOR') ?? env('EKFRASE_MOTOR_WRITER_SERVIDOR') ?? '') ?? SERVIDOR_PADRAO,
+    herdar: () => lerLembrado(lembrado).servidor,
+  });
+  contas = new ContasDosApps(join(app.getPath('userData'), 'motor', 'contas.cofre'), {
+    // o `basic_text` do Linux sem chaveiro é uma senha fixa, igual em todo computador: não conta como cifra
+    pode: () => safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
+    cifrar: (t) => safeStorage.encryptString(t),
+    decifrar: (d) => safeStorage.decryptString(Buffer.from(d)),
+  });
+  redes = new RedeDosApps(servidor, contas, perguntarOrigem);
   writer = ligarWriter({
     userData: app.getPath('userData'),
-    appData: app.getPath('appData'),
+    servidor,
+    redes,
+    trocarServidor,
     documentos: app.getPath('documents'),
     nativo: join(empacotado ? process.resourcesPath : __dirname, 'nativo', 'better_sqlite3.node'),
     env,

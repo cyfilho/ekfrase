@@ -695,7 +695,7 @@
   "motor.atualizacoes.perguntar": "Ask before installing",
   "motor.atualizacoes.perguntar.texto": "Ekfrase checks on its own, but only installs when you say so.",
   "motor.atualizacoes.manual": "Only when I say so",
-  "motor.atualizacoes.manual.texto": "Ekfrase does not talk to any server until you press Check now.",
+  "motor.atualizacoes.manual.texto": "Ekfrase only looks for new versions when you press Check now.",
   "motor.atualizacoes.procurar": "Check now",
   "motor.atualizacoes.procurando": "Checking…",
   "motor.atualizacoes.em_dia": "All apps are on the newest version.",
@@ -704,7 +704,7 @@
   "motor.atualizacoes.nova": "{nome}: version {para} (you have {de})",
   "motor.atualizacoes.atualizar": "Update",
   "motor.atualizacoes.vale": "{nome} was updated. The new version takes effect the next time it opens.",
-  "motor.atualizacoes.voltou": "Version {falhou} of {nome} did not open. Ekfrase went back to {versao} and will not try that version again.",
+  "motor.atualizacoes.voltou": "Version {falhou} of {nome} did not open. Ekfrase went back to {versao} and will only try that one again after Ekfrase Desktop itself updates.",
   "computador.titulo": "Ekfrase Desktop",
   "computador.intro": "Ekfrase Desktop is a program for Windows and Linux that installs and uninstalls the Ekfrase apps on your computer. You download the Desktop with no apps in it, choose the ones you want, and they work offline.",
   "computador.windows": "Download for Windows",
@@ -765,5 +765,12 @@
   "motor.apps.sem_rede_pasta": "Without internet, the Desktop couldn't see every app you can install. Below are the ones that came with Ekfrase Desktop. When you're back online, check again to see the rest.",
   "motor.apps.erro_catalogo": "The list of apps arrived, but it did not pass the Ekfrase seal check and was ignored. Nothing changed on this computer. You can check again.",
   "motor.apps.manual": "You chose to check only when you ask. To see the apps you can install, check now.",
-  "motor.arquivo.atalho": "This shortcut is for {nome}, which is no longer installed. You can install {nome} again from this list."
+  "motor.arquivo.atalho": "This shortcut is for {nome}, which is no longer installed. You can install {nome} again from this list.",
+  "motor.andamento.comecando": "Starting…",
+  "motor.andamento.baixando": "Downloading, {feito} of {total}",
+  "motor.andamento.conferindo": "Checking the seal…",
+  "motor.andamento.instalando": "Installing…",
+  "motor.andamento.tirando": "Uninstalling…",
+  "motor.andamento.terminando": "Finishing…",
+  "motor.andamento.tentar": "Try again"
 }

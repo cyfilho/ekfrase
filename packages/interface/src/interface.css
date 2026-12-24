@@ -1101,3 +1101,21 @@
 .ekf-celular-passos .icone-px {
   vertical-align: -0.15em;
 }
+
+/* D5: o servidor do Ekfrase Desktop (acima do entrar, no ⚙ e no erro de rede) */
+.ekf-servidor,
+.ekf-erro-rede,
+.ekf-servidor-achado {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.ekf-servidor {
+  margin-bottom: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.ekf-servidor p,
+.ekf-erro-rede p {
+  margin: 0;
+}

@@ -1913,6 +1913,45 @@ ul.livros-conversa {
   gap: 0.4rem;
 }
 
+/* D5: a barra de instalar, atualizar e desinstalar, o erro no lugar dela e a faixa do Desktop pronto para reiniciar */
+.andamento-motor {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.25rem 0.6rem;
+  /* fora dos enfeites dos cantos do painel */
+  padding: 0 0.6rem 0.7rem;
+}
+
+.andamento-motor .ekf-barra {
+  grid-column: 1 / -1;
+}
+
+.andamento-motor-erro {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.andamento-motor-erro p {
+  margin: 0;
+  flex: 1 1 14rem;
+}
+
+.apps-motor-faixa {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.8rem;
+  padding: 0.5rem 0.8rem;
+  background: var(--papel);
+  border: var(--px) solid var(--borda);
+}
+
 /* D4: a primeira busca dos apps (sem a lista do Release) e o que a tela diz sem internet */
 .apps-motor-procurando {
   display: flex;

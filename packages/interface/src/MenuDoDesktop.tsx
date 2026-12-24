@@ -9,6 +9,7 @@
  *     `definirAtualizacoesDoDesktop`); nos outros apps, a ponte do Desktop traz a janela do castelo com o painel aberto;
  *   - **Apps** (D2b): instalar, abrir, atualizar e desinstalar cada app, como no Creative Cloud (o castelo registra a lista
  *     por `definirAppsDoDesktop`; nos outros apps, do mesmo jeito que as Atualizações).
+ *   - **Servidor** (D5): o servidor de todos os apps do Desktop, em qualquer app.
  * Fora do Motor não aparece.
  */
 import { useEffect, useState } from 'preact/hooks';
@@ -16,10 +17,11 @@ import type { VNode } from 'preact';
 import { IconeEngrenagem } from './icones.tsx';
 import { Janela } from './Janela.tsx';
 import { LINKS } from './config.ts';
+import { EscolhaDoServidor } from './ServidorDoDesktop.tsx';
 import { noMotor, ponteDoDesktop } from './motor.ts';
 import type { T } from './tipos.ts';
 
-export type ParteDoDesktop = 'menu' | 'sobre' | 'atualizacoes' | 'apps';
+export type ParteDoDesktop = 'menu' | 'sobre' | 'atualizacoes' | 'apps' | 'servidor';
 
 let painelDeAtualizacoes: (() => VNode) | null = null;
 let painelDosApps: (() => VNode) | null = null;
@@ -85,7 +87,7 @@ export function MenuDoDesktop({ t }: { t: T }) {
     setParte(null);
     void ponteDoDesktop()?.apps?.();
   };
-  const titulo = parte === 'sobre' ? t('nucleo.desktop.sobre.titulo') : parte === 'atualizacoes' ? t('nucleo.desktop.atualizacoes') : parte === 'apps' ? t('nucleo.desktop.apps') : t('nucleo.desktop.nome');
+  const titulo = parte === 'sobre' ? t('nucleo.desktop.sobre.titulo') : parte === 'atualizacoes' ? t('nucleo.desktop.atualizacoes') : parte === 'apps' ? t('nucleo.desktop.apps') : parte === 'servidor' ? t('nucleo.desktop.servidor') : t('nucleo.desktop.nome');
   return (
     <>
       <button type="button" class="ekf-icone" title={rotulo} aria-label={rotulo} aria-haspopup="dialog" data-teste="menu-desktop" onClick={() => setParte('menu')}>
@@ -106,9 +108,20 @@ export function MenuDoDesktop({ t }: { t: T }) {
                 {t('nucleo.desktop.atualizacoes')}
                 {aviso && <span class="ekf-bolinha-desktop" aria-hidden="true" />}
               </button>
+              {ponteDoDesktop()?.servidor && (
+                <button type="button" class="ekf-botao" data-teste="desktop-servidor-abrir" onClick={() => setParte('servidor')}>
+                  {t('nucleo.desktop.servidor')}
+                </button>
+              )}
             </div>
           )}
           {parte === 'sobre' && <SobreODesktop t={t} />}
+          {parte === 'servidor' && (
+            <>
+              <p>{t('nucleo.desktop.servidor.texto')}</p>
+              <EscolhaDoServidor t={t} />
+            </>
+          )}
           {parte === 'atualizacoes' && painelDeAtualizacoes?.()}
           {parte === 'apps' && painelDosApps?.()}
           {parte !== 'menu' && (

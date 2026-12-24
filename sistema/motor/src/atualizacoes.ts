@@ -44,6 +44,7 @@ import {
   type Manifesto,
 } from '@ekfrase/atualizacoes';
 import { compararVersoes, escolherVersao, type CatalogoDosApps } from '@ekfrase/motor';
+import { AndamentoDoApp, type Andamento } from './andamento.ts';
 import { CATALOGO, LACRE, type Gerenciador, type ResultadoDaInstalacao } from './gerenciador.ts';
 import { APP_PROGRAMA, NOME_PROGRAMA, type ConfigProgramaDoMotor, type ErroDoPrograma, type EstadoDoPrograma, type ProntaDoPrograma } from './programa.ts';
 
@@ -178,6 +179,8 @@ export interface OpcoesDasAtualizacoes {
   };
   /** Chaves públicas (texto minisign) aceitas para o manifesto do próprio Motor (além das da `guarda`). */
   chavesDoPrograma?: () => readonly string[];
+  /** O andamento de instalar e atualizar cada app (D5; a barra da tela dos apps). */
+  aoAndar?: (a: Andamento) => void;
   /** O próprio programa do Motor (X12-6): quando presente, procura e baixa a atualização diferencial dele. */
   programa?: ConfigProgramaDoMotor | null;
 }
@@ -670,15 +673,32 @@ export class AtualizacoesDoMotor {
    * mesma versão, a pasta (não baixa nada). Sem internet, a pasta, se tiver o app. Vale também para o app que saiu e volta.
    */
   async instalar(id: string, pasta: string | null): Promise<ResultadoDaAtualizacao> {
+    return this.#andando(id, (a) => this.#instalarNovo(id, pasta, a));
+  }
+
+  /** Um pedido com a barra (D5): o andamento do começo ao fim, com o erro no lugar do fim. */
+  async #andando(id: string, f: (a: AndamentoDoApp) => Promise<ResultadoDaAtualizacao>): Promise<ResultadoDaAtualizacao> {
+    const a = new AndamentoDoApp(id, (x) => this.#o.aoAndar?.(x));
+    let ok = false;
+    try {
+      const r = await f(a);
+      ok = r.ok;
+      return r;
+    } finally {
+      a.fim(ok);
+    }
+  }
+
+  async #instalarNovo(id: string, pasta: string | null, andamento: AndamentoDoApp): Promise<ResultadoDaAtualizacao> {
     if ((await this.#o.gerenciador.instalados()).some((a) => a.id === id)) return { ok: false, motivo: 'nada-novo' };
     if (!this.#ultimo) await this.procurar();
     const daPasta = pasta ? (await this.#o.gerenciador.oferecidos(pasta)).find((a) => a.id === id && a.naPasta) : undefined;
     const doRelease = this.#novos.find((a) => a.id === id);
-    if (daPasta && pasta && origemDaInstalacao(daPasta.versao, doRelease?.versao ?? null) === 'pasta') return this.#daPasta(pasta, id);
-    if (!doRelease) return daPasta && pasta ? this.#daPasta(pasta, id) : { ok: false, motivo: this.#erro === 'sem-rede' ? 'sem-rede' : 'sem-catalogo' };
-    const r = await this.#naFila(() => this.#baixarEInstalar(id, doRelease.versao));
+    if (daPasta && pasta && origemDaInstalacao(daPasta.versao, doRelease?.versao ?? null) === 'pasta') return this.#daPasta(pasta, id, andamento);
+    if (!doRelease) return daPasta && pasta ? this.#daPasta(pasta, id, andamento) : { ok: false, motivo: this.#erro === 'sem-rede' ? 'sem-rede' : 'sem-catalogo' };
+    const r = await this.#naFila(() => this.#baixarEInstalar(id, doRelease.versao, andamento));
     // a rede caiu no meio: a pasta, se tiver o app
-    if (!r.ok && r.motivo === 'sem-rede' && daPasta && pasta) return this.#daPasta(pasta, id);
+    if (!r.ok && r.motivo === 'sem-rede' && daPasta && pasta) return this.#daPasta(pasta, id, andamento);
     return r;
   }
 
@@ -694,8 +714,8 @@ export class AtualizacoesDoMotor {
     this.#mudou();
   }
 
-  async #daPasta(pasta: string, id: string): Promise<ResultadoDaInstalacao> {
-    const r = await this.#o.gerenciador.instalar(pasta, id);
+  async #daPasta(pasta: string, id: string, andamento: AndamentoDoApp): Promise<ResultadoDaInstalacao> {
+    const r = await this.#o.gerenciador.instalar(pasta, id, new Set(), andamento);
     if (r.ok) this.#novos = this.#novos.filter((x) => x.id !== id);
     this.#mudou();
     return r;
@@ -712,7 +732,7 @@ export class AtualizacoesDoMotor {
 
   /** Baixa (com retomada) e instala a versão nova de um app, da última busca. Vale quando o app abrir de novo. */
   atualizar(id: string): Promise<ResultadoDaAtualizacao> {
-    return this.#naFila(() => this.#atualizar(id));
+    return this.#andando(id, (a) => this.#naFila(() => this.#atualizar(id, a)));
   }
 
   /** Uma coisa por vez na pasta dos baixados: a busca e os downloads entram numa fila. */
@@ -725,14 +745,14 @@ export class AtualizacoesDoMotor {
     return vez;
   }
 
-  async #atualizar(id: string): Promise<ResultadoDaAtualizacao> {
+  async #atualizar(id: string, andamento: AndamentoDoApp): Promise<ResultadoDaAtualizacao> {
     const d = this.#disponiveis.find((x) => x.id === id);
     if (!this.#ultimo || !d) return { ok: false, motivo: 'nada-novo' };
-    return this.#baixarEInstalar(id, d.para);
+    return this.#baixarEInstalar(id, d.para, andamento);
   }
 
   /** Baixa (com retomada) o `.ekfr` de uma versão do Release da última busca e instala pelo gerenciador (que confere tudo). */
-  async #baixarEInstalar(id: string, versao: string): Promise<ResultadoDaAtualizacao> {
+  async #baixarEInstalar(id: string, versao: string, andamento: AndamentoDoApp): Promise<ResultadoDaAtualizacao> {
     const u = this.#ultimo;
     if (!u) return { ok: false, motivo: 'sem-catalogo' };
     const nome = `${id}-${versao}.ekfr`;
@@ -740,12 +760,13 @@ export class AtualizacoesDoMotor {
     const item = u.catalogo.apps.find((x) => x.id === id && x.versao === versao);
     if (!a || !item) return { ok: false, motivo: 'sem-catalogo' };
     if (!this.#urlAceita(a.url)) return { ok: false, motivo: 'sem-rede' };
+    andamento.baixando(0, item.tamanho);
     try {
-      await baixarArquivo(this.#o.buscar, a.url, join(this.#baixados, nome), { tamanho: item.tamanho, tentativas: 5 });
+      await baixarArquivo(this.#o.buscar, a.url, join(this.#baixados, nome), { tamanho: item.tamanho, tentativas: 5, aoBaixar: (feito) => andamento.baixando(feito, item.tamanho) });
     } catch (e) {
       return { ok: false, motivo: e instanceof ErroBaixar && e.codigo === 'sem-espaco' ? 'disco' : 'sem-rede' };
     }
-    const r = await this.#o.gerenciador.instalar(this.#baixados, id);
+    const r = await this.#o.gerenciador.instalar(this.#baixados, id, new Set(), andamento);
     await rm(join(this.#baixados, nome), { force: true });
     if (r.ok) {
       this.#disponiveis = this.#disponiveis.filter((x) => x.id !== id);

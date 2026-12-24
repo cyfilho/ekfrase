@@ -14,7 +14,7 @@
  * - Guarda o último catálogo aceito: um catálogo mais velho que ele não volta (ninguém traz de volta uma versão retirada).
  */
 import { randomBytes } from 'node:crypto';
-import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { ErroArquivo, lerEkfr } from '@ekfrase/arquivo';
 import {
@@ -92,9 +92,25 @@ interface Registro {
   apps: Record<string, { versao: string; anterior: string | null; manifesto: unknown; manifestoAnterior?: unknown; pendente?: boolean; naoTentar?: unknown }>;
 }
 
-/** As versões que já falharam (só as que têm forma de versão; no máximo as 20 últimas). */
-const naoTentarDe = (i: { naoTentar?: unknown }): string[] =>
-  (Array.isArray(i.naoTentar) ? i.naoTentar : []).filter((v): v is string => typeof v === 'string' && VERSAO.test(v)).slice(-20);
+/**
+ * As versões que já falharam neste Motor (só as que têm forma de versão; no máximo as 20 últimas). D5: cada uma guarda a
+ * versão do Motor em que falhou (`{ versao, motor }`), e outra versão do Motor a tenta de novo, uma vez: o motivo pode ter
+ * sido do próprio Motor (a vigia de antes da 0.1.7 derrubava versões boas) ou já ter passado. O registro de antes guardava só
+ * a versão, sem o Motor: vale como de um Motor que já passou.
+ */
+const naoTentarDe = (i: { naoTentar?: unknown }, motor: string): string[] =>
+  (Array.isArray(i.naoTentar) ? (i.naoTentar as unknown[]) : [])
+    .map((x) => (typeof x === 'string' ? { versao: x, motor: '' } : ((x ?? {}) as { versao?: unknown; motor?: unknown })))
+    .filter((x): x is { versao: string; motor: string } => typeof x.versao === 'string' && VERSAO.test(x.versao) && x.motor === motor)
+    .map((x) => x.versao)
+    .slice(-20);
+
+/** Quem ouve o andamento de instalar e tirar (D5): conferindo o pacote, e os arquivos gravados ou apagados. */
+export interface OuvinteDoAndamento {
+  conferindo?(): void;
+  instalando?(feito: number, total: number): void;
+  tirando?(feito: number, total: number): void;
+}
 
 const dentro = (raiz: string, caminho: string): boolean => {
   const r = resolve(raiz);
@@ -134,6 +150,7 @@ async function gravarInteiro(arquivo: string, dados: Uint8Array | string): Promi
 export class Gerenciador {
   readonly #raiz: string;
   readonly #chaves: () => readonly ChaveMinisign[];
+  readonly #motor: string;
   /** Um pedido por vez (instalar e tirar mexem na mesma pasta). */
   #fila: Promise<unknown> = Promise.resolve();
 
@@ -141,9 +158,11 @@ export class Gerenciador {
    * `raiz`: a pasta do Motor (no Electron, a `userData`); os apps ficam em `<raiz>/apps/<id>/<versão>/`.
    * `chave`: a que assina o catálogo (nos testes, uma de teste), ou as chaves em que o Motor confia agora (X12-5: a da
    * Ekfrase e as que a cadeia dos avisos de chave nova ensinou, docs/ATUALIZACOES.md §7; lidas a cada conferência).
+   * `motor`: a versão deste Motor (D5; de quem são as falhas do `naoTentar`).
    */
-  constructor(raiz: string, chave: ChaveMinisign | (() => readonly ChaveMinisign[])) {
+  constructor(raiz: string, chave: ChaveMinisign | (() => readonly ChaveMinisign[]), motor = '') {
     this.#raiz = resolve(raiz);
+    this.#motor = motor;
     this.#chaves = typeof chave === 'function' ? chave : () => [chave];
   }
 
@@ -213,7 +232,7 @@ export class Gerenciador {
       const m = lerManifestoApp(i.manifesto);
       if (!ID_APP.test(id) || !VERSAO.test(i.versao) || !m.ok || m.valor.id !== id) continue;
       const anterior = i.anterior && VERSAO.test(i.anterior) ? i.anterior : null;
-      lista.push({ id, versao: i.versao, anterior, manifesto: m.valor, pendente: i.pendente === true && anterior !== null, naoTentar: naoTentarDe(i) });
+      lista.push({ id, versao: i.versao, anterior, manifesto: m.valor, pendente: i.pendente === true && anterior !== null, naoTentar: naoTentarDe(i, this.#motor) });
     }
     return lista.sort((a, b) => a.id.localeCompare(b.id));
   }
@@ -305,17 +324,18 @@ export class Gerenciador {
    * Instala (ou atualiza) um app a partir de uma pasta de pacotes: a versão mais nova do catálogo que este Motor atende, mais
    * nova que a instalada e fora de `naoTentar`. Só grava se tudo conferir; grava tudo ou nada.
    */
-  instalar(pasta: string, id: string, naoTentar: ReadonlySet<string> = new Set()): Promise<ResultadoDaInstalacao> {
-    return this.#emFila(() => this.#instalar(pasta, id, naoTentar));
+  instalar(pasta: string, id: string, naoTentar: ReadonlySet<string> = new Set(), ouvinte: OuvinteDoAndamento = {}): Promise<ResultadoDaInstalacao> {
+    return this.#emFila(() => this.#instalar(pasta, id, naoTentar, ouvinte));
   }
 
-  async #instalar(pasta: string, id: string, naoTentar: ReadonlySet<string>): Promise<ResultadoDaInstalacao> {
+  async #instalar(pasta: string, id: string, naoTentar: ReadonlySet<string>, ouvinte: OuvinteDoAndamento): Promise<ResultadoDaInstalacao> {
     if (!ID_APP.test(id)) return { ok: false, motivo: 'id' };
+    ouvinte.conferindo?.();
     const c = await this.catalogoDaPasta(pasta);
     if (!c.ok) return c;
     const r = await this.#lerRegistro();
     const atual = r.apps[id];
-    const falhas = atual ? naoTentarDe(atual) : [];
+    const falhas = atual ? naoTentarDe(atual, this.#motor) : [];
     const item = escolherVersao(c.catalogo, id, atual?.versao ?? null, new Set([...naoTentar, ...falhas]));
     if (!item) return { ok: false, motivo: 'nada-novo' };
     // o id e a versão já passaram no ID_APP e no VERSAO (o catálogo é estrito): o nome do arquivo não sai da pasta
@@ -347,11 +367,14 @@ export class Gerenciador {
     const parcial = join(pastaDoApp, `${PARCIAL}${item.versao}-${randomBytes(6).toString('hex')}`);
     try {
       await mkdir(parcial, { recursive: true });
+      let gravados = 0;
+      ouvinte.instalando?.(0, p.arquivos.size);
       for (const [caminho, dados] of p.arquivos) {
         const alvo = join(parcial, ...caminho.split('/'));
         if (!dentro(parcial, alvo)) throw new Error('caminho fora da pasta'); // o caminhoLimpo já garante; segunda trava
         await mkdir(dirname(alvo), { recursive: true });
         await writeFile(alvo, dados, { flag: 'wx' }); // 'wx': nunca por cima (dois nomes que o disco acha iguais)
+        ouvinte.instalando?.(++gravados, p.arquivos.size);
       }
       await rm(destino, { recursive: true, force: true }); // uma sobra de antes, que o registro não conhecia
       await rename(parcial, destino);
@@ -363,7 +386,7 @@ export class Gerenciador {
     // Por cima de uma que ainda está pendente, a de reserva continua a que já abriu.
     const reserva = atual?.pendente && atual.anterior ? { versao: atual.anterior, manifesto: atual.manifestoAnterior } : atual ? { versao: atual.versao, manifesto: atual.manifesto } : null;
     const anterior = reserva?.versao ?? null;
-    r.apps[id] = { versao: item.versao, anterior, manifesto: p.manifesto, ...(reserva ? { manifestoAnterior: reserva.manifesto, pendente: true } : {}), ...(falhas.length ? { naoTentar: falhas } : {}) };
+    r.apps[id] = { versao: item.versao, anterior, manifesto: p.manifesto, ...(reserva ? { manifestoAnterior: reserva.manifesto, pendente: true } : {}), ...(falhas.length ? { naoTentar: this.#comMotor(falhas) } : {}) };
     try {
       await this.#gravarRegistro(r);
     } catch {
@@ -375,13 +398,20 @@ export class Gerenciador {
     return { ok: true, app: { id, versao: item.versao, anterior, manifesto: p.manifesto, pendente: anterior !== null, naoTentar: falhas } };
   }
 
-  /** A versão de agora disse que abriu (X12-4): deixa de ser pendente. `false` = não havia nada pendente. */
-  confirmar(id: string): Promise<boolean> {
+  #comMotor(versoes: readonly string[]): Array<{ versao: string; motor: string }> {
+    return versoes.map((versao) => ({ versao, motor: this.#motor }));
+  }
+
+  /**
+   * A versão de agora disse que abriu (X12-4): deixa de ser pendente. `false` = não havia nada pendente. `versao` (D5): a que
+   * a página carregou; se a pendente já é outra (uma atualização chegou no meio), nada muda.
+   */
+  confirmar(id: string, versao?: string): Promise<boolean> {
     return this.#emFila(async () => {
       if (!ID_APP.test(id)) return false;
       const r = await this.#lerRegistro();
       const i = r.apps[id];
-      if (!i?.pendente) return false;
+      if (!i?.pendente || (versao !== undefined && i.versao !== versao)) return false;
       delete i.pendente;
       await this.#gravarRegistro(r);
       return true;
@@ -389,35 +419,59 @@ export class Gerenciador {
   }
 
   /**
-   * A versão pendente não abriu (X12-4): volta à anterior, guarda a que falhou no `naoTentar` (nunca mais se tenta) e
-   * apaga a pasta dela. Devolve a versão que falhou e a de agora, ou `null` (nada pendente, ou sem anterior para voltar).
+   * A versão pendente não abriu (X12-4): volta à anterior, guarda a que falhou no `naoTentar` (não se tenta mais
+   * neste Motor) e apaga a pasta dela. Devolve a versão que falhou e a de agora, ou `null` (nada pendente, sem anterior para
+   * voltar, ou a pendente já não é a `versao` que a página carregou).
    */
-  voltar(id: string): Promise<{ falhou: string; versao: string } | null> {
+  voltar(id: string, versao?: string): Promise<{ falhou: string; versao: string } | null> {
     return this.#emFila(async () => {
       if (!ID_APP.test(id)) return null;
       const r = await this.#lerRegistro();
       const i = r.apps[id];
-      if (!i?.pendente || !i.anterior || !VERSAO.test(i.anterior)) return null;
+      if (!i?.pendente || !i.anterior || !VERSAO.test(i.anterior) || (versao !== undefined && i.versao !== versao)) return null;
       const m = lerManifestoApp(i.manifestoAnterior);
       if (!m.ok || m.valor.id !== id || m.valor.versao !== i.anterior) return null;
       if (!(await stat(join(this.#apps, id, i.anterior)).then((s) => s.isDirectory(), () => false))) return null;
       const falhou = i.versao;
-      r.apps[id] = { versao: i.anterior, anterior: null, manifesto: i.manifestoAnterior, naoTentar: [...naoTentarDe(i), falhou] };
+      r.apps[id] = { versao: i.anterior, anterior: null, manifesto: i.manifestoAnterior, naoTentar: this.#comMotor([...naoTentarDe(i, this.#motor), falhou]) };
       await this.#gravarRegistro(r);
       await rm(join(this.#apps, id, falhou), { recursive: true, force: true });
       return { falhou, versao: i.anterior };
     });
   }
 
+  /** Apaga os arquivos de uma pasta um a um, contando (D5: a barra). O que não sair fica para o `rm` da pasta inteira. */
+  async #apagarContando(pasta: string, contar: (feito: number, total: number) => void): Promise<void> {
+    if (!(await lstat(pasta).catch(() => null))?.isDirectory()) return; // a própria pasta é um atalho: o `rm` tira só ele
+    const arquivos: string[] = [];
+    const juntar = async (dir: string): Promise<void> => {
+      for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+        const c = join(dir, e.name);
+        // um atalho de pasta (junção) não é seguido: só o que está mesmo aqui dentro
+        if (e.isDirectory()) await juntar(c);
+        else arquivos.push(c);
+      }
+    };
+    await juntar(pasta);
+    contar(0, arquivos.length);
+    let feito = 0;
+    for (const a of arquivos) {
+      await rm(a, { force: true }).catch(() => undefined);
+      contar(++feito, arquivos.length);
+    }
+  }
+
   /** Tira um app: primeiro do registro (o Motor deixa de servir), depois a pasta. `false` = não estava instalado. */
-  tirar(id: string): Promise<boolean> {
+  tirar(id: string, ouvinte: OuvinteDoAndamento = {}): Promise<boolean> {
     return this.#emFila(async () => {
       if (!ID_APP.test(id)) return false;
       const r = await this.#lerRegistro();
       if (!r.apps[id]) return false;
       delete r.apps[id];
       await this.#gravarRegistro(r);
-      await rm(join(this.#apps, id), { recursive: true, force: true });
+      const pasta = join(this.#apps, id);
+      if (ouvinte.tirando) await this.#apagarContando(pasta, ouvinte.tirando.bind(ouvinte));
+      await rm(pasta, { recursive: true, force: true });
       return true;
     });
   }
