@@ -841,6 +841,11 @@ instalador do Writer e o Writer OS seguem como estão até a X12-5), e cada part
    bolinha discreta na engrenagem do topo em todo app, botão "Reiniciar para atualizar" (que fecha o Writer salvando tudo)
    e, no Windows (`perMachine: true`), pergunta rápida ao fechar no X antes de chamar o UAC (`elevate.exe`). **A X12 acabou.**
 
+**Depois da X12, a D5 (24/12/2026; DEC-P099):** a rede, que na X12-5 era só do Writer, passou a todo app do Desktop. Há um
+servidor só, escolhido uma vez (o ekfrase.com por padrão), e o processo principal só leva pedidos à API dele. A conta é uma por
+app, porque cada app guarda as chaves na página dele e é um aparelho da conta. A volta atrás da X12-4 mudou em dois pontos: o tempo
+só conta quando uma página carrega de verdade, e a versão que falhou é tentada uma vez de novo na versão seguinte do Motor.
+
 ---
 
 ## 12. Como cada app migra, sem perder nada

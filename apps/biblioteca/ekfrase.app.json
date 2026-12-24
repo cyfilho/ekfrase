@@ -2,7 +2,7 @@
   "v": 1,
   "id": "biblioteca",
   "nome": "nucleo.app.biblioteca",
-  "versao": "0.1.1",
+  "versao": "0.1.2",
   "apiVersion": 1,
   "donoDe": ["leitura"],
   "oferece": [],

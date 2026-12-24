@@ -20,13 +20,14 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import { gerarBlockmap, lerBlockmap, nomeDoManifesto } from '@ekfrase/atualizacoes';
 import { gravarEkfr } from '../packages/arquivo/src/ekfr.ts';
 import { entradasDoPacoteApp, envelopeDoPacote, lerChaveMinisign, lerManifestoApp, type ManifestoApp } from '../packages/motor/src/index.ts';
+import { AndamentoDoApp, type Andamento } from '../sistema/motor/src/andamento.ts';
 import { AtualizacoesDoMotor, esperaDaBusca, haAvisoDeAtualizacao, origemDaInstalacao } from '../sistema/motor/src/atualizacoes.ts';
 import { podeDesinstalar } from '../sistema/motor/src/castelo.ts';
 import { montarLista } from '../sistema/motor/src/lista.ts';
 import { CATALOGO, Gerenciador, LACRE } from '../sistema/motor/src/gerenciador.ts';
 import { APP_PROGRAMA, ARQUIVO_CACHE_NSIS, configurarProgramaDoMotor, NOME_PROGRAMA, PASTA_CACHE_NSIS } from '../sistema/motor/src/programa.ts';
-import { VigiaDaAbertura } from '../sistema/motor/src/vigia.ts';
-import { lerEstado } from '../apps/castelo/src/motor';
+import { carregaPagina, VigiaDaAbertura } from '../sistema/motor/src/vigia.ts';
+import { lerAndamento, lerEstado } from '../apps/castelo/src/motor';
 
 const b64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 const utf8 = (t: string) => new TextEncoder().encode(t);
@@ -175,7 +176,7 @@ describe('a volta atrás no gerenciador', () => {
     expect(await g.voltar('notas')).toBeNull();
   });
 
-  it('voltar: a anterior volta, a que falhou sai do disco e nunca mais se tenta', async () => {
+  it('voltar: a anterior volta, a que falhou sai do disco e não se tenta mais neste Motor', async () => {
     const { g, raiz } = await motor();
     await g.instalar(pastaDePacotes([{ id: 'notas', versao: '0.1.0' }]), 'notas');
     const p2 = pastaDePacotes([{ id: 'notas', versao: '0.2.0' }], '2026-12-21');
@@ -217,9 +218,43 @@ describe('a volta atrás no gerenciador', () => {
     expect(await g.voltar('notas')).toBeNull();
     expect((await g.instalados())[0]!.versao).toBe('0.2.0');
     const reg = JSON.parse(readFileSync(join(raiz, 'instalados.json'), 'utf8'));
-    reg.apps.notas.naoTentar = ['lixo', '0.0.9', 7];
+    reg.apps.notas.naoTentar = ['0.0.8', { versao: 'lixo', motor: '' }, { versao: '0.0.9', motor: '' }, { versao: '0.0.7', motor: '9.9.9' }, 7, null];
     writeFileSync(join(raiz, 'instalados.json'), JSON.stringify(reg));
-    expect((await g.instalados())[0]!.naoTentar).toEqual(['0.0.9']);
+    expect((await g.instalados())[0]!.naoTentar).toEqual(['0.0.8', '0.0.9']);
+  });
+
+  it('D5: a versão que falhou num Motor tem outra chance no Motor seguinte (e o registro de antes, sem o Motor, também)', async () => {
+    const raiz = novaPasta('raiz');
+    const g1 = new Gerenciador(raiz, T.chave, '0.1.6');
+    await g1.abrir();
+    await g1.instalar(pastaDePacotes([{ id: 'castelo', versao: '0.1.1' }]), 'castelo');
+    const p2 = pastaDePacotes([{ id: 'castelo', versao: '0.1.3' }], '2026-12-21');
+    await g1.instalar(p2, 'castelo');
+    expect(await g1.voltar('castelo')).toEqual({ falhou: '0.1.3', versao: '0.1.1' });
+    expect(await g1.instalar(p2, 'castelo')).toMatchObject({ ok: false, motivo: 'nada-novo' });
+    const g2 = new Gerenciador(raiz, T.chave, '0.1.7');
+    await g2.abrir();
+    expect((await g2.instalados())[0]!.naoTentar).toEqual([]);
+    expect(await g2.instalar(p2, 'castelo')).toMatchObject({ ok: true, app: { versao: '0.1.3', pendente: true } });
+    // falhou de novo neste: neste, não se tenta mais
+    await g2.voltar('castelo');
+    expect(await g2.instalar(p2, 'castelo')).toMatchObject({ ok: false, motivo: 'nada-novo' });
+    // o instalados.json do notebook do Alcy (23/12/2026)
+    const reg = JSON.parse(readFileSync(join(raiz, 'instalados.json'), 'utf8'));
+    reg.apps.castelo.naoTentar = ['0.1.2', '0.1.3'];
+    writeFileSync(join(raiz, 'instalados.json'), JSON.stringify(reg));
+    expect(await g2.instalar(p2, 'castelo')).toMatchObject({ ok: true, app: { versao: '0.1.3' } });
+  });
+
+  it('D5: confirmar e voltar valem só para a versão que a página carregou', async () => {
+    const { g } = await motor();
+    await g.instalar(pastaDePacotes([{ id: 'notas', versao: '0.1.0' }]), 'notas');
+    await g.instalar(pastaDePacotes([{ id: 'notas', versao: '0.2.0' }], '2026-12-21'), 'notas');
+    // a janela aberta ainda é da 0.1.0: nada do que ela faz decide sobre a 0.2.0
+    expect(await g.voltar('notas', '0.1.0')).toBeNull();
+    expect(await g.confirmar('notas', '0.1.0')).toBe(false);
+    expect((await g.instalados())[0]).toMatchObject({ versao: '0.2.0', pendente: true, naoTentar: [] });
+    expect(await g.confirmar('notas', '0.2.0')).toBe(true);
   });
 });
 
@@ -228,20 +263,59 @@ describe('a vigia da abertura', () => {
     vi.useFakeTimers();
     try {
       const vencidos: string[] = [];
-      const v = new VigiaDaAbertura(5000, (id) => vencidos.push(id));
-      v.vigiar('notas');
-      v.vigiar('writer');
+      const v = new VigiaDaAbertura(5000, (id, versao) => vencidos.push(`${id}@${versao}`));
+      v.vigiar('notas', '0.2.0');
+      v.vigiar('writer', '0.3.0');
       vi.advanceTimersByTime(4000);
-      expect(v.abriu('notas')).toBe(true);
-      expect(v.abriu('notas')).toBe(false);
+      expect(v.abriu('notas')).toBe('0.2.0');
+      expect(v.abriu('notas')).toBeNull();
       vi.advanceTimersByTime(2000);
-      expect(vencidos).toEqual(['writer']);
-      expect(v.abriu('writer')).toBe(false);
-      v.vigiar('maker');
+      expect(vencidos).toEqual(['writer@0.3.0']);
+      expect(v.abriu('writer')).toBeNull();
+      v.vigiar('maker', '1.0.0');
       v.parar('maker');
       vi.advanceTimersByTime(10_000);
-      expect(vencidos).toEqual(['writer']);
+      expect(vencidos).toEqual(['writer@0.3.0']);
       expect(v.vigiando('maker')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('D5: só uma página nova conta (trocar de tela com pushState ou # não carrega nada, e o preload não avisa de novo)', () => {
+    expect(carregaPagina({ isMainFrame: true, isSameDocument: false })).toBe(true);
+    expect(carregaPagina({ isMainFrame: true, isSameDocument: true })).toBe(false);
+    expect(carregaPagina({ isMainFrame: false, isSameDocument: false })).toBe(false);
+  });
+
+  it('D5: a página que ainda está carregando ganha mais tempo (até 6 esperas), e o computador que dormiu também', () => {
+    vi.useFakeTimers();
+    try {
+      const vencidos: string[] = [];
+      let carregando = true;
+      let agora = 0;
+      const v = new VigiaDaAbertura(1000, (id) => vencidos.push(id), { carregando: () => carregando, agora: () => agora });
+      v.vigiar('castelo', '0.1.4');
+      vi.advanceTimersByTime(2500);
+      expect(vencidos).toEqual([]);
+      carregando = false;
+      vi.advanceTimersByTime(600);
+      expect(vencidos).toEqual(['castelo']);
+      // carregando para sempre: 6 esperas e vence
+      carregando = true;
+      v.vigiar('notas', '0.2.0');
+      vi.advanceTimersByTime(5900);
+      expect(vencidos).toEqual(['castelo']);
+      vi.advanceTimersByTime(200);
+      expect(vencidos).toEqual(['castelo', 'notas']);
+      // dormiu: o relógio do computador andou uma hora numa espera de 1 s
+      carregando = false;
+      v.vigiar('writer', '0.2.0');
+      agora += 3_600_000;
+      vi.advanceTimersByTime(1000);
+      expect(vencidos).toEqual(['castelo', 'notas']);
+      vi.advanceTimersByTime(1000);
+      expect(vencidos).toEqual(['castelo', 'notas', 'writer']);
     } finally {
       vi.useRealTimers();
     }
@@ -385,6 +459,81 @@ describe('as atualizações pelo Release do público', () => {
     publicar('motor-v0.1.0', [{ id: 'notas', versao: '0.2.0' }], '2026-12-21');
     (releases[0] as { assets: Array<{ browser_download_url: string }> }).assets.forEach((x) => (x.browser_download_url = x.browser_download_url.replace('127.0.0.1', 'localhost')));
     expect(await a.procurar()).toMatchObject({ erro: 'sem-rede' });
+  });
+});
+
+describe('D5: o andamento de instalar, atualizar e desinstalar', () => {
+  /** As fases na ordem, sem repetir, e se o número só cresce. */
+  const fases = (l: Andamento[]) => l.map((a) => a.fase).filter((f, i, t) => f !== t[i - 1]);
+  const cresce = (l: Andamento[]) => l.every((a, i) => i === 0 || a.pct >= l[i - 1]!.pct);
+  async function comAndamento() {
+    const raiz = novaPasta('raiz');
+    const g = new Gerenciador(raiz, T.chave);
+    await g.abrir();
+    const eventos: Andamento[] = [];
+    const a = new AtualizacoesDoMotor({ raiz, gerenciador: g, buscar: (u, i) => fetch(u, i), api: base, agora: () => Date.parse('2026-12-21T12:00:00Z'), aoAndar: (x) => eventos.push(x) });
+    await a.abrir();
+    return { g, a, eventos };
+  }
+
+  it('do Release: baixando (pelos bytes), conferindo, instalando e o fim em 100', async () => {
+    const { a, eventos } = await comAndamento();
+    publicar('motor-v0.1.7', [{ id: 'notas', versao: '0.1.0' }], '2026-12-21');
+    expect(await a.instalar('notas', null)).toMatchObject({ ok: true });
+    expect(fases(eventos)).toEqual(['baixando', 'conferindo', 'instalando', 'fim']);
+    expect(cresce(eventos)).toBe(true);
+    expect(eventos[0]).toMatchObject({ id: 'notas', pct: 0 });
+    expect(eventos.at(-1)).toMatchObject({ id: 'notas', fase: 'fim', pct: 100 });
+    const total = pacote('notas', '0.1.0').length;
+    expect(eventos.filter((e) => e.fase === 'baixando').at(-1)).toMatchObject({ feito: total, total });
+  });
+
+  it('atualizar também; da pasta de pacotes, sem o "baixando"', async () => {
+    const { a, eventos } = await comAndamento();
+    expect(await a.instalar('notas', pastaDePacotes([{ id: 'notas', versao: '0.1.0' }], '2026-12-20'))).toMatchObject({ ok: true });
+    expect(fases(eventos)).toEqual(['conferindo', 'instalando', 'fim']);
+    eventos.length = 0;
+    publicar('motor-v0.1.7', [{ id: 'notas', versao: '0.2.0' }], '2026-12-21');
+    await a.procurar();
+    expect(await a.atualizar('notas')).toMatchObject({ ok: true });
+    expect(fases(eventos)).toEqual(['baixando', 'conferindo', 'instalando', 'fim']);
+  });
+
+  it('o erro no meio (o pacote trocado) para na conferência e nunca diz "fim"', async () => {
+    const { a, eventos } = await comAndamento();
+    publicar('motor-v0.1.7', [{ id: 'notas', versao: '0.1.0' }], '2026-12-21');
+    await a.procurar();
+    const b = arquivos.get('/motor-v0.1.7/notas-0.1.0.ekfr')!.slice();
+    b[100] = (b[100] ?? 0) ^ 1;
+    arquivos.set('/motor-v0.1.7/notas-0.1.0.ekfr', b);
+    expect(await a.instalar('notas', null)).toMatchObject({ ok: false, motivo: 'pacote-mexido' });
+    expect(fases(eventos)).toEqual(['baixando', 'conferindo', 'erro']);
+    expect(cresce(eventos)).toBe(true);
+    expect(eventos.at(-1)!.pct).toBeLessThan(100);
+  });
+
+  it('desinstalar conta os arquivos apagados; e o que o castelo recebe é conferido', async () => {
+    const { g } = await comAndamento();
+    await g.instalar(pastaDePacotes([{ id: 'notas', versao: '0.1.0' }]), 'notas');
+    const eventos: Andamento[] = [];
+    const x = new AndamentoDoApp('notas', (e) => eventos.push(e));
+    expect(await g.tirar('notas', x)).toBe(true);
+    x.fim(true);
+    x.fim(false); // depois do fim, mais nada
+    expect(fases(eventos)).toEqual(['tirando', 'fim']);
+    expect(eventos.at(-1)!.pct).toBe(100);
+    expect(cresce(eventos)).toBe(true);
+    expect(lerAndamento(eventos[0])).toEqual(eventos[0]);
+    expect(lerAndamento({ id: '../x', fase: 'fim', pct: 1 })).toBeNull();
+    expect(lerAndamento({ id: 'notas', fase: 'outra', pct: 1 })).toBeNull();
+    expect(lerAndamento({ id: 'notas', fase: 'baixando', pct: 999, feito: -1 })).toEqual({ id: 'notas', fase: 'baixando', pct: 100, feito: 0, total: 0 });
+  });
+
+  it('o andamento só avisa quando muda: um pacote em mil pedaços dá no máximo um aviso por número', () => {
+    const eventos: Andamento[] = [];
+    const x = new AndamentoDoApp('notas', (e) => eventos.push(e));
+    for (let i = 0; i <= 1000; i++) x.baixando(i, 1000);
+    expect(eventos.length).toBe(91);
   });
 });
 

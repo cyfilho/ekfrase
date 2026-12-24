@@ -1,6 +1,6 @@
 {
   "name": "@ekfrase/castelo",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "O castelo do Ekfrase: a página inicial navegável, com uma torre por app",
   "license": "MPL-2.0",

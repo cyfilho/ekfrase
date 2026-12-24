@@ -15,6 +15,7 @@ import { IconeBalao } from './icones.tsx';
 import { juntarDetalhes } from './feedback-detalhes.ts';
 import { Janela } from './Janela.tsx';
 import { contaAtual, enviarFeedback, limiteFeedback } from './ponte.ts';
+import { ErroDeRede } from './ServidorDoDesktop.tsx';
 import type { T } from './tipos.ts';
 
 const MAX_ANEXOS = 5;
@@ -103,6 +104,8 @@ function JanelaFeedback({ t, app, print, falhou, fechar }: { t: T; app: string; 
   const [comPrint, setComPrint] = useState(false);
   const [contato, setContato] = useState('');
   const [erro, setErro] = useState('');
+  const [semRede, setSemRede] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const [enviando, setEnviando] = useState(false);
   const [pronto, setPronto] = useState('');
   const [limite, setLimite] = useState<{ restam: number | null; volta_em: string | null } | null>(null);
@@ -126,6 +129,7 @@ function JanelaFeedback({ t, app, print, falhou, fechar }: { t: T; app: string; 
   async function enviar(e: Event) {
     e.preventDefault();
     setErro('');
+    setSemRede(false);
     if (!mensagem.trim()) return setErro(t('nucleo.feedback.erro.vazio'));
     const arqs = [...(anexos.current?.files ?? [])];
     if (arqs.length > MAX_ANEXOS) return setErro(t('nucleo.feedback.erro.muitos', { n: MAX_ANEXOS }));
@@ -146,6 +150,7 @@ function JanelaFeedback({ t, app, print, falhou, fechar }: { t: T; app: string; 
     if (r.ok) return setPronto(r.guardado ? 'guardado' : r.numero);
     if (r.erro === 'limite') return setErro(t('nucleo.feedback.erro.limite', { hora: String(r['volta_em'] ?? '') }));
     const conhecidos = ['vazio', 'tipo', 'grande', 'email', 'muitos', 'rede'];
+    setSemRede(r.erro === 'rede');
     setErro(t(conhecidos.includes(r.erro) ? `nucleo.feedback.erro.${r.erro}` : 'nucleo.erro.servidor', { n: MAX_ANEXOS }));
   }
 
@@ -166,7 +171,7 @@ function JanelaFeedback({ t, app, print, falhou, fechar }: { t: T; app: string; 
 
   return (
     <Janela titulo={t('nucleo.feedback.titulo')} fechar={fechar} t={t}>
-      <form class="ekf-form" onSubmit={enviar} noValidate>
+      <form ref={form} class="ekf-form" onSubmit={enviar} noValidate>
         <div class="ekf-tipos" role="radiogroup" aria-label={t('nucleo.feedback.tipo')}>
           {(['erro', 'ideia'] as const).map((v) => (
             <label key={v} class="ekf-tipo">
@@ -231,7 +236,8 @@ function JanelaFeedback({ t, app, print, falhou, fechar }: { t: T; app: string; 
             {limite.restam === 0 ? t('nucleo.feedback.erro.limite', { hora: limite.volta_em ?? '' }) : t('nucleo.feedback.restam', { count: limite.restam })}
           </p>
         )}
-        {erro && (
+        {erro && semRede && <ErroDeRede t={t} texto={erro} aoTentar={() => form.current?.requestSubmit()} />}
+        {erro && !semRede && (
           <p class="ekf-erro" role="alert">
             {erro}
           </p>

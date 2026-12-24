@@ -216,7 +216,7 @@ capturarLinks(doCastelo);
 // no Motor desktop (X12-3), os links dos apps vão ao Motor: o instalado abre, o outro mostra o balcão "Instalar" (no site, nada)
 // D2: no Motor, as atualizações moram no menu do Desktop (o topo de todo app), e o castelo dá o painel
 if (ligarMotor(() => TORRES.map((x) => x.id))) {
-  definirAtualizacoesDoDesktop(() => <AtualizacoesNoMotor t={t} nome={nomeDoApp} />);
+  definirAtualizacoesDoDesktop(() => <AtualizacoesNoMotor t={t} nome={nomeDoApp} idioma={tr.idioma()} />);
   // D2b: a lista dos apps no menu do Desktop (instalar, abrir, atualizar, desinstalar)
   definirAppsDoDesktop(() => <AppsNoMotor t={t} nome={nomeDoApp} idioma={tr.idioma()} />);
 }
@@ -465,7 +465,7 @@ function App() {
       {rota.tipo === 'futuro' && <ParaOndeVamos t={t} />}
       {rota.tipo === 'desktop' && <NoDesktop t={t} />}
       {rota.tipo !== 'passeio' && <RodapeEkfrase t={t} familia={false} completo />}
-      <BalcaoDoMotor t={t} nome={(id) => (TORRES.some((x) => x.id === id) ? nomeTorre(id) : id)} />
+      <BalcaoDoMotor t={t} nome={(id) => (TORRES.some((x) => x.id === id) ? nomeTorre(id) : id)} idioma={tr.idioma()} />
     </div>
   );
 }

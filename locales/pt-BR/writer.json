@@ -1080,5 +1080,6 @@
   "inicio.pc.titulo": "Suas histórias",
   "inicio.pc.texto": "Abra suas histórias. O que você escreve fica neste computador, cifrado com sua senha, e também na sua conta, se você entrou numa.",
   "cmd.inicio_pc": "Ir ao início",
-  "entrada.descricao_pc": "Um app para escrever ficção sem distração. Organize capítulos e cenas, guarde ideias num banco e escreva numa folha em tela cheia, sem nada em volta."
+  "entrada.descricao_pc": "Um app para escrever ficção sem distração. Organize capítulos e cenas, guarde ideias num banco e escreva numa folha em tela cheia, sem nada em volta.",
+  "computador.servidor.erro.recusado": "O endereço não foi conferido, porque você não autorizou."
 }

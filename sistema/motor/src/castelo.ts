@@ -72,6 +72,16 @@ export const CANAIS = {
   haAtualizacao: 'motor:ha-atualizacao',
   /** aviso do processo principal a todo app (X12-6): o estado da bolinha de atualização mudou */
   avisoAtualizacao: 'motor:aviso-atualizacao',
+  /** aviso do processo principal ao castelo (D5): o andamento de instalar, atualizar ou desinstalar (`Andamento`) */
+  andamento: 'motor:andamento',
+  /** pedido de QUALQUER app (D5): o servidor do Desktop e o último e-mail que entrou → `ServidorParaOApp` ou null */
+  servidor: 'motor:servidor',
+  /** pedido de QUALQUER app (D5): este endereço é de um servidor Ekfrase? → o resultado do `conferirServidor` */
+  conferirServidor: 'motor:conferir-servidor',
+  /** pedido de QUALQUER app (D5): usar um servidor conferido (ou `null`: o padrão) no Desktop inteiro → `boolean` */
+  usarServidor: 'motor:usar-servidor',
+  /** pedido de QUALQUER app (D5): o e-mail que acabou de entrar (para os outros apps) ou `null` (saiu) → `boolean` */
+  lembrarEmail: 'motor:lembrar-email',
 } as const;
 
 /** Uma linha da tela dos apps (D2b): instalado ou não, a versão, o tamanho e o que dá para fazer. */
@@ -93,6 +103,13 @@ export interface ListaDoMotor {
   readonly oferecidos: readonly AppOferecido[];
   /** a tela dos apps (D2b): os instalados e os que a pasta ou o Release oferecem, o castelo primeiro */
   readonly apps: readonly AppNaLista[];
+}
+
+/** O que todo app sabe do servidor do Desktop (D5): a base da API de agora, a padrão e o último e-mail que entrou nele. */
+export interface ServidorParaOApp {
+  readonly servidor: string;
+  readonly padrao: string;
+  readonly email: string;
 }
 
 /** Dá para desinstalar este app pela tela dos apps? Qualquer id de app, menos a casa. */

@@ -55,6 +55,11 @@ if (location.protocol === 'app:') {
       atualizacoes: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.pedirAtualizacoes),
       apps: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.pedirAtualizacoes, 'apps'),
       receber: (chave: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.receber, String(chave)),
+      // D5: o servidor do Desktop inteiro, e o e-mail para preencher nos outros apps
+      servidor: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.servidor),
+      conferirServidor: (endereco: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.conferirServidor, String(endereco)),
+      usarServidor: (base: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.usarServidor, base === null ? null : String(base)),
+      lembrarEmail: (email: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.lembrarEmail, email === null ? null : String(email)),
       haAtualizacao: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.haAtualizacao),
       aoMudarAtualizacao: (f: unknown): (() => void) => {
         if (typeof f !== 'function') return () => undefined;
@@ -101,6 +106,13 @@ if (ehDoCastelo(location.href)) {
         const ouvir = (_e: unknown, parte: unknown) => void (f as (p: string) => void)(parte === 'apps' ? 'apps' : 'atualizacoes');
         ipcRenderer.on(CANAIS.mostrarAtualizacoes, ouvir);
         return () => void ipcRenderer.removeListener(CANAIS.mostrarAtualizacoes, ouvir);
+      },
+      // D5: a barra de instalar, atualizar e desinstalar
+      aoAndar: (f: unknown): (() => void) => {
+        if (typeof f !== 'function') return () => undefined;
+        const ouvir = (_e: unknown, a: unknown) => void (f as (a: unknown) => void)(a);
+        ipcRenderer.on(CANAIS.andamento, ouvir);
+        return () => void ipcRenderer.removeListener(CANAIS.andamento, ouvir);
       },
       aoMudar: (f: unknown): (() => void) => {
         if (typeof f !== 'function') return () => undefined;

@@ -695,7 +695,7 @@
   "motor.atualizacoes.perguntar": "Perguntar antes de instalar",
   "motor.atualizacoes.perguntar.texto": "O Ekfrase procura sozinho, mas só instala quando você mandar.",
   "motor.atualizacoes.manual": "Só quando eu mandar",
-  "motor.atualizacoes.manual.texto": "O Ekfrase não fala com nenhum servidor até você apertar Procurar agora.",
+  "motor.atualizacoes.manual.texto": "O Ekfrase só procura versões novas quando você apertar Procurar agora.",
   "motor.atualizacoes.procurar": "Procurar agora",
   "motor.atualizacoes.procurando": "Procurando…",
   "motor.atualizacoes.em_dia": "Todos os apps estão na versão mais nova.",
@@ -704,7 +704,7 @@
   "motor.atualizacoes.nova": "{nome}: versão {para} (você tem a {de})",
   "motor.atualizacoes.atualizar": "Atualizar",
   "motor.atualizacoes.vale": "O {nome} foi atualizado. A versão nova vale na próxima vez que ele abrir.",
-  "motor.atualizacoes.voltou": "A versão {falhou} do {nome} não abriu. O Ekfrase voltou para a {versao} e não vai tentar aquela versão de novo.",
+  "motor.atualizacoes.voltou": "A versão {falhou} do {nome} não abriu. O Ekfrase voltou para a {versao} e só tenta aquela de novo depois que o próprio Ekfrase Desktop se atualizar.",
   "computador.titulo": "Ekfrase Desktop",
   "computador.intro": "O Ekfrase Desktop é um programa para Windows e Linux que instala e desinstala os apps do Ekfrase no seu computador. Você baixa o Desktop sem nenhum app, escolhe os que quer, e eles funcionam sem internet.",
   "computador.windows": "Baixar para Windows",
@@ -765,5 +765,12 @@
   "motor.apps.sem_rede_pasta": "Sem internet, não deu para ver todos os apps que você pode instalar. Abaixo estão os que vieram com o Ekfrase Desktop. Quando a conexão voltar, procure de novo para ver o resto.",
   "motor.apps.erro_catalogo": "A lista dos apps chegou, mas não passou na conferência do lacre da Ekfrase e foi ignorada. Nada mudou neste computador. Você pode procurar de novo.",
   "motor.apps.manual": "Você escolheu procurar só quando mandar. Para ver os apps que você pode instalar, procure agora.",
-  "motor.arquivo.atalho": "Este atalho é do {nome}, que não está mais instalado. Você pode instalar o {nome} de novo nesta lista."
+  "motor.arquivo.atalho": "Este atalho é do {nome}, que não está mais instalado. Você pode instalar o {nome} de novo nesta lista.",
+  "motor.andamento.comecando": "Começando…",
+  "motor.andamento.baixando": "Baixando, {feito} de {total}",
+  "motor.andamento.conferindo": "Conferindo o lacre…",
+  "motor.andamento.instalando": "Instalando…",
+  "motor.andamento.tirando": "Desinstalando…",
+  "motor.andamento.terminando": "Terminando…",
+  "motor.andamento.tentar": "Tentar de novo"
 }

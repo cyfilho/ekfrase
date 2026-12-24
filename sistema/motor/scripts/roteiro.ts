@@ -21,6 +21,9 @@
  *      instalar, uma vez para os de antes, tirado ao desinstalar; `--app=<id>` abre só ele; o atalho velho vira recado) e,
  *      sem internet, a tela que diz isso e oferece a pasta de pacotes.
  *
+ *  14. D5: um servidor para o Desktop inteiro (o erro que diz qual, a troca que recarrega os apps, a trava no /api/, os
+ *      cookies de cada app) e, com PHP e MariaDB, criar a conta, entrar e mandar um feedback no castelo contra a ponte.
+ *
  * Opções: `--sem-montar` (usa o dist/ do Motor e o apps/castelo/dist que existem).
  */
 import { spawnSync } from 'node:child_process';
@@ -29,11 +32,18 @@ import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { ElectronApplication, Page } from 'playwright';
 import { gerarBlockmap, nomeDoManifesto } from '@ekfrase/atualizacoes';
+import { VERSAO_PROTOCOLO } from '@ekfrase/writer-nucleo';
 import { montarPacote } from '../../../scripts/pacote-app.ts';
 import { assinadorTeste } from '../../../tests/gravador/imagem-teste.ts';
 import { electron, montar, MOTOR } from './montar.ts';
+import ptNucleoJson from '../../../locales/pt-BR/nucleo.json' with { type: 'json' };
+import enNucleoJson from '../../../locales/en/nucleo.json' with { type: 'json' };
+
+const ptNucleo = ptNucleoJson as Record<string, string>;
+const enNucleo = enNucleoJson as Record<string, string>;
 
 const args = process.argv.slice(2);
 let passos = 0;
@@ -57,6 +67,13 @@ const escolherNoDialogo = (a: ElectronApplication, caminho: string | null) =>
   a.evaluate(({ dialog }, c) => {
     (dialog as unknown as { showOpenDialog: unknown }).showOpenDialog = async () => (c ? { canceled: false, filePaths: [c] } : { canceled: true, filePaths: [] });
   }, caminho);
+/** A pergunta do Desktop (`showMessageBox`) responde sozinha com este botão, e o que ela perguntou fica em `__perguntas` (D5). */
+const responderPergunta = (a: ElectronApplication, botao: number) =>
+  a.evaluate(({ dialog }, b) => {
+    const g = globalThis as unknown as { __perguntas?: string[] };
+    g.__perguntas ??= [];
+    (dialog as unknown as { showMessageBox: unknown }).showMessageBox = async (_j: unknown, o: { message: string }) => (g.__perguntas!.push(o.message), { response: b });
+  }, botao);
 const CASTELO = join(RAIZ, 'apps', 'castelo');
 const WRITER = join(RAIZ, 'apps', 'writer');
 if (!args.includes('--sem-montar')) {
@@ -105,6 +122,8 @@ function pastaDePacotes(
 }
 
 const perfil = join(trab, 'perfil');
+/** Um servidor que não responde (a porta 9 deste computador). */
+const SEM_SERVIDOR = 'http://127.0.0.1:9/api/v1/';
 const pastaDosApps = join(perfil, 'motor', 'apps');
 const { _electron } = await import('playwright');
 const { ELECTRON_RUN_AS_NODE: _comoNode, ...doSistema } = process.env;
@@ -118,6 +137,9 @@ const abrirMotor = (outro?: { perfil: string; pacotes: string; env?: Record<stri
       EKFRASE_MOTOR_PACOTES: outro?.pacotes ?? join(trab, 'pacotes-vazia'),
       EKFRASE_MOTOR_CHAVE: join(trab, 'chave.pub'),
       EKFRASE_MOTOR_TESTE: '1',
+      // nunca o ekfrase.com nem o Writer de quem roda: um servidor desligado e uma casca vazia
+      EKFRASE_MOTOR_SERVIDOR: SEM_SERVIDOR,
+      EKFRASE_MOTOR_CASCA: join(trab, 'casca-vazia'),
       ...outro?.env,
     } as Record<string, string>,
   });
@@ -148,6 +170,16 @@ async function abrirApp(id: string, versao: string): Promise<Page> {
   await p.waitForFunction((x) => document.documentElement.dataset['app'] === x, `${id}@${versao}`, { timeout: 15_000 });
   return p;
 }
+/** O pedaço do `scripts/ambiente.ts` que o passo ⑭ usa. */
+type Ambiente = {
+  php(): string;
+  garantirMariaDB(): Promise<void>;
+  banco(nome: string): unknown;
+  escreverSegredos(arquivo: string, b: unknown, ambiente: 'teste'): string;
+  instalarPonte(segredos: string, args: string[]): string;
+  ligarPonte(segredos: string, porta: number): { kill(): boolean };
+  esperarPorta(porta: number, segundos: number): Promise<boolean>;
+};
 type Resultado = { ok: boolean; motivo?: string; app?: { versao: string; anterior: string | null } };
 
 try {
@@ -171,7 +203,7 @@ try {
   ok(notas.url() === 'app://notas/notas/', `a janela abre em app://notas/notas/ (${notas.url()})`);
   ok(await notas.evaluate(() => typeof (globalThis as { require?: unknown }).require === 'undefined' && typeof (globalThis as { process?: unknown }).process === 'undefined'), 'a página não tem Node (nem require, nem process)');
   ok((await notas.evaluate(() => fetch('https://example.com/').then(() => 'chegou', () => 'falhou'))) === 'falhou', 'a página não alcança a internet');
-  ok((await notas.evaluate(() => fetch('/api/v1/conta/eu').then((r) => `status ${r.status}`, () => 'falhou'))) === 'falhou', 'o /api/ falha como rede desligada (a rede vem com o Writer, X12-5)');
+  ok((await notas.evaluate(() => fetch('/api/v1/conta/eu').then((r) => `status ${r.status}`, () => 'falhou'))) === 'falhou', 'sem servidor, o /api/ falha como rede desligada');
   ok((await notas.evaluate(() => fetch('/notas/..%2f..%2f..%2finstalados.json').then((r) => r.status, () => 0))) === 404, 'um caminho com ../ não sai da pasta da versão (404)');
   ok((await notas.evaluate(() => fetch('/notas/assets/nao-existe.js').then((r) => r.status, () => 0))) === 404, 'arquivo que não existe = 404');
   ok((await notas.evaluate(() => fetch('/notas/app/uma-tela').then((r) => r.text()))).includes('notas 0.1.0'), 'uma tela do app (sem extensão) recebe o index.html, como no site');
@@ -258,6 +290,8 @@ try {
   );
   // D2b: o "GitHub" de mentira, com um Release motor-v* que traz a biblioteca (que não está na pasta) e o notas
   const doRelease = pastaDePacotes('release-d2b', [{ id: 'notas', versao: '0.1.0' }, { id: 'biblioteca', versao: '0.1.0' }], '2026-12-23');
+  // D5: os pacotes chegam em dois pedaços (para ver a barra no meio) e, com `naoChega`, não chegam
+  let naoChega = false;
   const github = createServer((req, res) => {
     const porta = (github.address() as { port: number }).port;
     if (req.url?.startsWith('/repos/cyfilho/ekfrase/releases')) {
@@ -272,7 +306,10 @@ try {
     }
     const b = readFileSync(join(doRelease, nome));
     res.setHeader('content-length', String(b.length));
-    res.end(b);
+    if (!nome.endsWith('.ekfr')) return res.end(b);
+    if (naoChega) return void res.destroy();
+    res.write(b.subarray(0, Math.floor(b.length / 2)));
+    setTimeout(() => res.end(b.subarray(Math.floor(b.length / 2))), 1_500);
   });
   await new Promise<void>((r) => github.listen(0, '127.0.0.1', r));
   const api = `http://127.0.0.1:${(github.address() as { port: number }).port}`;
@@ -302,10 +339,10 @@ try {
   ok((await castelo.locator('.inicio').count()) === 0, 'e não tem as seções que contam o site');
   const temPonte = await castelo.evaluate(() => {
     const m = (window as unknown as { ekfraseMotor?: Record<string, unknown> }).ekfraseMotor;
-    const funcoes = ['apps', 'abrir', 'instalar', 'desinstalar', 'atualizacoes', 'procurar', 'atualizar', 'atualizarPrograma', 'reiniciarPrograma', 'usarModo', 'aoMudar', 'abrirArquivo', 'aoMostrarAtualizacoes', 'recadoDoArquivo', 'aoRecado'];
+    const funcoes = ['apps', 'abrir', 'instalar', 'desinstalar', 'atualizacoes', 'procurar', 'atualizar', 'atualizarPrograma', 'reiniciarPrograma', 'usarModo', 'aoMudar', 'abrirArquivo', 'aoMostrarAtualizacoes', 'recadoDoArquivo', 'aoRecado', 'aoAndar'];
     return !!m && Object.isFrozen(m) && funcoes.every((k) => typeof m[k] === 'function') && Object.keys(m).length === funcoes.length;
   });
-  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 15 funções da lista, dos apps, das atualizações e do arquivo, congelado)');
+  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 16 funções da lista, dos apps, das atualizações e do arquivo, congelado)');
   type Lista = { instalados: Array<{ id: string; versao: string; nome?: string }>; oferecidos: Array<{ id: string; versao: string; naPasta: boolean }> };
   const lista = await castelo.evaluate(() => (window as unknown as { ekfraseMotor: { apps(): Promise<unknown> } }).ekfraseMotor.apps()) as Lista;
   ok(lista.instalados.map((m) => `${m.id}@${m.versao}`).join() === `castelo@${casteloDeVerdade.manifesto.versao}` && lista.instalados[0]?.nome === 'nucleo.app.castelo', 'a lista traz o manifesto do castelo instalado');
@@ -451,8 +488,31 @@ try {
   ok((await idsNaLista()).join() === 'castelo,notas,biblioteca', `depois da busca, a biblioteca do Release entra na lista (${(await idsNaLista()).join()})`);
   const textoBiblio = ((await castelo.textContent(`${linha('biblioteca')} small`)) ?? '').trim();
   ok(/0\.1\.0/.test(textoBiblio) && /MB/.test(textoBiblio), `com a versão e o tamanho ("${textoBiblio}")`);
+  // D5: a barra. Primeiro o erro (o pacote que não chega), no lugar dela, com o "Tentar de novo"
+  await castelo.evaluate(() => {
+    const w = window as unknown as { __andou: unknown[]; ekfraseMotor: { aoAndar(f: (a: unknown) => void): void } };
+    w.__andou = [];
+    w.ekfraseMotor.aoAndar((a) => w.__andou.push(a));
+  });
+  type Andou = { id: string; fase: string; pct: number };
+  const andou = () => castelo.evaluate(() => (window as unknown as { __andou: unknown[] }).__andou.splice(0)) as Promise<Andou[]>;
+  const fasesDe = (l: Andou[]) => l.map((a) => a.fase).filter((f, i, t) => f !== t[i - 1]).join();
+  naoChega = true;
   await castelo.click(`${linha('biblioteca')} .botao.principal`);
+  ok(await castelo.waitForSelector(`${linha('biblioteca')} [data-teste="falha-biblioteca"] [role="alert"]`, { timeout: 40_000 }).then(() => true, () => false), 'o pacote que não chega: o erro aparece na linha do app');
+  ok((await castelo.locator('[data-teste="andamento-biblioteca"]').count()) === 0 && fasesDe(await andou()).endsWith('erro'), 'no lugar da barra');
+  naoChega = false;
+  await castelo.click('[data-teste="falha-biblioteca"] button');
+  const barra = `${linha('biblioteca')} [role="progressbar"]`;
+  const noMeio = await castelo.waitForFunction((s) => Number(document.querySelector(s)?.getAttribute('aria-valuenow') ?? 0) > 5, barra, { timeout: 10_000 }).then(() => true, () => false);
+  const lido = await castelo.evaluate((s) => {
+    const b = document.querySelector(s);
+    return { agora: Number(b?.getAttribute('aria-valuenow')), texto: b?.getAttribute('aria-valuetext') ?? '', travado: (b?.closest('li')?.querySelector('button.principal') as HTMLButtonElement | null)?.disabled };
+  }, barra);
+  ok(noMeio && lido.agora > 5 && lido.agora < 100 && lido.texto.includes('MB') && lido.travado === true, `"Tentar de novo" baixa: a barra anda pelos bytes, o leitor de tela a lê e o botão fica travado (${JSON.stringify(lido)})`);
   await castelo.waitForSelector(`${linha('biblioteca')} button:not(.principal)`, { timeout: 15_000 });
+  const aoInstalar = await andou();
+  ok(fasesDe(aoInstalar) === 'baixando,conferindo,instalando,fim' && aoInstalar.every((a, i) => i === 0 || a.pct >= aoInstalar[i - 1]!.pct), `as fases na ordem, e o número só cresce (${fasesDe(aoInstalar)})`);
   ok(existsSync(join(trab, 'perfil-castelo', 'motor', 'apps', 'biblioteca', '0.1.0', 'index.html')), '"Instalar" baixa a biblioteca do Release e instala');
   ok(((await castelo.textContent('[data-teste="apps-motor"] [role="status"]')) ?? '').length > 5, 'e a lista diz que instalou');
 
@@ -466,7 +526,10 @@ try {
     await castelo.click('[data-teste="desinstalar-confirmar"]');
     await castelo.waitForSelector(`${linha(id)} .botao.principal`, { timeout: 10_000 });
   };
+  await andou();
   await desinstalar('notas', true);
+  const aoTirar = await andou();
+  ok(fasesDe(aoTirar) === 'tirando,fim' && aoTirar.at(-1)?.pct === 100, `a barra de desinstalar vai até o fim (${fasesDe(aoTirar)})`);
   ok(!existsSync(join(trab, 'perfil-castelo', 'motor', 'apps', 'notas')), 'o notas sai do disco');
   ok((await janelas()) === 1, 'e a janela dele fecha');
   ok((await motor<Array<{ id: string }>>('instalados')).map((a) => a.id).sort().join() === 'biblioteca,castelo', 'e do registro');
@@ -506,7 +569,7 @@ try {
   app = await abrirMotor({ perfil: perfilVolta, pacotes: join(trab, 'pacotes-vazia'), env: { EKFRASE_MOTOR_ESPERA: '3000' } });
   app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
   await pronto();
-  type Registro = { apps: Record<string, { versao: string; anterior?: string; pendente?: boolean; naoTentar?: string[] }> };
+  type Registro = { apps: Record<string, { versao: string; anterior?: string; pendente?: boolean; naoTentar?: Array<{ versao: string; motor: string }> }> };
   const registro = () => (JSON.parse(readFileSync(join(perfilVolta, 'motor', 'instalados.json'), 'utf8')) as Registro).apps['notas']!;
   ok((await motor<Resultado>('instalar', pastaDePacotes('volta-1', [{ id: 'notas', versao: '0.1.0' }], '2026-12-20'), 'notas')).ok, 'instala o notas 0.1.0');
   const notasVolta = await abrirApp('notas', '0.1.0');
@@ -521,7 +584,7 @@ try {
   const voltou = await notasVolta.waitForFunction(() => document.documentElement.dataset['app'] === 'notas@0.1.0', null, { timeout: 15_000 }).then(() => true, () => false);
   ok(voltou, 'a 0.2.0 não disse que abriu: em 3 s a janela volta sozinha à 0.1.0');
   const r9 = registro();
-  ok(r9.versao === '0.1.0' && !r9.pendente && (r9.naoTentar ?? []).includes('0.2.0'), `o registro volta à 0.1.0 e anota a 0.2.0 para nunca mais (${JSON.stringify(r9)})`);
+  ok(r9.versao === '0.1.0' && !r9.pendente && (r9.naoTentar ?? []).some((x) => x.versao === '0.2.0'), `o registro volta à 0.1.0 e anota a 0.2.0, que este Motor não tenta mais (${JSON.stringify(r9)})`);
   ok(!existsSync(join(perfilVolta, 'motor', 'apps', 'notas', '0.2.0')), 'a pasta da 0.2.0 sai do disco');
   const voltas = (await motor<{ voltas: Array<{ id: string; falhou: string; versao: string }> }>('atualizacoes')).voltas;
   ok(JSON.stringify(voltas) === JSON.stringify([{ id: 'notas', falhou: '0.2.0', versao: '0.1.0' }]), 'as atualizações guardam a volta, para o castelo contar');
@@ -540,6 +603,25 @@ try {
   ok(confirmou, 'a 0.3.0 desenhou: o preload avisa e o Motor a confirma');
   await notasVolta.waitForTimeout(3500);
   ok((await notasVolta.evaluate(() => document.documentElement.dataset['app'])) === 'notas@0.3.0' && registro().versao === '0.3.0', 'passada a espera, a 0.3.0 continua');
+  // D5 (o castelo 0.1.3 no notebook do Alcy): uma versão boa que chega com a janela aberta, e a pessoa só troca de tela. A
+  // página é a mesma, da 0.3.0: a 0.4.0 fica pendente até a página carregar de novo, e nada volta atrás
+  ok((await motor<Resultado>('instalar', pastaDePacotes('volta-4', [{ id: 'notas', versao: '0.4.0' }], '2026-12-23'), 'notas')).ok, 'a 0.4.0 (boa) chega com a janela da 0.3.0 aberta');
+  await notasVolta.evaluate(() => {
+    location.hash = '#/outra-tela';
+    history.pushState(null, '', '/notas/app/mais-uma');
+  });
+  await notasVolta.waitForTimeout(4000);
+  const r10 = registro();
+  ok(r10.versao === '0.4.0' && r10.pendente === true && !(r10.naoTentar ?? []).some((x) => x.versao === '0.4.0'), `trocar de tela não derruba a versão nova (${JSON.stringify(r10)})`);
+  ok((await notasVolta.evaluate(() => fetch('/notas/assets/app.js', { cache: 'no-store' }).then((r) => r.text()))).includes('0.3.0'), 'e a janela aberta segue servida da versão dela');
+  await notasVolta.reload();
+  ok(await notasVolta.waitForFunction(() => document.documentElement.dataset['app'] === 'notas@0.4.0', null, { timeout: 15_000 }).then(() => true, () => false), 'ao carregar de novo, abre a 0.4.0');
+  let confirmou4 = false;
+  for (let i = 0; i < 50 && !confirmou4; i++) {
+    confirmou4 = !registro().pendente;
+    if (!confirmou4) await notasVolta.waitForTimeout(100);
+  }
+  ok(confirmou4, 'que se confirma');
 
   // ⑩ o Writer de verdade no Motor (X12-5): na primeira vez, só o castelo se instala da pasta de pacotes (D2b: nenhum app
   // vem instalado; a pessoa instala o Writer pela lista dos apps); o Writer abre na escolha da pasta, cria a senha, escreve sem conta, e a pasta fica tomada (em-uso.json)
@@ -802,6 +884,13 @@ try {
   ok(bytesExeTransferidos > 0 && bytesExeTransferidos < 150_000, `o Desktop 0.2.0 baixou só a diferença (${Math.round(bytesExeTransferidos / 1024)} KB de ${Math.round(binNovo.length / 1024)} KB)`);
   ok(existsSync(caminhoAlvo) && createHash('sha256').update(readFileSync(caminhoAlvo)).digest('hex') === shaNovo, 'o binário reconstruído pelos blocos confere o SHA-256 inteiro do manifesto assinado');
 
+  // D5: a faixa discreta na tela dos apps (a do menu, por cima, é outra); quem está escrevendo só vê a bolinha
+  await casteloDif.evaluate(() => {
+    history.pushState(null, '', '/apps');
+    dispatchEvent(new PopStateEvent('popstate'));
+  });
+  ok(await casteloDif.waitForSelector('[data-teste="faixa-reiniciar"] [data-teste="faixa-reiniciar-botao"]', { timeout: 5_000 }).then(() => true, () => false), 'a tela dos apps mostra a faixa com "Reiniciar para atualizar"');
+  ok((await wDif.locator('[data-teste="faixa-reiniciar"]').count()) === 0, 'e o Writer não mostra faixa nenhuma');
   const procSaiu = new Promise<boolean>((r) => app.process().once('exit', () => r(true)));
   await casteloDif.click('[data-teste="reiniciar-desktop"]');
   ok(await procSaiu, '"Reiniciar para atualizar" encerra o Motor para a versão nova entrar');
@@ -938,6 +1027,173 @@ try {
   const idsSemRede = await casteloSemRede.$$eval('[data-teste="apps-motor"] li', (l) => l.map((x) => (x.getAttribute('data-teste') ?? '').replace('app-motor-', '')));
   ok(idsSemRede.join() === 'castelo,notas', `e oferece o que a pasta de pacotes tem (${idsSemRede.join()})`);
   ok((await casteloSemRede.locator('[data-teste="apps-motor-procurar"]').count()) === 1, 'com o botão para procurar de novo');
+
+  // ⑭ D5: a rede em todo app, com um servidor só para o Desktop inteiro. (a) O servidor que não responde: o erro diz qual e
+  // deixa trocar; a troca confere o endereço, recarrega os apps abertos e vale para todos; cada app tem os seus cookies.
+  await app.close();
+  type Pedido = { rota: string; cookie: string };
+  const pedidosDoServidor: Pedido[] = [];
+  const servidorDeTeste = createServer((req, res) => {
+    pedidosDoServidor.push({ rota: req.url ?? '', cookie: req.headers.cookie ?? '' });
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/api/v1/escrita/servidor') return res.end(JSON.stringify({ ok: true, nome: 'Escola de teste', versaoProtocolo: VERSAO_PROTOCOLO, aceitaCadastro: true }));
+    if (req.url === '/api/v1/marcar') res.setHeader('set-cookie', 'ekfrase_lembrar=so-do-notas; Path=/; HttpOnly; Max-Age=86400');
+    res.end(JSON.stringify({ ok: true, conta: null, csrf: 'x' }));
+  });
+  await new Promise<void>((r) => servidorDeTeste.listen(0, '127.0.0.1', r));
+  const hostDoTeste = `127.0.0.1:${(servidorDeTeste.address() as { port: number }).port}`;
+  const comServidor = { perfil: join(trab, 'perfil-d5'), pacotes: pacotesDoCastelo };
+  const ligarD5 = async (): Promise<Page> => {
+    app = await abrirMotor(comServidor);
+    app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+    const p = await app.firstWindow();
+    await p.waitForSelector('.castelo', { timeout: 20_000 });
+    await pronto();
+    return p;
+  };
+  const irPara = (p: Page, endereco: string) =>
+    p.evaluate((x) => {
+      history.pushState(null, '', x);
+      dispatchEvent(new PopStateEvent('popstate'));
+    }, endereco);
+  /** O pedido de uma página ao `/api/`: o status, ou "falhou". */
+  const daApi = (p: Page, rota: string) => p.evaluate((r) => fetch(r).then((x) => `status ${x.status}`, () => 'falhou'), rota);
+  let casteloD5 = await ligarD5();
+  ok((await motor<Resultado>('instalar', pacotesDoCastelo, 'notas')).ok, 'instala o notas');
+  let notasD5 = await abrirApp('notas', '0.1.0');
+  await irPara(casteloD5, '/conta');
+  await casteloD5.waitForSelector('[data-teste="desktop-servidor-nome"]', { timeout: 10_000 });
+  ok(((await casteloD5.textContent('[data-teste="desktop-servidor-nome"]')) ?? '').includes('127.0.0.1:9'), 'acima do entrar, o castelo mostra o servidor do Desktop');
+  await casteloD5.fill('form input[name="email"]', 'ana@exemplo.com');
+  await casteloD5.fill('form input[name="senha"]', 'uma senha comprida');
+  await casteloD5.click('form button[type="submit"]');
+  const erroDeRede = await casteloD5.waitForSelector('[data-teste="erro-de-rede"] [role="alert"]', { timeout: 20_000 }).then((x) => x.textContent(), () => '');
+  ok((erroDeRede ?? '').includes('127.0.0.1:9'), `entrar sem o servidor diz com quem não deu para falar ("${erroDeRede}")`);
+  ok((await casteloD5.locator('[data-teste="erro-de-rede-tentar"]').count()) === 1, 'com o "Tentar de novo"');
+  // sem internet de verdade, o texto diz isso (o servidor deste computador é a exceção: ele não precisa dela)
+  await casteloD5.click('[data-teste="erro-de-rede-trocar"]');
+  const caixa = '[data-teste="erro-de-rede"] [data-teste="desktop-servidor"]';
+  await casteloD5.fill(`${caixa} [data-teste="desktop-servidor-endereco"]`, 'http://127.0.0.1:9');
+  await casteloD5.press(`${caixa} [data-teste="desktop-servidor-endereco"]`, 'Enter');
+  ok(await casteloD5.waitForSelector(`${caixa} [role="alert"]`, { timeout: 10_000 }).then(() => true, () => false), '"Trocar o servidor": o Enter confere (sem enviar o formulário), e um endereço que não responde é recusado');
+  const naPonte = (p: Page, f: string, ...a: unknown[]) => p.evaluate(([g, x]) => (window as unknown as { ekfraseDesktop: Record<string, (...y: unknown[]) => Promise<unknown>> }).ekfraseDesktop[g as string]!(...(x as unknown[])), [f, a] as const);
+  ok((await naPonte(notasD5, 'usarServidor', `http://${hostDoTeste}/`)) === false, 'nenhum app escolhe um servidor que não foi conferido');
+  await casteloD5.fill(`${caixa} [data-teste="desktop-servidor-endereco"]`, `http://${hostDoTeste}`);
+  // um endereço novo: o próprio Desktop pergunta antes do primeiro contato, e sem o sim nada sai do computador
+  await responderPergunta(app, 1);
+  await casteloD5.click(`${caixa} [data-teste="desktop-servidor-conferir"]`);
+  await casteloD5.waitForSelector(`${caixa} [role="alert"]`, { timeout: 10_000 });
+  const recusado = (await naPonte(notasD5, 'conferirServidor', `http://${hostDoTeste}/um-segredo`)) as { ok: boolean; erro?: string };
+  const perguntas = await app.evaluate(() => (globalThis as unknown as { __perguntas: string[] }).__perguntas);
+  ok(!recusado.ok && recusado.erro === 'recusado' && pedidosDoServidor.length === 0 && perguntas.length === 2 && perguntas.every((x) => x.includes(`http://${hostDoTeste}?`)), `sem a pessoa autorizar na pergunta do Desktop, nenhum pedido chega ao endereço novo ("${perguntas[0]}")`);
+  await responderPergunta(app, 0);
+  await casteloD5.click(`${caixa} [data-teste="desktop-servidor-conferir"]`);
+  await casteloD5.waitForSelector(`${caixa} [data-teste="desktop-servidor-usar"]`, { timeout: 10_000 });
+  await notasD5.evaluate(() => void ((window as unknown as { __antes?: boolean }).__antes = true));
+  await casteloD5.click(`${caixa} [data-teste="desktop-servidor-usar"]`);
+  const nomeNovo = await casteloD5.waitForFunction((h) => document.querySelector('[data-teste="desktop-servidor-nome"]')?.textContent?.includes(h), hostDoTeste, { timeout: 15_000 }).then(() => true, () => false);
+  ok(nomeNovo, 'usar o servidor conferido recarrega o castelo nele');
+  const recarregouNotas = await notasD5.waitForFunction(() => document.documentElement.dataset['app'] === 'notas@0.1.0' && !(window as unknown as { __antes?: boolean }).__antes, null, { timeout: 10_000 }).then(() => true, () => false);
+  ok(recarregouNotas, 'e o notas também: o servidor é um só');
+  ok((JSON.parse(readFileSync(join(comServidor.perfil, 'motor', 'servidor.json'), 'utf8')) as { servidor?: string }).servidor === `http://${hostDoTeste}/api/v1/`, 'a escolha fica no servidor.json');
+  ok((await daApi(notasD5, '/api/v1/conta/eu')) === 'status 200', 'o notas fala com o servidor pelo /api/');
+  ok((await notasD5.evaluate((h) => fetch(`http://${h}/api/v1/conta/eu`).then(() => 'chegou', () => 'falhou'), hostDoTeste)) === 'falhou', 'e só pelo /api/: direto, a página não alcança nem o próprio servidor');
+  const quantos = pedidosDoServidor.length;
+  ok((await daApi(notasD5, `/api/http://${hostDoTeste}/fora`)) === 'falhou' && (await daApi(notasD5, '/api/https://example.com/x')) === 'falhou' && pedidosDoServidor.length === quantos, 'um caminho que sairia da API do servidor não sai do Motor');
+  await daApi(notasD5, '/api/v1/marcar');
+  await daApi(notasD5, '/api/v1/de-novo');
+  await daApi(casteloD5, '/api/v1/do-castelo');
+  const cookieDe = (rota: string) => pedidosDoServidor.filter((p) => p.rota === rota).at(-1)?.cookie;
+  ok(cookieDe('/api/v1/de-novo')?.includes('so-do-notas') === true && cookieDe('/api/v1/do-castelo')?.includes('so-do-notas') === false, 'cada app com os seus cookies: o do notas não vai nos pedidos do castelo');
+  ok(!(await notasD5.evaluate(() => document.cookie)).includes('so-do-notas'), 'e a página nunca vê o cookie');
+  await casteloD5.click('[data-teste="menu-desktop"]');
+  await casteloD5.click('[data-teste="desktop-servidor-abrir"]');
+  ok(await casteloD5.waitForSelector('.ekf-janela [data-teste="desktop-servidor-padrao"]', { timeout: 5_000 }).then(() => true, () => false), 'o ⚙ do Desktop mostra o servidor, com a volta ao padrão');
+  await notasD5.waitForTimeout(500);
+  const cifra = await app.evaluate(({ safeStorage }) => safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'));
+  await app.close();
+  const cofreDasContas = join(comServidor.perfil, 'motor', 'contas.cofre');
+  if (cifra) ok(existsSync(cofreDasContas) && !readFileSync(cofreDasContas, 'latin1').includes('so-do-notas'), 'a conta fica no disco cifrada pelo sistema');
+  else ok(!existsSync(cofreDasContas), 'neste computador sem cifra do sistema, a conta não vai ao disco');
+  casteloD5 = await ligarD5();
+  notasD5 = await abrirApp('notas', '0.1.0');
+  await daApi(notasD5, '/api/v1/reaberto');
+  ok((cookieDe('/api/v1/reaberto') ?? '').includes('so-do-notas') === cifra, cifra ? 'aberto de novo, o notas continua com a conta dele' : 'aberto de novo, pede para entrar');
+  await app.close();
+  servidorDeTeste.close();
+
+  // (b) Entrar e mandar um feedback no castelo contra a ponte de verdade (PHP e MariaDB; o CI do público não os tem no job do
+  // Motor, e aí este pedaço é pulado, com aviso). EKFRASE_TESTE_PONTE=0 pula também aqui.
+  // o `scripts/ambiente.ts` (a ponte neste computador) não vai ao público: por isso só se importa se existe
+  const caminhoDoAmbiente = join(RAIZ, 'scripts', 'ambiente.ts');
+  const ambiente = process.env['EKFRASE_TESTE_PONTE'] !== '0' && existsSync(caminhoDoAmbiente) ? ((await import(pathToFileURL(caminhoDoAmbiente).href)) as Ambiente) : null;
+  const temPhp = !!ambiente && spawnSync(ambiente.php(), ['-r', 'exit(extension_loaded("pdo_mysql") && extension_loaded("sodium") ? 0 : 1);']).status === 0;
+  const temBanco = temPhp && (await ambiente.garantirMariaDB().then(() => true, () => false));
+  if (!ambiente || !temBanco) console.log('  --  sem PHP e MariaDB neste computador: o login e o feedback contra a ponte foram pulados');
+  else {
+    const PORTA = 8093;
+    const { banco, escreverSegredos, esperarPorta, instalarPonte, ligarPonte } = ambiente;
+    // sem e-mail ligado, a ponte cria a conta na hora (com a senha no formulário)
+    const segredos = escreverSegredos(join(trab, 'ponte', 'segredos.php'), banco('ekfrase_motor_teste'), 'teste');
+    instalarPonte(segredos, ['--recriar', '--exemplo']);
+    let ponte = ligarPonte(segredos, PORTA);
+    try {
+      if (!(await esperarPorta(PORTA, 15))) throw new Error('a ponte local não ligou');
+      app = await abrirMotor({ perfil: join(trab, 'perfil-ponte'), pacotes: pacotesDoCastelo, env: { EKFRASE_MOTOR_SERVIDOR: `http://127.0.0.1:${PORTA}` } });
+      app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+      const c = await app.firstWindow();
+      await c.waitForSelector('.castelo', { timeout: 20_000 });
+      await pronto();
+      await motor<Resultado>('instalar', pacotesDoCastelo, 'notas');
+      const n = await abrirApp('notas', '0.1.0');
+      const contaDe = (p: Page) => p.evaluate(() => fetch('/api/v1/conta/eu').then((r) => r.json()).then((x: { conta?: { email?: string } | null }) => x.conta?.email ?? null, () => 'falhou'));
+      const texto = (chave: string) => [ptNucleo[chave], enNucleo[chave]].filter((x): x is string => !!x);
+      const botao = (p: Page, chave: string, onde = '') => p.locator(texto(chave).map((x) => `${onde} button:text-is(${JSON.stringify(x)})`).join(', ')).first();
+      await irPara(c, '/conta');
+      await botao(c, 'conta.criar.link').click();
+      await c.waitForSelector('form input[name="senha"]', { timeout: 10_000 }).catch(() => undefined);
+      await c.fill('form input[name="nome"]', 'Ana do Roteiro');
+      await c.fill('form input[name="email"]', 'ana.roteiro@exemplo.com');
+      await c.fill('form input[name="senha"]', 'uma senha comprida 1');
+      await c.click('form button[type="submit"]');
+      await botao(c, 'kit.depois').click({ timeout: 60_000 });
+      ok((await contaDe(c)) === 'ana.roteiro@exemplo.com', 'criar a conta no castelo do Desktop funciona contra a ponte de verdade');
+      ok((await contaDe(n)) === null, 'e o notas não entrou junto: um login por app');
+      ok(((await naPonte(n, 'servidor')) as { email?: string }).email === 'ana.roteiro@exemplo.com', 'mas já sabe o e-mail, para o formulário vir preenchido');
+      // sair e entrar de novo, com o e-mail e a senha
+      await c.evaluate(async () => {
+        const eu = (await fetch('/api/v1/conta/eu').then((r) => r.json())) as { csrf: string };
+        await fetch('/api/v1/conta/sair', { method: 'POST', headers: { 'X-CSRF-Token': eu.csrf, 'Content-Type': 'application/json' }, body: '{}' });
+      });
+      await c.reload();
+      await c.waitForSelector('form input[name="senha"]', { timeout: 15_000 });
+      await c.waitForFunction(() => document.querySelector<HTMLInputElement>('form input[name="email"]')?.value !== '', null, { timeout: 5_000 }).catch(() => undefined);
+      ok((await c.inputValue('form input[name="email"]')) === 'ana.roteiro@exemplo.com', 'o formulário de entrar vem com o e-mail');
+      await c.fill('form input[name="senha"]', 'uma senha comprida 1');
+      await c.click('form button[type="submit"]');
+      await c.waitForFunction(() => !document.querySelector('form input[name="senha"]'), null, { timeout: 60_000 }).catch(() => undefined);
+      ok((await contaDe(c)) === 'ana.roteiro@exemplo.com', 'entrar no castelo do Desktop funciona');
+      // o feedback, com a ponte desligada no meio
+      await irPara(c, '/apps');
+      await c.waitForSelector('[data-teste="apps-motor"]', { timeout: 10_000 });
+      ponte.kill();
+      await new Promise((r) => setTimeout(r, 500));
+      await c.locator(texto('feedback.botao').map((x) => `button[aria-label=${JSON.stringify(x)}]`).join(', ')).first().click();
+      await c.waitForSelector('.ekf-janela textarea', { timeout: 30_000 });
+      await c.fill('.ekf-janela textarea', 'Um feedback do roteiro do Motor.');
+      await c.click('.ekf-janela form button[type="submit"]');
+      const semPonte = await c.waitForSelector('.ekf-janela [data-teste="erro-de-rede"] [role="alert"]', { timeout: 20_000 }).then((x) => x.textContent(), () => '');
+      ok((semPonte ?? '').includes(`127.0.0.1:${PORTA}`), `o feedback com o servidor fora do ar diz qual servidor ("${semPonte}")`);
+      ponte = ligarPonte(segredos, PORTA);
+      await esperarPorta(PORTA, 15);
+      await c.click('.ekf-janela [data-teste="erro-de-rede-tentar"]');
+      const foi = await c.waitForSelector('.ekf-janela .ekf-ok', { timeout: 20_000 }).then((x) => x.textContent(), () => '');
+      ok(/FB-\d+/.test(foi ?? ''), `"Tentar de novo" manda o feedback, sem escrever de novo ("${foi}")`);
+      await app.close();
+    } finally {
+      ponte.kill();
+    }
+  }
 } catch (e) {
   falhas.push(String(e));
   console.error(e);
