@@ -26,6 +26,11 @@ export interface Resumo {
   readonly docs: Readonly<Record<string, ResumoDoDoc>>;
 }
 
+/** O resumo de um espaço na nuvem, com as bases que valem lá (uma por aparelho): o `subiuTudo` precisa delas. */
+export interface ResumoDaNuvem extends Resumo {
+  readonly bases?: Readonly<Record<string, ReadonlyArray<{ readonly aparelho: string; readonly seq: number }>>>;
+}
+
 export const RESUMO_VAZIO: Resumo = { v: 1, docs: {} };
 
 /**
@@ -182,6 +187,23 @@ export function baixouTudo(aqui: Resumo, nuvem: Resumo, docs: readonly string[],
     if (!la) continue;
     const meu = aqui.docs[d];
     for (const ap of aparelhosDe(la)) if (!revogado(ap) && !cobre(intervalosDe(meu, ap), intervalosDe(la, ap))) return false;
+  }
+  return true;
+}
+
+/**
+ * A nuvem já tem tudo o que este lado tem destes documentos? A base de um aparelho cobre tudo o que ele fez antes dela: o
+ * servidor guarda só a base mais nova de cada aparelho, e o número da que saiu fica faltando lá para sempre (B7-4).
+ */
+export function subiuTudo(aqui: Resumo, nuvem: ResumoDaNuvem, docs: readonly string[]): boolean {
+  for (const d of docs) {
+    const meu = aqui.docs[d];
+    if (!meu) continue;
+    const la = nuvem.docs[d];
+    for (const ap of aparelhosDe(meu)) {
+      const base = Math.max(0, ...(nuvem.bases?.[d] ?? []).filter((b) => b.aparelho === ap).map((b) => b.seq));
+      if (!cobre(juntar([...intervalosDe(la, ap), ...(base > 0 ? [[1, base] as Intervalo] : [])]), intervalosDe(meu, ap))) return false;
+    }
   }
   return true;
 }

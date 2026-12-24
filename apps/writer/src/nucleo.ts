@@ -24,7 +24,7 @@
 import { apresentarAparelho, chaveDeCaixa, conferirCertificado, conferirRevogacao, identidadeDaSemente, novaSementeDeAparelho } from '@ekfrase/identidade';
 import { chaves, noApp, ponte, telaNoApp } from '@ekfrase/interface';
 import { ArmazemIndexedDB, canalDoNavegador, Lider, nomeDasAbas, PorteiroSimples, type Armazem as ArmazemDeDocs, type Porteiro } from '@ekfrase/sincronia';
-import { lembrancaNaMemoria, RESUMO_VAZIO, resumoDoServidor, TransportePonte, type Espaco, type Lembranca, type PedirAPonte, type Resumo } from '@ekfrase/transporte';
+import { lembrancaNaMemoria, nuvemDoEspaco, TransportePonte, type Espaco, type Lembranca, type PedirAPonte, type ResumoDaNuvem } from '@ekfrase/transporte';
 import type { EscritaDia } from '@ekfrase/writer-nucleo';
 import {
   EscritaNoNucleo,
@@ -349,26 +349,9 @@ export function arbitroDaPonte(p: PedirAPonte = pedir): Arbitro {
 
 // ---------- a nuvem (o que a ponte tem de um espaço) ----------
 
-type Fronteira = Parameters<typeof resumoDoServidor>[0];
-
-/**
- * O que a nuvem tem de um espaço (`docs/fronteira`, em páginas). O espaço que ainda não existe lá = vazio (nasce no
- * primeiro envio); sem resposta = `null`.
- */
-export async function nuvemDaPonte(espaco: Espaco, p: PedirAPonte = pedir): Promise<Resumo | null> {
-  const q = encodeURIComponent(espaco.nome);
-  const docs: Array<Fronteira['docs'][number]> = [];
-  let depois = '';
-  for (let pagina = 0; pagina < 1000; pagina++) {
-    const r = await p('GET', `docs/fronteira?espaco=${q}${depois ? `&depois=${encodeURIComponent(depois)}` : ''}`).catch(() => null);
-    if (!r) return null;
-    if (!r.ok) return r.erro === 'espaco' ? RESUMO_VAZIO : null;
-    if (Array.isArray(r['docs'])) docs.push(...(r['docs'] as Array<Fronteira['docs'][number]>));
-    const proximo = typeof r['depois'] === 'string' ? r['depois'] : '';
-    if (r['mais'] !== true || !proximo || proximo <= depois) break;
-    depois = proximo;
-  }
-  return resumoDoServidor({ docs, pedaco: 0, envelopes_por_pedido: 0, bytes_por_pedido: 0 });
+/** O que a nuvem tem de um espaço (`docs/fronteira`); o espaço que ainda não existe lá = vazio, sem resposta = `null`. */
+export function nuvemDaPonte(espaco: Espaco, p: PedirAPonte = pedir): Promise<ResumoDaNuvem | null> {
+  return nuvemDoEspaco(p, espaco.nome);
 }
 
 // ---------- com a conta ----------

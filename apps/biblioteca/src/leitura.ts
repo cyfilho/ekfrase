@@ -15,7 +15,7 @@
  */
 import { chaveiroDaPessoa, indiceDaPessoa, type Identidade } from '@ekfrase/identidade';
 import { contarForaDaBase, Documento, MAX_SEM_BASE, nomeDasAbas, refazerBaseSeLonga, refazerBaseSeRevogado, temAparelhoRevogado, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
-import { esperarBaixar, faltaAqui, nomeDoEspaco, resumoDoArmazem, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Resumo, type Transporte } from '@ekfrase/transporte';
+import { esperarBaixar, nomeDoEspaco, resumoDoArmazem, Sincronizador, subiuTudo, TransporteAparelho, type Espaco, type EstadoDaRede, type ResumoDaNuvem, type Transporte } from '@ekfrase/transporte';
 import { lerDados, type Anotacao, type DadosLivro } from './anotacoes.ts';
 
 export const TIPO_LEITURA = 'leitura';
@@ -39,7 +39,7 @@ export interface DependenciasDaLeitura {
    * O que a nuvem tem do espaço (a `docs/fronteira`); `null` = a ponte não respondeu. Sem isto (só no aparelho), não há
    * nuvem para conferir, e a marca da migração não vai à ponte (RA-5/S2).
    */
-  readonly nuvem?: (espaco: Espaco) => Promise<Resumo | null>;
+  readonly nuvem?: (espaco: Espaco) => Promise<ResumoDaNuvem | null>;
   /** Quanto esperar a nuvem antes da base depois da revogação (ms; 10 s). Sem ficar em dia, a base fica para depois (RA-5/S1). */
   readonly esperaDaNuvem?: number;
   /**
@@ -738,7 +738,7 @@ export class BibliotecaNoNucleo {
     if (!nuvem) return 'sem-resposta';
     const la = nuvem.docs[doc];
     const meu = (await resumoDoArmazem(this.#d.armazem, [doc])).docs[doc];
-    return { tem: Boolean(la), emDia: Boolean(la) && (!meu || !faltaAqui(la, meu)) };
+    return { tem: Boolean(la), emDia: Boolean(la) && subiuTudo({ v: 1, docs: meu ? { [doc]: meu } : {} }, nuvem, [doc]) };
   }
 
   /**

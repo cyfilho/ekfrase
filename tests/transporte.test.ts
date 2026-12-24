@@ -33,6 +33,7 @@ import {
   PEDACOS_DO_TENHO,
   resumoDoArmazem,
   resumoDoServidor,
+  subiuTudo,
   SEM_LIMITE,
   soAPessoa,
   Sincronizador,
@@ -484,7 +485,7 @@ describe('os consertos da R2e no transporte (X4c-2)', () => {
     };
     return { pedir, pedidos, ponte: new TransportePonte({ pedir, eu: AP.anaPC.endereco, temConta: () => true, sozinho: 60_000 }) };
   }
-  const fonteFixa = (r: Resumo): Fonte => ({ resumo: async () => r, faltaNoOutro: async () => [], fazerBase: async () => null });
+  const fonteFixa = (r: Resumo, docs = Object.keys(r.docs)): Fonte => ({ documentos: async () => docs, resumo: async () => r, faltaNoOutro: async () => [], fazerBase: async () => null });
 
   /** Um caminho que só anota por qual espaço saiu cada envelope. */
   class Espiao implements Transporte {
@@ -722,6 +723,46 @@ describe('os consertos da R2e no transporte (X4c-2)', () => {
     expect(pedidos.filter((p) => p === 'GET docs/fronteira').length).toBe(3);
     expect(bases()).toBe(4);
     await ponte.fechar();
+  });
+
+  it('B7-4: o documento conhecido que ainda está vazio aqui é pedido de novo (o envelope chegou cedo e foi recusado); o desconhecido, não', async () => {
+    const base = (n: number) => ({ id: idDoEnvelope(new Uint8Array([n])), aparelho: B, seq: 2, tamanho: 1, partes: 1 });
+    const fronteira = ['conversa', 'de-outro'].map((d, i) => ({ doc: d, aparelhos: [{ aparelho: B, ate: 2, n: 2 }], bases: [base(i)] }));
+    const { pedir } = servidorDeMentira(fronteira);
+    const abrir = async (conhecidos: string[]) => {
+      const rotas: URLSearchParams[] = [];
+      const espiar: PedirAPonte = (metodo, rota, corpo) => {
+        if (/^docs\/(base|mudancas)/.test(rota)) rotas.push(new URLSearchParams(rota.split('?')[1]));
+        return pedir(metodo, rota, corpo);
+      };
+      const cursor = new Map<string, string>();
+      const ponte = new TransportePonte({
+        pedir: espiar,
+        eu: AP.anaPC.endereco,
+        temConta: () => true,
+        sozinho: 60_000,
+        // o cursor já passou pelo envelope recusado
+        lembranca: { ler: (c) => cursor.get(c) ?? '17', gravar: (c, v) => void cursor.set(c, v) },
+      });
+      await ponte.abrir('espaco-dos-testes', fonteFixa({ v: 1, docs: {} }, conhecidos));
+      await ponte.fechar();
+      return { bases: rotas.filter((r) => r.has('id')).map((r) => r.get('doc')), desde: rotas.find((r) => r.has('desde'))?.get('desde') };
+    };
+    expect(await abrir(['conversa'])).toEqual({ bases: ['conversa'], desde: '0' });
+    expect(await abrir([])).toEqual({ bases: [], desde: '17' });
+  });
+
+  it('B7-4: subiuTudo: a base que o servidor trocou por outra do mesmo aparelho não fica faltando para sempre', () => {
+    // o servidor tem 1, 3, 4 e 5 do A: a base 2 saiu quando a base 4 chegou
+    const nuvem = { v: 1 as const, docs: { d: doc({ fronteira: [{ aparelho: A, seq: 1, id: '' }], lacunas: [{ aparelho: A, de: 2, ate: 2 }], ultimos: [{ aparelho: A, seq: 5 }] }) } };
+    const aqui = (seq: number): Resumo => ({ v: 1, docs: { d: doc({ fronteira: [{ aparelho: A, seq, id: '' }], ultimos: [{ aparelho: A, seq }] }) } });
+    expect(subiuTudo(aqui(5), { ...nuvem, bases: { d: [{ aparelho: A, seq: 4 }] } }, ['d'])).toBe(true);
+    // o que veio depois da base, a base de outro aparelho e a falta de base não cobrem nada
+    expect(subiuTudo(aqui(6), { ...nuvem, bases: { d: [{ aparelho: A, seq: 4 }] } }, ['d'])).toBe(false);
+    expect(subiuTudo(aqui(5), { ...nuvem, bases: { d: [{ aparelho: B, seq: 4 }] } }, ['d'])).toBe(false);
+    expect(subiuTudo(aqui(5), nuvem, ['d'])).toBe(false);
+    expect(subiuTudo(aqui(1), { v: 1, docs: {} }, ['d'])).toBe(false);
+    expect(subiuTudo({ v: 1, docs: {} }, nuvem, ['d'])).toBe(true);
   });
 
   it('X4c-3 (A4): a base de um aparelho da própria pessoa desce primeiro', async () => {

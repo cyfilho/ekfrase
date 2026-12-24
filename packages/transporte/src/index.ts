@@ -53,10 +53,12 @@ export {
   NUMEROS_POR_APARELHO,
   resumoDoArmazem,
   RESUMO_VAZIO,
+  subiuTudo,
   temNoResumo,
   type Intervalo,
   type OpcoesDoBaixar,
   type Resumo,
+  type ResumoDaNuvem,
   type ResumoDoDoc,
 } from './troca.ts';
 export {

@@ -112,6 +112,7 @@ export class Sincronizador {
   constructor(o: OpcoesDoSincronizador) {
     this.#o = o;
     this.fonte = {
+      documentos: (espaco) => this.#docs(espaco),
       resumo: async (espaco) => resumoDoArmazem(o.armazem, await this.#docs(espaco)),
       faltaNoOutro: async (espaco, doOutro, limite) => {
         const saida: Uint8Array[] = [];

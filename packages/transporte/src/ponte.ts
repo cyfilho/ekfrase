@@ -16,7 +16,7 @@
  */
 import { idDoEnvelope, lerEnvelope } from '@ekfrase/sincronia';
 import { doBase64url, paraBase64url } from '@ekfrase/identidade';
-import { faltaAqui, intervalosDoServidor, RESUMO_VAZIO, resumoDeIntervalos, temNoResumo, type Intervalo, type Resumo, type ResumoDoDoc } from './troca.ts';
+import { faltaAqui, intervalosDoServidor, RESUMO_VAZIO, resumoDeIntervalos, temNoResumo, type Intervalo, type Resumo, type ResumoDaNuvem, type ResumoDoDoc } from './troca.ts';
 import { Avisos, desligado, ligado, SEM_LIMITE, type Capacidade, type Chegada, type Fonte, type Limite, type PorqueDoTransporte, type Transporte } from './transporte.ts';
 
 /** A resposta da ponte: `{ok: true, …}` ou `{ok: false, erro}`. */
@@ -127,7 +127,7 @@ export function resumoDoServidor(f: FronteiraDoServidor): Resumo {
  * O que a nuvem tem de um espaço (`docs/fronteira`, em páginas), para o app saber se já baixou tudo (RA-5/S1) ou se a
  * nuvem já tem um documento (RA-5/S2). O espaço que ainda não existe lá = vazio; sem resposta = `null`.
  */
-export async function nuvemDoEspaco(pedir: PedirAPonte, espaco: string): Promise<Resumo | null> {
+export async function nuvemDoEspaco(pedir: PedirAPonte, espaco: string): Promise<ResumoDaNuvem | null> {
   const q = encodeURIComponent(espaco);
   const docs: Array<FronteiraDoServidor['docs'][number]> = [];
   let depois = '';
@@ -140,7 +140,12 @@ export async function nuvemDoEspaco(pedir: PedirAPonte, espaco: string): Promise
     if (r['mais'] !== true || !proximo || proximo <= depois) break;
     depois = proximo;
   }
-  return resumoDoServidor({ docs, pedaco: 0, envelopes_por_pedido: 0, bytes_por_pedido: 0 });
+  const bases: Record<string, Array<{ aparelho: string; seq: number }>> = {};
+  for (const d of docs) {
+    if (!ehObjeto(d) || !Array.isArray(d.bases)) continue;
+    bases[d.doc] = d.bases.filter((b) => ehObjeto(b) && typeof b.aparelho === 'string' && Number.isSafeInteger(b.seq)).map((b) => ({ aparelho: b.aparelho, seq: b.seq }));
+  }
+  return { ...resumoDoServidor({ docs, pedaco: 0, envelopes_por_pedido: 0, bytes_por_pedido: 0 }), bases };
 }
 
 const ENDERECO = /^[0-9a-f]{32}$/;
@@ -368,11 +373,12 @@ export class TransportePonte implements Transporte {
       if (!(x instanceof ErroDaPonte && x.codigo === 'espaco')) throw x;
     }
     const meu = await e.fonte.resumo(espaco);
-    // o servidor tem o que falta aqui (de um documento que este aparelho conhece): lê tudo de novo desde o começo
-    if (Object.entries(servidor.docs).some(([doc, r]) => meu.docs[doc] && faltaAqui(meu.docs[doc], r))) this.#lembranca.gravar(this.#chaveDoCursor(espaco), '0');
+    const conhecidos = new Set([...Object.keys(meu.docs), ...(await e.fonte.documentos(espaco))]);
+    // o servidor tem o que falta aqui (de um documento que este aparelho conhece, mesmo vazio): lê tudo de novo desde o começo
+    if (Object.entries(servidor.docs).some(([doc, r]) => conhecidos.has(doc) && faltaAqui(meu.docs[doc], r))) this.#lembranca.gravar(this.#chaveDoCursor(espaco), '0');
     // as bases do servidor que cobrem o que falta aqui
     for (const d of f?.docs ?? []) {
-      if (!meu.docs[d.doc]) continue;
+      if (!conhecidos.has(d.doc)) continue;
       for (const b of this.#primeiroAsDaPessoa(Array.isArray(d.bases) ? d.bases : [])) {
         if (!ehObjeto(b) || typeof b.aparelho !== 'string' || typeof b.seq !== 'number') continue;
         if (!temNoResumo(meu.docs[d.doc], b.aparelho, b.seq)) await this.#baixarEmPedacos(espaco, d.doc, b.id, b.partes);

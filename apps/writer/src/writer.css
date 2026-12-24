@@ -1062,6 +1062,16 @@ h2.linha-titulo {
   font-size: 1.25rem;
 }
 
+/* B7: o capítulo fechado que o autor deixou à vista de quem não tem acesso (só o lugar, sem o título) */
+.linha-fechada {
+  padding-left: 0.6rem;
+}
+
+.linha-fechada .linha-titulo {
+  color: var(--tinta-suave);
+  font-style: italic;
+}
+
 a.linha-titulo:hover {
   text-decoration: underline;
 }
@@ -2831,6 +2841,17 @@ kbd {
   min-width: 0;
 }
 
+.membro-item .cracha {
+  justify-self: start;
+  align-self: flex-start;
+}
+
+/* o erro de uma ação fica à vista, perto de quem apertou o botão no meio da janela */
+.compartilhar-erro {
+  position: sticky;
+  bottom: 0;
+}
+
 .membro-acoes {
   display: flex;
   flex-wrap: wrap;
@@ -2853,10 +2874,10 @@ kbd {
   border: var(--px) solid var(--borda);
 }
 
-/* RA-4/M2: o editor ou o escritor sem a história inteira (a marca âmbar; o texto na cor de sempre) */
-.aviso-escopo {
-  border-left: calc(var(--px) * 3) solid var(--aviso);
-  padding-left: 0.5rem;
+/* B7: o capítulo na janela Compartilhar, com a escolha do que os outros veem embaixo */
+.capitulo-item {
+  display: grid;
+  gap: 0.5rem;
 }
 
 .grupo-escopo legend {

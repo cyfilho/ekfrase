@@ -10,11 +10,12 @@
  * continua 100% navegável por teclado para ler cenas sem alterar a estrutura.
  */
 import { noApp } from '@ekfrase/interface';
-import { partesHlc, type Arvore, type Capitulo, type Cena, type Historia as THistoria, type Totais } from '@ekfrase/writer-nucleo';
+import { partesHlc, porOrdem, type Arvore, type Capitulo, type Cena, type Historia as THistoria, type Totais } from '@ekfrase/writer-nucleo';
+import type { CapituloFechadoComLinha } from '@ekfrase/writer-nucleo/nucleo';
 import type { TargetedKeyboardEvent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Capa, capaDe, proximaCapa } from './Capa.tsx';
-import { Compartilhar, corDoIndice, erroDeCompartilhar, erroDeSair, papelTexto } from './Compartilhar.tsx';
+import { Compartilhar, corDoIndice, erroDeCompartilhar, erroDeSair, nomeNaPresenca, papelTexto } from './Compartilhar.tsx';
 import { comOCapitulo, quemTinhaOsDeAgora, type CapituloDoEscopo } from './escopos.ts';
 import { GavetaAlteracoes } from './Alteracoes.tsx';
 import { GavetaConversa } from './Conversa.tsx';
@@ -22,6 +23,7 @@ import { SeletorStatus } from './SeletorStatus.tsx';
 import { teclaDe, useComandos } from './comandos.ts';
 import { pulsar, useMembros, useNaoLidas, usePresencaHistoria, useSessao, useVivo } from './estado.ts';
 import { IconeAlca, IconeAlteracoes, IconeAviso, IconeComentario, IconeConversa, IconeMais, IconeNotas, IconePena } from './icones.tsx';
+import { comenta, cuida, escreveTexto, vePlanejamento } from './papeis.ts';
 import { useHistoriaDeAgora } from './pedidos.ts';
 import { ir } from './rotas.ts';
 import { diaEHora, listaDeNomes, palavras, t, textoDoErro, tr } from './textos.ts';
@@ -30,6 +32,17 @@ import { Camada, Campo, MenuAcoes, avisar, confirmar } from './ui.tsx';
 interface Dados {
   arvore: Arvore;
   totais: Totais;
+  /** Os capítulos fechados que esta pessoa não abre, mas que o autor deixou à vista (B7): só o lugar. */
+  fechados: readonly CapituloFechadoComLinha[];
+}
+
+type NaArvore = { capitulo: Capitulo; cenas: readonly Cena[] } | { fechado: CapituloFechadoComLinha };
+
+/** Os capítulos e as linhas "Capítulo fechado" na ordem da história (a mesma regra do `porOrdem` do núcleo). */
+function comOsFechados(capitulos: Arvore['capitulos'], fechados: readonly CapituloFechadoComLinha[]): NaArvore[] {
+  if (fechados.length === 0) return [...capitulos];
+  const de = (x: NaArvore) => ('fechado' in x ? x.fechado : x.capitulo);
+  return [...capitulos, ...fechados.map((fechado) => ({ fechado }))].sort((x, y) => porOrdem(de(x), de(y)));
 }
 
 type Item = { tipo: 'cena'; cena: Cena } | { tipo: 'capitulo'; capitulo: Capitulo };
@@ -39,7 +52,14 @@ const falhou = (e: unknown) => avisar(textoDoErro((e as { codigo?: string }).cod
 
 export function Historia({ id }: { id: string }) {
   const s = useSessao();
-  const dados = useVivo(async (x): Promise<Dados> => ({ arvore: await x.escrita.arvore(id), totais: await x.escrita.totais(id) }), [id]);
+  const dados = useVivo(
+    async (x): Promise<Dados> => ({
+      arvore: await x.escrita.arvore(id),
+      totais: await x.escrita.totais(id),
+      fechados: x.nucleo ? await x.nucleo.capitulosFechadosComLinha(id).catch(() => []) : [],
+    }),
+    [id],
+  );
   const membros = useMembros(id);
   const presenca = usePresencaHistoria(id);
   useHistoriaDeAgora(id);
@@ -108,16 +128,14 @@ export function Historia({ id }: { id: string }) {
   }, []);
 
   const h = dados?.arvore.historia;
-  const fora = Boolean(membros?.fora);
   const souDono = membros ? membros.souDono : true;
-  const papel = membros?.papel ?? 'dono';
   const podeCompartilhar = Boolean(s.conta && s.nucleo);
-  const podeEscreverTexto = !fora && (papel === 'dono' || papel === 'editor' || papel === 'escritor');
-  const podeEscreverFicha = !fora && (papel === 'dono' || (papel === 'editor' && (!membros?.compartilhada || Boolean(membros.escopos?.includes('*')))));
+  const podeEscreverTexto = escreveTexto(membros);
+  const podeEscreverFicha = cuida(membros);
   const podeCriarCapitulo = podeEscreverFicha;
-  const podeVerPlan = !fora && (souDono || !membros?.compartilhada || Boolean(membros.escopos?.includes('*') || membros.escopos?.includes('plan')));
+  const podeVerPlan = vePlanejamento(membros);
   const podeEscreverSoltas = podeEscreverTexto && podeVerPlan;
-  const podeComentar = Boolean(s.nucleo && membros?.compartilhada && !fora && (souDono || papel === 'editor' || papel === 'escritor' || papel === 'comentador'));
+  const podeComentar = Boolean(s.nucleo && comenta(membros));
   const acessoParcial = Boolean(membros?.acessoParcial);
   const naoLidas = useNaoLidas(id, podeComentar);
 
@@ -154,8 +172,8 @@ export function Historia({ id }: { id: string }) {
   const novoCapitulo = async () => {
     if (!dados || !podeCriarCapitulo) return;
     const nuc = s.nucleo;
-    // RA-4/M2: quem tem "os capítulos de agora" (uma lista, sem `*`) não recebe o capítulo novo sozinho; o dono escolhe
-    const capsAntes = nuc && souDono && membros?.compartilhada ? await nuc.capitulosComEscopo(id).catch(() => null) : null;
+    // RA-4/M2: quem tem "os capítulos de agora" (uma lista, sem `*` nem `caps`) não recebe o capítulo novo sozinho; quem cuida escolhe
+    const capsAntes = nuc && membros?.cuido && membros?.compartilhada ? await nuc.capitulosComEscopo(id).catch(() => null) : null;
     try {
       const c = await s.escrita.criarCapitulo(id, { titulo: t('writer.capitulo.novo', { n: dados.arvore.capitulos.length + 1 }) });
       focarDepois.current = c.id;
@@ -267,6 +285,8 @@ export function Historia({ id }: { id: string }) {
   }
   if (!dados || !h) return <p class="carregando">{t('writer.carregando')}</p>;
   const { arvore, totais } = dados;
+  // B7: o Editor deixou de existir; o autor decide, em Compartilhar, se a pessoa vira administradora
+  const eramEditores = souDono ? (membros?.membros ?? []).filter((x) => x.eraEditor) : [];
 
   // ---------- mover ----------
   const mover = (item: Item, direcao: 'cima' | 'baixo' | 'dentro' | 'fora') => {
@@ -306,8 +326,25 @@ export function Historia({ id }: { id: string }) {
 
   const linhas = (): HTMLElement[] => [...(arvoreRef.current?.querySelectorAll<HTMLElement>('.linha') ?? [])];
 
+  /** As setas, Home e End entre as linhas da árvore; `true` = a tecla era uma delas. */
+  const andarNaArvore = (e: TargetedKeyboardEvent<HTMLElement>): boolean => {
+    const k = teclaDe(e);
+    const todas = linhas();
+    const i = todas.indexOf(e.currentTarget);
+    const para =
+      k === 'ArrowDown' ? todas[Math.min(todas.length - 1, i + 1)] : k === 'ArrowUp' ? todas[Math.max(0, i - 1)] : k === 'Home' ? todas[0] : k === 'End' ? todas.at(-1) : null;
+    if (para === null) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    para?.focus();
+    return true;
+  };
+
+  /** Na linha "Capítulo fechado" só se anda: não há o que abrir nem o que mudar. */
+  const teclaNaLinhaFechada = (e: TargetedKeyboardEvent<HTMLElement>) => void andarNaArvore(e);
+
   const teclaNaLinha = (item: Item) => (e: TargetedKeyboardEvent<HTMLElement>) => {
-    if (e.target !== e.currentTarget) return;
+    if (e.target !== e.currentTarget || andarNaArvore(e)) return;
     const k = teclaDe(e);
     const todas = linhas();
     const i = todas.indexOf(e.currentTarget);
@@ -315,13 +352,7 @@ export function Historia({ id }: { id: string }) {
       e.preventDefault();
       e.stopPropagation();
     };
-    if (k === 'ArrowDown' || k === 'ArrowUp') {
-      parar();
-      todas[k === 'ArrowDown' ? Math.min(todas.length - 1, i + 1) : Math.max(0, i - 1)]?.focus();
-    } else if (k === 'Home' || k === 'End') {
-      parar();
-      (k === 'Home' ? todas[0] : todas.at(-1))?.focus();
-    } else if (k === 'Alt+ArrowUp' || k === 'Alt+ArrowDown') {
+    if (k === 'Alt+ArrowUp' || k === 'Alt+ArrowDown') {
       parar();
       void mover(item, k === 'Alt+ArrowUp' ? 'cima' : 'baixo');
     } else if (k === 'Alt+ArrowRight') {
@@ -420,7 +451,7 @@ export function Historia({ id }: { id: string }) {
             <span class="presenca-cena" data-teste="presenca-cena">
               {presentesNaCena.map((p) => (
                 <span key={p.pessoa} class={`cracha cracha-${corDoIndice(p.pessoa)}`}>
-                  {p.nome || t('writer.compartilhar.alguem')}
+                  {nomeNaPresenca(p, membros)}
                 </span>
               ))}
             </span>
@@ -534,9 +565,20 @@ export function Historia({ id }: { id: string }) {
           <span class="dica">{t('writer.presenca.online')}</span>
           {presenca.pessoas.map((p) => (
             <span key={p.pessoa} class={`cracha cracha-${corDoIndice(p.pessoa)}`}>
-              {p.nome || t('writer.compartilhar.alguem')}
+              {nomeNaPresenca(p, membros)}
             </span>
           ))}
+        </div>
+      )}
+
+      {eramEditores.length > 0 && (
+        <div class="aviso-caixa" role="status" data-teste="historia-era-editor">
+          <p>{t('writer.historia.era-editor', { count: eramEditores.length, n: eramEditores.length, nomes: listaDeNomes(eramEditores.map((x) => x.nome || t('writer.compartilhar.alguem'))) })}</p>
+          <div class="acoes-linha esquerda">
+            <button type="button" class="botao pequeno" onClick={() => setCompartilhar(true)} data-teste="era-editor-abrir">
+              {t('writer.historia.era-editor-abrir')}
+            </button>
+          </div>
         </div>
       )}
 
@@ -570,7 +612,17 @@ export function Historia({ id }: { id: string }) {
             <ul>{arvore.soltas.map(linhaCena)}</ul>
           </section>
         )}
-        {arvore.capitulos.map(({ capitulo, cenas }) => {
+        {comOsFechados(arvore.capitulos, dados.fechados).map((no) => {
+          if ('fechado' in no) {
+            return (
+              <section key={no.fechado.id} class="grupo capitulo">
+                <div class="linha linha-capitulo linha-fechada" tabIndex={0} data-item={no.fechado.id} data-tipo="fechado" data-teste="linha-capitulo-fechado" onKeyDown={teclaNaLinhaFechada}>
+                  <h2 class="linha-titulo">{t('writer.arvore.capitulo-fechado')}</h2>
+                </div>
+              </section>
+            );
+          }
+          const { capitulo, cenas } = no;
           const item: Item = { tipo: 'capitulo', capitulo };
           const soma = cenas.reduce((n, c) => n + c.palavras, 0);
           return (
@@ -619,7 +671,7 @@ export function Historia({ id }: { id: string }) {
             </section>
           );
         })}
-        {arvore.soltas.length === 0 && arvore.capitulos.length === 0 && (
+        {arvore.soltas.length === 0 && arvore.capitulos.length === 0 && dados.fechados.length === 0 && (
           <div class="vazio" data-teste="arvore-vazia">
             <p>{t('writer.arvore.vazia')}</p>
           </div>

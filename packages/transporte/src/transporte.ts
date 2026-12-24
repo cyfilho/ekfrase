@@ -75,6 +75,11 @@ export interface Chegada {
  * lado tem e manda só o que falta.
  */
 export interface Fonte {
+  /**
+   * Os documentos deste espaço que este aparelho conhece, também os que ainda não têm nada aqui (o `resumo` os omite): o
+   * que chegou cedo demais e foi recusado (a pessoa ainda fora da lista, o capítulo antes da história) é pedido de novo.
+   */
+  documentos(espaco: string): Promise<readonly string[]>;
   /** O resumo dos documentos deste espaço aqui (a fronteira, as lacunas e o último de cada aparelho). Um documento pertence a um espaço só. */
   resumo(espaco: string): Promise<Resumo>;
   /** Os envelopes deste espaço que o outro lado (pelo resumo dele) ainda não tem e que cabem no limite. */

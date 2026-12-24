@@ -154,7 +154,7 @@ export class Roteiro {
   }
 }
 
-const ORDEM_DOS_PAPEIS = ['leitor', 'comentador', 'escritor', 'editor'];
+const ORDEM_DOS_PAPEIS = ['leitor', 'comentador', 'escritor', 'admin'];
 
 /**
  * RA-4/M3: mudar o papel de alguém na janela Compartilhar só com o teclado assina UMA entrada `papel`, e só no
@@ -173,7 +173,15 @@ export async function percorrerPapelPeloTeclado(p: Page, alvo: string, falar: (l
     if (!(await r.tabAte('membro-papel'))) return r;
     await r.passo('compartilhar: o papel do membro focado', 'compartilhar');
     const antes = await p.$eval('[data-teste="membro-papel"]', (el) => (el as HTMLSelectElement).value);
-    const passos = ORDEM_DOS_PAPEIS.indexOf(alvo) - ORDEM_DOS_PAPEIS.indexOf(antes);
+    // o papel vizinho: uma seta para o outro lado antes, para passar por um papel que não é o escolhido (o administrador, por
+    // exemplo, que assinado sem querer entregaria a história toda)
+    let de = ORDEM_DOS_PAPEIS.indexOf(antes);
+    const para = ORDEM_DOS_PAPEIS.indexOf(alvo);
+    if (Math.abs(para - de) === 1 && ORDEM_DOS_PAPEIS[de - (para - de)]) {
+      await r.tecla(para > de ? 'ArrowUp' : 'ArrowDown');
+      de -= para - de;
+    }
+    const passos = para - de;
     r.ok(Math.abs(passos) >= 2, `compartilhar: de "${antes}" a "${alvo}" passa por outro papel (${passos} setas)`);
     await r.tecla(passos < 0 ? 'ArrowUp' : 'ArrowDown', Math.abs(passos));
     await p.waitForTimeout(600);
@@ -248,13 +256,19 @@ export async function percorrerAcoesDoCompartilhar(p: Page, falar: (linha: strin
   await p.waitForFunction((t) => (document.querySelector('[data-teste="compartilhar-capitulos"] li:nth-child(2)')?.textContent ?? '') !== t, fechadoAntes, { timeout: 30_000 }).catch(() => undefined);
   r.ok(await focoChegaEm(r, botaoCap), 'compartilhar: abrir o capítulo deixa o foco no mesmo botão');
   await r.passo('compartilhar: o foco no botão do capítulo depois de abrir', dentro);
+  // fechar pergunta o que os outros veem (B7), com "não vê nada" marcada e o foco nela; Cancelar devolve o foco ao botão
   await r.tecla('Enter');
-  if (await r.esperar('confirmar-sim', 5000)) {
-    await r.passo('compartilhar: a pergunta antes de fechar o capítulo');
-    await r.tecla('Enter');
-  }
+  r.ok(await r.focoChega('fechar-nada'), 'compartilhar: fechar o capítulo pergunta o que os outros veem, com "não vê nada" marcada');
+  await r.passo('compartilhar: a escolha antes de fechar o capítulo', dentro);
+  if (!(await r.tabAte('fechar-cancelar'))) return r;
+  await r.tecla('Enter');
+  r.ok(await focoChegaEm(r, botaoCap), 'compartilhar: Cancelar a escolha devolve o foco ao botão do capítulo');
+  await r.tecla('Enter');
+  await r.focoChega('fechar-nada');
+  await r.tecla('Enter');
   await p.waitForFunction((t) => (document.querySelector('[data-teste="compartilhar-capitulos"] li:nth-child(2)')?.textContent ?? '') === t, fechadoAntes, { timeout: 60_000 }).catch(() => undefined);
-  r.ok(await focoChegaEm(r, botaoCap), 'compartilhar: fechar o capítulo (depois da pergunta) deixa o foco no mesmo botão');
+  r.ok((await p.$('[data-teste="compartilhar-erro"]')) === null, 'compartilhar: esconder de novo o capítulo reaberto não dá erro');
+  r.ok(await focoChegaEm(r, botaoCap), 'compartilhar: fechar o capítulo (depois da escolha) deixa o foco no mesmo botão');
   await r.passo('compartilhar: o foco no botão do capítulo depois de fechar', dentro);
 
   // 3. criar um convite: o foco vai ao link; cancelar o convite: a linha some e o foco vai ao título que fica

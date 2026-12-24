@@ -8,8 +8,9 @@
 import { MAX_TEXTO_MENSAGEM, type MembrosDaHistoria, type MensagemDaConversa } from '@ekfrase/writer-nucleo/nucleo';
 import type { TargetedKeyboardEvent } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { corDoIndice, erroDeCompartilhar } from './Compartilhar.tsx';
+import { corDoIndice, erroDeCompartilhar, papelTexto } from './Compartilhar.tsx';
 import { pulsar, useSessao } from './estado.ts';
+import { cuida } from './papeis.ts';
 import { diaEHora, t } from './textos.ts';
 import { Camada, avisar, confirmar } from './ui.tsx';
 
@@ -36,7 +37,8 @@ export function GavetaConversa({
     return mapa;
   }, [membros.membros]);
 
-  const nomeDe = (pessoa: string): string => nomesPorPessoa.get(pessoa) || t('writer.compartilhar.alguem');
+  // outro comentador, para um comentador, vem sem o nome (DEC-P097)
+  const nomeDe = (m: MensagemDaConversa): string => (m.comentador ? papelTexto('comentador') : nomesPorPessoa.get(m.autor) || t('writer.compartilhar.alguem'));
 
   useEffect(() => {
     if (!n) return undefined;
@@ -125,12 +127,12 @@ export function GavetaConversa({
           <ul ref={listaRef} class="conversa-lista" role="log" aria-live="polite" data-teste="conversa-lista">
             {msgs.map((m) => {
               const propria = m.autor === n?.pessoa;
-              const podeApagar = propria || membros.souDono || membros.papel === 'editor';
+              const podeApagar = propria || cuida(membros);
               return (
                 <li key={m.id} class={`conversa-msg${propria ? ' propria' : ''}`} data-teste="conversa-msg">
                   <div class="conversa-topo">
                     {m.confere ? (
-                      <span class={`cracha cracha-${corDoIndice(m.autor)}`}>{nomeDe(m.autor)}</span>
+                      <span class={`cracha cracha-${corDoIndice(m.autor)}`}>{nomeDe(m)}</span>
                     ) : (
                       <span class="cracha cracha-nao-confere" title={t('writer.comentarios.nao-confere-dica')} data-teste="conversa-nao-confere">
                         {t('writer.comentarios.nao-confere')}
