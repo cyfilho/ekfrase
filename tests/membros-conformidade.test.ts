@@ -532,7 +532,31 @@ function gerarV2Admin() {
   const m2 = porMig(qa, 'convite', { papel: 'leitor', escopos: ['caps'], codigo: codigoDoSegredo(segredos[7]!), ate });
   porMig(qa, 'papel', { pessoa: pub(bia), papel: 'editor', escopos: ['*'], chaves: [ent(bia, 'abertos', e2)] });
 
-  const recusadas: Array<{ nome: string; lista: 'principal' | 'migracao'; ate: number | null; entrada: unknown; erro: string }> = [];
+  // B7-3: os convites abertos de quem deixa de ser administrador caem com ele (tirado, rebaixado ou por conta própria)
+  const cai: EntradaDeMembrosV2[] = [];
+  const porCai = (q: typeof qa, acao: Parameters<typeof montarEntradaComArvore>[3], c: Campos) => {
+    const e = montarEntradaComArvore(q, espaco, ult(cai), acao, c, T + cai.length * 1000);
+    cai.push(e);
+    return e;
+  };
+  const novoConvite = (q: typeof qa, papel: Papel, escopos: string[], i: number) => porCai(q, 'convite', { papel, escopos, codigo: codigoDoSegredo(segredos[i]!), ate });
+  const entra = (q: typeof qa, p: Identidade, cv: EntradaDeMembrosV2, i: number, chaves: NonNullable<Campos>['chaves']) =>
+    porCai(q, 'aceita', { pessoa: pub(p), papel: cv.papel as Papel, escopos: cv.escopos!, alvo: cv.n, segredo: paraBase64url(segredos[i]!), chaves: chaves! });
+  porCai(qa, 'dono', { pessoa: pub(ana), papel: 'dono', sal, epoca: e1 });
+  entra(qb, bia, novoConvite(qa, 'admin', ['*'], 0), 0, [ent(bia, 'abertos', e1)]);
+  const daBia = novoConvite(qb, 'escritor', ['*'], 1);
+  const daAna = novoConvite(qa, 'leitor', ['capa'], 2);
+  porCai(qa, 'sai', { pessoa: pub(bia), epoca: e2, chaves: [] });
+  entra(qc, caio, daAna, 2, [ent(caio, 'capa', e2)]);
+  entra(qd, davi, novoConvite(qa, 'admin', ['*'], 3), 3, [ent(davi, 'abertos', e2)]);
+  const doDavi = novoConvite(qd, 'leitor', ['capa'], 4);
+  porCai(qa, 'papel', { pessoa: pub(davi), papel: 'escritor', escopos: ['*'], chaves: [] });
+  entra(qe, erik, novoConvite(qa, 'admin', ['*'], 5), 5, [ent(erik, 'abertos', e2)]);
+  const doErik = novoConvite(qe, 'escritor', ['*'], 6);
+  porCai(qe, 'sair', { pessoa: pub(erik) });
+  const abertoDaAna = novoConvite(qa, 'leitor', ['capa'], 7);
+
+  const recusadas: Array<{ nome: string; lista: 'principal' | 'migracao' | 'convites'; ate: number | null; entrada: unknown; erro: string }> = [];
   const T2 = T + 60_000;
   const r = (nome: string, entrada: unknown, erro: string) => recusadas.push({ nome, lista: 'principal', ate: null, entrada, erro });
   const fim = ult(reg);
@@ -583,6 +607,18 @@ function gerarV2Admin() {
     'regra',
   );
   rm('o editor antigo muda de escopos', null, montarEntradaComArvore(qa, espaco, ult(mig), 'papel', { pessoa: pub(bia), papel: 'editor', escopos: ['capa'], chaves: [] }, T2), 'regra');
+  const rc = (nome: string, q: typeof qa, p: Identidade, cv: EntradaDeMembrosV2, i: number, chaves: NonNullable<Campos>['chaves']) =>
+    recusadas.push({
+      nome,
+      lista: 'convites',
+      ate: null,
+      entrada: montarEntradaComArvore(q, espaco, ult(cai), 'aceita', { pessoa: pub(p), papel: cv.papel as Papel, escopos: cv.escopos!, alvo: cv.n, segredo: paraBase64url(segredos[i]!), chaves: chaves! }, T2),
+      erro: 'regra',
+    });
+  rc('o administrador tirado volta pelo convite que ele fez', qb, bia, daBia, 1, [ent(bia, 'abertos', e2)]);
+  rc('alguém entra pelo convite do administrador rebaixado', qb, bia, doDavi, 4, [ent(bia, 'capa', e2)]);
+  rc('o administrador que saiu volta pelo convite que ele fez', qe, erik, doErik, 6, [ent(erik, 'abertos', e2)]);
+  recusadas.push({ nome: 'cancelar o convite que já caiu', lista: 'convites', ate: null, entrada: montarEntradaComArvore(qa, espaco, ult(cai), 'cancela', { alvo: daBia.n }, T2), erro: 'regra' });
   rm('um editor novo na árvore 2', null, montarEntradaComArvore(qa, espaco, ult(mig), 'convite', conv('editor', ['*']), T2), 'regra');
 
   const kAb = chaveAbertos(g1Ana.segredo, espaco, e1);
@@ -652,6 +688,17 @@ function gerarV2Admin() {
         { pessoa: bia.endereco, doc: DOC_PLAN, epoca: null, papel: 'escritor' },
       ] as Array<{ pessoa: string; doc: string; epoca: number | null; papel: Papel | null }>,
     },
+    // B7-3: `convites` diz como cada convite ficou no fim (o `n` da entrada): `usado`, `caiu` ou `aberto`
+    convites: {
+      registro: cai,
+      ids: cai.map(idDaEntrada),
+      estado: {
+        membros: { [caio.endereco]: { papel: 'leitor', escopos: ['capa'] }, [davi.endereco]: { papel: 'escritor', escopos: ['*'] } },
+        convites: Object.fromEntries(
+          cai.filter((e) => e.acao === 'convite').map((e) => [String(e.n), [daBia.n, doDavi.n, doErik.n].includes(e.n) ? 'caiu' : e.n === abertoDaAna.n ? 'aberto' : 'usado']),
+        ),
+      },
+    },
     recusadas,
     // a árvore 2: K_caps de K_abertos, o capítulo aberto de K_caps (na árvore 1, o capítulo saía direto de K_abertos)
     chavesArvore2: {
@@ -720,6 +767,11 @@ describe('B7: o administrador e a árvore 2, os casos congelados (docs/protocolo
     expect([...m.epocasArvore2]).toEqual(k.migracao.estado.epocasArvore2);
     expect(m.epocasGlobais.map((e) => arvoreDaEpoca(m, e))).toEqual([1, 2]);
     for (const x of k.migracao.papeisNosDocs) expect([x.pessoa, x.doc, papelNoDoc(m, x.pessoa, x.doc, x.epoca ?? undefined)]).toEqual([x.pessoa, x.doc, x.papel]);
+
+    const c = ler(k.espaco, k.convites.registro);
+    expect(k.convites.registro.map((e) => idDaEntrada(e as EntradaDeMembros))).toEqual(k.convites.ids);
+    expect(Object.fromEntries([...c.membros].map(([e, x]) => [e, { papel: x.papel, escopos: x.escopos }]))).toEqual(k.convites.estado.membros);
+    expect(Object.fromEntries([...c.convites.values()].map((x) => [String(x.n), x.usado ? 'usado' : x.cancelado ? 'caiu' : 'aberto']))).toEqual(k.convites.estado.convites);
   });
 
   it('cada entrada recusada dá o erro do arquivo', () => {
@@ -731,7 +783,7 @@ describe('B7: o administrador e a árvore 2, os casos congelados (docs/protocolo
       const chave = `${x.lista}:${x.ate}`;
       let s = lidas.get(chave);
       if (!s) {
-        const registro = x.lista === 'principal' ? k.registro : k.migracao.registro;
+        const registro = x.lista === 'principal' ? k.registro : k[x.lista].registro;
         s = ler(k.espaco, x.ate === null ? registro : registro.slice(0, x.ate));
         lidas.set(chave, s);
       }
@@ -791,7 +843,8 @@ describe('B7-2: a ponte (PHP) confere as listas congeladas como o packages/sincr
       $sorteadas = $s['sorteadas']; sort($sorteadas);
       $arvore2 = $s['arvore2']; sort($arvore2);
       return ['dono' => $s['dono'], 'membros' => (object) $s['membros'], 'saidas' => (object) $s['saidas'], 'fechados' => $s['fechados'],
-        'epocas' => $s['epocas'], 'globais' => $s['globais'], 'sorteadas' => $sorteadas, 'arvore2' => $arvore2];
+        'epocas' => $s['epocas'], 'globais' => $s['globais'], 'sorteadas' => $sorteadas, 'arvore2' => $arvore2,
+        'convites' => (object) array_map(static fn (array $c): string => $c['usado'] !== null ? 'usado' : ($c['cancelado'] ? 'caiu' : 'aberto'), $s['convites'])];
     };
     $saida = [];
     foreach ($in as $caso) {
@@ -823,7 +876,7 @@ describe('B7-2: a ponte (PHP) confere as listas congeladas como o packages/sincr
       entrada: [
         { espaco: k1.espaco, listas: { principal: k1.registro }, recusadas: rec(k1.recusadas as Recusada[]) },
         { espaco: k2.espaco, listas: { principal: k2.registro }, recusadas: rec(k2.recusadas as Recusada[]) },
-        { espaco: k3.espaco, listas: { principal: k3.registro, migracao: k3.migracao.registro }, recusadas: rec(k3.recusadas as Recusada[]) },
+        { espaco: k3.espaco, listas: { principal: k3.registro, migracao: k3.migracao.registro, convites: k3.convites.registro }, recusadas: rec(k3.recusadas as Recusada[]) },
       ],
     };
   };
@@ -833,7 +886,7 @@ describe('B7-2: a ponte (PHP) confere as listas congeladas como o packages/sincr
     const r = spawnSync(php, ['-r', codigo], { input: JSON.stringify(entrada), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     if (r.error) return; // sem PHP neste computador: o CI do público confere
     expect(r.stderr).toBe('');
-    type Resumo = { dono: string; membros: Record<string, { papel: string; escopos: string[] | null }>; saidas: Record<string, string>; fechados: string[]; epocas: number[]; globais: number[]; sorteadas: number[]; arvore2: number[] };
+    type Resumo = { dono: string; membros: Record<string, { papel: string; escopos: string[] | null }>; saidas: Record<string, string>; fechados: string[]; epocas: number[]; globais: number[]; sorteadas: number[]; arvore2: number[]; convites: Record<string, string> };
     const [s1, s2, s3] = JSON.parse(r.stdout) as Array<{ estados: Record<string, Resumo>; recusadas: string[] }>;
     if (!s1 || !s2 || !s3) throw new Error(r.stdout);
     const papeis = (o: Record<string, { papel: string }>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.papel]));
@@ -863,6 +916,9 @@ describe('B7-2: a ponte (PHP) confere as listas congeladas como o packages/sincr
     expect(m3.membros).toEqual(k3.migracao.estado.membros);
     expect(m3.globais).toEqual(k3.migracao.estado.epocasGlobais);
     expect(m3.arvore2).toEqual(k3.migracao.estado.epocasArvore2);
+    const c3 = s3.estados['convites'] as Resumo;
+    expect(c3.membros).toEqual(k3.convites.estado.membros);
+    expect(c3.convites).toEqual(k3.convites.estado.convites);
     // cada recusada, o mesmo erro
     const esperado = (xs: readonly Recusada[]) => xs.map((x) => [x.nome, x.erro === 'regra_inicial' ? 'regra' : x.erro]);
     expect(k1.recusadas.map((x, i) => [x.nome, s1.recusadas[i]])).toEqual(esperado(k1.recusadas as Recusada[]));

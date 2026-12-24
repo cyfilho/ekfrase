@@ -17,11 +17,13 @@ import { nomeDoEspaco } from '@ekfrase/transporte';
 import type { Arvore, HistoriaCompleta } from '../dominio.ts';
 import type { Capitulo, Cena, Colecao, Entidade, Historia, Ideia, Personagem } from '../modelo.ts';
 import { porOrdem } from '../ordem.ts';
-import { docDaCena, ehDocDeCapitulo, ehDocDePlanejamento, entidadeDoItem, textoDoEstado } from './itens.ts';
+import { docDaCena, ehDocDeCapitulo, ehDocDePlanejamento, ehDocDoEscondido, entidadeDoItem, lugarDoEscondido, textoDoEstado } from './itens.ts';
 
 /** De onde vêm os pedaços de cada documento (o `Armazem` da sincronia tem `pedacos`). */
 export interface FonteDoLeitor {
   pedacos(doc: string): Promise<ReadonlyArray<{ readonly bytes: Uint8Array }>>;
+  /** Os documentos que há no aparelho: é como se acham os capítulos escondidos (B7). Sem isto, eles ficam de fora. */
+  documentos?(): Promise<ReadonlyArray<{ readonly id: string }>>;
 }
 
 /** O que o espelho `.md` usa da `Escrita` (`sistema/writer-os/casca/src/writer/espelho-md.ts`). */
@@ -106,6 +108,33 @@ export async function lerNucleo(o: { readonly fonte: FonteDoLeitor; readonly est
     docs.set(id, y);
     return y;
   };
+  // B7: os capítulos escondidos (`k.<tag>.i`), pela história a que pertencem. Só estão no aparelho de quem tem acesso.
+  let lugares: Promise<Map<string, Array<{ capId: string; m: Y.Map<unknown> }>>> | null = null;
+  const lugaresPorHistoria = () =>
+    (lugares ??= (async () => {
+      const saida = new Map<string, Array<{ capId: string; m: Y.Map<unknown> }>>();
+      for (const { id } of (await o.fonte.documentos?.()) ?? []) {
+        if (!ehDocDoEscondido(id)) continue;
+        const y = await abrirSeExiste(id);
+        const l = y ? lugarDoEscondido(y, id.slice(2, 18)) : null;
+        const doc = l?.m.get('historia');
+        if (!l || typeof doc !== 'string') continue;
+        saida.set(doc, [...(saida.get(doc) ?? []), { capId: l.capId, m: l.m }]);
+      }
+      return saida;
+    })());
+  /** Os capítulos de uma história `formato: 2`: os do esqueleto e os escondidos que estão neste aparelho. */
+  const esqueleto = async (e: Entrada, yHist: Y.Doc): Promise<Array<{ capId: string; esq: Y.Map<unknown> }>> => {
+    const saida: Array<{ capId: string; esq: Y.Map<unknown> }> = [];
+    for (const [capId, esq] of yHist.getMap<Y.Map<unknown>>('capitulos').entries()) if (esq instanceof Y.Map) saida.push({ capId, esq });
+    const ja = new Set(saida.map((x) => x.capId));
+    for (const { capId, m } of (await lugaresPorHistoria()).get(e.doc) ?? []) {
+      if (ja.has(capId)) continue;
+      ja.add(capId);
+      saida.push({ capId, esq: m });
+    }
+    return saida;
+  };
   const textoDaCena = async (id: string, m: Y.Map<unknown>): Promise<string> => textoDoEstado((await o.fonte.pedacos(docDaCena(id, m))).map((p) => p.bytes)) ?? '';
   const lista = async <C extends 'capitulos' | 'cenas' | 'personagens' | 'ideias'>(colecao: C, idDaHistoria: string): Promise<Entidade<C>[]> => {
     const e = entradas.get(idDaHistoria);
@@ -140,8 +169,8 @@ export async function lerNucleo(o: { readonly fonte: FonteDoLeitor; readonly est
     }
 
     if (colecao === 'capitulos') {
-      for (const [capId, esq] of yHist.getMap<Y.Map<unknown>>('capitulos').entries()) {
-        if (!(esq instanceof Y.Map) || esq.get('apagado') === true) continue;
+      for (const { capId, esq } of await esqueleto(e, yHist)) {
+        if (esq.get('apagado') === true) continue;
         const capDocId = esq.get('doc');
         if (typeof capDocId !== 'string' || !ehDocDeCapitulo(capDocId)) continue;
         const yCap = await abrirSeExiste(capDocId);
@@ -162,8 +191,8 @@ export async function lerNucleo(o: { readonly fonte: FonteDoLeitor; readonly est
         saida.push(normalizar(entidadeDoItem('cenas', id, m, o.dono, await textoDaCena(id, m))) as unknown as Entidade<C>);
       }
     }
-    for (const [, esq] of yHist.getMap<Y.Map<unknown>>('capitulos').entries()) {
-      if (!(esq instanceof Y.Map) || esq.get('apagado') === true) continue;
+    for (const { esq } of await esqueleto(e, yHist)) {
+      if (esq.get('apagado') === true) continue;
       const capDocId = esq.get('doc');
       if (typeof capDocId !== 'string' || !ehDocDeCapitulo(capDocId)) continue;
       const yCap = await abrirSeExiste(capDocId);

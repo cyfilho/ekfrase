@@ -195,6 +195,10 @@ A partir do segredo `segredo_g` (32 bytes) da geração `g = geracaoDaEpoca(e)` 
 ### 6.4 Mapeamento de documentos para escopos e papéis no `PorteiroDoEspaco`
 - `p.<uuid>` e `c.p.<uuid>` → `plan`
 - `k.<tag>.<uuid>` e `c.<tag>.<uuid>` → `cap:<tag>` (`tag` em `^[0-9a-f]{16}$`; `k.p.<uuid>` ou outra tag fora disso é inválido). Os casos congelados: `escoposDosDocs` em `casos-v2.json`
+- `k.<tag>.i` → `cap:<tag>`, pela mesma regra: o lugar de um capítulo escondido (B7), que saiu do esqueleto do `historia`. O mapa
+  `lugar` tem `id` (o do capítulo), `historia` (o id do documento da história), `doc` (o `k.<tag>.<uuid>` do capítulo, da mesma
+  `tag`, senão não vale), `ordem`, `apagado` e `_v`. Quem lê só aceita atualização do dono ou de um administrador, como no
+  `historia`; a entrada do `historia`, se houver, vale mais. Reaberto o capítulo, fica com `apagado: true`
 - `c.<docHistoria>` (`^c\.[A-Za-z0-9_-]+$`) → `capa` (conversa)
 - `<uuid>` (demais ids válidos sem prefixo reservado) → `capa`
 - Prefixo reservado malformado (`p.`, `k.`, `c.`) → inválido (recusado).
@@ -223,7 +227,7 @@ quem o escreveu, e quem lê confere (`packages/writer-nucleo/src/nucleo/comentar
   | `selo` da resposta | `["resposta", cena, fio, resposta, autor, texto, criado_em]` | o `autor` |
   | `selo` da mensagem | `["mensagem", conversa, mensagem, autor, texto, criado_em]` | o `autor` |
   | `selo_estado` do fio | `["estado", cena, fio, estado, resolvido_por, resolvido_em]` | `resolvido`/`aberto` (reaberto): o autor do fio ou quem escreve na cena; `recusada`: idem, só em sugestão; `aceita`: quem escreve na cena, só em sugestão. Fora `aberto`, `resolvido_por` é quem assinou |
-  | `selo_apagado` (lápide) | `["apagado", cena, fio]`, `["apagado", cena, fio, resposta]` ou `["apagado", conversa, mensagem]` | o autor (conferido) ou o dono/editor |
+  | `selo_apagado` (lápide) | `["apagado", cena, fio]`, `["apagado", cena, fio, resposta]` ou `["apagado", conversa, mensagem]` | o autor (conferido), o dono ou um administrador (o `editor` antigo, que valia, desde a B7-3 não vale) |
 
   `cena` é o id do item da cena (não muda quando a cena troca de capítulo); `conversa`, o id do documento `c.<docHistoria>`.
   "Quem escreve na cena" é o papel de hoje no documento da cena (`dono`, `editor` ou `escritor` com acesso).
@@ -261,6 +265,11 @@ valendo como estão; o `casos-v2.json` não muda.
   com `sai`. A única `papel` de um administrador sobre outro é a que não muda nada (`admin`, `["*"]`) e só entrega chaves.
 - Nada tem o dono como alvo: ele não é membro, e `papel` ou `sai` nele dão `regra`.
 - O administrador sai por conta própria com `sair`, como todo membro.
+- **Os convites dele caem com ele (ponte 0.24.1, 24/12/2026):** quando um administrador deixa de ser administrador (`sai`, `sair` ou
+  uma `papel` que o rebaixa), todo convite aberto cuja entrada ele assinou passa a cancelado, sem entrada nova. O `aceita` de um
+  deles dá `regra`, como o de um convite cancelado, e o `cancela` também. Sem isso, ele guardava um link feito por ele, voltava com
+  o papel que quisesse e recebia as chaves novas (achado da revisão de segurança da B7-3). Os convites do dono não mudam. Casos:
+  `convites` em `casos-v2-admin.json`.
 - Recebe as chaves de todos os escopos, também as dos capítulos fechados. O `escoposFaltando` dele pede `abertos` e cada capítulo
   fechado.
 
@@ -322,7 +331,7 @@ são bytes fixos: a lista não abre caixa, e a cifra sorteia bytes a cada vez.
   assinada inteira, e ela mostra a quem souber ler o JSON o endereço, o papel e os escopos de cada membro, e que existem entradas
   `escopo` (os capítulos fechados, pela tag, sem título nem lugar). Decisão do Alcy (23/12/2026): os **nomes** dos comentadores e
   leitores ficam só no servidor e não vão a outros comentadores e leitores (a ponte 0.24.0, na B7-2: transporte §5.9); nos comentários e na conversa, o
-  que outro comentador escreveu aparece como "Comentador", sem o nome (o núcleo, na B7-3). Esconder também os endereços e os
+  que outro comentador escreveu aparece como "Comentador", sem o nome (o núcleo manda a marca desde a B7-3; o rótulo na tela é da B7-4). Esconder também os endereços e os
   papéis pediria uma lista por pessoa, fora deste plano.
 - O tipo de envelope `membros` (3) continua reservado: a lista anda em JSON pela ponte; no pacote e no par ela vai junto
   quando os outros caminhos de outras pessoas chegarem (X13, X15).

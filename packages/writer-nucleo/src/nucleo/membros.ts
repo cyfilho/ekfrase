@@ -5,17 +5,26 @@
  * Usa o protocolo `v: 2` de `@ekfrase/sincronia` (`membros.ts`), mantendo as interfaces de ponte (`PonteDosMembros`,
  * `Guardado`) compatíveis com o Maker (`apps/maker/src/nucleo.ts`).
  */
-import { conferirCertificado, conferirDeclaracaoDeCaixa, geracaoDaEpoca, type ChavesPublicasJson } from '@ekfrase/identidade';
+import { abrirCaixaComSegredo, conferirCertificado, conferirDeclaracaoDeCaixa, doBase64url, geracaoDaEpoca, type ChavesPublicasJson } from '@ekfrase/identidade';
 import {
+  arvoreDaEpoca,
   chaveDeEscopoDoDono,
+  contextoDaEntregaDeEscopo,
+  cuidaDaLista,
+  derivarChaveDeEscopo,
   entregarEscopo,
-  epocaAtualDoEscopo,
+  escoposFaltando,
+  escoposPedidos,
   lerEntrada,
   PorteiroDoEspaco,
+  sortearChaveDeEscopo,
+  temAcessoAoEscopo,
   type AparelhoDoPorteiro,
+  type Arvore,
   type ChaveDeEscopo,
   type EntradaDeMembros,
   type EntregaV2,
+  type EscopoPedido,
   type EstadoDosMembros,
   type Papel,
   type Porteiro,
@@ -25,7 +34,11 @@ import {
 /** Os dias que um convite pode valer. */
 export const DIAS_DO_CONVITE = [1, 7] as const;
 
-export type PapelDeConvite = 'editor' | 'escritor' | 'comentador' | 'leitor';
+/**
+ * Os papéis de um convite. `admin` (B7) só o dono dá. O `editor` deixou de existir (é o `escritor`, o coautor); fica aqui até
+ * a tela da B7-4 e, numa lista que já tem o campo `arvore`, vira `escritor`.
+ */
+export type PapelDeConvite = 'admin' | 'editor' | 'escritor' | 'comentador' | 'leitor';
 
 /** Janela para agrupar edições seguidas da mesma pessoa no mesmo documento (30 minutos). */
 export const JANELA_ALTERACOES_MS = 30 * 60_000;
@@ -69,8 +82,12 @@ export interface Guardado {
 export interface MembroDaHistoria {
   readonly endereco: string;
   readonly nome: string;
+  /** O papel. O `editor` de antes da B7 aparece como `escritor` (é o que ele pode fazer), com `eraEditor`. */
   readonly papel: Papel;
+  /** Os escopos dele; `null` para quem não cuida da história (só o dono e o administrador veem os dos outros). */
   readonly escopos: readonly string[] | null;
+  /** Entrou como `editor`, antes da B7: a tela diz que o papel mudou e o dono pode fazê-lo administrador. */
+  readonly eraEditor?: true;
 }
 
 export interface ConviteDaHistoria {
@@ -85,18 +102,23 @@ export interface MembrosDaHistoria {
   readonly dono: string;
   readonly donoNome: string;
   readonly souDono: boolean;
-  /** O papel desta pessoa na história (`null` = não é mais membro). */
+  /** Esta pessoa cuida da história (B7): o dono ou um administrador. */
+  readonly cuido: boolean;
+  /** O papel desta pessoa na história (`null` = não é mais membro). O `editor` de antes da B7 aparece como `escritor`. */
   readonly papel: Papel | null;
+  /** Esta pessoa entrou como `editor`, antes da B7. */
+  readonly eraEditor?: true;
   /** Os escopos desta pessoa (`['*']` para o dono ou acesso amplo). */
   readonly escopos: readonly string[] | null;
   /** `true` quando esta pessoa tem acesso restrito (não vê tudo). */
   readonly acessoParcial: boolean;
   readonly compartilhada: boolean;
   readonly fora: boolean;
-  /** O dono primeiro, depois os membros pela ordem de entrada. */
+  /** O dono primeiro, depois os membros pela ordem de entrada; o comentador e o leitor não veem os outros deles (DEC-P097). */
   readonly membros: readonly MembroDaHistoria[];
+  /** Os convites abertos; vazio para quem não cuida da história. */
   readonly convites: readonly ConviteDaHistoria[];
-  /** Escopos de capítulo atualmente marcados como fechados (`cap:<tag>`). */
+  /** Escopos de capítulo atualmente marcados como fechados (`cap:<tag>`); vazio para quem não cuida da história. */
   readonly fechados: readonly string[];
 }
 
@@ -111,6 +133,8 @@ export interface AlteracaoDaHistoria {
   readonly nome: string;
   /** O aparelho que assinou não está na lista nem (sendo da própria pessoa) no porteiro da conta (RA-2/B1). */
   readonly desconhecido?: true;
+  /** Outro comentador ou leitor, visto por um deles: o nome não vem (DEC-P097). */
+  readonly comentador?: true;
   readonly acao?: string;
   readonly inicio: number;
   readonly fim: number;
@@ -145,6 +169,16 @@ export interface CapituloComEscopo {
   readonly titulo: string;
   readonly tag: string | null;
   readonly fechado: boolean;
+  /** Fechado e fora do esqueleto da história (B7): quem não tem acesso não acha nem o lugar dele. */
+  readonly escondido: boolean;
+  /** Fechado, mas quem não tem acesso vê que há um capítulo ali (sem o título). */
+  readonly comLinha: boolean;
+}
+
+/** Um capítulo fechado que o dono deixou aparecer para quem não tem acesso: só o lugar (B7, DEC-P097). */
+export interface CapituloFechadoComLinha {
+  readonly id: string;
+  readonly ordem: string;
 }
 
 export interface PreviaDoConvite {
@@ -155,11 +189,13 @@ export interface PreviaDoConvite {
   readonly papel: Papel;
   readonly escopos: readonly string[];
   readonly jaMembro: boolean;
+  /** Quem fez o convite foi um administrador (B7), não o dono. */
+  readonly deAdministrador?: true;
 }
 
 const ENDERECO = /^[0-9a-f]{32}$/;
-/** Os escopos de um membro (RA-1/B4): só `*`, `capa`, `plan` e `cap:<tag>` (16 hex). */
-const ESCOPO_LISTA = /^(?:\*|capa|plan|cap:[0-9a-f]{16})$/;
+/** Os escopos de um membro (RA-1/B4 e B7): só `*`, `capa`, `plan`, `caps` e `cap:<tag>` (16 hex). */
+const ESCOPO_LISTA = /^(?:\*|capa|plan|caps|cap:[0-9a-f]{16})$/;
 const ehObjeto = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 
 /** A lista que veio da ponte (ou do guardado) com a forma certa; `null` se não. O conteúdo é conferido depois. */
@@ -223,14 +259,98 @@ export function normalizarEscopos(escopos: readonly string[]): string[] {
   for (const s of escopos) {
     if (ESCOPO_LISTA.test(s) && !limpos.includes(s)) limpos.push(s);
   }
-  if (!limpos.includes('*') && !limpos.includes('capa')) limpos.unshift('capa');
+  // o `*` já traz todos os capítulos abertos; com os dois, a lista só ficaria maior
+  if (limpos.includes('*')) return limpos.filter((x) => x !== 'caps');
+  if (!limpos.includes('capa')) limpos.unshift('capa');
   return limpos;
 }
 
-/** Escopos padrão ao convidar segundo DEC-P089 #4 (`editor`/`escritor` amplo; `comentador`/`leitor` só capítulos abertos, sem `plan`). */
-export function escoposPadrao(papel: PapelDeConvite, tagsAbertas: readonly string[]): string[] {
-  if (papel === 'editor' || papel === 'escritor') return ['*'];
-  return ['capa', ...tagsAbertas.map((t) => `cap:${t}`)];
+/**
+ * Escopos padrão ao convidar segundo DEC-P089 #4: `*` para o administrador e o coautor; para o comentador e o leitor, os
+ * capítulos abertos, sem o planejamento. Com `caps` (B7), o convite vale também para os capítulos que vierem depois.
+ */
+export function escoposPadrao(papel: PapelDeConvite, tagsAbertas: readonly string[], caps = false): string[] {
+  if (papel === 'admin' || papel === 'editor' || papel === 'escritor') return ['*'];
+  return caps ? ['capa', 'caps'] : ['capa', ...tagsAbertas.map((t) => `cap:${t}`)];
+}
+
+/** Os papéis que só leem ou comentam: entre eles, um não vê o nome do outro (DEC-P097). */
+export const ehComentadorOuLeitor = (papel: Papel | null | undefined): boolean => papel === 'comentador' || papel === 'leitor';
+
+/** O papel como a história o mostra: o `editor` de antes da B7 é o coautor (`escritor`). */
+export const papelMostrado = (papel: Papel): Papel => (papel === 'editor' ? 'escritor' : papel);
+
+/** O papel desta pessoa ou, se ela já saiu, o que ela tinha. */
+export function papelDeAgoraOuDeAntes(estado: EstadoDosMembros, pessoa: string): Papel | null {
+  if (pessoa === estado.dono.endereco) return 'dono';
+  return estado.membros.get(pessoa)?.papel ?? estado.saidas.get(pessoa)?.papel ?? null;
+}
+
+/**
+ * `outro` é um comentador ou leitor (também o que já saiu) visto por outro comentador ou leitor? Então o nome dele não
+ * aparece (DEC-P097). Quem nem está na lista não é escondido: não há papel que o diga.
+ */
+export function escondeONome(estado: EstadoDosMembros | null, eu: string, outro: string): boolean {
+  if (!estado || eu === outro) return false;
+  return ehComentadorOuLeitor(papelDeAgoraOuDeAntes(estado, eu)) && ehComentadorOuLeitor(papelDeAgoraOuDeAntes(estado, outro));
+}
+
+// ---------- as chaves que esta pessoa pode entregar ----------
+
+/**
+ * As chaves de escopo que a pessoa `eu` tem de cada época, para entregar a outro. O dono refaz as das épocas dele pelo
+ * segredo da geração (na árvore da época); a de uma época sorteada por um administrador (B7) e todas as de um administrador
+ * vêm das caixas entregues a `eu`, a do próprio escopo ou, para o que é aberto, derivada de `caps` ou de `abertos`.
+ */
+export function chavesEmMaos(
+  estado: EstadoDosMembros,
+  geracoes: ReadonlyMap<number, Uint8Array>,
+  eu: string = estado.dono.endereco,
+): (pedido: EscopoPedido) => ChaveDeEscopo | null {
+  const abertas = new Map<string, ChaveDeEscopo | null>();
+  const daCaixa = (escopo: string, epoca: number): ChaveDeEscopo | null => {
+    const id = `${escopo}@${epoca}`;
+    const ja = abertas.get(id);
+    if (ja !== undefined) return ja;
+    let achada: ChaveDeEscopo | null = null;
+    for (const en of estado.entregas) {
+      if (en.para !== eu || en.escopo !== escopo || en.epoca !== epoca) continue;
+      const segredo = geracoes.get(en.geracao);
+      const caixa = doBase64url(en.caixa);
+      const k = segredo && caixa ? abrirCaixaComSegredo(segredo, contextoDaEntregaDeEscopo(estado.espaco, escopo, epoca), caixa) : null;
+      if (k && k.length === 32) {
+        achada = { espaco: estado.espaco, escopo, epoca, chave: k };
+        break;
+      }
+    }
+    abertas.set(id, achada);
+    return achada;
+  };
+  return ({ escopo, epoca, fechado }) => {
+    const arvore = arvoreDaEpoca(estado, epoca);
+    if (escopo === 'caps' && arvore !== 2) return null;
+    if (eu === estado.dono.endereco && !estado.epocasSorteadas.has(epoca)) {
+      const g = geracaoDaEpoca(epoca);
+      const segredo = g !== null ? geracoes.get(g) : undefined;
+      return segredo ? chaveDeEscopoDoDono(segredo, estado.espaco, escopo, epoca, fechado, arvore) : null;
+    }
+    const exata = daCaixa(escopo, epoca);
+    if (exata) return exata;
+    for (const de of fechado ? [] : ['caps', 'abertos']) {
+      const k = daCaixa(de, epoca);
+      const chave = k ? derivarChaveDeEscopo(k, escopo, arvore) : null;
+      if (chave) return { espaco: estado.espaco, escopo, epoca, chave };
+    }
+    return null;
+  };
+}
+
+/** Quem entrega (o dono, se não disser) e com que papel entra quem vai receber. */
+export interface OpcoesDasChaves {
+  /** A pessoa deste aparelho: o dono ou um administrador. */
+  readonly eu?: string;
+  /** O papel de quem recebe (o administrador recebe também os capítulos fechados). */
+  readonly papel?: Papel;
 }
 
 /** As chaves de escopo atuais que dão acesso ao conjunto `escopos` (para colocar no link do convite ou entregar a um membro). */
@@ -238,119 +358,164 @@ export function chavesParaEscopos(
   estado: EstadoDosMembros,
   geracoes: ReadonlyMap<number, Uint8Array>,
   escopos: readonly string[],
+  o: OpcoesDasChaves = {},
 ): ChaveDeEscopo[] {
-  const saida: ChaveDeEscopo[] = [];
-  const pegar = (escopo: string, epoca: number, fechado: boolean) => {
-    const g = geracaoDaEpoca(epoca);
-    const segredo = g !== null ? geracoes.get(g) : undefined;
-    if (!segredo) return;
-    saida.push(chaveDeEscopoDoDono(segredo, estado.espaco, escopo, epoca, fechado));
-  };
-  if (escopos.includes('*')) {
-    const eGlobal = epocaAtualDoEscopo(estado, 'abertos');
-    pegar('abertos', eGlobal, false);
-    for (const [tag, hist] of estado.epocasDeEscopo) {
-      const ult = hist[hist.length - 1];
-      if (!ult) continue;
-      if (ult.fechado) {
-        if (escopos.includes(tag)) pegar(tag, Math.max(eGlobal, ult.epoca), true);
-      } else if (ult.epoca > eGlobal) {
-        pegar(tag, ult.epoca, false);
-      }
-    }
-    return saida;
-  }
-  for (const s of escopos) {
-    if (s !== 'capa' && s !== 'plan' && !s.startsWith('cap:')) continue;
-    pegar(s, epocaAtualDoEscopo(estado, s), estado.fechados.has(s));
-  }
-  return saida;
+  const emMaos = chavesEmMaos(estado, geracoes, o.eu);
+  return escoposPedidos(estado, { papel: o.papel ?? 'leitor', escopos })
+    .map(emMaos)
+    .filter((k): k is ChaveDeEscopo => k !== null);
 }
 
-/** Monta todas as entregas `v: 2` numa nova época global (`sai` ou `epoca`) respeitando escopos e capítulos fechados. */
-export function entregasParaEpocaGlobal(
-  estado: EstadoDosMembros,
-  declaracoes: readonly unknown[],
-  geracoes: ReadonlyMap<number, Uint8Array>,
-  epoca: number,
-  excluirPessoa?: string,
-): EntregaV2[] {
-  const g = geracaoDaEpoca(epoca);
-  const segredo = g !== null ? geracoes.get(g) : undefined;
-  if (!segredo) return [];
-  const saida: EntregaV2[] = [];
-  const entregar = (escopo: string, fechado: boolean, decl: unknown) => {
-    const en = entregarEscopo(chaveDeEscopoDoDono(segredo, estado.espaco, escopo, epoca, fechado), decl);
-    if (en) saida.push(en);
-  };
+/** A declaração de caixa que vale de cada pessoa (a primeira, como a ponte manda). */
+function declaracoesPorPessoa(declaracoes: readonly unknown[]): Map<string, unknown> {
   const porPessoa = new Map<string, unknown>();
   for (const x of declaracoes) {
     const d = conferirDeclaracaoDeCaixa(x);
     if (d && !porPessoa.has(d.pessoa)) porPessoa.set(d.pessoa, x);
   }
-  for (const [pessoa, m] of estado.membros) {
-    if (pessoa === excluirPessoa || !m.escopos) continue;
+  return porPessoa;
+}
+
+/** Como uma época nova é aberta. */
+export interface OpcoesDaEpoca {
+  /** Quem abre: o dono (o padrão) ou um administrador, que sorteia as chaves e as entrega também ao dono e a si mesmo (B7). */
+  readonly eu?: string;
+  /** A árvore das chaves dela: 2 numa entrada com o campo `arvore` (a do administrador é sempre 2). */
+  readonly arvore?: Arvore;
+  /** A pessoa que sai nesta entrada. */
+  readonly excluir?: string;
+}
+
+/**
+ * As entregas de uma época global nova (`sai` ou `epoca`), respeitando os escopos e os capítulos fechados: `abertos` a quem
+ * tem `*`, os fechados a quem os tem por nome, e tudo ao administrador. Aberta por um administrador, `abertos` e cada
+ * fechado são sorteados aqui, e o dono e ele recebem os dois (senão o dono deixaria de ler a própria história).
+ */
+export function entregasParaEpocaGlobal(
+  estado: EstadoDosMembros,
+  declaracoes: readonly unknown[],
+  geracoes: ReadonlyMap<number, Uint8Array>,
+  epoca: number,
+  o: OpcoesDaEpoca = {},
+): EntregaV2[] {
+  const dono = estado.dono.endereco;
+  const doDono = (o.eu ?? dono) === dono;
+  const arvore: Arvore = doDono ? (o.arvore ?? 1) : 2;
+  const chaves = new Map<string, ChaveDeEscopo>();
+  if (doDono) {
+    const g = geracaoDaEpoca(epoca);
+    const segredo = g !== null ? geracoes.get(g) : undefined;
+    if (!segredo) return [];
+    chaves.set('abertos', chaveDeEscopoDoDono(segredo, estado.espaco, 'abertos', epoca, false, arvore));
+    for (const tag of estado.fechados) chaves.set(tag, chaveDeEscopoDoDono(segredo, estado.espaco, tag, epoca, true, arvore));
+  } else {
+    for (const escopo of ['abertos', ...estado.fechados]) chaves.set(escopo, sortearChaveDeEscopo(estado.espaco, escopo, epoca));
+  }
+  const chaveDe = (escopo: string): ChaveDeEscopo | null => {
+    const ja = chaves.get(escopo);
+    if (ja) return ja;
+    const chave = derivarChaveDeEscopo(chaves.get('abertos')!, escopo, arvore);
+    if (!chave) return null;
+    const nova = { espaco: estado.espaco, escopo, epoca, chave };
+    chaves.set(escopo, nova);
+    return nova;
+  };
+  const saida: EntregaV2[] = [];
+  const porPessoa = declaracoesPorPessoa(declaracoes);
+  const entregar = (pessoa: string, escopos: readonly string[]) => {
     const d = porPessoa.get(pessoa);
-    if (!d) continue;
-    if (m.escopos.includes('*')) {
-      entregar('abertos', false, d);
-      for (const tag of estado.fechados) {
-        if (m.escopos.includes(tag)) entregar(tag, true, d);
-      }
-    } else {
-      for (const s of m.escopos) {
-        if (s !== 'capa' && s !== 'plan' && !s.startsWith('cap:')) continue;
-        entregar(s, estado.fechados.has(s), d);
-      }
+    if (!d) return;
+    for (const escopo of escopos) {
+      const k = chaveDe(escopo);
+      const en = k ? entregarEscopo(k, d) : null;
+      if (en) saida.push(en);
     }
+  };
+  if (!doDono) entregar(dono, ['abertos', ...estado.fechados]);
+  for (const [pessoa, m] of estado.membros) {
+    if (pessoa === o.excluir || !m.escopos) continue;
+    const admin = m.papel === 'admin';
+    if (admin || m.escopos.includes('*')) {
+      entregar(pessoa, ['abertos', ...[...estado.fechados].filter((tag) => admin || m.escopos!.includes(tag))]);
+      continue;
+    }
+    const comCaps = arvore === 2 && m.escopos.includes('caps');
+    entregar(
+      pessoa,
+      m.escopos.filter((e) => e === 'capa' || e === 'plan' || (e === 'caps' && comCaps) || (e.startsWith('cap:') && (!comCaps || estado.fechados.has(e)))),
+    );
   }
   return saida;
 }
 
-/** Entrega as chaves atuais para uma lista específica de escopos de um membro (`papel` / `mudarEscopos` / `#completar`). */
+/** Entrega a `pessoa` as chaves atuais de uma lista de escopos (`papel`, `mudarEscopos`); as que já foram entregues não vão de novo. */
 export function entregasParaEscopos(
   estado: EstadoDosMembros,
   declaracoes: readonly unknown[],
   geracoes: ReadonlyMap<number, Uint8Array>,
   pessoa: string,
   escopos: readonly string[],
+  o: OpcoesDasChaves = {},
 ): EntregaV2[] {
-  const d = declaracoes.find((x) => conferirDeclaracaoDeCaixa(x)?.pessoa === pessoa);
+  const d = declaracoesPorPessoa(declaracoes).get(pessoa);
   if (!d) return [];
-  const saida: EntregaV2[] = [];
-  for (const k of chavesParaEscopos(estado, geracoes, escopos)) {
-    const en = entregarEscopo(k, d);
-    if (en) saida.push(en);
-  }
-  return saida;
+  const papel = o.papel ?? estado.membros.get(pessoa)?.papel ?? 'leitor';
+  return chavesParaEscopos(estado, geracoes, escopos, { ...o, papel })
+    .filter((k) => !estado.entregas.some((en) => en.para === pessoa && en.escopo === k.escopo && en.epoca === k.epoca))
+    .map((k) => entregarEscopo(k, d))
+    .filter((en): en is EntregaV2 => en !== null);
 }
 
-/** Entrega a chave de um único capítulo (`escopo` fechar/abrir) aos membros autorizados. */
+/** Só o que falta a um membro (`escoposFaltando`) e que `eu` tem como entregar; vazio = nada a escrever. */
+export function entregasQueFaltam(
+  estado: EstadoDosMembros,
+  declaracoes: readonly unknown[],
+  geracoes: ReadonlyMap<number, Uint8Array>,
+  pessoa: string,
+  eu: string = estado.dono.endereco,
+): EntregaV2[] {
+  const faltam = escoposFaltando(estado, pessoa);
+  const d = faltam.length > 0 ? declaracoesPorPessoa(declaracoes).get(pessoa) : undefined;
+  if (!d) return [];
+  const emMaos = chavesEmMaos(estado, geracoes, eu);
+  return faltam
+    .map(emMaos)
+    .map((k) => (k ? entregarEscopo(k, d) : null))
+    .filter((en): en is EntregaV2 => en !== null);
+}
+
+/**
+ * Entrega a chave de um capítulo numa época nova só dele (`escopo`, fechar ou abrir) a quem pode lê-lo depois da entrada.
+ * Aberta por um administrador (B7), a chave é sorteada e vai também ao dono.
+ */
 export function entregasParaCapitulo(
   estado: EstadoDosMembros,
   declaracoes: readonly unknown[],
-  segredo: Uint8Array,
+  geracoes: ReadonlyMap<number, Uint8Array>,
   escopoCap: string,
   fechado: boolean,
   epoca: number,
+  o: Omit<OpcoesDaEpoca, 'excluir'> = {},
 ): EntregaV2[] {
-  const chave = chaveDeEscopoDoDono(segredo, estado.espaco, escopoCap, epoca, fechado);
-  const saida: EntregaV2[] = [];
-  const porPessoa = new Map<string, unknown>();
-  for (const x of declaracoes) {
-    const d = conferirDeclaracaoDeCaixa(x);
-    if (d && !porPessoa.has(d.pessoa)) porPessoa.set(d.pessoa, x);
-  }
+  const dono = estado.dono.endereco;
+  const doDono = (o.eu ?? dono) === dono;
+  const g = geracaoDaEpoca(epoca);
+  const segredo = g !== null ? geracoes.get(g) : undefined;
+  if (doDono && !segredo) return [];
+  const chave = doDono
+    ? chaveDeEscopoDoDono(segredo!, estado.espaco, escopoCap, epoca, fechado, o.arvore ?? 1)
+    : sortearChaveDeEscopo(estado.espaco, escopoCap, epoca);
+  const fechados = new Set(estado.fechados);
+  if (fechado) fechados.add(escopoCap);
+  else fechados.delete(escopoCap);
+  const quem = doDono ? [] : [dono];
   for (const [pessoa, m] of estado.membros) {
-    if (!m.escopos) continue;
-    const autorizado = fechado ? m.escopos.includes(escopoCap) : m.escopos.includes('*') || m.escopos.includes(escopoCap);
-    if (!autorizado) continue;
-    const d = porPessoa.get(pessoa);
-    if (!d) continue;
-    const en = entregarEscopo(chave, d);
-    if (en) saida.push(en);
+    if (m.papel === 'admin' || (m.escopos && temAcessoAoEscopo(escopoCap, m.escopos, fechados))) quem.push(pessoa);
   }
-  return saida;
+  const porPessoa = declaracoesPorPessoa(declaracoes);
+  return quem
+    .map((pessoa) => (porPessoa.has(pessoa) ? entregarEscopo(chave, porPessoa.get(pessoa)) : null))
+    .filter((en): en is EntregaV2 => en !== null);
 }
 
 /**
@@ -393,7 +558,14 @@ export function agruparAlteracoes(o: {
   readonly eu: string;
   /** O porteiro da conta: os aparelhos da própria pessoa. */
   readonly conta: Porteiro;
+  /** A lista de agora: diz quem é outro comentador ou leitor (sem o nome, DEC-P097) e quem cuida da história. */
+  readonly estado?: EstadoDosMembros | null;
 }): AlteracaoDaHistoria[] {
+  const estado = o.estado ?? null;
+  // fechar e abrir capítulo só interessa a quem cuida; aos outros, contaria que existe um capítulo que não veem (B7)
+  const cuido = !estado || cuidaDaLista(estado, o.eu);
+  const comNome = (pessoa: string) =>
+    escondeONome(estado, o.eu, pessoa) ? { nome: '', comentador: true as const } : { nome: o.nomes[pessoa] ?? '' };
   const aparelhoParaPessoa = new Map<string, string>();
   const registrarCert = (cert: unknown) => {
     const c = conferirCertificado(cert);
@@ -412,6 +584,7 @@ export function agruparAlteracoes(o: {
     const l = lerEntrada(raw);
     if (!l.ok) continue;
     registrarCert(l.e.certificado);
+    if (l.e.acao === 'escopo' && !cuido) continue;
     eventosMembros.push({
       id: `membros:${l.e.n}`,
       tipo: 'membros',
@@ -419,7 +592,7 @@ export function agruparAlteracoes(o: {
       itemId: null,
       titulo: '',
       pessoa: l.autor,
-      nome: o.nomes[l.autor] ?? '',
+      ...comNome(l.autor),
       acao: l.e.acao,
       inicio: l.e.quando,
       fim: l.e.quando,
@@ -450,8 +623,7 @@ export function agruparAlteracoes(o: {
         itemId: d.itemId,
         titulo: d.titulo,
         pessoa: atual.pessoa ?? '',
-        nome: atual.pessoa === null ? '' : (o.nomes[atual.pessoa] ?? ''),
-        ...(atual.pessoa === null ? { desconhecido: true as const } : {}),
+        ...(atual.pessoa === null ? { nome: '', desconhecido: true as const } : comNome(atual.pessoa)),
         inicio: atual.inicio,
         fim: atual.fim,
         envelopes: atual.envelopes,

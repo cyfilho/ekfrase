@@ -24,6 +24,8 @@ export interface RespostaComentario {
   readonly criado_em: number;
   /** O selo bate com o autor e o texto? Se não, a tela mostra "não confere" e o `autor` vem vazio. */
   readonly confere: boolean;
+  /** Escrita por outro comentador ou leitor e lida por um deles: a tela mostra "Comentador", sem o nome (DEC-P097). */
+  readonly comentador?: true;
 }
 
 export interface FioDeComentario {
@@ -44,6 +46,8 @@ export interface FioDeComentario {
   readonly respostas: readonly RespostaComentario[];
   /** O selo bate com o autor e o conteúdo? Se não, a tela mostra "não confere" e o `autor` vem vazio. */
   readonly confere: boolean;
+  /** Aberto por outro comentador ou leitor e lido por um deles: a tela mostra "Comentador", sem o nome (DEC-P097). */
+  readonly comentador?: true;
 }
 
 export interface PosicaoAncorada {
@@ -73,6 +77,17 @@ export interface MensagemDaConversa {
   readonly texto: string;
   readonly criado_em: number;
   readonly confere: boolean;
+  /** Escrita por outro comentador e lida por um deles: a tela mostra "Comentador", sem o nome (DEC-P097). */
+  readonly comentador?: true;
+}
+
+/** Marca, no fio e em cada resposta, quem não pode ter o nome mostrado a quem lê (`esconde`: o endereço → sim ou não). */
+export function marcarComentadores(f: FioDeComentario, esconde: (pessoa: string) => boolean): FioDeComentario {
+  return {
+    ...f,
+    ...(esconde(f.autor) ? { comentador: true as const } : {}),
+    respostas: f.respostas.map((r) => (esconde(r.autor) ? { ...r, comentador: true as const } : r)),
+  };
 }
 
 // ---------- os selos (RA-2/M1) ----------
@@ -197,7 +212,7 @@ export interface ConferenciaDosComentarios {
   escreveNaCena(pessoa: string): boolean;
 }
 
-const apagaTudo = (p: Papel | null): boolean => p === 'dono' || p === 'editor';
+const apagaTudo = (p: Papel | null): boolean => p === 'dono' || p === 'admin';
 
 /** Os campos de um fio novo, já com o selo (o `comentar` grava estes). */
 export function camposDoFioNovo(
@@ -359,7 +374,7 @@ export function trocarNaCena(yCena: Y.Doc, de: number, ate: number, texto: strin
 const str = (v: unknown, padrao = ''): string => (typeof v === 'string' ? v : padrao);
 const num = (v: unknown, padrao = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : padrao);
 
-/** A lápide vale? Quem apagou é o autor (conferido) ou o dono/editor. */
+/** A lápide vale? Quem apagou é o autor (conferido), o dono ou um administrador. */
 function lapideVale(m: Y.Map<unknown>, autor: string, conf: ConferenciaDosComentarios, corpo: CorpoDoSelo): boolean {
   if (m.get('apagado') !== true) return false;
   const quem = quemSelou(m.get('selo_apagado'), corpo);
@@ -466,7 +481,7 @@ function lerMensagem(conversa: string, id: string, m: Y.Map<unknown>): MensagemD
   return { id, ...b, autor: confere ? b.autor : '', confere };
 }
 
-/** A mensagem está apagada (lápide do autor ou do dono/editor)? */
+/** A mensagem está apagada (lápide do autor, do dono ou de um administrador)? */
 export function mensagemApagada(conversa: string, id: string, m: Y.Map<unknown>, conf: Pick<ConferenciaDosComentarios, 'papelNoDoc'>): boolean {
   if (m.get('apagado') !== true) return false;
   return lapideVale(m, lerMensagem(conversa, id, m).autor, { ...conf, escreveNaCena: () => false }, corpoDaLapide(conversa, id));

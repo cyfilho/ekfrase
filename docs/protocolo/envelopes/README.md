@@ -116,6 +116,9 @@ por aparelho; `../transporte/README.md`). Ainda não viajam entre aparelhos: cad
 mas as bases dele deixam de cobrir; quem chega depois recebe o que outros aparelhos já juntaram nas bases deles, e o
 que só existe em envelopes do revogado, sem base de outro, fica de fora.
 
-**Para fazer uma base:** só o dono e o editor; o estado tem de ter a sessão de todo cliente (o aparelho conhece as dos
+**Para fazer uma base:** o estado é o de agora, sem o conteúdo do que foi apagado (24/12/2026): juntar as mudanças com
+`mergeUpdates` guarda o texto apagado, e ele iria a quem entra depois. A implementação aplica tudo num documento Yjs, que joga fora
+o apagado, e codifica o estado dele. Uma base com o apagado dentro ainda se lê. Só o dono e o editor fazem base; o estado tem de
+ter a sessão de todo cliente (o aparelho conhece as dos
 envelopes e presenças que aceitou); um cliente sem sessão conhecida (o estado de antes da X4c-3, migrado) não entra
 numa base (`sem-sessao`): a migração da X6 refaz o estado com o cliente deste aparelho.

@@ -130,6 +130,20 @@ const mesmosClientes = (a: readonly number[], b: readonly number[]): boolean => 
   return x.length === y.length && x.every((c, i) => c === y[i]) && y.length === b.length;
 };
 
+/**
+ * O estado de uma base: o de agora, SEM o conteúdo do que foi apagado (B7-3). Juntar os pedaços com `Y.mergeUpdates` não basta:
+ * ele só acrescenta a marca de apagado, e a base levaria a quem entra depois o texto que alguém apagou, o título de um capítulo
+ * que saiu dali, tudo. Aplicado num `Y.Doc`, o Yjs joga fora o conteúdo apagado e guarda só o lugar dele (o que falta chegar,
+ * numa cadeia com buraco, continua no estado). Os clientes são os mesmos, então os vínculos da base não mudam.
+ */
+function estadoDeAgora(pedacos: readonly Uint8Array[]): Uint8Array {
+  const y = new Y.Doc();
+  if (pedacos.length > 0) Y.applyUpdate(y, Y.mergeUpdates([...pedacos]));
+  const estado = Y.encodeStateAsUpdate(y);
+  y.destroy();
+  return estado;
+}
+
 /** As bases que esperam (`cedo`): no máximo estas, e no máximo estes bytes somados. */
 const ADIADAS_MAXIMAS = 4;
 const BYTES_ADIADOS = 64 * 1024 * 1024;
@@ -406,7 +420,7 @@ export class Documento {
   /**
    * Faz uma BASE (§6.5): o estado inteiro, cifrado, dizendo até onde cobre a cadeia de cada aparelho, em que bases se
    * apoia e de que aparelho e sessão é cada cliente. Quem chega novo baixa a base e o que veio depois; o servidor pode
-   * apagar o que ela cobre. Só o dono e o editor fazem base (R2e A4).
+   * apagar o que ela cobre. Só o dono e o editor fazem base (R2e A4). O que já foi apagado não vai nela (`estadoDeAgora`).
    */
   async fazerBase(): Promise<Envelope> {
     if (!this.podeFazerBase) throw new ErroDeSincronia('sem-permissao');
@@ -415,7 +429,7 @@ export class Documento {
       await this.#conferirRevogados();
       for (let tentativa = 0; tentativa < 50; tentativa++) {
         const { pedacos, fronteira, apoios } = await this.#o.armazem.retrato(this.id);
-        const estado = pedacos.length > 0 ? Y.mergeUpdates(pedacos.map((p) => p.bytes)) : Y.encodeStateAsUpdate(new Y.Doc());
+        const estado = estadoDeAgora(pedacos.map((p) => p.bytes));
         const deQuem = new Map((await this.#o.armazem.clientes(this.id)).map((v) => [v.cliente, v] as const));
         const vinculos: Vinculo[] = [];
         for (const c of clientesDaMudanca(estado) ?? []) {

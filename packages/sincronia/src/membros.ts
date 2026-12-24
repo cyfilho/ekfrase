@@ -210,6 +210,8 @@ export interface MembroDoEspaco {
 
 export interface ConviteDoEspaco {
   readonly n: number;
+  /** O endereço de quem fez o convite (o dono ou um administrador). */
+  readonly autor: string;
   readonly papel: Papel;
   readonly escopos: readonly string[] | null;
   readonly codigo: string;
@@ -853,6 +855,13 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
     if (doAdmin) s.epocasSorteadas.add(epoca);
   };
   const ultimo = { n: e.n, id: idDaEntrada(e) };
+  /**
+   * B7-3: quem deixa de ser administrador (tirado, rebaixado ou por conta própria) leva junto os convites abertos que fez.
+   * Sem isto, ele guardava um link feito por ele, voltava com o papel que quisesse e recebia as chaves novas.
+   */
+  const cairConvitesDe = (quem: string) => {
+    for (const c of [...s.convites.values()]) if (c.autor === quem && !c.usado && !c.cancelado) s.convites.set(c.n, { ...c, cancelado: true });
+  };
   switch (e.acao) {
     case 'dono':
       return 'ordem';
@@ -863,6 +872,7 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       if (e.v === 2 && !escoposCabem(e.papel as Papel, e.escopos as readonly string[])) return 'regra';
       s.convites.set(e.n, {
         n: e.n,
+        autor,
         papel: e.papel as Papel,
         escopos: e.v === 2 ? [...(e.escopos as readonly string[])] : null,
         codigo: e.codigo as string,
@@ -922,6 +932,7 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
         const quem = { papel: novo, escopos };
         if (!chavesPara((p, ch) => p === alvoDe && podeReceberChave((ch as EntregaV2).escopo, quem, s.fechados))) return 'regra';
         s.membros.set(m.endereco, { ...m, papel: novo, escopos: [...escopos], n: e.n });
+        if (m.papel === 'admin' && novo !== 'admin') cairConvitesDe(m.endereco);
       } else {
         if (!papeisDeConvite.includes(novo)) return 'regra';
         if (!chavesPara((p) => p === alvoDe)) return 'regra';
@@ -943,6 +954,7 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
         return 'regra';
       }
       s.membros.delete(m.endereco);
+      cairConvitesDe(m.endereco);
       s.saidas.set(m.endereco, { papel: m.papel, escopos: m.escopos, epoca: e.epoca as number, publicas: m.publicas });
       abrirEpoca(e.epoca as number, true);
       if (e.v === 2) registrarFechadosNaEpoca(s, e.epoca as number);
@@ -954,6 +966,7 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       const m = alvoDe ? s.membros.get(alvoDe) : undefined;
       if (!m || alvoDe === s.dono.endereco) return 'regra';
       s.membros.delete(m.endereco);
+      cairConvitesDe(m.endereco);
       s.saidas.set(m.endereco, { papel: m.papel, escopos: m.escopos, epoca: atual + 1, publicas: m.publicas });
       break;
     }
@@ -1175,15 +1188,20 @@ export function rotacoesPendentes(estado: EstadoDosMembros): RotacoesPendentes {
   return { global, fechados: global ? [] : [...fechados].sort() };
 }
 
+/** Uma chave de escopo que um membro precisa ter: o escopo, a época de agora dele e se é um capítulo fechado. */
+export interface EscopoPedido {
+  readonly escopo: string;
+  readonly epoca: number;
+  readonly fechado: boolean;
+}
+
 /**
- * Os escopos/épocas que faltam ser entregues a um membro `v: 2` (ex.: entrou por link antigo ou houve rotação). Quem tem
- * `*` (e o administrador, B7) pede `abertos`; quem tem `caps` pede `caps`; os dois pedem ainda o capítulo reaberto depois
+ * As chaves de agora que alguém com este papel e estes escopos precisa ter (`v: 2`), sem olhar o que já foi entregue. Quem
+ * tem `*` (e o administrador, B7) pede `abertos`; quem tem `caps` pede `caps`; os dois pedem ainda o capítulo reaberto depois
  * da última época global. O administrador pede também cada capítulo fechado; os outros, só os fechados que têm por nome.
  */
-export function escoposFaltando(estado: EstadoDosMembros, pessoa: string): { readonly escopo: string; readonly epoca: number; readonly fechado: boolean }[] {
-  if (estado.versao === 1) return [];
-  const m = estado.membros.get(pessoa);
-  if (!m || !m.escopos) return [];
+export function escoposPedidos(estado: EstadoDosMembros, m: { readonly papel: Papel; readonly escopos: readonly string[] | null }): EscopoPedido[] {
+  if (estado.versao === 1 || !m.escopos) return [];
   const eGlobal = epocaAtualDoEscopo(estado, 'abertos');
   const admin = m.papel === 'admin';
   const reqs: Array<{ escopo: string; epoca: number; fechado: boolean }> = [];
@@ -1220,7 +1238,14 @@ export function escoposFaltando(estado: EstadoDosMembros, pessoa: string): { rea
       }
     }
   }
-  return reqs.filter((r) => !estado.entregas.some((en) => en.para === pessoa && en.escopo === r.escopo && en.epoca === r.epoca));
+  return reqs;
+}
+
+/** Os escopos/épocas que faltam ser entregues a um membro `v: 2` (ex.: entrou por link antigo ou houve rotação). */
+export function escoposFaltando(estado: EstadoDosMembros, pessoa: string): EscopoPedido[] {
+  const m = estado.membros.get(pessoa);
+  if (!m) return [];
+  return escoposPedidos(estado, m).filter((r) => !estado.entregas.some((en) => en.para === pessoa && en.escopo === r.escopo && en.epoca === r.epoca));
 }
 
 /**

@@ -384,6 +384,14 @@ final class Membros
                 $s['sorteadas'][] = $epoca;
             }
         };
+        /** B7-3: quem deixa de ser administrador leva junto os convites abertos que fez (senão voltava por um deles). */
+        $cairConvitesDe = static function (array &$s, string $quem): void {
+            foreach ($s['convites'] as $n => $c) {
+                if ($c['autor'] === $quem && $c['usado'] === null && !$c['cancelado']) {
+                    $s['convites'][$n]['cancelado'] = true;
+                }
+            }
+        };
         switch ($acao) {
             case 'dono':
                 return 'ordem';
@@ -401,6 +409,7 @@ final class Membros
                     return 'regra';
                 }
                 $s['convites'][$e['n']] = [
+                    'autor' => $autor,
                     'papel' => $e['papel'],
                     'escopos' => $v === 2 ? $e['escopos'] : null,
                     'codigo' => $e['codigo'],
@@ -486,6 +495,9 @@ final class Membros
                     }
                 }
                 $s['membros'][$alvo] = ['papel' => $novo, 'escopos' => $v === 2 ? $e['escopos'] : null];
+                if ($m['papel'] === 'admin' && $novo !== 'admin') {
+                    $cairConvitesDe($s, $alvo);
+                }
                 break;
             case 'sai':
                 if (!$cuida) {
@@ -517,6 +529,7 @@ final class Membros
                 }
                 $s['saidas'][$alvo] = $m['papel'];
                 unset($s['membros'][$alvo]);
+                $cairConvitesDe($s, $alvo);
                 $abrirEpoca($s, $e['epoca'], true);
                 break;
             case 'sair':
@@ -528,6 +541,7 @@ final class Membros
                 }
                 $s['saidas'][$alvo] = $s['membros'][$alvo]['papel'];
                 unset($s['membros'][$alvo]);
+                $cairConvitesDe($s, $alvo);
                 break;
             case 'epoca':
                 if (!$cuida) {
