@@ -52,6 +52,8 @@ const COR: readonly Px[] = [[5, 0, 2, 2], [4, 2, 4, 2], [3, 4, 6, 2], [2, 6, 8, 
 // prettier-ignore
 const PASTA: readonly Px[] = [[0, 2, 5, 1], [0, 3, 12, 1], [0, 4, 1, 7], [11, 4, 1, 7], [0, 11, 12, 1], [1, 5, 10, 1]];
 // prettier-ignore
+const COLUNA: readonly Px[] = [[0, 1, 12, 1], [0, 10, 12, 1], [0, 2, 1, 8], [11, 2, 1, 8], [4, 2, 1, 8], [2, 3, 1, 1], [2, 5, 1, 1], [2, 7, 1, 1]];
+// prettier-ignore
 const SOMAR: readonly Px[] = [[5, 1, 2, 10], [1, 5, 10, 2]];
 // prettier-ignore
 const LIXEIRA: readonly Px[] = [[4, 0, 4, 1], [1, 2, 10, 1], [2, 3, 1, 9], [9, 3, 1, 9], [2, 11, 8, 1], [4, 5, 1, 5], [7, 5, 1, 5]];
@@ -89,6 +91,8 @@ export const IconeCadeado = (p: P) => <Pixels px={CADEADO} {...p} />;
 export const IconeCadeadoAberto = (p: P) => <Pixels px={ABERTO} {...p} />;
 export const IconeCor = (p: P) => <Pixels px={COR} {...p} />;
 export const IconePasta = (p: P) => <Pixels px={PASTA} {...p} />;
+/** Recolher ou mostrar uma coluna (uma janela com a coluna da esquerda). */
+export const IconeColuna = (p: P) => <Pixels px={COLUNA} {...p} />;
 /** "Nova pasta" (um +). */
 export const IconeSomar = (p: P) => <Pixels px={SOMAR} {...p} />;
 export const IconeLixeira = (p: P) => <Pixels px={LIXEIRA} {...p} />;

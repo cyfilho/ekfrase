@@ -7,7 +7,7 @@
 
 .nt-notas {
   display: grid;
-  grid-template-columns: 15rem 20rem minmax(0, 1fr);
+  grid-template-columns: 16.5rem 20rem minmax(0, 1fr);
   min-height: calc(100dvh - 9rem);
   border: var(--px, 2px) solid var(--borda);
   background: var(--papel);
@@ -34,6 +34,10 @@
 }
 
 .nt-notas .nt-volta-pastas,
+.nt-notas .nt-recolher-pastas,
+.nt-notas .nt-mostrar-pastas,
+.nt-notas .nt-recolher-lista,
+.nt-notas .nt-mostrar-lista,
 .nt-so-uma {
   display: none;
 }
@@ -58,6 +62,38 @@
   .nt-notas .nt-volta-pastas,
   .nt-so-uma {
     display: inline-flex;
+  }
+}
+
+/* As colunas recolhidas: a das pastas onde há três colunas; a da lista (com a das pastas) enquanto uma nota está aberta. */
+@media (min-width: 68.01rem) {
+  .nt-notas:not(.nt-estreita):not(.nt-sem-pastas) .nt-recolher-pastas,
+  .nt-notas.nt-sem-pastas:not(.nt-estreita) .nt-mostrar-pastas {
+    display: inline-flex;
+  }
+
+  .nt-notas.nt-sem-pastas:not(.nt-estreita) {
+    grid-template-columns: 20rem minmax(0, 1fr);
+  }
+
+  .nt-notas.nt-sem-pastas:not(.nt-estreita) .nt-col-pastas {
+    display: none;
+  }
+}
+
+@media (min-width: 51.3rem) {
+  .nt-notas:not(.nt-estreita) .nt-recolher-lista,
+  .nt-notas.nt-sem-lista:not(.nt-estreita) .nt-mostrar-lista {
+    display: inline-flex;
+  }
+
+  .nt-notas.nt-notas.nt-sem-lista:not(.nt-estreita) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nt-notas.nt-sem-lista:not(.nt-estreita) .nt-col-pastas,
+  .nt-notas.nt-sem-lista:not(.nt-estreita) .nt-lado {
+    display: none;
   }
 }
 
@@ -305,7 +341,8 @@
 
 .nt-lista-topo h1 {
   font-family: var(--fonte-titulo);
-  font-size: 1.6rem;
+  font-size: 1.45rem;
+  line-height: 1.15;
   margin: 0;
   flex: 1;
   min-width: 0;
@@ -317,16 +354,6 @@
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-}
-
-@media (max-width: 22.5rem) {
-  .nt-nova span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
 }
 
 .nt-busca input {

@@ -1,6 +1,6 @@
 {
   "name": "@ekfrase/writer",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "Ekfrase Writer: escrita focada (histórias, capítulos e cenas, banco de ideias), no navegador e sem internet",
   "license": "MPL-2.0",

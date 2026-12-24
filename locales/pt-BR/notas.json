@@ -159,5 +159,9 @@
   "barra.formatado": "Voltar ao texto formatado",
   "editor.rotulo-markdown": "O texto da nota em Markdown",
   "nota.em-markdown": "Em Markdown",
-  "aa.so-em-lista": "só em itens de lista"
+  "aa.so-em-lista": "só em itens de lista",
+  "pastas.recolher": "Recolher as pastas",
+  "pastas.mostrar": "Mostrar as pastas",
+  "lista.recolher": "Recolher a lista de notas",
+  "lista.mostrar": "Mostrar a lista de notas"
 }

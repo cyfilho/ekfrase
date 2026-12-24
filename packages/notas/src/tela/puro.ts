@@ -29,6 +29,20 @@ export type Vista =
   | { readonly tela: 'nota'; readonly id: string }
   | { readonly tela: 'lixeira' };
 
+/** As colunas que a pessoa recolheu no computador (a da lista leva a das pastas junto). */
+export interface Recolhidas {
+  readonly pastas: boolean;
+  readonly lista: boolean;
+}
+
+/** O que fica guardado no aparelho (`''`, `pastas`, `lista` ou `pastas,lista`); o que não se entende vale como nada recolhido. */
+export function lerRecolhidas(guardado: string | null): Recolhidas {
+  const partes = (guardado ?? '').split(',');
+  return { pastas: partes.includes('pastas'), lista: partes.includes('lista') };
+}
+
+export const escreverRecolhidas = (r: Recolhidas): string => [r.pastas ? 'pastas' : '', r.lista ? 'lista' : ''].filter(Boolean).join(',');
+
 const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /** A vista no endereço do app, depois do `/app`: `''`, `pasta/<id|todas|sem>`, `<id da nota>` ou `lixeira`. */
