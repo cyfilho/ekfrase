@@ -20,6 +20,33 @@ export function paraIdeia(texto: string, trecho = ''): { titulo: string; texto: 
   return { titulo, texto: resto.trim() };
 }
 
+/**
+ * O que a tela mostra. Na lista, `pasta` diz qual: o id de uma pasta, `todas` ou `sem` (as sem pasta). Sem `pasta` é o
+ * começo: no celular e na janela estreita, a coluna das pastas; no computador, as pastas com todas as notas ao lado.
+ */
+export type Vista =
+  | { readonly tela: 'lista'; readonly pasta?: string }
+  | { readonly tela: 'nota'; readonly id: string }
+  | { readonly tela: 'lixeira' };
+
+const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/** A vista no endereço do app, depois do `/app`: `''`, `pasta/<id|todas|sem>`, `<id da nota>` ou `lixeira`. */
+export function caminhoDaVista(v: Vista): string {
+  if (v.tela === 'nota') return v.id;
+  if (v.tela === 'lixeira') return 'lixeira';
+  return v.pasta ? `pasta/${v.pasta}` : '';
+}
+
+/** O contrário de `caminhoDaVista`; o que não é um endereço das notas vira o começo. */
+export function vistaDoCaminho(caminho: string): Vista {
+  const [a = '', b = ''] = caminho.split('/');
+  if (a === 'lixeira') return { tela: 'lixeira' };
+  if (a === 'pasta' && (b === 'todas' || b === 'sem' || UUID4.test(b))) return { tela: 'lista', pasta: b };
+  if (UUID4.test(a)) return { tela: 'nota', id: a };
+  return { tela: 'lista' };
+}
+
 /** Um pedaço do `delta` do `Y.Text` (o que chegou de outro aparelho ou de outra aba). */
 export type PedacoDoDelta = { readonly retain?: number; readonly insert?: unknown; readonly delete?: number };
 

@@ -270,6 +270,30 @@ describe('X7-1: o Notas no núcleo', () => {
 });
 
 describe('X7-1b: o .ekfr das notas', () => {
+  it('N4: a cor da pasta muda, vai no .ekfr e na cópia para a conta, e a pasta que já existe fica com a dela', async () => {
+    const n = await cena().a.ligar();
+    const p = n.criarPasta('Aulas')!;
+    expect(n.pastas()[0]!.cor).toBeNull();
+    n.colorirPasta(p, 'azul');
+    expect(n.pastas()[0]!.cor).toBe('azul');
+    await n.criarNota({ texto: 'Primeira', pasta: p });
+    const bytes = await n.exportar();
+    expect(lerNotasDoEkfr(bytes)!.pastas).toEqual([{ nome: 'Aulas', ordem: 1, cor: 'azul' }]);
+    n.colorirPasta(p, 'rosa');
+    await n.importar(bytes);
+    expect(n.pastas().map((x) => x.cor)).toEqual(['rosa']);
+    n.renomearPasta(p, 'Outra');
+    await n.importar(bytes);
+    expect(n.pastas().map((x) => [x.nome, x.cor])).toEqual([['Outra', 'rosa'], ['Aulas', 'azul']]);
+    const conta = await cena().a.ligar();
+    await n.copiarPara(conta);
+    expect(conta.pastas().map((x) => x.cor)).toEqual(['rosa', 'azul']);
+    n.colorirPasta(p, null);
+    expect(n.pastas()[0]!.cor).toBeNull();
+    await n.fechar();
+    await conta.fechar();
+  });
+
   it('exportar e importar: o texto, a pasta pelo nome, fixada, a cor e as horas; a trancada só com a tranca aberta', async () => {
     const { a, b, relogio } = cena();
     const na = await a.ligar();

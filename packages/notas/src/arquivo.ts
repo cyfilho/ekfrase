@@ -2,7 +2,7 @@
 
 /**
  * O `.ekfr` DAS NOTAS (X7-1b; `docs/formato-ekfr.md` §7, `docs/notas/PLANO.md` §6 e §11.6): app `notas`, tipo `notas`,
- * formato 1.1.0 (N1), com a entrada `notas.json`:
+ * formato 1.2.0 (N4), com a entrada `notas.json`:
  *
  * ```json
  * { "pastas": [{ "nome": "Aulas", "ordem": 1 }],
@@ -13,6 +13,8 @@
  * O 1.1.0 (N1): a nota rica leva também o `rico` (o JSON do ProseMirror, conferido contra o esquema ao ler; o que não serve
  * fica de fora e vale o `texto`), e **continua levando o `texto`** (o Markdown): o app que só conhece o 1.0.0 abre pelo
  * `texto` (o campo novo é ignorado).
+ *
+ * O 1.2.0 (N4): a pasta pode levar a `cor` (as mesmas das notas). Quem lê o 1.0.0 ou o 1.1.0 a ignora.
  *
  * Sem ids (quem abre cria notas novas) e sem nada cifrado: a nota trancada só sai em claro, quando a pessoa pede com a
  * tranca aberta (a tela avisa). O título é a primeira linha do texto (como na lista); `pasta` é o NOME da pasta (`null` =
@@ -26,7 +28,7 @@ import { TEXTO_MAX } from './texto.ts';
 export const APP_NOTAS = 'notas';
 export const TIPO_EKFR_NOTAS = 'notas';
 /** A versão do formato do tipo `notas` (maior 1). */
-export const FORMATO_NOTAS = '1.1.0';
+export const FORMATO_NOTAS = '1.2.0';
 export const GRAVADO_POR_NOTAS = 'notas-web@0.2.0';
 /** A entrada do ZIP com as notas. */
 export const ENTRADA_NOTAS = 'notas.json';
@@ -53,6 +55,8 @@ export interface NotaNoArquivo {
 export interface PastaNoArquivo {
   readonly nome: string;
   readonly ordem: number;
+  /** A cor da pasta (1.2.0); sem o campo = sem cor. */
+  readonly cor?: (typeof CORES_DO_ARQUIVO)[number];
 }
 
 export interface NotasNoArquivo {
@@ -65,7 +69,7 @@ const iso = (ms: number | null): string | undefined => (ms !== null && Number.is
 /** As notas (e as pastas que elas usam) num `.ekfr` do tipo `notas`. `titulo`: o nome do arquivo para as listas. */
 export function notasParaEkfr(dados: NotasNoArquivo, opcoes: { readonly titulo?: string; readonly agora?: number } = {}): Uint8Array {
   const json = {
-    pastas: dados.pastas.map((p) => ({ nome: p.nome, ordem: p.ordem })),
+    pastas: dados.pastas.map((p) => ({ nome: p.nome, ordem: p.ordem, ...(p.cor ? { cor: p.cor } : {}) })),
     notas: dados.notas.map((n) => ({
       texto: n.texto,
       ...(n.rico ? { rico: n.rico } : {}),
@@ -90,6 +94,8 @@ export function notasParaEkfr(dados: NotasNoArquivo, opcoes: { readonly titulo?:
     { [ENTRADA_NOTAS]: strToU8(`${JSON.stringify(json, null, 2)}\n`) },
   );
 }
+
+const corDoArquivo = (v: unknown): NotaNoArquivo['cor'] => ((CORES_DO_ARQUIVO as readonly unknown[]).includes(v) ? (v as NotaNoArquivo['cor']) : null);
 
 const quando = (v: unknown): number | null => {
   if (typeof v !== 'string' || v.length > 40) return null;
@@ -133,7 +139,8 @@ export function lerNotasDoEkfr(bytes: Uint8Array): NotasNoArquivo | null {
     if (!nome || vistas.has(nome)) continue;
     vistas.add(nome);
     const ordem = typeof x!['ordem'] === 'number' && Number.isFinite(x!['ordem']) ? (x!['ordem'] as number) : pastas.length + 1;
-    pastas.push({ nome, ordem });
+    const cor = corDoArquivo(x!['cor']);
+    pastas.push({ nome, ordem, ...(cor ? { cor } : {}) });
   }
 
   const notas: NotaNoArquivo[] = [];
@@ -153,7 +160,7 @@ export function lerNotasDoEkfr(bytes: Uint8Array): NotasNoArquivo | null {
         pastas.push({ nome: pasta, ordem: pastas.length + 1 });
       } else pasta = null;
     }
-    const cor = (CORES_DO_ARQUIVO as readonly unknown[]).includes(x['cor']) ? (x['cor'] as NotaNoArquivo['cor']) : null;
+    const cor = corDoArquivo(x['cor']);
     notas.push({ texto, ...(rico ? { rico: rico.toJSON() as JsonDoRico } : {}), pasta, fixada: x['fixada'] === true, cor, criada: quando(x['criada']), mudou: quando(x['mudou']) });
   }
   return { pastas, notas };

@@ -12,7 +12,7 @@
  */
 import { lerNotasDoEkfr, tituloDe, type NotasNoNucleo } from '@ekfrase/notas';
 import { levarParaAConta, ligarDaConta, ligarSemConta, temNotasSemConta, type NotasLigadas, type OpcoesDoNavegador } from '@ekfrase/notas/navegador';
-import { TelaDasNotas, type AcoesDaNota, type Vista } from '@ekfrase/notas/tela';
+import { TelaDasNotas, caminhoDaVista, vistaDoCaminho, type AcoesDaNota, type Vista } from '@ekfrase/notas/tela';
 import { ChavesNesteAparelho, chaves, noApp } from '@ekfrase/interface';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useComandos } from './comandos.ts';
@@ -108,14 +108,10 @@ function useCaderno(): { ligado: NotasLigadas | null; falhou: boolean; levadas: 
 
 const linkDaIdeia = (ideia: string): string => `${noApp('writer', 'ideias')}?ideia=${encodeURIComponent(ideia)}`;
 
-function vistaDe(id: string | undefined): Vista {
-  if (id === 'lixeira') return { tela: 'lixeira' };
-  if (id) return { tela: 'nota', id };
-  return { tela: 'lista' };
-}
-
-const irNaVista = (v: Vista, trocar = false): void =>
-  ir({ tela: 'notas', ...(v.tela === 'nota' ? { id: v.id } : v.tela === 'lixeira' ? { id: 'lixeira' } : {}) }, { substituir: trocar });
+const irNaVista = (v: Vista, trocar = false): void => {
+  const id = caminhoDaVista(v);
+  ir({ tela: 'notas', ...(id ? { id } : {}) }, { substituir: trocar });
+};
 
 export function Notas({ id }: { id?: string }) {
   const s = useSessao();
@@ -159,7 +155,7 @@ export function Notas({ id }: { id?: string }) {
           t={t}
           idioma={tr.idioma()}
           notas={ligado.notas}
-          vista={vistaDe(id)}
+          vista={vistaDoCaminho(id ?? '')}
           ir={irNaVista}
           aviso={aviso}
           nova={nova}

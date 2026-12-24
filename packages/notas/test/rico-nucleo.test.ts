@@ -310,7 +310,7 @@ describe('N1: o .ekfr 1.1.0 e levar para a conta', () => {
     await na.fecharNota(x.id);
     const arquivo = await na.exportar();
     const lido = lerNotasDoEkfr(arquivo)!;
-    expect(FORMATO_NOTAS).toBe('1.1.0');
+    expect(FORMATO_NOTAS).toBe('1.2.0');
     expect(lido.notas[0]!.texto).toBe('# Compras\n**pão**');
     expect(lido.notas[0]!.rico).toEqual(docCom('Compras', 'pão').toJSON());
     // num caderno rico, entra rica; num sem a opção, pelo Markdown

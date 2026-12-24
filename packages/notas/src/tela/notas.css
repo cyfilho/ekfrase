@@ -6,9 +6,8 @@
  */
 
 .nt-notas {
-  --nt-lado: 22rem;
   display: grid;
-  grid-template-columns: minmax(16rem, var(--nt-lado)) minmax(0, 1fr);
+  grid-template-columns: 15rem 20rem minmax(0, 1fr);
   min-height: calc(100dvh - 9rem);
   border: var(--px, 2px) solid var(--borda);
   background: var(--papel);
@@ -16,6 +15,16 @@
   position: relative;
 }
 
+.nt-notas.nt-com-aviso {
+  grid-template-rows: auto 1fr;
+}
+
+.nt-faixa {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.nt-col-pastas,
 .nt-lado {
   border-right: var(--px, 2px) solid var(--borda);
   background: var(--papel-forte);
@@ -24,13 +33,35 @@
   flex-direction: column;
 }
 
+.nt-notas .nt-volta-pastas,
+.nt-so-uma {
+  display: none;
+}
+
 .nt-folha {
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
-/* Celular: uma tela de cada vez (a nota aberta, ou a lista). */
+/* Janela média (e tablet): as pastas e a lista dividem a mesma coluna, uma de cada vez, com a nota ao lado. */
+@media (max-width: 68rem) {
+  .nt-notas {
+    grid-template-columns: minmax(16rem, 20rem) minmax(0, 1fr);
+  }
+
+  .nt-notas[data-lado='pastas'] .nt-lado,
+  .nt-notas[data-lado='lista'] .nt-col-pastas {
+    display: none;
+  }
+
+  .nt-notas .nt-volta-pastas,
+  .nt-so-uma {
+    display: inline-flex;
+  }
+}
+
+/* Celular: uma tela de cada vez (as pastas, a lista ou a nota). */
 @media (max-width: 51.25rem) {
   .nt-notas {
     grid-template-columns: minmax(0, 1fr);
@@ -38,11 +69,13 @@
     border-right: 0;
   }
 
+  .nt-notas[data-vista='nota'] .nt-faixa,
   .nt-notas[data-vista='nota'] .nt-lado,
   .nt-notas:not([data-vista='nota']) .nt-folha {
     display: none;
   }
 
+  .nt-col-pastas,
   .nt-lado {
     border-right: 0;
   }
@@ -63,21 +96,37 @@
   border: 0;
 }
 
+.nt-notas.nt-estreita:not(.nt-com-aviso),
+.nt-notas.nt-estreita[data-vista='nota'] {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.nt-notas.nt-estreita.nt-com-aviso:not([data-vista='nota']) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.nt-estreita[data-lado='pastas'] .nt-lado,
+.nt-estreita[data-lado='lista'] .nt-col-pastas,
+.nt-estreita[data-vista='nota'] .nt-faixa,
 .nt-estreita[data-vista='nota'] .nt-lado,
 .nt-estreita:not([data-vista='nota']) .nt-folha {
   display: none;
 }
 
+.nt-estreita .nt-col-pastas,
 .nt-estreita .nt-lado {
   border-right: 0;
 }
 
+.nt-estreita .nt-col-pastas,
 .nt-estreita .nt-lado,
 .nt-estreita .nt-folha {
   min-height: 0;
   overflow: auto;
 }
 
+.nt-notas.nt-estreita .nt-volta-pastas,
+.nt-notas.nt-estreita .nt-so-uma,
 .nt-notas.nt-estreita .nt-so-celular {
   display: inline-flex !important;
 }
@@ -89,6 +138,153 @@
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+/* ---------- as pastas (N4) ---------- */
+
+.nt-pastas {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0.5rem;
+  min-width: 0;
+}
+
+.nt-pastas-topo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 0.25rem;
+}
+
+.nt-pastas-topo h2 {
+  flex: 1;
+  margin: 0;
+  font-family: var(--fonte-titulo);
+  font-size: 1.6rem;
+}
+
+.nt-pastas ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nt-pastas li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.nt-pasta,
+.nt-pasta-nova,
+.nt-pasta-campo {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--tinta);
+  font: inherit;
+  text-align: left;
+}
+
+.nt-pasta,
+.nt-pasta-nova {
+  cursor: pointer;
+}
+
+.nt-pasta svg,
+.nt-pasta-campo svg {
+  flex: none;
+  color: var(--nt-cor, var(--tinta-suave));
+}
+
+.nt-pasta-nome {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nt-pasta-conta {
+  color: var(--tinta-suave);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.nt-pasta:hover,
+.nt-pasta-nova:hover {
+  border-color: var(--borda);
+}
+
+.nt-pasta[aria-current='true'] {
+  background: var(--papel);
+  border-color: var(--destaque);
+  box-shadow: inset 0 0 0 1px var(--destaque);
+  font-weight: 700;
+}
+
+.nt-pasta:focus-visible,
+.nt-pasta-nova:focus-visible {
+  outline: 3px solid var(--foco);
+  outline-offset: -1px;
+}
+
+.nt-pastas li[data-alvo='sim'] .nt-pasta {
+  background: var(--frio-claro);
+  border-color: var(--foco);
+}
+
+.nt-pasta-campo input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: 2.25rem;
+  padding: 0.2rem 0.4rem;
+  border: var(--px, 2px) solid var(--destaque);
+  background: var(--papel);
+  color: var(--tinta);
+  font: inherit;
+}
+
+.nt-pastas li .ekf-icone {
+  width: 2.25rem;
+  height: 2.25rem;
+  background: transparent;
+  color: var(--tinta);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* As linhas sem menu: a contagem alinhada com a das pastas. */
+.nt-pastas li > .nt-pasta:last-child {
+  padding-right: 3.1rem;
+}
+
+/* Com o mouse, o "…" aparece na pasta em que ele (ou o foco) está. */
+@media (hover: hover) {
+  .nt-pastas li .ekf-menu {
+    visibility: hidden;
+  }
+
+  .nt-pastas li:hover .ekf-menu,
+  .nt-pastas li:focus-within .ekf-menu,
+  .nt-pastas li .ekf-menu:has([aria-expanded='true']) {
+    visibility: visible;
+  }
 }
 
 /* ---------- a lista ---------- */
@@ -145,37 +341,9 @@
 }
 
 .nt-busca input:focus-visible,
-.nt-ficha:focus-visible,
 .nt-item:focus-visible {
   outline: 3px solid var(--foco);
   outline-offset: 2px;
-}
-
-.nt-fichas {
-  display: flex;
-  gap: 0.35rem;
-  margin: 0;
-  padding: 0 0 0.2rem;
-  list-style: none;
-  overflow-x: auto;
-}
-
-.nt-ficha {
-  white-space: nowrap;
-  min-height: 2rem;
-  padding: 0.2rem 0.7rem;
-  border: 1px solid var(--borda);
-  border-radius: 1rem;
-  background: var(--papel);
-  color: var(--tinta);
-  font: inherit;
-  font-size: 0.9rem;
-  cursor: pointer;
-}
-
-.nt-ficha[aria-pressed='true'] {
-  background: var(--destaque);
-  color: var(--destaque-texto);
 }
 
 .nt-itens {
@@ -229,6 +397,22 @@
   margin-right: 0.35rem;
 }
 
+.nt-item-pasta {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--tinta-suave);
+  font-size: 0.85rem;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.nt-item-pasta svg {
+  flex: none;
+  color: var(--nt-cor, currentColor);
+}
+
 .nt-item-lixo {
   border-left-color: var(--borda);
 }
@@ -244,11 +428,6 @@
 .nt-dica {
   color: var(--tinta-suave);
   margin: 0.4rem 0;
-}
-
-.nt-ir-lixeira {
-  align-self: flex-start;
-  margin-top: auto;
 }
 
 /* ---------- as cores ---------- */
@@ -834,35 +1013,6 @@
 .nt-marcar input {
   margin-top: 0.2rem;
   accent-color: var(--destaque);
-}
-
-.nt-pastas {
-  display: grid;
-  gap: 0.6rem;
-  margin: 0.8rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.nt-pastas li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.2rem 0.5rem;
-  align-items: center;
-}
-
-.nt-pastas .ekf-campo {
-  margin: 0;
-}
-
-.nt-pastas small {
-  grid-column: 1;
-  color: var(--tinta-suave);
-}
-
-.nt-pastas .ekf-botao {
-  grid-column: 2;
-  grid-row: 1;
 }
 
 .nt-recado {
