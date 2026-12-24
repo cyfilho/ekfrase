@@ -228,8 +228,8 @@ describe('X7-1: o Notas no núcleo', () => {
     await ate(async () => (await nb.lerTrancada(novo)) !== '');
     expect(await nb.lerTrancada(novo)).toBe('Segredo\nA senha do cofre é 1234');
     await nb.gravarTrancada(novo, 'Segredo novo\n5678');
-    await ate(async () => (await na.lerTrancada(novo)) === 'Segredo novo\n5678');
-    expect(na.nota(novo)!.titulo).toBe('Segredo novo');
+    // o texto e o título moram em dois documentos (a nota e o caderno): um pode chegar antes do outro
+    await ate(async () => (await na.lerTrancada(novo)) === 'Segredo novo\n5678' && na.nota(novo)!.titulo === 'Segredo novo');
 
     // trocar a senha não muda as notas; fechar a tranca zera a chave
     expect(await na.trocarSenha('errada', 'nova senha')).toBe(false);

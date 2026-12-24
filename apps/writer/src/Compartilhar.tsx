@@ -318,7 +318,9 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
                     <div class="membro-info">
                       <span class={`cracha cracha-${corDoIndice(x.endereco)}`}>{rotulo}</span>
                       <small class="dica">
-                        {papelTexto(x.papel)} · {x.papel === 'dono' ? t('writer.compartilhar.escopo.todos') : resumoEscopos(x.escopos, caps)}
+                        {papelTexto(x.papel)}
+                        {/* quem não cuida da história não recebe o acesso dos outros (B7): só o papel */}
+                        {x.papel === 'dono' ? ` · ${t('writer.compartilhar.escopo.todos')}` : x.escopos || m.cuido ? ` · ${resumoEscopos(x.escopos, caps)}` : ''}
                       </small>
                     </div>
                     {m.souDono && x.papel !== 'dono' && (
