@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * AS TELAS DO NOTAS (X7-2; `docs/notas/PLANO.md` §2 e §10): a lista à esquerda e a nota à direita, como no Notas do
- * iCloud; no celular, uma de cada vez. Sem endereço próprio: o app (ou, na X7-4, a janela do castelo) diz a `vista` e
+ * AS TELAS DO NOTAS (X7-2; `docs/notas/PLANO.md` §2 e §10): três colunas como no Notas do iCloud (as pastas, a lista, a
+ * nota; N4, FB-0072); numa janela média, as pastas dão lugar à lista; no celular, uma de cada vez, e as pastas primeiro. Sem endereço próprio: o app (ou, na X7-4, a janela do castelo) diz a `vista` e
  * recebe o `ir`. Todo texto vem do `t` (chaves `notas.*`).
  *
- * - **A lista:** as fixadas primeiro (depois a que mudou por último), as pastas em fichas, a cor de cada nota, a busca
- *   sem acento no texto inteiro, "Nota nova" (Alt+N), e o menu: pastas, a senha das trancadas, exportar e importar,
- *   a lixeira.
+ * - **As pastas** (`Pastas.tsx`): "Todas as notas", cada pasta com a contagem, a lixeira e "Nova pasta".
+ * - **A lista:** as fixadas primeiro (depois a que mudou por último), a cor de cada nota, a busca sem acento no texto
+ *   inteiro, "Nota nova" (Alt+N), e o menu: a senha das trancadas, exportar e importar. A nota se arrasta para uma pasta.
  * - **A nota:** o editor rico (`rico.ts`, N2: ProseMirror no Yjs) com a barra (o painel Aa, `Aa.tsx`; as caixinhas; a
  *   tabela, ou o menu dela com o cursor dentro; no celular, logo acima do teclado) e os botões dela: fixar, a cor, a
  *   pasta, trancar e destrancar, exportar (`.ekfr` e `.md`; a trancada só com aviso) e a lixeira. A nota nova que ficou
@@ -24,7 +24,7 @@ import { Menu } from '@ekfrase/interface/Menu.tsx';
 import { IconeBaixar, IconeTroca } from '@ekfrase/interface/icones.tsx';
 import type { T } from '@ekfrase/interface/tipos.ts';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { CORES, DIAS_NA_LIXEIRA, type Cor, type NotaNoCaderno, type NotasNoNucleo } from '../caderno.ts';
 import { markdownParaRico, ricoParaMarkdown, type No } from '@ekfrase/rico';
 import type { Documento } from '@ekfrase/sincronia';
@@ -50,10 +50,9 @@ import {
   IconeTabela,
   IconeVoltar,
 } from './icones.tsx';
-import { horaCurta, nomeDeArquivo, paraIdeia } from './puro.ts';
+import { Pastas, TIPO_ARRASTADO } from './Pastas.tsx';
+import { horaCurta, nomeDeArquivo, paraIdeia, type Vista } from './puro.ts';
 import { JanelaDaSenha, FormDaSenha, type ModoDaSenha } from './Tranca.tsx';
-
-export type Vista = { readonly tela: 'lista' } | { readonly tela: 'nota'; readonly id: string } | { readonly tela: 'lixeira' };
 
 export interface PropsDasNotas {
   readonly t: T;
@@ -77,8 +76,8 @@ export interface PropsDasNotas {
   /** As ações da nota aberta (`null` = nenhuma aberta), para o app pôr na paleta. */
   readonly aoNota?: (acoes: AcoesDaNota | null) => void;
   /**
-   * Numa janela estreita (X7-4: a janela do castelo): uma coluna sempre, como no celular (a lista ou a nota, com a seta de
-   * voltar à lista), e a altura de quem a contém.
+   * Numa janela estreita (X7-4: a janela do castelo): uma coluna sempre, como no celular (as pastas, a lista ou a nota, com a
+   * seta de voltar), e a altura de quem a contém.
    */
   readonly estreita?: boolean;
 }
@@ -114,10 +113,9 @@ export async function esperarAsNotas(): Promise<void> {
   await Promise.all([...fechando]);
 }
 
-type Filtro = { readonly tipo: 'todas' } | { readonly tipo: 'pasta'; readonly id: string | null };
-
 type Pedido =
-  | { readonly tipo: 'pastas' }
+  /** Uma pasta nova para esta nota. */
+  | { readonly tipo: 'pasta-nova'; readonly nota: string }
   | { readonly tipo: 'senha'; readonly modo: ModoDaSenha; readonly depois?: () => void }
   | { readonly tipo: 'confirmar'; readonly titulo: string; readonly texto: string; readonly botao: string; readonly f: () => void | Promise<void> };
 
@@ -128,6 +126,8 @@ interface Ctx {
   readonly notas: NotasNoNucleo;
   readonly ir: PropsDasNotas['ir'];
   readonly vista: Vista;
+  /** A pasta da lista: um id, `todas` ou `sem` (a última escolhida, também com uma nota aberta). */
+  readonly pasta: string;
   readonly pedir: (p: Pedido) => void;
   readonly recado: (texto: string) => void;
   /** A senha (criar ou abrir) antes de `f`, se a tranca não está aberta. */
@@ -146,8 +146,26 @@ export function TelaDasNotas(p: PropsDasNotas) {
   useCaderno(notas);
   const [pedido, setPedido] = useState<Pedido | null>(null);
   const [recado, setRecado] = useState<string | null>(null);
-  const [filtro, setFiltro] = useState<Filtro>({ tipo: 'todas' });
   const relogio = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const raiz = useRef<HTMLDivElement>(null);
+  const escolhida = useRef('todas');
+  if (p.vista.tela === 'lista') escolhida.current = p.vista.pasta ?? 'todas';
+  // a pasta que saiu (aqui ou em outro aparelho): todas
+  const pasta = escolhida.current === 'sem' || notas.pastas().some((x) => x.id === escolhida.current) ? escolhida.current : 'todas';
+  /** Onde só cabe uma das duas: as pastas (o começo) ou a lista. */
+  const lado = p.vista.tela === 'lista' && !p.vista.pasta ? 'pastas' : 'lista';
+
+  // a coluna que tinha o foco sumiu (o celular, a janela estreita): ele vai para a que apareceu
+  const primeira = useRef(true);
+  useEffect(() => {
+    if (primeira.current) {
+      primeira.current = false;
+      return;
+    }
+    const com = document.activeElement;
+    if (p.vista.tela === 'nota' || (com && com !== document.body && com.getClientRects().length > 0)) return;
+    raiz.current?.querySelector<HTMLElement>(lado === 'pastas' ? '.nt-pasta[tabindex="0"]' : '.nt-volta-pastas')?.focus();
+  }, [p.vista.tela, lado]);
 
   const ctx: Ctx = {
     t,
@@ -156,6 +174,7 @@ export function TelaDasNotas(p: PropsDasNotas) {
     notas,
     ir: p.ir,
     vista: p.vista,
+    pasta,
     pedir: setPedido,
     recado: (texto) => {
       setRecado(texto);
@@ -168,7 +187,7 @@ export function TelaDasNotas(p: PropsDasNotas) {
     },
   };
 
-  const pastaDaNova = filtro.tipo === 'pasta' ? filtro.id : null;
+  const pastaDaNova = pasta === 'todas' || pasta === 'sem' ? null : pasta;
   const novaNota = async () => {
     try {
       const d = await notas.criarNota({ pasta: pastaDaNova });
@@ -217,10 +236,29 @@ export function TelaDasNotas(p: PropsDasNotas) {
   });
 
   return (
-    <div class={p.estreita ? 'nt-notas nt-estreita' : 'nt-notas'} data-vista={p.vista.tela}>
+    <div ref={raiz} class={`nt-notas${p.estreita ? ' nt-estreita' : ''}${p.aviso ? ' nt-com-aviso' : ''}`} data-vista={p.vista.tela} data-lado={lado}>
+      {p.aviso && <div class="nt-faixa">{p.aviso}</div>}
+      <div class="nt-col-pastas">
+        <Pastas
+          t={t}
+          notas={notas}
+          atual={p.vista.tela === 'lixeira' ? 'lixeira' : pasta}
+          abrir={(qual) => p.ir(qual === 'lixeira' ? { tela: 'lixeira' } : { tela: 'lista', pasta: qual })}
+          novaNota={() => void novaNota()}
+          tirar={(x) =>
+            setPedido({
+              tipo: 'confirmar',
+              titulo: t('notas.pasta.tirar'),
+              texto: t('notas.pasta.tirar.texto', { nome: x.nome }),
+              botao: t('notas.pasta.tirar'),
+              f: () => notas.apagarPasta(x.id),
+            })
+          }
+          recado={ctx.recado}
+        />
+      </div>
       <div class="nt-lado">
-        {p.aviso}
-        {p.vista.tela === 'lixeira' ? <Lixeira c={ctx} /> : <Lista c={ctx} filtro={filtro} setFiltro={setFiltro} novaNota={novaNota} pastaDaNova={pastaDaNova} />}
+        {p.vista.tela === 'lixeira' ? <Lixeira c={ctx} /> : <Lista c={ctx} novaNota={novaNota} pastaDaNova={pastaDaNova} />}
       </div>
       <div class="nt-folha">
         {p.vista.tela === 'nota' ? (
@@ -239,7 +277,7 @@ export function TelaDasNotas(p: PropsDasNotas) {
           {recado}
         </p>
       )}
-      {pedido?.tipo === 'pastas' && <JanelaDasPastas c={ctx} fechar={() => setPedido(null)} />}
+      {pedido?.tipo === 'pasta-nova' && <JanelaDaPastaNova c={ctx} nota={pedido.nota} fechar={() => setPedido(null)} />}
       {pedido?.tipo === 'senha' && <JanelaDaSenha t={t} notas={notas} modo={pedido.modo} fechar={() => setPedido(null)} aoPronto={() => (pedido.depois ? pedido.depois() : ctx.recado(t(`notas.tranca.${pedido.modo}.pronto`)))} />}
       {pedido?.tipo === 'confirmar' && <Confirmar c={ctx} p={pedido} fechar={() => setPedido(null)} />}
     </div>
@@ -248,13 +286,21 @@ export function TelaDasNotas(p: PropsDasNotas) {
 
 // ---------- a lista ----------
 
-function Lista({ c, filtro, setFiltro, novaNota, pastaDaNova }: { c: Ctx; filtro: Filtro; setFiltro: (f: Filtro) => void; novaNota: () => Promise<void>; pastaDaNova: string | null }) {
+/** A seta de voltar às pastas (só onde as pastas não estão à vista). */
+function VoltaAsPastas({ c }: { c: Ctx }) {
+  return (
+    <button type="button" class="ekf-icone nt-volta-pastas" title={c.t('notas.pastas.voltar')} aria-label={c.t('notas.pastas.voltar')} onClick={() => c.ir({ tela: 'lista' })} data-teste="volta-pastas">
+      <IconeVoltar />
+    </button>
+  );
+}
+
+function Lista({ c, novaNota, pastaDaNova }: { c: Ctx; novaNota: () => Promise<void>; pastaDaNova: string | null }) {
   const { t, notas } = c;
   const [busca, setBusca] = useState('');
   const [achadas, setAchadas] = useState<NotaNoCaderno[] | null>(null);
   const escolher = useRef<HTMLInputElement>(null);
-  const pastas = notas.pastas();
-  const lixo = notas.notas({ lixeira: true }).length;
+  const pastas = new Map(notas.pastas().map((p) => [p.id, p]));
   const todas = notas.notas();
 
   useEffect(() => {
@@ -269,7 +315,8 @@ function Lista({ c, filtro, setFiltro, novaNota, pastaDaNova }: { c: Ctx; filtro
   }, [busca, todas.length, todas[0]?.mudou]);
 
   const base = achadas ?? todas;
-  const lista = filtro.tipo === 'pasta' ? base.filter((n) => n.pasta === filtro.id) : base;
+  const lista = c.pasta === 'todas' ? base : base.filter((n) => n.pasta === pastaDaNova);
+  const titulo = c.pasta === 'todas' ? t('notas.pasta.todas') : c.pasta === 'sem' ? t('notas.pasta.sem') : (pastas.get(c.pasta)?.nome ?? '');
   const aberta = c.vista.tela === 'nota' ? c.vista.id : null;
 
   const exportarTodas = async () => {
@@ -290,21 +337,11 @@ function Lista({ c, filtro, setFiltro, novaNota, pastaDaNova }: { c: Ctx; filtro
     c.recado(r.recusados.length ? t('notas.importar.recusados', { count: r.entraram, nomes: r.recusados.join(', ') }) : t('notas.importar.pronto', { count: r.entraram }));
   };
 
-  const ficha = (f: Filtro, rotulo: string) => {
-    const ativa = f.tipo === filtro.tipo && (f.tipo === 'todas' || (filtro.tipo === 'pasta' && filtro.id === f.id));
-    return (
-      <li>
-        <button type="button" class="nt-ficha" aria-pressed={ativa} onClick={() => setFiltro(f)}>
-          {rotulo}
-        </button>
-      </li>
-    );
-  };
-
   return (
     <section class="nt-lista" aria-label={t('notas.lista.rotulo')}>
       <div class="nt-lista-topo">
-        <h1>{t('notas.titulo')}</h1>
+        <VoltaAsPastas c={c} />
+        <h1 title={titulo}>{titulo}</h1>
         <button type="button" class="ekf-botao principal nt-nova" title={t('notas.nova.dica')} onClick={() => void novaNota()} data-teste="nota-nova">
           <IconeNotaNova />
           <span>{t('notas.nova')}</span>
@@ -312,9 +349,6 @@ function Lista({ c, filtro, setFiltro, novaNota, pastaDaNova }: { c: Ctx; filtro
         <Menu rotulo={t('notas.menu')} icone={<IconeMais />}>
           {(fechar) => (
             <>
-              <button type="button" role="menuitem" onClick={() => (fechar(), c.pedir({ tipo: 'pastas' }))}>
-                <IconePasta /> {t('notas.pastas')}
-              </button>
               <button type="button" role="menuitem" onClick={() => (fechar(), c.pedir({ tipo: 'senha', modo: notas.temTranca ? 'trocar' : 'criar' }))}>
                 <IconeCadeado /> {t(notas.temTranca ? 'notas.tranca.trocar.titulo' : 'notas.tranca.criar.titulo')}
               </button>
@@ -329,9 +363,6 @@ function Lista({ c, filtro, setFiltro, novaNota, pastaDaNova }: { c: Ctx; filtro
               <button type="button" role="menuitem" onClick={() => (fechar(), escolher.current?.click())}>
                 <IconeTroca /> {t('notas.importar')}
               </button>
-              <button type="button" role="menuitem" onClick={() => (fechar(), c.ir({ tela: 'lixeira' }))}>
-                <IconeLixeira /> {t('notas.lixeira.abrir', { count: lixo })}
-              </button>
             </>
           )}
         </Menu>
@@ -341,13 +372,6 @@ function Lista({ c, filtro, setFiltro, novaNota, pastaDaNova }: { c: Ctx; filtro
         <span class="nt-escondido">{t('notas.busca.rotulo')}</span>
         <input type="search" value={busca} placeholder={t('notas.busca.dica')} onInput={(e) => setBusca((e.currentTarget as HTMLInputElement).value)} />
       </label>
-      {pastas.length > 0 && (
-        <ul class="nt-fichas" aria-label={t('notas.pastas')}>
-          {ficha({ tipo: 'todas' }, t('notas.pasta.todas'))}
-          {pastas.map((p) => ficha({ tipo: 'pasta', id: p.id }, p.nome))}
-          {ficha({ tipo: 'pasta', id: null }, t('notas.pasta.sem'))}
-        </ul>
-      )}
       {lista.length === 0 ? (
         <p class="nt-nada">{t(achadas ? 'notas.busca.nada' : 'notas.lista.nada')}</p>
       ) : (
@@ -358,6 +382,13 @@ function Lista({ c, filtro, setFiltro, novaNota, pastaDaNova }: { c: Ctx; filtro
                 href="#"
                 class={`nt-item${n.cor ? ` nt-cor-${n.cor}` : ''}`}
                 aria-current={aberta === n.id ? 'page' : undefined}
+                draggable
+                onDragStart={(e) => {
+                  if (!e.dataTransfer) return;
+                  e.dataTransfer.clearData();
+                  e.dataTransfer.setData(TIPO_ARRASTADO, n.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                }}
                 onClick={(e) => {
                   e.preventDefault();
                   c.ir({ tela: 'nota', id: n.id });
@@ -380,15 +411,15 @@ function Lista({ c, filtro, setFiltro, novaNota, pastaDaNova }: { c: Ctx; filtro
                 <span class="nt-item-linha">
                   <time>{horaCurta(n.mudou, c.idioma)}</time> {n.trancada ? t('notas.trancada') : n.previa}
                 </span>
+                {c.pasta === 'todas' && n.pasta && pastas.has(n.pasta) && (
+                  <span class={`nt-item-pasta${pastas.get(n.pasta)!.cor ? ` nt-cor-${pastas.get(n.pasta)!.cor}` : ''}`}>
+                    <IconePasta tamanho={12} /> {pastas.get(n.pasta)!.nome}
+                  </span>
+                )}
               </a>
             </li>
           ))}
         </ul>
-      )}
-      {lixo > 0 && (
-        <button type="button" class="ekf-link nt-ir-lixeira" onClick={() => c.ir({ tela: 'lixeira' })}>
-          {t('notas.lixeira.abrir', { count: lixo })}
-        </button>
       )}
     </section>
   );
@@ -403,9 +434,7 @@ function Lixeira({ c }: { c: Ctx }) {
   return (
     <section class="nt-lista" aria-label={t('notas.lixeira.titulo')}>
       <div class="nt-lista-topo">
-        <button type="button" class="ekf-icone" title={t('notas.voltar')} aria-label={t('notas.voltar')} onClick={() => c.ir({ tela: 'lista' })}>
-          <IconeVoltar />
-        </button>
+        <VoltaAsPastas c={c} />
         <h1>{t('notas.lixeira.titulo')}</h1>
         {lista.length > 0 && (
           <button
@@ -742,7 +771,7 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
   });
 
   const voltar = (
-    <button type="button" class="ekf-icone nt-so-celular" title={t('notas.voltar')} aria-label={t('notas.voltar')} onClick={() => c.ir({ tela: 'lista' })}>
+    <button type="button" class="ekf-icone nt-so-celular" title={t('notas.voltar')} aria-label={t('notas.voltar')} onClick={() => c.ir({ tela: 'lista', pasta: c.pasta })}>
       <IconeVoltar />
     </button>
   );
@@ -837,7 +866,7 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
   const paraLixeira = () => {
     notas.apagarNota(id);
     recemCriadas.delete(id);
-    c.ir({ tela: 'lista' }, true);
+    c.ir({ tela: 'lista', pasta: c.pasta }, true);
     c.recado(t('notas.lixeira.foi'));
   };
 
@@ -906,8 +935,8 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
                 <button type="button" role="menuitemradio" aria-checked={n.pasta === null} onClick={() => (fechar(), notas.moverNota(id, null))}>
                   {t('notas.pasta.sem')}
                 </button>
-                <button type="button" role="menuitem" onClick={() => (fechar(), c.pedir({ tipo: 'pastas' }))}>
-                  {t('notas.pastas.editar')}
+                <button type="button" role="menuitem" onClick={() => (fechar(), c.pedir({ tipo: 'pasta-nova', nota: id }))}>
+                  {t('notas.pasta.nova')}
                 </button>
               </>
             )}
@@ -972,27 +1001,25 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
 
 // ---------- as janelas ----------
 
-function JanelaDasPastas({ c, fechar }: { c: Ctx; fechar: () => void }) {
+/** Uma pasta nova pelo menu da nota: ela nasce e a nota já vai para lá. */
+function JanelaDaPastaNova({ c, nota, fechar }: { c: Ctx; nota: string; fechar: () => void }) {
   const { t, notas } = c;
-  const pastas = notas.pastas();
-  const contagem = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const n of notas.notas()) if (n.pasta) m.set(n.pasta, (m.get(n.pasta) ?? 0) + 1);
-    return m;
-  }, [pastas.length, notas.notas().length]);
   return (
-    <Janela titulo={t('notas.pastas')} t={t} fechar={fechar}>
+    <Janela titulo={t('notas.pasta.nova')} t={t} fechar={fechar}>
       <form
-        class="ekf-form nt-pasta-nova"
+        class="ekf-form"
         onSubmit={(e) => {
           e.preventDefault();
-          const f = e.currentTarget as HTMLFormElement;
-          const campo = f.elements.namedItem('nome') as HTMLInputElement;
-          if (notas.criarPasta(campo.value)) campo.value = '';
+          const nome = ((e.currentTarget as HTMLFormElement).elements.namedItem('nome') as HTMLInputElement).value;
+          const id = notas.criarPasta(nome);
+          if (!id) return;
+          notas.moverNota(nota, id);
+          fechar();
+          c.recado(t('notas.pasta.moveu', { nome: nome.trim() }));
         }}
       >
         <label class="ekf-campo">
-          {t('notas.pasta.nova')}
+          {t('notas.pasta.nome')}
           <input name="nome" maxLength={100} required />
         </label>
         <div class="ekf-linha">
@@ -1001,36 +1028,6 @@ function JanelaDasPastas({ c, fechar }: { c: Ctx; fechar: () => void }) {
           </button>
         </div>
       </form>
-      {pastas.length === 0 ? (
-        <p class="nt-nada">{t('notas.pastas.nada')}</p>
-      ) : (
-        <ul class="nt-pastas">
-          {pastas.map((p) => (
-            <li key={p.id}>
-              <label class="ekf-campo">
-                <span class="nt-escondido">{t('notas.pasta.nome')}</span>
-                <input value={p.nome} maxLength={100} onChange={(e) => notas.renomearPasta(p.id, (e.currentTarget as HTMLInputElement).value)} />
-              </label>
-              <small>{t('notas.pasta.contagem', { count: contagem.get(p.id) ?? 0 })}</small>
-              <button
-                type="button"
-                class="ekf-botao"
-                onClick={() =>
-                  c.pedir({
-                    tipo: 'confirmar',
-                    titulo: t('notas.pasta.apagar'),
-                    texto: t('notas.pasta.apagar.texto', { nome: p.nome }),
-                    botao: t('notas.pasta.apagar'),
-                    f: () => notas.apagarPasta(p.id),
-                  })
-                }
-              >
-                {t('notas.pasta.apagar')}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
     </Janela>
   );
 }

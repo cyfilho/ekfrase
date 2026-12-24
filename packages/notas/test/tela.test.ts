@@ -6,7 +6,7 @@
  */
 import { Y } from '@ekfrase/sincronia';
 import { describe, expect, it } from 'vitest';
-import { deltaParaMudancas, horaCurta, nomeDeArquivo, type Mudanca } from '../src/tela/puro.ts';
+import { caminhoDaVista, deltaParaMudancas, horaCurta, nomeDeArquivo, vistaDoCaminho, type Mudanca, type Vista } from '../src/tela/puro.ts';
 
 /** Aplica as mudanças do CodeMirror (todas em relação ao texto de antes, como o `dispatch`). */
 function aplicar(texto: string, mudancas: readonly Mudanca[]): string {
@@ -40,6 +40,20 @@ describe('X7-2: o Yjs no editor', () => {
     Y.applyUpdate(b, Y.encodeStateAsUpdate(a, Y.encodeStateVector(b)));
     expect(b.getText('texto').toString()).toBe('# Feira\n- [ ] café\n- [ ] leite\n- [x] ovos');
     expect(editor).toBe(b.getText('texto').toString());
+  });
+});
+
+describe('N4: a vista no endereço', () => {
+  const id = '0b8f6c1e-3a52-4d7b-9c11-5f2e8a7d6c40';
+
+  it('vai e volta: o começo, uma pasta, todas, sem pasta, uma nota e a lixeira', () => {
+    const vistas: Vista[] = [{ tela: 'lista' }, { tela: 'lista', pasta: id }, { tela: 'lista', pasta: 'todas' }, { tela: 'lista', pasta: 'sem' }, { tela: 'nota', id }, { tela: 'lixeira' }];
+    for (const v of vistas) expect(vistaDoCaminho(caminhoDaVista(v))).toEqual(v);
+    expect(caminhoDaVista({ tela: 'lista', pasta: id })).toBe(`pasta/${id}`);
+  });
+
+  it('o que não é endereço das notas vira o começo', () => {
+    for (const c of ['', 'pasta', 'pasta/', 'pasta/x', 'pasta/lixeira', 'qualquer', `${id}x`]) expect(vistaDoCaminho(c)).toEqual({ tela: 'lista' });
   });
 });
 

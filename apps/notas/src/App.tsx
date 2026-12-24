@@ -9,21 +9,15 @@
  * sem conta, "Usar sem conta" guarda as notas só neste aparelho, e entrar depois as leva para a conta.
  */
 import { AcoesTopo, ChavesNesteAparelho, EntradaApp, computadorDoEkfrase, RodapeEkfrase, aoMudarEndereco, chaves, definirDetalhesDoFeedback, entradaPedida, irPara, jogo, limparEntradaPedida, noApp, telaNoApp, useConta } from '@ekfrase/interface';
-import { IconeNotaNova, TelaDasNotas, type Vista } from '@ekfrase/notas/tela';
+import { IconeNotaNova, TelaDasNotas, caminhoDaVista, vistaDoCaminho, type Vista } from '@ekfrase/notas/tela';
 import { useEffect, useState } from 'preact/hooks';
 import logo from './img/logo-notas.png';
 import { diagnosticoDasNotas, levarParaAConta, ligarDaConta, ligarSemConta, semChave, temNotasSemConta, type NotasLigadas } from '@ekfrase/notas/navegador';
 import { t, tr } from './textos.ts';
 
 const SEM_CONTA = 'ekfrase.notas.sem-conta';
-const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-function vistaDoEndereco(): Vista {
-  const [tela] = telaNoApp('notas') ?? [];
-  if (tela === 'lixeira') return { tela: 'lixeira' };
-  if (tela && ID.test(tela)) return { tela: 'nota', id: tela };
-  return { tela: 'lista' };
-}
+const vistaDoEndereco = (): Vista => vistaDoCaminho((telaNoApp('notas') ?? []).join('/'));
 
 function useVista(): Vista {
   const [v, setV] = useState(vistaDoEndereco);
@@ -35,8 +29,7 @@ function useVista(): Vista {
 const linkDaIdeia = (ideia: string): string => `${noApp('writer', 'ideias')}?ideia=${encodeURIComponent(ideia)}`;
 
 function ir(v: Vista, trocar = false): void {
-  const resto = v.tela === 'nota' ? `/${v.id}` : v.tela === 'lixeira' ? '/lixeira' : '';
-  irPara(noApp('notas', resto), { substituir: trocar });
+  irPara(noApp('notas', caminhoDaVista(v)), { substituir: trocar });
 }
 
 const escolheuSemConta = (): boolean => {

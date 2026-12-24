@@ -52,6 +52,8 @@ const COR: readonly Px[] = [[5, 0, 2, 2], [4, 2, 4, 2], [3, 4, 6, 2], [2, 6, 8, 
 // prettier-ignore
 const PASTA: readonly Px[] = [[0, 2, 5, 1], [0, 3, 12, 1], [0, 4, 1, 7], [11, 4, 1, 7], [0, 11, 12, 1], [1, 5, 10, 1]];
 // prettier-ignore
+const SOMAR: readonly Px[] = [[5, 1, 2, 10], [1, 5, 10, 2]];
+// prettier-ignore
 const LIXEIRA: readonly Px[] = [[4, 0, 4, 1], [1, 2, 10, 1], [2, 3, 1, 9], [9, 3, 1, 9], [2, 11, 8, 1], [4, 5, 1, 5], [7, 5, 1, 5]];
 // prettier-ignore
 const MAIS: readonly Px[] = [[1, 5, 2, 2], [5, 5, 2, 2], [9, 5, 2, 2]];
@@ -87,6 +89,8 @@ export const IconeCadeado = (p: P) => <Pixels px={CADEADO} {...p} />;
 export const IconeCadeadoAberto = (p: P) => <Pixels px={ABERTO} {...p} />;
 export const IconeCor = (p: P) => <Pixels px={COR} {...p} />;
 export const IconePasta = (p: P) => <Pixels px={PASTA} {...p} />;
+/** "Nova pasta" (um +). */
+export const IconeSomar = (p: P) => <Pixels px={SOMAR} {...p} />;
 export const IconeLixeira = (p: P) => <Pixels px={LIXEIRA} {...p} />;
 export const IconeMais = (p: P) => <Pixels px={MAIS} {...p} />;
 export const IconeVoltar = (p: P) => <Pixels px={VOLTAR} {...p} />;

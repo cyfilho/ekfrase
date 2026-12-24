@@ -16,7 +16,8 @@ import { useEffect, useState } from 'preact/hooks';
  *   /writer/app/ideias[/<historia>]  o banco de ideias (ou só as de uma história)
  *   /writer/app/personagens/<id>   os personagens de uma história
  *   /writer/app/arquivos[/<id>]    exportar e importar
- *   /writer/app/notas[/<id>]       as notas do Notas (X7-3): a lista, uma nota, ou `lixeira`
+ *   /writer/app/notas[/<id>]       as notas do Notas (X7-3): as pastas e a lista, uma nota, ou `lixeira`
+ *   /writer/app/notas/pasta/<id>   as notas de uma pasta (N4; também `todas` e `sem`)
  *   /writer/app/convite            aceitar um convite de história compartilhada (o fragmento # fica só na sessionStorage)
  *   /writer/app/abrir/<chave>      um arquivo entregue por outro app ou pelo site (packages/arquivo)
  * Os endereços antigos (`/writer/#/ideias`) viram estes no `main.tsx` (`migrarHashAntigo`).
@@ -30,7 +31,7 @@ export type Rota =
   | { tela: 'personagens'; id: string }
   | { tela: 'arquivos'; id?: string }
   | { tela: 'abrir'; id: string }
-  /** As notas (X7-3): `id` = uma nota (UUID) ou `lixeira`; sem `id`, a lista. */
+  /** As notas (X7-3): `id` = uma nota (UUID), `lixeira` ou `pasta/<qual>` (N4); sem `id`, a lista. */
   | { tela: 'notas'; id?: string }
   /** Aceitar um convite de história compartilhada (X9-3). */
   | { tela: 'convite' }
@@ -49,11 +50,12 @@ export const ID_NOTA = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-
 
 export function lerRota(caminho: string = location.pathname): Rota {
   const partes = partesDoEndereco('writer', caminho) ?? [];
-  const [primeira = '', tela = '', id = ''] = partes;
+  const [primeira = '', tela = '', id = '', qual = ''] = partes;
   if (primeira === 'computador') return { tela: 'computador' };
   if (primeira === 'os') return { tela: 'os' };
   if (primeira !== 'app') return { tela: 'inicio' };
   if ((COM_ID as readonly string[]).includes(tela) && ID.test(id)) return { tela, id } as Rota;
+  if (tela === 'notas' && id === 'pasta') return qual === 'todas' || qual === 'sem' || ID_NOTA.test(qual) ? { tela, id: `pasta/${qual}` } : { tela };
   if (tela === 'notas') return id === 'lixeira' || ID_NOTA.test(id) ? { tela, id } : { tela };
   if (tela === 'convite') return { tela: 'convite' };
   if ((ID_OPCIONAL as readonly string[]).includes(tela)) return (ID.test(id) ? { tela, id } : { tela }) as Rota;

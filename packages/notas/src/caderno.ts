@@ -111,6 +111,8 @@ export interface Pasta {
   readonly id: string;
   readonly nome: string;
   readonly ordem: number;
+  /** A cor da pasta (N4); `null` = sem cor. */
+  readonly cor: Cor | null;
 }
 
 export class ErroDasNotas extends Error {
@@ -387,7 +389,7 @@ export class NotasNoNucleo {
     for (const [id, m] of this.#pastas.entries()) {
       if (!(m instanceof Y.Map) || m.get('apagada') !== undefined) continue;
       const nome = typeof m.get('nome') === 'string' ? (m.get('nome') as string).slice(0, 100) : '';
-      saida.push({ id, nome, ordem: num(m.get('ordem')) ?? 0 });
+      saida.push({ id, nome, ordem: num(m.get('ordem')) ?? 0, cor: ehCor(m.get('cor')) ? (m.get('cor') as Cor) : null });
     }
     return saida.sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome) || (a.id < b.id ? -1 : 1));
   }
@@ -831,6 +833,13 @@ export class NotasNoNucleo {
     this.caderno.mudar(() => m.set('nome', limpo));
   }
 
+  /** A cor da pasta (`null` = sem cor). */
+  colorirPasta(id: string, cor: Cor | null): void {
+    const m = this.#pastas.get(id);
+    if (!(m instanceof Y.Map) || m.get('apagada') !== undefined) return;
+    this.caderno.mudar(() => m.set('cor', cor));
+  }
+
   /** Apaga a pasta; as notas dela ficam, sem pasta. */
   apagarPasta(id: string): void {
     const m = this.#pastas.get(id);
@@ -1088,7 +1097,7 @@ export class NotasNoNucleo {
         texto = rico ? ricoParaMarkdown(rico) : textoDe(doc);
       }
       const p = n.pasta ? pastas.get(n.pasta) : undefined;
-      if (p) usadas.set(p.id, { nome: p.nome, ordem: p.ordem });
+      if (p) usadas.set(p.id, { nome: p.nome, ordem: p.ordem, ...(p.cor ? { cor: p.cor } : {}) });
       notas.push({ texto, ...(rico ? { rico: rico.toJSON() as JsonDoRico } : {}), pasta: p?.nome ?? null, fixada: n.fixada, cor: n.cor, criada: n.criada || null, mudou: n.mudou || null });
     }
     this.#podar();
@@ -1109,7 +1118,9 @@ export class NotasNoNucleo {
     for (const p of dados.pastas) {
       if (porNome.has(p.nome) || !dados.notas.some((n) => n.pasta === p.nome)) continue;
       const id = this.criarPasta(p.nome);
-      if (id) porNome.set(p.nome, id);
+      if (!id) continue;
+      porNome.set(p.nome, id);
+      if (p.cor) this.colorirPasta(id, p.cor);
     }
     let entraram = 0;
     for (const x of dados.notas) {
@@ -1144,6 +1155,7 @@ export class NotasNoNucleo {
         const m = new Y.Map<unknown>();
         m.set('nome', p.nome);
         m.set('ordem', p.ordem);
+        if (p.cor) m.set('cor', p.cor);
         destino.#pastas.set(p.id, m);
       }
       for (const t of this.#cofres()) if (!destino.#trancas.has(t.id)) destino.#trancas.set(t.id, { cofre: t.cofre, criada: t.criada });

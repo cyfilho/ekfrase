@@ -6,7 +6,7 @@
  */
 import './notas.css';
 
-export { TelaDasNotas, esperarAsNotas, type AcoesDaNota, type PedidoDeIdeia, type PropsDasNotas, type Vista } from './Notas.tsx';
+export { TelaDasNotas, esperarAsNotas, type AcoesDaNota, type PedidoDeIdeia, type PropsDasNotas } from './Notas.tsx';
 export { FormDaSenha, JanelaDaSenha, type ModoDaSenha } from './Tranca.tsx';
 export {
   avancar,
@@ -28,4 +28,4 @@ export {
 } from './rico.ts';
 export { baixar, importarArquivos, type Importados } from './arquivos.ts';
 export { IconeLampada, IconeNotaNova } from './icones.tsx';
-export { deltaParaMudancas, horaCurta, nomeDeArquivo, paraIdeia } from './puro.ts';
+export { caminhoDaVista, deltaParaMudancas, horaCurta, nomeDeArquivo, paraIdeia, vistaDoCaminho, type Vista } from './puro.ts';
