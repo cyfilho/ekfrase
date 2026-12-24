@@ -15,6 +15,11 @@ use PDOException;
  * e o convite ainda vale pelo relógio dela. Depois, segue a lista em `doc_membros` (papel e `escopos` de cada conta) e
  * `doc_espacos.escopos_fechados` (tags `cap:<tag>` fechadas na `v: 2`).
  *
+ * B7 (ponte 0.24.0; README de membros §6.7): o campo `arvore`, o `admin` (cuida da lista como o dono, menos do dono e dos
+ * outros administradores), as épocas sorteadas com a entrega ao dono e a quem assina, o `caps`, a entrega de `papel` e
+ * `aceita` só numa época que já existe e o `editor` fora dos convites da lista com o campo. As regras e a ordem dos erros
+ * são as do `aplicar` do packages/sincronia; o `tests/membros-conformidade.test.ts` passa os casos congelados pelos dois.
+ *
  * Rotas: `GET docs/membros?espaco=`, `POST docs/membros {espaco, entrada}` e `POST docs/convite {espaco, n, segredo}`.
  */
 final class Membros
@@ -47,8 +52,16 @@ final class Membros
         'epoca' => ['epoca', 'chaves'],
         'escopo' => ['escopo', 'fechado', 'epoca', 'chaves'],
     ];
+    /** B7: a entrada `v: 2` com a árvore, os 20 campos da X9-1 e o `arvore`. */
+    private const CAMPOS_V2_ARVORE = [...self::CAMPOS_V2, 'arvore'];
+    /** As ações que abrem época (nelas o `arvore` é 2; nas outras, `null`). */
+    private const ABREM_EPOCA = ['dono', 'sai', 'epoca', 'escopo'];
     private const CONVIDA_V1 = ['editor', 'leitor'];
     private const CONVIDA_V2 = ['editor', 'escritor', 'comentador', 'leitor'];
+    /** B7: na lista com o campo `arvore`, o `admin` entra e o `editor` sai dos convites. */
+    private const CONVIDA_V2_ARVORE = ['admin', 'escritor', 'comentador', 'leitor'];
+    /** DEC-P097: quem tem um destes papéis não recebe o nome dos outros que têm um destes papéis. */
+    private const SEM_NOMES_ENTRE_SI = ['comentador', 'leitor'];
 
     // ---------- ler e conferir ----------
 
@@ -69,20 +82,23 @@ final class Membros
         return $g <= 4095 ? $g : null;
     }
 
-    private static function escopoDeChaveValido(mixed $x): bool
+    /** RA-1/B4: `abertos`, `capa`, `plan` e `cap:<tag>`; com o campo `arvore` (B7), também `caps`. */
+    private static function escopoDeChaveValido(mixed $x, bool $comArvore): bool
     {
-        return is_string($x) && preg_match('/^(?:abertos|capa|plan|cap:[0-9a-f]{16})$/D', $x) === 1;
+        $regra = $comArvore ? '/^(?:abertos|capa|plan|caps|cap:[0-9a-f]{16})$/D' : '/^(?:abertos|capa|plan|cap:[0-9a-f]{16})$/D';
+        return is_string($x) && preg_match($regra, $x) === 1;
     }
 
-    private static function escoposValidos(mixed $x): bool
+    private static function escoposValidos(mixed $x, bool $comArvore): bool
     {
         if (!is_array($x) || $x === [] || !array_is_list($x) || count($x) > self::ESCOPOS_MAXIMO) {
             return false;
         }
+        // RA-1/B4: só `*`, `capa`, `plan` e `cap:<tag>`, a tag com 16 hex (RA-1/B3); com o campo `arvore` (B7), também `caps`
+        $regra = $comArvore ? '/^(?:\*|capa|plan|caps|cap:[0-9a-f]{16})$/D' : '/^(?:\*|capa|plan|cap:[0-9a-f]{16})$/D';
         $vistos = [];
         foreach ($x as $s) {
-            // RA-1/B4: só `*`, `capa`, `plan` e `cap:<tag>`, a tag com 16 hex (RA-1/B3)
-            if (!is_string($s) || preg_match('/^(?:\*|capa|plan|cap:[0-9a-f]{16})$/D', $s) !== 1 || isset($vistos[$s])) {
+            if (!is_string($s) || preg_match($regra, $s) !== 1 || isset($vistos[$s])) {
                 return false;
             }
             $vistos[$s] = true;
@@ -90,25 +106,36 @@ final class Membros
         return true;
     }
 
-    private static function entrega(mixed $x, int $v): bool
+    private static function entrega(mixed $x, int $v, bool $comArvore): bool
     {
         $campos = $v === 2 ? ['para', 'escopo', 'epoca', 'geracao', 'caixa'] : ['para', 'epoca', 'geracao', 'caixa'];
         $minEpoca = $v === 2 ? self::EPOCAS_POR_GERACAO : 0;
         return Cripto::soEstes($x, $campos)
             && Cripto::enderecoValido($x['para'])
-            && ($v !== 2 || self::escopoDeChaveValido($x['escopo']))
+            && ($v !== 2 || self::escopoDeChaveValido($x['escopo'], $comArvore))
             && self::inteiro($x['epoca'], $minEpoca, 0xffffffff)
             && self::geracaoDaEpoca($x['epoca']) !== null
             && self::inteiro($x['geracao'], 1, 1000000)
             && is_string($x['caixa']) && strlen($x['caixa']) <= 256 && Cripto::b64u($x['caixa']) !== null;
     }
 
-    private static function podeReceberChave(string $escopoDaChave, array $escoposDoMembro, array $fechados): bool
+    /**
+     * O membro `$m` (`{papel, escopos}`) pode receber a chave do escopo `$escopoDaChave`, com os capítulos `$fechados`?
+     * O administrador (B7) recebe todas, também as dos capítulos fechados; `abertos` é de quem tem `*`; `caps`, de quem
+     * tem `*` ou `caps`.
+     */
+    private static function podeReceberChave(string $escopoDaChave, array $m, array $fechados): bool
     {
-        if ($escopoDaChave === 'abertos') {
-            return in_array('*', $escoposDoMembro, true);
+        if ($m['escopos'] === null) {
+            return false;
         }
-        return Docs::temAcessoAoEscopo($escopoDaChave, $escoposDoMembro, $fechados);
+        if ($m['papel'] === 'admin') {
+            return true;
+        }
+        if ($escopoDaChave === 'abertos') {
+            return in_array('*', $m['escopos'], true);
+        }
+        return Docs::temAcessoAoEscopo($escopoDaChave, $m['escopos'], $fechados);
     }
 
     /**
@@ -122,10 +149,17 @@ final class Membros
         }
         $v = $x['v'];
         $usaTabela = $v === 2 ? self::USA_V2 : self::USA_V1;
-        if (!Cripto::soEstes($x, $v === 2 ? self::CAMPOS_V2 : self::CAMPOS_V1) || !is_string($x['acao']) || !isset($usaTabela[$x['acao']])) {
+        // B7: a entrada `v: 2` tem os 20 campos da X9-1 ou esses e o `arvore`
+        $comArvore = $v === 2 && array_key_exists('arvore', $x);
+        $campos = $v === 1 ? self::CAMPOS_V1 : ($comArvore ? self::CAMPOS_V2_ARVORE : self::CAMPOS_V2);
+        if (!Cripto::soEstes($x, $campos) || !is_string($x['acao']) || !isset($usaTabela[$x['acao']])) {
             return 'formato';
         }
         $acao = $x['acao'];
+        // o `arvore` é 2 nas ações que abrem época e `null` nas outras
+        if ($comArvore && $x['arvore'] !== (in_array($acao, self::ABREM_EPOCA, true) ? 2 : null)) {
+            return 'formato';
+        }
         if (!is_string($x['espaco']) || preg_match('/^[A-Za-z0-9_-]{8,64}$/D', $x['espaco']) !== 1 || !self::inteiro($x['n'], 1, self::ENTRADAS_MAXIMO) || !self::inteiro($x['quando'], 0, 9007199254740991)) {
             return 'formato';
         }
@@ -133,7 +167,9 @@ final class Membros
             return 'formato';
         }
         $pessoa = $x['pessoa'] === null ? null : Cripto::publicas($x['pessoa']);
-        $papeisValidos = $v === 2 ? ['dono', 'editor', 'escritor', 'comentador', 'leitor'] : ['dono', 'editor', 'leitor'];
+        $papeisValidos = $v === 1
+            ? ['dono', 'editor', 'leitor']
+            : ($comArvore ? ['dono', 'admin', 'editor', 'escritor', 'comentador', 'leitor'] : ['dono', 'editor', 'escritor', 'comentador', 'leitor']);
         if (($x['pessoa'] !== null && $pessoa === null)
             || ($x['papel'] !== null && !in_array($x['papel'], $papeisValidos, true))
             || ($x['sal'] !== null && Cripto::b64u($x['sal'], 16) === null)
@@ -145,7 +181,7 @@ final class Membros
             return 'formato';
         }
         if ($v === 2) {
-            if (($x['escopos'] !== null && !self::escoposValidos($x['escopos']))
+            if (($x['escopos'] !== null && !self::escoposValidos($x['escopos'], $comArvore))
                 || ($x['escopo'] !== null && (!is_string($x['escopo']) || preg_match('/^cap:[0-9a-f]{16}$/D', $x['escopo']) !== 1))
                 || ($x['fechado'] !== null && !is_bool($x['fechado']))) {
                 return 'formato';
@@ -155,7 +191,7 @@ final class Membros
             return 'formato';
         }
         foreach ($x['chaves'] as $c) {
-            if (!self::entrega($c, $v)) {
+            if (!self::entrega($c, $v, $comArvore)) {
                 return 'formato';
             }
         }
@@ -200,13 +236,20 @@ final class Membros
     }
 
     /**
-     * Aplica uma entrada lida ao estado (as regras da especificação §3 e §6; as mesmas do `packages/sincronia`). `$agora` =
-     * o relógio da ponte (ms) para o convite; `null` = o `quando` da entrada (relendo o que já foi guardado).
+     * Aplica uma entrada lida ao estado (as regras da especificação §3, §6.2 e §6.7; as mesmas do `aplicar` do
+     * `packages/sincronia`, na mesma ordem dos erros). `$agora` = o relógio da ponte (ms) para o convite; `null` = o
+     * `quando` da entrada (relendo o que já foi guardado).
+     *
+     * O estado: `v`, `dono`, `sal`, `membros` (endereço → `{papel, escopos}`), `saidas` (endereço → papel), `epocas`,
+     * `globais` (as épocas de `dono`, `sai` e `epoca`), `deEscopo` (`cap:<tag>` → as épocas que a `escopo` abriu nele),
+     * `fechados`, `convites`, `comArvore` (B7: a lista já tem o campo), `arvore2` (as épocas da árvore 2), `sorteadas`
+     * (as épocas abertas por um administrador) e `ultimo`.
      */
     public static function aplicar(?array $s, array $l, string $espaco, ?int $agora = null): array|string
     {
         $e = $l['e'];
         $autor = $l['autor'];
+        $comArvore = $e['v'] === 2 && array_key_exists('arvore', $e);
         if ($e['espaco'] !== $espaco) {
             return 'ordem';
         }
@@ -231,8 +274,13 @@ final class Membros
                 'membros' => [],
                 'saidas' => [],
                 'epocas' => [$e['epoca']],
+                'globais' => [$e['epoca']],
+                'deEscopo' => [],
                 'fechados' => [],
                 'convites' => [],
+                'comArvore' => $comArvore,
+                'arvore2' => $comArvore ? [$e['epoca']] : [],
+                'sorteadas' => [],
                 'ultimo' => ['n' => 1, 'id' => $l['id']],
             ];
         }
@@ -242,11 +290,21 @@ final class Membros
         if ($e['v'] !== $s['v']) {
             return 'regra';
         }
+        // B7: depois da primeira entrada com `arvore`, toda entrada da lista o tem
+        if ($s['comArvore'] && !$comArvore) {
+            return 'regra';
+        }
         $v = $e['v'];
-        $doDono = $autor === $s['dono'];
+        $acao = $e['acao'];
+        $dono = $s['dono'];
+        $doDono = $autor === $dono;
+        // B7: o administrador ativo cuida da lista como o dono, menos do dono e dos outros administradores
+        $doAdmin = !$doDono && $v === 2 && ($s['membros'][$autor]['papel'] ?? null) === 'admin';
+        $cuida = $doDono || $doAdmin;
         $alvo = $l['pessoa'];
         $atual = end($s['epocas']);
-        $convida = $v === 2 ? self::CONVIDA_V2 : self::CONVIDA_V1;
+        $ultimaGlobal = end($s['globais']);
+        $convida = $v === 1 ? self::CONVIDA_V1 : ($comArvore ? self::CONVIDA_V2_ARVORE : self::CONVIDA_V2);
         $chavesPara = static function (callable $pode, ?int $epoca = null) use ($e): bool {
             foreach ($e['chaves'] as $c) {
                 if (!$pode($c['para'], $c) || ($epoca !== null && $c['epoca'] !== $epoca)) {
@@ -255,14 +313,91 @@ final class Membros
             }
             return true;
         };
-        switch ($e['acao']) {
+        if ($v === 2) {
+            // B7: a chave `caps` só existe numa época global da árvore 2 (a que esta entrada abre, ou uma de antes)
+            $abreGlobal = $acao === 'sai' || $acao === 'epoca';
+            foreach ($e['chaves'] as $c) {
+                $ep = $c['epoca'];
+                $capsNaEpoca = (in_array($ep, $s['globais'], true) && in_array($ep, $s['arvore2'], true)) || ($comArvore && $abreGlobal && $ep === $e['epoca']);
+                if ($c['escopo'] === 'caps' && !$capsNaEpoca) {
+                    return 'regra';
+                }
+            }
+        }
+        if ($comArvore && !in_array($acao, self::ABREM_EPOCA, true)) {
+            // B7 (revisão de segurança da B7-1): fora das entradas que abrem época, uma entrega só cita uma época que já
+            // existe para o escopo dela. Uma época futura ficaria como a de agora no aparelho de quem recebe, e um
+            // administrador removido leria o que viesse depois.
+            foreach ($e['chaves'] as $c) {
+                if (!in_array($c['epoca'], $s['globais'], true) && !in_array($c['epoca'], $s['deEscopo'][$c['escopo']] ?? [], true)) {
+                    return 'regra';
+                }
+            }
+        }
+        /** Os escopos de quem entra ou muda cabem? (o administrador só com `['*']`; o `caps` só com a época global da árvore 2) */
+        $escoposCabem = static function (string $papel, array $escopos) use ($s, $ultimaGlobal): bool {
+            if ($papel === 'admin' && $escopos !== ['*']) {
+                return false;
+            }
+            return !in_array('caps', $escopos, true) || in_array($ultimaGlobal, $s['arvore2'], true);
+        };
+        /**
+         * Numa época sorteada, cada chave sorteada (`abertos` e as dos fechados, ou a do capítulo) vai também ao dono e
+         * ao administrador que assina: a entrega a ele é o que mostra que ele tem a chave, se for rebaixado.
+         */
+        $entregaAoDonoEAQuemAssina = static function (array $escopos) use ($e, $dono, $autor): bool {
+            foreach ([$dono, $autor] as $para) {
+                foreach ($escopos as $esc) {
+                    $achou = false;
+                    foreach ($e['chaves'] as $c) {
+                        if ($c['para'] === $para && $c['escopo'] === $esc && $c['epoca'] === $e['epoca']) {
+                            $achou = true;
+                            break;
+                        }
+                    }
+                    if (!$achou) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        };
+        /** Quem recebe uma chave da época nova (`v: 2`): o dono, só na época sorteada; um membro que pode (`$fora` = quem sai). */
+        $recebeNaEpoca = static function (string $p, array $ch, array $fechados, ?string $fora = null) use ($s, $dono, $doAdmin): bool {
+            if ($p === $dono) {
+                return $doAdmin;
+            }
+            if ($p === $fora || !isset($s['membros'][$p])) {
+                return false;
+            }
+            return self::podeReceberChave($ch['escopo'], $s['membros'][$p], $fechados);
+        };
+        $abrirEpoca = static function (array &$s, int $epoca, bool $global) use ($comArvore, $doAdmin): void {
+            $s['epocas'][] = $epoca;
+            if ($global) {
+                $s['globais'][] = $epoca;
+            }
+            if ($comArvore) {
+                $s['arvore2'][] = $epoca;
+            }
+            if ($doAdmin) {
+                $s['sorteadas'][] = $epoca;
+            }
+        };
+        switch ($acao) {
             case 'dono':
                 return 'ordem';
             case 'convite':
-                if (!$doDono) {
+                if (!$cuida) {
+                    return 'quem';
+                }
+                if ($e['papel'] === 'admin' && !$doDono) {
                     return 'quem';
                 }
                 if (!in_array($e['papel'], $convida, true)) {
+                    return 'regra';
+                }
+                if ($v === 2 && !$escoposCabem($e['papel'], $e['escopos'])) {
                     return 'regra';
                 }
                 $s['convites'][$e['n']] = [
@@ -275,12 +410,15 @@ final class Membros
                 ];
                 break;
             case 'cancela':
-                if (!$doDono) {
+                if (!$cuida) {
                     return 'quem';
                 }
                 $c = $s['convites'][$e['alvo']] ?? null;
                 if ($c === null || $c['usado'] !== null || $c['cancelado']) {
                     return 'regra';
+                }
+                if ($c['papel'] === 'admin' && !$doDono) {
+                    return 'quem';
                 }
                 $s['convites'][$e['alvo']]['cancelado'] = true;
                 break;
@@ -295,16 +433,17 @@ final class Membros
                 if ($alvo !== $autor) {
                     return 'quem';
                 }
-                if ($alvo === $s['dono'] || isset($s['membros'][$alvo]) || $e['papel'] !== $c['papel']) {
+                if ($alvo === $dono || isset($s['membros'][$alvo]) || $e['papel'] !== $c['papel']) {
                     return 'regra';
                 }
                 if ($v === 2) {
                     $escopos = $e['escopos'];
-                    if ($escopos !== $c['escopos']) {
+                    if ($c['escopos'] === null || $escopos !== $c['escopos'] || !$escoposCabem($c['papel'], $escopos)) {
                         return 'regra';
                     }
+                    $quem = ['papel' => $c['papel'], 'escopos' => $escopos];
                     $fechados = $s['fechados'];
-                    if (!$chavesPara(static fn (string $p, array $ch) => $p === $alvo && self::podeReceberChave($ch['escopo'], $escopos, $fechados))) {
+                    if (!$chavesPara(static fn (string $p, array $ch) => $p === $alvo && self::podeReceberChave($ch['escopo'], $quem, $fechados))) {
                         return 'regra';
                     }
                 } elseif (!$chavesPara(static fn (string $p) => $p === $alvo)) {
@@ -314,73 +453,107 @@ final class Membros
                 $s['membros'][$alvo] = ['papel' => $c['papel'], 'escopos' => $v === 2 ? $e['escopos'] : null];
                 break;
             case 'papel':
-                if (!$doDono) {
+                if (!$cuida) {
                     return 'quem';
                 }
-                if ($alvo === null || !isset($s['membros'][$alvo]) || !in_array($e['papel'], $convida, true)) {
+                $m = $alvo === null ? null : ($s['membros'][$alvo] ?? null);
+                if ($m === null) {
                     return 'regra';
                 }
+                $novo = $e['papel'];
                 if ($v === 2) {
                     $escopos = $e['escopos'];
-                    $fechados = $s['fechados'];
-                    if (!$chavesPara(static fn (string $p, array $ch) => $p === $alvo && self::podeReceberChave($ch['escopo'], $escopos, $fechados))) {
+                    $igual = $novo === $m['papel'] && $m['escopos'] !== null && $escopos === $m['escopos'];
+                    // B7: só o dono faz, muda ou rebaixa um administrador; outro administrador só completa as chaves dele
+                    if (!$doDono && ($m['papel'] === 'admin' || $novo === 'admin') && !($igual && $novo === 'admin')) {
+                        return 'quem';
+                    }
+                    // B7: o `editor` antigo fica como está (a entrada só completa as chaves); um `editor` novo não entra
+                    if (!in_array($novo, $convida, true) && !($comArvore && $novo === 'editor' && $igual)) {
                         return 'regra';
                     }
-                } elseif (!$chavesPara(static fn (string $p) => $p === $alvo)) {
-                    return 'regra';
+                    if (!$escoposCabem($novo, $escopos)) {
+                        return 'regra';
+                    }
+                    $quem = ['papel' => $novo, 'escopos' => $escopos];
+                    $fechados = $s['fechados'];
+                    if (!$chavesPara(static fn (string $p, array $ch) => $p === $alvo && self::podeReceberChave($ch['escopo'], $quem, $fechados))) {
+                        return 'regra';
+                    }
+                } else {
+                    if (!in_array($novo, $convida, true) || !$chavesPara(static fn (string $p) => $p === $alvo)) {
+                        return 'regra';
+                    }
                 }
-                $s['membros'][$alvo] = ['papel' => $e['papel'], 'escopos' => $v === 2 ? $e['escopos'] : null];
+                $s['membros'][$alvo] = ['papel' => $novo, 'escopos' => $v === 2 ? $e['escopos'] : null];
                 break;
             case 'sai':
-                if (!$doDono) {
+                if (!$cuida) {
                     return 'quem';
                 }
-                if ($alvo === null || !isset($s['membros'][$alvo]) || $e['epoca'] <= $atual) {
+                $m = $alvo === null ? null : ($s['membros'][$alvo] ?? null);
+                if ($m === null) {
                     return 'regra';
                 }
-                $membros = $s['membros'];
-                $fechados = $s['fechados'];
+                if ($m['papel'] === 'admin' && !$doDono) {
+                    return 'quem';
+                }
+                if ($e['epoca'] <= $atual) {
+                    return 'regra';
+                }
                 if ($v === 2) {
-                    if (!$chavesPara(static fn (string $p, array $ch) => $p !== $alvo && isset($membros[$p]) && self::podeReceberChave($ch['escopo'], $membros[$p]['escopos'], $fechados), $e['epoca'])) {
+                    $fechados = $s['fechados'];
+                    if (!$chavesPara(static fn (string $p, array $ch) => $recebeNaEpoca($p, $ch, $fechados, $alvo), $e['epoca'])) {
                         return 'regra';
                     }
-                } elseif (!$chavesPara(static fn (string $p) => $p !== $alvo && isset($membros[$p]), $e['epoca'])) {
-                    return 'regra';
+                    if ($doAdmin && !$entregaAoDonoEAQuemAssina(['abertos', ...$fechados])) {
+                        return 'regra';
+                    }
+                } else {
+                    $membros = $s['membros'];
+                    if (!$chavesPara(static fn (string $p) => $p !== $alvo && isset($membros[$p]), $e['epoca'])) {
+                        return 'regra';
+                    }
                 }
-                $s['saidas'][$alvo] = $s['membros'][$alvo]['papel'];
+                $s['saidas'][$alvo] = $m['papel'];
                 unset($s['membros'][$alvo]);
-                $s['epocas'][] = $e['epoca'];
+                $abrirEpoca($s, $e['epoca'], true);
                 break;
             case 'sair':
                 if ($alvo !== $autor) {
                     return 'quem';
                 }
-                if ($alvo === null || $alvo === $s['dono'] || !isset($s['membros'][$alvo])) {
+                if ($alvo === null || $alvo === $dono || !isset($s['membros'][$alvo])) {
                     return 'regra';
                 }
                 $s['saidas'][$alvo] = $s['membros'][$alvo]['papel'];
                 unset($s['membros'][$alvo]);
                 break;
             case 'epoca':
-                if (!$doDono) {
+                if (!$cuida) {
                     return 'quem';
                 }
-                $membros = $s['membros'];
-                $fechados = $s['fechados'];
                 if ($e['epoca'] <= $atual) {
                     return 'regra';
                 }
                 if ($v === 2) {
-                    if (!$chavesPara(static fn (string $p, array $ch) => isset($membros[$p]) && self::podeReceberChave($ch['escopo'], $membros[$p]['escopos'], $fechados), $e['epoca'])) {
+                    $fechados = $s['fechados'];
+                    if (!$chavesPara(static fn (string $p, array $ch) => $recebeNaEpoca($p, $ch, $fechados), $e['epoca'])) {
                         return 'regra';
                     }
-                } elseif (!$chavesPara(static fn (string $p) => isset($membros[$p]), $e['epoca'])) {
-                    return 'regra';
+                    if ($doAdmin && !$entregaAoDonoEAQuemAssina(['abertos', ...$fechados])) {
+                        return 'regra';
+                    }
+                } else {
+                    $membros = $s['membros'];
+                    if (!$chavesPara(static fn (string $p) => isset($membros[$p]), $e['epoca'])) {
+                        return 'regra';
+                    }
                 }
-                $s['epocas'][] = $e['epoca'];
+                $abrirEpoca($s, $e['epoca'], true);
                 break;
             case 'escopo':
-                if (!$doDono) {
+                if (!$cuida) {
                     return 'quem';
                 }
                 if ($v !== 2 || $e['epoca'] <= $atual) {
@@ -388,25 +561,28 @@ final class Membros
                 }
                 $tag = $e['escopo'];
                 $fechado = $e['fechado'];
-                $membros = $s['membros'];
-                if (!$chavesPara(static function (string $p, array $ch) use ($tag, $fechado, $membros): bool {
-                    if ($ch['escopo'] !== $tag || !isset($membros[$p])) {
-                        return false;
-                    }
-                    $esc = $membros[$p]['escopos'];
-                    return $fechado ? in_array($tag, $esc, true) : (in_array('*', $esc, true) || in_array($tag, $esc, true));
-                }, $e['epoca'])) {
+                $depois = array_values(array_filter($s['fechados'], static fn (string $x) => $x !== $tag));
+                if ($fechado) {
+                    $depois[] = $tag;
+                }
+                if (!$chavesPara(static fn (string $p, array $ch) => $ch['escopo'] === $tag && $recebeNaEpoca($p, $ch, $depois), $e['epoca'])) {
                     return 'regra';
                 }
-                if ($fechado) {
-                    if (!in_array($tag, $s['fechados'], true)) {
-                        $s['fechados'][] = $tag;
-                    }
-                } else {
-                    $s['fechados'] = array_values(array_filter($s['fechados'], static fn (string $x) => $x !== $tag));
+                if ($doAdmin && !$entregaAoDonoEAQuemAssina([$tag])) {
+                    return 'regra';
                 }
-                $s['epocas'][] = $e['epoca'];
+                // a ordem dos fechados é a de quando cada um fechou (como o `Set` do packages/sincronia)
+                if ($fechado && !in_array($tag, $s['fechados'], true)) {
+                    $s['fechados'][] = $tag;
+                } elseif (!$fechado) {
+                    $s['fechados'] = $depois;
+                }
+                $abrirEpoca($s, $e['epoca'], false);
+                $s['deEscopo'][$tag][] = $e['epoca'];
                 break;
+        }
+        if ($comArvore) {
+            $s['comArvore'] = true;
         }
         $s['ultimo'] = ['n' => $e['n'], 'id' => $l['id']];
         return $s;
@@ -477,6 +653,10 @@ final class Membros
 
     /**
      * GET docs/membros?espaco=: só os membros. `{registro, aparelhos, declaracoes, nomes, papel}`.
+     *
+     * O sigilo (DEC-P097, `docs/writer/PLANO.md` §15.13.9): numa lista `v: 2`, quem é comentador ou leitor não recebe
+     * os nomes dos outros comentadores e leitores (dos que estão e dos que saíram). O registro, os aparelhos e as
+     * declarações vão inteiros, porque o aparelho precisa deles para conferir quem escreve e achar as próprias chaves.
      */
     public static function listar(): void
     {
@@ -499,11 +679,14 @@ final class Membros
         $aparelhos = [];
         $declaracoes = [];
         $nomes = [];
+        $semNomes = $s !== null && $s['v'] === 2 && in_array($esp['papel'], self::SEM_NOMES_ENTRE_SI, true);
         foreach ($pessoas as $p) {
             $c = self::contaDaPessoa($p);
             if ($c === null) {
                 continue;
             }
+            $papelDele = $s === null ? null : ($s['membros'][$p]['papel'] ?? $s['saidas'][$p] ?? null);
+            $escondeNome = $semNomes && $c !== $conta && in_array($papelDele, self::SEM_NOMES_ENTRE_SI, true);
             foreach (Banco::linhas('SELECT certificado, revogacao FROM id_aparelhos WHERE conta_id = :c AND pessoa = :p ORDER BY id', ['c' => $c, 'p' => $p]) as $a) {
                 $aparelhos[] = ['certificado' => json_decode((string) $a['certificado'], true), 'revogacao' => $a['revogacao'] === null ? null : json_decode((string) $a['revogacao'], true)];
             }
@@ -511,7 +694,9 @@ final class Membros
             if ($d !== null) {
                 $declaracoes[] = json_decode((string) $d, true);
             }
-            $nomes[$p] = (string) Banco::valor('SELECT nome FROM contas WHERE id = :c', ['c' => $c]);
+            if (!$escondeNome) {
+                $nomes[$p] = (string) Banco::valor('SELECT nome FROM contas WHERE id = :c', ['c' => $c]);
+            }
         }
         Resposta::ok(['registro' => $registro, 'aparelhos' => $aparelhos, 'declaracoes' => $declaracoes, 'nomes' => (object) $nomes, 'papel' => $esp['papel']]);
     }
@@ -520,7 +705,7 @@ final class Membros
      * POST docs/membros {espaco, entrada}: a entrada seguinte da lista.
      * - `aceita`: só quem ainda não é membro (`$esp['papel'] === null`);
      * - `sair`: só um membro não dono (`$esp['papel'] !== null && $esp['dono'] !== $conta`);
-     * - demais ações: só a conta dona (`$esp['dono'] === $conta`).
+     * - demais ações: a conta dona ou (B7) um administrador; quem toca outro administrador o `aplicar` decide.
      */
     public static function escrever(): void
     {
@@ -543,7 +728,8 @@ final class Membros
         $permitido = match ($acao) {
             'aceita' => $esp['papel'] === null,
             'sair' => $esp['papel'] !== null && $esp['dono'] !== $conta,
-            default => $esp['dono'] === $conta,
+            // B7: o administrador também cuida da lista (o `aplicar` confere que ele é um administrador ativo dela)
+            default => $esp['dono'] === $conta || $esp['papel'] === 'admin',
         };
         if (!$permitido) {
             Resposta::erro('quem', 403);

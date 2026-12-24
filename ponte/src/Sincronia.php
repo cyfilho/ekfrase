@@ -120,6 +120,24 @@ final class Docs
     public const COMENTAM = ['dono', 'editor', 'escritor', 'comentador'];
     /** Os papéis que fazem base (R2e A4: `PAPEIS_QUE_FAZEM_BASE` do packages/sincronia). */
     public const FAZEM_BASE = ['dono', 'editor'];
+    /**
+     * B7 (ponte 0.24.0): na lista `v: 2`, o `admin` comenta e faz base, e o `editor` antigo vale como `escritor` (comenta,
+     * não faz base). Na `v: 1` (o Maker), os de cima. A versão é a `doc_espacos.lista_v` (RA-1/B2).
+     */
+    public const COMENTAM_V2 = ['dono', 'admin', 'editor', 'escritor', 'comentador'];
+    public const FAZEM_BASE_V2 = ['dono', 'admin'];
+
+    /** O papel comenta (e, se escreve, grava) nesta versão da lista? */
+    public static function comenta(?string $papel, mixed $versaoDaLista): bool
+    {
+        return in_array($papel, (int) $versaoDaLista === 1 ? self::COMENTAM : self::COMENTAM_V2, true);
+    }
+
+    /** O papel faz base nesta versão da lista? */
+    public static function fazBase(?string $papel, mixed $versaoDaLista): bool
+    {
+        return in_array($papel, (int) $versaoDaLista === 1 ? self::FAZEM_BASE : self::FAZEM_BASE_V2, true);
+    }
     /** Acima de tantos envelopes fora de ordem, a fronteira não lista os números (o aparelho manda tudo de novo). */
     public const SEQS_LISTADAS = 2000;
     /** A `docs/fronteira` em páginas (R2e M6): até tantos documentos e tantos números listados por página. */
@@ -412,20 +430,31 @@ final class Docs
         return str_starts_with($doc, 'c.');
     }
 
+    /**
+     * O membro com `$escopos` alcança o `$escopo`, com os capítulos `$fechados`? (o `temAcessoAoEscopo` do
+     * packages/sincronia) `*` dá a capa, o planejamento, o `caps` e todo capítulo aberto; `caps` (B7) dá todo capítulo
+     * aberto, também os que vierem; `cap:<tag>` explícito dá o capítulo mesmo fechado. O administrador não passa por
+     * aqui (`podeVerDoc`).
+     */
     public static function temAcessoAoEscopo(string $escopo, array $escopos, array $fechados): bool
     {
         if (in_array($escopo, $escopos, true)) {
             return true;
         }
+        $capAberto = str_starts_with($escopo, 'cap:') && !in_array($escopo, $fechados, true) && !in_array('*', $fechados, true);
+        if ($capAberto && in_array('caps', $escopos, true)) {
+            return true;
+        }
         if (!in_array('*', $escopos, true)) {
             return false;
         }
-        if ($escopo === 'capa' || $escopo === 'plan') {
+        if ($escopo === 'capa' || $escopo === 'plan' || $escopo === 'caps') {
             return true;
         }
-        return str_starts_with($escopo, 'cap:') && !in_array($escopo, $fechados, true) && !in_array('*', $fechados, true);
+        return $capAberto;
     }
 
+    /** O membro lê o documento? O dono e (B7) o administrador leem todos, também os capítulos fechados. */
     public static function podeVerDoc(string $doc, ?string $papel, ?array $escopos, array $fechados): bool
     {
         if ($papel === null) {
@@ -435,7 +464,7 @@ final class Docs
             return true;
         }
         $escopo = self::escopoDoDoc($doc);
-        return $escopo !== null && self::temAcessoAoEscopo($escopo, $escopos, $fechados);
+        return $escopo !== null && ($papel === 'admin' || self::temAcessoAoEscopo($escopo, $escopos, $fechados));
     }
 
     /**
@@ -455,7 +484,11 @@ final class Docs
         if ($papel === 'dono' || $escopos === null) {
             return ['1 = 1', []];
         }
-        $tudo = in_array('*', $escopos, true);
+        // B7: o administrador vê todo documento de nome válido (a capa, o plano e todo capítulo, também os fechados)
+        $admin = $papel === 'admin';
+        $tudo = $admin || in_array('*', $escopos, true);
+        // os capítulos abertos, também os que vierem: `*` ou `caps` (B7)
+        $abertos = $tudo || in_array('caps', $escopos, true);
         $resto = '[A-Za-z0-9._-]+$';
         $partes = [];
         $p = [];
@@ -485,7 +518,9 @@ final class Docs
         $tag = "SUBSTRING($coluna, 3, 16)";
         $cap = "$coluna REGEXP '^[kc][.][0-9a-f]{16}[.]$resto'";
         $listados = $lista($escopos, 'vc');
-        if ($tudo && !in_array('*', $fechados, true)) {
+        if ($admin) {
+            $partes[] = $cap;
+        } elseif ($abertos && !in_array('*', $fechados, true)) {
             $fechadas = $lista($fechados, 'vf');
             $partes[] = $fechadas === null ? $cap : "($cap AND ($tag NOT IN ($fechadas)" . ($listados === null ? '' : " OR $tag IN ($listados)") . '))';
         } elseif ($listados !== null) {
@@ -499,7 +534,7 @@ final class Docs
         if (!self::podeVerDoc($doc, $papel, $escopos, $fechados)) {
             return false;
         }
-        if ($papel === 'dono') {
+        if ($papel === 'dono' || $papel === 'admin') {
             return true;
         }
         if ($papel === 'leitor') {
@@ -508,7 +543,9 @@ final class Docs
         if ($papel === 'comentador') {
             return self::ehDocDeComentario($doc);
         }
-        if ($escopos !== null && !in_array('*', $escopos, true) && self::escopoDoDoc($doc) === 'capa' && !self::ehDocDeComentario($doc)) {
+        // B7: na `v: 2`, o `historia` (a capa sem `c.`: a ficha e o esqueleto dos capítulos) é só do dono e do
+        // administrador; o escritor (o Coautor) e o `editor` antigo, com qualquer escopo, só leem ali
+        if ($escopos !== null && self::escopoDoDoc($doc) === 'capa' && !self::ehDocDeComentario($doc)) {
             return false;
         }
         return $papel === 'editor' || $papel === 'escritor';
@@ -570,6 +607,7 @@ final class Docs
             'dono' => (int) $l['dono_conta'],
             'escopos' => self::escoposDoMembro($l['lista_v'], $l['escopos']),
             'fechados' => self::fechadosDoEspaco($l['escopos_fechados']),
+            'lista_v' => $l['lista_v'] === null ? null : (int) $l['lista_v'],
         ];
     }
 
@@ -607,7 +645,7 @@ final class Docs
                 $r = ['erro' => 'revogado'];
                 continue;
             }
-            $r = ['publica' => $pub, 'papel' => (string) $l['papel'], 'escopos' => self::escoposDoMembro($l['lista_v'], $l['escopos'])];
+            $r = ['publica' => $pub, 'papel' => (string) $l['papel'], 'escopos' => self::escoposDoMembro($l['lista_v'], $l['escopos']), 'lista_v' => $l['lista_v']];
             break;
         }
         return self::$aparelhos[$chave] = $r;
@@ -637,7 +675,7 @@ final class Docs
                 return 'sem-permissao';
             }
         } elseif ($e['tipo'] === 'base') {
-            if (!in_array($a['papel'], self::FAZEM_BASE, true) || !self::podeEscreverDoc($e['doc'], $a['papel'], $a['escopos'], $esp['fechados'])) {
+            if (!self::fazBase($a['papel'], $a['lista_v']) || !self::podeEscreverDoc($e['doc'], $a['papel'], $a['escopos'], $esp['fechados'])) {
                 return 'sem-permissao';
             }
         } else {
@@ -1095,7 +1133,7 @@ final class Docs
         }
         $esp = self::espaco($j['espaco'] ?? null, $conta, true, $j['sal'] ?? null);
         // a base, só de quem faz base; a atualização, de quem escreve ou comenta (COMENTAM já contém os que escrevem)
-        if (!in_array($esp['papel'], $tipo === 'base' ? self::FAZEM_BASE : self::COMENTAM, true)) {
+        if (!($tipo === 'base' ? self::fazBase($esp['papel'], $esp['lista_v']) : self::comenta($esp['papel'], $esp['lista_v']))) {
             Resposta::erro('sem-permissao', 403);
         }
         $id = $j['id'] ?? null;
