@@ -145,6 +145,11 @@
         "sai": { "resultado": "esconder" }
       },
       {
+        "nome": "o comentador que comentou e sugeriu na história: esconde (não criou nada ali; P-AP2)",
+        "entra": { "eu": "M", "meu": 0, "retrato": { "A": 30 }, "motivo": "apagado", "espaco": true, "souDona": false, "papel": "comentador", "comentouNoEspaco": true, "escreviNoEspaco": false, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "esconder" }
+      },
+      {
         "nome": "o leitor que nunca escreveu no espaço: esconde",
         "entra": { "eu": "L", "meu": 0, "retrato": { "A": 30 }, "motivo": "apagado", "espaco": true, "souDona": false, "escreviNoEspaco": false, "resposta": null, "estado": "lixeira" },
         "sai": { "resultado": "esconder" }
