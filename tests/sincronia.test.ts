@@ -264,6 +264,54 @@ describe('a base: quem chega novo baixa a base e o que veio depois', () => {
     expect(texto(novo)).toBe(texto(a));
   });
 
+  it('B7-3: a base não leva o que foi apagado, e misturada com os envelopes crus, em qualquer ordem, dá o mesmo documento', async () => {
+    const doc = novoDoc();
+    const a = await abrir(doc, AP.anaPC);
+    const b = await abrir(doc, AP.bia);
+    const itens = (d: Documento) => d.y.getMap<Y.Map<unknown>>('itens');
+    a.mudar(() => {
+      itens(a).set('fica', new Y.Map(Object.entries({ titulo: 'título que fica', resumo: 'RESUMO-APAGADO' })));
+      itens(a).set('sai', new Y.Map(Object.entries({ titulo: 'TITULO-APAGADO', ordem: 'a0' })));
+    });
+    await escrever(a, 0, 'texto que fica TEXTO-APAGADO');
+    await b.receber(await a.envelopes());
+    await escrever(b, 0, 'da Bia ');
+    b.mudar(() => itens(b).get('sai')!.set('titulo', 'OUTRO-APAGADO'));
+    await b.descarregar();
+    await a.receber(await b.envelopes());
+    a.mudar((y) => {
+      itens(a).get('fica')!.delete('resumo');
+      itens(a).delete('sai');
+      const t = y.getText('t');
+      t.delete(t.toString().indexOf('TEXTO-APAGADO'), 'TEXTO-APAGADO'.length);
+    });
+    await a.descarregar();
+    const base = await a.fazerBase();
+
+    const armazem = new ArmazemMemoria();
+    const novo = await abrir(doc, AP.anaCel, { armazem });
+    expect(motivos(await novo.receber([base.bytes]))).toEqual([]);
+    const ver = (d: Documento) => JSON.stringify([itens(d).toJSON(), texto(d)]);
+    expect(ver(novo)).toBe(ver(a));
+    expect(await novo.lacunas()).toEqual([]);
+    const crus = (await armazem.pedacos(doc.id)).map((p) => Buffer.from(p.bytes).toString('utf8')).join('');
+    expect(crus).toContain('título que fica');
+    expect(crus).not.toContain('APAGADO');
+
+    // quem já tinha os envelopes crus, ou os recebe depois da base, chega ao mesmo lugar, também ao abrir de novo
+    const todos = [...(await a.envelopes()), ...(await b.envelopes()), base.bytes];
+    for (let semente = 1; semente <= 8; semente++) {
+      const guarda = new ArmazemMemoria();
+      const x = await abrir(doc, AP.anaCel, { armazem: guarda });
+      for (const e of embaralhar(todos, semente)) await x.receber([e]);
+      expect(ver(x)).toBe(ver(a));
+      await x.fechar();
+      const y = await abrir(doc, AP.anaCel, { armazem: guarda });
+      expect(ver(y)).toBe(ver(a));
+      expect(await y.lacunas()).toEqual([]);
+    }
+  });
+
   it('sem a base, o buraco aparece nas lacunas', async () => {
     const doc = novoDoc();
     const b = await abrir(doc, AP.bia);

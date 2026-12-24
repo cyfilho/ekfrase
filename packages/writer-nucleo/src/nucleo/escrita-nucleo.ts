@@ -26,17 +26,20 @@
 import { FORMATO_RICO, gravarRico, lerRico } from '@ekfrase/rico';
 import { Chaveiro, chaveiroDaPessoa, conferirCertificado, epocaSeguinte, geracaoDaEpoca, indiceDaPessoa, paraBase64url, publicaDaGeracao, publicasParaJson, type ChavesPublicasJson, type Identidade } from '@ekfrase/identidade';
 import {
+  arvoreDaEpoca,
   chaveiroDoEspaco,
   codigoDoSegredo,
+  cuidaDaLista,
   Documento,
   entregarEscopoParaMim,
+  epocaAtualDoEscopo,
   escopoDoDoc,
-  escoposFaltando,
   escreverLinkV2,
   lerEntrada,
   lerLinkV2,
   lerRegistro,
   membrosSemAChave,
+  montarEntradaComArvore,
   montarEntradaV2,
   nomeDasAbas,
   nomeDoEspacoDe,
@@ -96,6 +99,7 @@ import {
   lerFio,
   lerFios,
   lerMensagens,
+  marcarComentadores,
   MAX_SUGESTAO,
   MAX_TEXTO_COMENTARIO,
   MAX_TEXTO_MENSAGEM,
@@ -131,9 +135,11 @@ import {
   docDeComentarios,
   docDeConversa,
   docDePlanejamento,
+  docDoEscondido,
   ehDocDeCapitulo,
   ehDocDeCena,
   ehDocDePlanejamento,
+  ehDocDoEscondido,
   entidadeDoItem,
   estadoDeTexto,
   FORMATO_DO_ITEM,
@@ -141,6 +147,7 @@ import {
   iniciarCenaRica,
   itemRico,
   levarTexto,
+  lugarDoEscondido,
   marcaDoTexto,
   mudarTexto,
   novaTagDeCapitulo,
@@ -149,6 +156,7 @@ import {
   palavrasDoTexto,
   porVersoes,
   tagDerivadaDeCapitulo,
+  tagDoCapitulo,
   textoDe,
   textoDoEstado,
   textoNormalizado,
@@ -160,6 +168,7 @@ import {
   TIPO_ESTANTE,
   TIPO_HISTORIA,
   TIPO_IDEIAS_SOLTAS,
+  TIPO_LUGAR,
   TIPO_PLANEJAMENTO,
   uuidDerivado,
   versoesDoItem,
@@ -172,18 +181,23 @@ import {
   entregasParaCapitulo,
   entregasParaEpocaGlobal,
   entregasParaEscopos,
+  entregasQueFaltam,
+  escondeONome,
   escoposPadrao,
   extrairFragmentoConvite,
   geracaoMaisNova,
   lerListaDaPonte,
   normalizarEscopos,
+  papelMostrado,
   PorteiroDaHistoria,
   type AlteracaoDaHistoria,
   type CapituloComEscopo,
+  type CapituloFechadoComLinha,
   type ConviteDaPonte,
   type FonteDeAlteracoesDoc,
   type Guardado,
   type ListaDaPonte,
+  type MembroDaHistoria,
   type MembrosDaHistoria,
   type PapelDeConvite,
   type PessoaPresente,
@@ -196,10 +210,14 @@ import {
 const MINUTO = 60_000;
 const DIA = 86_400_000;
 const LISTA = 'ekfrase.writer.membros.';
+/** No cantinho do aparelho: a base do esqueleto desta história já foi feita sem o que foi apagado dele. */
+const BASE_LIMPA = 'base-limpa:';
 const ENDERECO = /^[0-9a-f]{32}$/;
 const DA_HISTORIA = ['capitulos', 'cenas', 'personagens'] as const;
 const MAPAS_DA_HISTORIA = ['capitulos', 'cenas', 'personagens', 'ideias'] as const;
 type MapaDaHistoria = (typeof MAPAS_DA_HISTORIA)[number];
+/** Quem escreve o esqueleto da história (B7): no `historia` o porteiro já o diz; no `k.<tag>.i`, isto. */
+const PAPEIS_DO_ESQUELETO: ReadonlySet<Papel> = new Set<Papel>(['dono', 'admin']);
 
 /** Os documentos de cena de uma lista guardada num item (`_anterioresVelhos`); o que vier estragado fica de fora. */
 function docsDaLista(v: unknown): string[] {
@@ -340,6 +358,10 @@ interface HistoriaNaMemoria {
   readonly chaveiros: Map<string, Chaveiro>;
   readonly porteiro: PorteiroDaHistoria;
   readonly capDocs: Map<string, Documento>;
+  /** B7: os `k.<tag>.i` abertos (a tag → o lugar de um capítulo que saiu do esqueleto). */
+  readonly escondidos: Map<string, Documento>;
+  /** Capítulos fora do esqueleto já conferidos com a lista de agora (`#capituloNaoExiste`). */
+  readonly semCapitulo: Set<string>;
   readonly comentariosDocs: Map<string, Documento>;
   planDoc: Documento | null;
   conversaDoc: Documento | null;
@@ -362,6 +384,25 @@ interface HistoriaNaMemoria {
   /** W2: a reconciliação das cenas ricas em andamento, e se pediram outra enquanto ela rodava. */
   ricas: Promise<void> | null;
   ricasDeNovo: boolean;
+}
+
+/** Um capítulo do `formato: 2`: a entrada dele no esqueleto (o `historia`) ou, escondido (B7), o lugar no `k.<tag>.i`. */
+interface NoEsqueleto {
+  readonly capId: string;
+  readonly esq: Y.Map<unknown>;
+  /** O documento em que `esq` mora: é nele que a ordem e o apagado do capítulo mudam. */
+  readonly esqDoc: Documento;
+  readonly escondido: boolean;
+}
+
+/** Onde um item mora: o documento, o mapa e, num capítulo do `formato: 2`, a entrada dele no esqueleto. */
+interface Onde {
+  readonly h: HistoriaNaMemoria;
+  readonly doc: Documento;
+  readonly m: Y.Map<unknown>;
+  readonly capId?: string;
+  readonly esq?: Y.Map<unknown>;
+  readonly esqDoc?: Documento;
 }
 
 interface Aberto {
@@ -1005,8 +1046,8 @@ export class EscritaNoNucleo {
           if (c instanceof Y.Map && c.get('apagado') !== true && typeof c.get('palavras') === 'number') palavras += c.get('palavras') as number;
         }
       }
-      for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
-        if (!(esq instanceof Y.Map) || esq.get('apagado') === true) continue;
+      for (const { capId, esq } of this.#esqueleto(h)) {
+        if (esq.get('apagado') === true) continue;
         const capDoc = h.capDocs.get(capId);
         if (!capDoc || !this.#podeVer(h, capDoc.id)) continue;
         const capFicha = capDoc.y.getMap<unknown>('ficha');
@@ -1053,6 +1094,76 @@ export class EscritaNoNucleo {
   #docDoPlanejamento(h: HistoriaNaMemoria): string | null {
     const v = h.doc.y.getMap<unknown>('meta').get('planejamento');
     return typeof v === 'string' && ehDocDePlanejamento(v) ? v : null;
+  }
+
+  /**
+   * Os capítulos que esta pessoa conhece numa história `formato: 2`: os do esqueleto e, dos que saíram dele (B7), os que ela
+   * pode ver, pelo lugar guardado em cada `k.<tag>.i`. O que está no esqueleto vale mais do que um lugar antigo (o capítulo
+   * reaberto). Os apagados vêm também: quem lê é que os pula.
+   */
+  #esqueleto(h: HistoriaNaMemoria): NoEsqueleto[] {
+    const saida: NoEsqueleto[] = [];
+    for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
+      if (esq instanceof Y.Map) saida.push({ capId, esq, esqDoc: h.doc, escondido: false });
+    }
+    const ja = new Set(saida.map((x) => x.capId));
+    for (const [tag, doc] of h.escondidos) {
+      const l = lugarDoEscondido(doc.y, tag);
+      if (!l || ja.has(l.capId) || !this.#podeVer(h, doc.id)) continue;
+      ja.add(l.capId);
+      saida.push({ capId: l.capId, esq: l.m, esqDoc: doc, escondido: true });
+    }
+    return saida;
+  }
+
+  /** As tags dos capítulos que já foram fechados, não estão no esqueleto e esta pessoa pode ver: o lugar está no `k.<tag>.i`. */
+  #tagsForaDoEsqueleto(h: HistoriaNaMemoria): string[] {
+    const s = h.estado;
+    if (!s || s.versao !== 2 || s.epocasDeEscopo.size === 0 || !this.#ehV2(h)) return [];
+    const dentro = new Set<string | null>();
+    for (const esq of h.doc.y.getMap<Y.Map<unknown>>('capitulos').values()) if (esq instanceof Y.Map) dentro.add(tagDoCapitulo(esq.get('doc')));
+    return [...s.epocasDeEscopo.keys()].map((escopo) => escopo.slice(4)).filter((tag) => !dentro.has(tag) && this.#podeVer(h, docDoEscondido(tag)));
+  }
+
+  /** Abre o lugar de um capítulo escondido. Só o dono e o administrador escrevem nele, como no esqueleto. */
+  async #abrirEscondido(h: HistoriaNaMemoria, tag: string): Promise<Documento | null> {
+    const docId = docDoEscondido(tag);
+    const ja = h.escondidos.get(tag);
+    if (ja) return ja;
+    if (!this.#podeVer(h, docId)) return null;
+    if (h.fora && (await this.#d.armazem.pedacos(docId)).length === 0) return null;
+    const doc = await this.#abrirDoc(
+      docId,
+      TIPO_LUGAR,
+      h.espaco.nome,
+      this.#chaveiroDe(h, docId),
+      null,
+      (d) => {
+        d.y.getMap<unknown>('lugar').observeDeep((_e, tr) => {
+          const capId = lugarDoEscondido(d.y, tag)?.capId;
+          if (!tr.local) void this.#sincronizarSubdocs(h).catch(() => undefined);
+          if (capId) this.#avisar({ origem: tr.local ? 'local' : 'servidor', ids: [capId] });
+        });
+      },
+      h.porteiro,
+      PAPEIS_DO_ESQUELETO,
+    );
+    h.escondidos.set(tag, doc);
+    return doc;
+  }
+
+  /** Muda entradas do esqueleto, cada uma no documento em que mora. */
+  #mudarEsqueleto(h: HistoriaNaMemoria, quais: readonly NoEsqueleto[], f: (esq: Y.Map<unknown>) => void, tocar = true): void {
+    for (const doc of new Set(quais.map((x) => x.esqDoc))) {
+      this.#mudar(
+        doc,
+        h,
+        () => {
+          for (const x of quais) if (x.esqDoc === doc) f(x.esq);
+        },
+        tocar,
+      );
+    }
   }
 
   #chaveiroDe(h: HistoriaNaMemoria, docId: string): Chaveiro {
@@ -1162,12 +1273,13 @@ export class EscritaNoNucleo {
     return true;
   }
 
-  async #carregarLista(h: HistoriaNaMemoria): Promise<void> {
+  /** Pede a lista à ponte; `false` = não deu para falar com ela (a de antes continua). */
+  async #carregarLista(h: HistoriaNaMemoria): Promise<boolean> {
     const p = this.#d.membros;
-    if (!p) return;
+    if (!p) return false;
     h.ultimaBusca = this.#agoraReal();
     const r = await p.listar(h.espaco.nome).catch(() => null);
-    if (r === null) return;
+    if (r === null) return false;
     if (r === 'fora') {
       if (h.dono !== this.pessoa && !h.fora) {
         h.fora = true;
@@ -1178,10 +1290,11 @@ export class EscritaNoNucleo {
         this.#avisarMembros(h.id);
         this.#avisar({ origem: 'servidor', ids: [h.id] });
       }
-      return;
+      return true;
     }
     h.fora = false;
     if (this.#usarLista(h, r)) this.#d.guardado?.gravar(LISTA + h.espaco.nome, JSON.stringify(r));
+    return true;
   }
 
   #atualizarLista(h: HistoriaNaMemoria): Promise<void> {
@@ -1194,7 +1307,7 @@ export class EscritaNoNucleo {
         if (this.#historias.get(h.id) === h && `${h.estado?.ultimo.id ?? ''}|${h.chaveiros.get(h.doc.id)?.epocas().length ?? 0}` !== antes) {
           const l = this.#ligacoes.get(h.espaco.nome);
           if (l) await l.sinc.abrirEspaco(h.espaco.nome, async () => this.#docsDaHistoria(h), h.espaco.sal).catch(() => undefined);
-          if (h.dono === this.pessoa) await this.#completar(h).catch(() => undefined);
+          await this.#completar(h).catch(() => undefined);
         }
       } finally {
         h.buscando = null;
@@ -1209,13 +1322,44 @@ export class EscritaNoNucleo {
     void this.#atualizarLista(h);
   }
 
-  async #escreverLista(h: HistoriaNaMemoria, acao: AcaoDeMembros, campos: () => Omit<CamposDaEntrada, 'v'> | null): Promise<string> {
+  /** Esta pessoa cuida da história (B7)? O dono sempre; o administrador, enquanto está na lista. */
+  #cuidoDe(h: HistoriaNaMemoria): boolean {
+    return h.dono === this.pessoa || (!h.fora && !!h.estado && cuidaDaLista(h.estado, this.pessoa));
+  }
+
+  /**
+   * A época que a entrada seguinte abre. O dono usa a geração mais nova da chave de caixa dele; o administrador segue na
+   * geração da época de agora (a do dono), porque a chave é sorteada e a geração do número não diz nada da caixa dele.
+   */
+  #epocaNova(h: HistoriaNaMemoria): number | null {
+    const s = h.estado;
+    if (!s) return null;
+    const g = h.dono === this.pessoa ? geracaoMaisNova(this.#d.geracoes()) : geracaoDaEpoca(s.atual);
+    return g === null ? null : epocaSeguinte(s.atual, g);
+  }
+
+  #declaracoes(h: HistoriaNaMemoria): readonly unknown[] {
+    return h.lista?.declaracoes ?? [];
+  }
+
+  /** A árvore das chaves de uma época que esta entrada abre: 2 com o campo `arvore`. */
+  #arvoreNova(h: HistoriaNaMemoria, comArvore = false): 1 | 2 {
+    return comArvore || h.estado?.comArvore ? 2 : 1;
+  }
+
+  /**
+   * Escreve a entrada seguinte da lista. O campo `arvore` (B7) vai quando a lista já o tem ou quando a entrada precisa dele
+   * (`comArvore`: um administrador, o escopo `caps`): o app de computador de antes não lê uma lista com o campo, então ele só
+   * entra quando alguém usa o que é novo.
+   */
+  async #escreverLista(h: HistoriaNaMemoria, acao: AcaoDeMembros, campos: () => Omit<CamposDaEntrada, 'v' | 'arvore'> | null, comArvore = false): Promise<string> {
     const p = this.#d.membros;
     if (!p || !this.#d.certificado) return 'rede';
     for (let i = 0; i < 3; i++) {
       const c = campos();
       if (!c) return 'ok';
-      const e = montarEntradaV2({ identidade: this.#d.identidade, certificado: this.#d.certificado }, h.espaco.nome, h.estado?.ultimo ?? null, acao, c, this.#agora());
+      const montar = comArvore || h.estado?.comArvore ? montarEntradaComArvore : montarEntradaV2;
+      const e = montar({ identidade: this.#d.identidade, certificado: this.#d.certificado }, h.espaco.nome, h.estado?.ultimo ?? null, acao, c, this.#agora());
       const r = await p.escrever(h.espaco.nome, e).catch(() => ({ ok: false as const, erro: 'rede' }));
       if (r.ok) {
         const base = h.lista ?? { registro: [], aparelhos: [], declaracoes: [], nomes: {} };
@@ -1229,48 +1373,58 @@ export class EscritaNoNucleo {
     return 'ordem';
   }
 
+  /** O erro de uma escrita na lista, no código que a tela conhece. */
+  #conferirEscrita(r: string): void {
+    if (r !== 'ok') throw new ErroDoNucleo(r === 'rede' ? 'sem-rede' : r === 'sem-geracao' ? 'sem-geracao' : 'recusado');
+  }
+
   /**
    * Troca as chaves que pedem troca (RA-1/M1): a época global quando chegou geração nova, quando alguém saiu por conta
    * própria ou quando um membro ainda guarda a chave de agora de um escopo que perdeu; e uma entrada `escopo` com época
    * nova para cada capítulo fechado que alguém perdeu. Depois de cada troca que tira alguém, as bases. Devolve `'ok'` ou o
-   * primeiro erro; o que não deu fica pendente na lista e o `#completar` tenta de novo na próxima abertura.
+   * primeiro erro; o que não deu fica pendente na lista e o `#completar` tenta de novo na próxima abertura. Também no
+   * aparelho de um administrador (B7), que sorteia as chaves; a geração nova da caixa do dono só o dono troca.
    */
   async #trocarChaves(h: HistoriaNaMemoria): Promise<string> {
     if (!h.estado) return 'ok';
     const ger = this.#d.geracoes();
     const g = geracaoMaisNova(ger);
-    const precisaGlobal = (s: EstadoDosMembros) => g > (geracaoDaEpoca(s.atual) ?? g) || rotacoesPendentes(s).global;
-    if (precisaGlobal(h.estado) && epocaSeguinte(h.estado.atual, g) !== null) {
+    const souDono = h.dono === this.pessoa;
+    const precisaGlobal = (s: EstadoDosMembros) => (souDono && g > (geracaoDaEpoca(s.atual) ?? g)) || rotacoesPendentes(s).global;
+    if (precisaGlobal(h.estado) && this.#epocaNova(h) !== null) {
       const tira = rotacoesPendentes(h.estado).global;
       const res = await this.#escreverLista(h, 'epoca', () => {
         const s = h.estado;
         if (!s || !precisaGlobal(s)) return null;
-        const eNova = epocaSeguinte(s.atual, g);
-        if (eNova === null) return null;
-        return { epoca: eNova, chaves: entregasParaEpocaGlobal(s, h.lista?.declaracoes ?? [], ger, eNova) };
+        const nova = this.#epocaNova(h);
+        if (nova === null) return null;
+        return { epoca: nova, chaves: entregasParaEpocaGlobal(s, this.#declaracoes(h), ger, nova, { eu: this.pessoa, arvore: this.#arvoreNova(h) }) };
       });
       if (res !== 'ok') return res;
       if (tira) await this.#fazerBasesDaHistoria(h);
     }
-    const seg = ger.get(g);
-    for (const tag of h.estado ? rotacoesPendentes(h.estado).fechados : []) {
-      if (!seg) return 'sem-geracao';
+    for (const escopo of h.estado ? rotacoesPendentes(h.estado).fechados : []) {
+      if (souDono && !ger.has(g)) return 'sem-geracao';
       const res = await this.#escreverLista(h, 'escopo', () => {
         const s = h.estado;
-        if (!s || !rotacoesPendentes(s).fechados.includes(tag)) return null;
-        const nova = epocaSeguinte(s.atual, g);
+        if (!s || !rotacoesPendentes(s).fechados.includes(escopo)) return null;
+        const nova = this.#epocaNova(h);
         if (nova === null) return null;
-        return { escopo: tag, fechado: true, epoca: nova, chaves: entregasParaCapitulo(s, h.lista?.declaracoes ?? [], seg, tag, true, nova) };
+        return { escopo, fechado: true, epoca: nova, chaves: entregasParaCapitulo(s, this.#declaracoes(h), ger, escopo, true, nova, { eu: this.pessoa, arvore: this.#arvoreNova(h) }) };
       });
       if (res !== 'ok') return res;
-      const capId = [...h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()].find(([, esq]) => esq instanceof Y.Map && `cap:${String(esq.get('tag'))}` === tag)?.[0];
+      const capId = this.#esqueleto(h).find((x) => `cap:${tagDoCapitulo(x.esq.get('doc'))}` === escopo)?.capId;
       if (capId) await this.#fazerBasesDaHistoria(h, capId);
     }
     return 'ok';
   }
 
+  /**
+   * Põe a lista em ordem no aparelho de quem cuida dela (o dono ou um administrador, B7): as chaves que pedem troca e as que
+   * faltam a alguém. Dois aparelhos ao mesmo tempo não brigam: a ponte aceita o primeiro, o outro relê e vê que já está feito.
+   */
   async #completar(h: HistoriaNaMemoria): Promise<void> {
-    if (h.dono !== this.pessoa || !h.estado || !this.#d.membros) return;
+    if (!this.#cuidoDe(h) || !h.estado || !this.#d.membros) return;
     const ger = this.#d.geracoes();
     await this.#trocarChaves(h);
     if (!h.estado) return;
@@ -1279,12 +1433,55 @@ export class EscritaNoNucleo {
         const s = h.estado;
         const agora = s?.membros.get(x.endereco);
         if (!s || !agora || !agora.escopos) return null;
-        const faltam = escoposFaltando(s, x.endereco);
-        if (faltam.length === 0) return null;
-        const chaves = entregasParaEscopos(s, h.lista?.declaracoes ?? [], ger, x.endereco, agora.escopos);
+        const chaves = entregasQueFaltam(s, this.#declaracoes(h), ger, x.endereco, this.pessoa);
         return chaves.length ? { pessoa: publicasParaJson(agora.publicas), papel: agora.papel, escopos: agora.escopos, chaves } : null;
       });
     }
+    // B7: o capítulo reaberto na lista que não voltou ao esqueleto (o app fechou no meio): sem isto, só quem cuida o veria
+    for (const no of this.#esqueleto(h)) {
+      const tag = tagDoCapitulo(no.esq.get('doc'));
+      if (!no.escondido || tag === null || h.estado.fechados.has(`cap:${tag}`) || no.esq.get('apagado') === true) continue;
+      await this.#mostrarCapitulo(h, no, tag, false);
+      await this.#fazerBasesDaHistoria(h, no.capId);
+    }
+    await this.#refazerBaseDeAntes(h);
+  }
+
+  /**
+   * B7-3: as bases do esqueleto feitas antes de 24/12/2026 levavam também o que já tinha sido apagado dele: os títulos e os
+   * resumos dos capítulos e das cenas, os personagens e as ideias de antes de compartilhar (`estadoDeAgora`, na sincronia). Uma
+   * vez por história, cada aparelho que faz base refaz a dele, e o servidor troca a de antes: quem entrar depois não recebe mais
+   * aquilo. O que alguém já baixou não volta.
+   */
+  async #refazerBaseDeAntes(h: HistoriaNaMemoria): Promise<void> {
+    const chave = BASE_LIMPA + h.doc.id;
+    if (!this.#ehV2(h) || !h.doc.podeFazerBase || (await this.#d.local.lerConfig(chave)) === true) return;
+    await h.doc.fazerBase();
+    await this.#d.local.gravarConfig(chave, true);
+  }
+
+  /**
+   * B7: antes do primeiro administrador ou do primeiro escopo `caps`, a história precisa de uma época da árvore 2 (é nela que
+   * a chave de todos os capítulos abertos existe). Abre uma, entregue a todos, e grava as bases nela.
+   */
+  async #garantirArvore2(h: HistoriaNaMemoria): Promise<void> {
+    const falta = (s: EstadoDosMembros) => arvoreDaEpoca(s, epocaAtualDoEscopo(s, 'abertos')) !== 2;
+    if (!h.estado || !falta(h.estado)) return;
+    const ger = this.#d.geracoes();
+    const r = await this.#escreverLista(
+      h,
+      'epoca',
+      () => {
+        const s = h.estado;
+        if (!s || !falta(s)) return null;
+        const nova = this.#epocaNova(h);
+        if (nova === null) throw new ErroDoNucleo('sem-geracao');
+        return { epoca: nova, chaves: entregasParaEpocaGlobal(s, this.#declaracoes(h), ger, nova, { eu: this.pessoa, arvore: 2 }) };
+      },
+      true,
+    );
+    this.#conferirEscrita(r);
+    await this.#fazerBasesDaHistoria(h);
   }
 
   /** O documento da história (abre do armazém na primeira vez e fica na memória: é pequeno, sem os textos). */
@@ -1307,6 +1504,8 @@ export class EscritaNoNucleo {
         chaveiros: new Map(),
         porteiro,
         capDocs: new Map(),
+        escondidos: new Map(),
+        semCapitulo: new Set(),
         comentariosDocs: new Map(),
         planDoc: null,
         conversaDoc: null,
@@ -1346,7 +1545,7 @@ export class EscritaNoNucleo {
       this.#observarHistoria(h);
       void this.#reassinarSeRevogado(doc, e.espaco.nome);
       if (this.#ehV2(h)) await this.#sincronizarSubdocs(h);
-      if (h.dono === this.pessoa && h.estado) void this.#completar(h).catch(() => undefined);
+      if (h.estado) void this.#completar(h).catch(() => undefined);
       return h;
     })().finally(() => this.#abrindoHistoria.delete(id));
     this.#abrindoHistoria.set(id, p);
@@ -1362,6 +1561,7 @@ export class EscritaNoNucleo {
     if (h.planDoc) await this.#fecharDoc(h.planDoc.id);
     if (h.conversaDoc) await this.#fecharDoc(h.conversaDoc.id);
     for (const d of h.capDocs.values()) await this.#fecharDoc(d.id);
+    for (const d of h.escondidos.values()) await this.#fecharDoc(d.id);
     for (const d of h.comentariosDocs.values()) await this.#fecharDoc(d.id);
     await this.#fecharDoc(h.doc.id);
   }
@@ -1395,16 +1595,17 @@ export class EscritaNoNucleo {
   async #sincronizarSubdocs(h: HistoriaNaMemoria): Promise<void> {
     if (!this.#ehV2(h) || this.#fechado) return;
     await this.#abrirPlanDoc(h).catch(() => null);
-    for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
-      if (!(esq instanceof Y.Map)) continue;
+    for (const tag of this.#tagsForaDoEsqueleto(h)) await this.#abrirEscondido(h, tag).catch(() => null);
+    for (const { capId, esq } of this.#esqueleto(h)) {
       const docId = esq.get('doc');
-      if (typeof docId !== 'string') continue;
-      if (this.#podeVer(h, docId)) {
-        await this.#abrirCapDoc(h, capId, docId).catch(() => null);
-      } else if (h.capDocs.has(capId)) {
-        const antigo = h.capDocs.get(capId)!;
-        h.capDocs.delete(capId);
-        await this.#fecharDoc(antigo.id);
+      if (typeof docId === 'string' && this.#podeVer(h, docId)) await this.#abrirCapDoc(h, capId, docId).catch(() => null);
+    }
+    // quem perdeu a vista de um capítulo não segue com ele aberto, esteja ele no esqueleto ou não (B7)
+    for (const abertos of [h.capDocs, h.escondidos]) {
+      for (const [chave, doc] of [...abertos]) {
+        if (this.#podeVer(h, doc.id)) continue;
+        abertos.delete(chave);
+        await this.#fecharDoc(doc.id);
       }
     }
     await this.#esquecerSemVista(h).catch(() => undefined);
@@ -1422,7 +1623,7 @@ export class EscritaNoNucleo {
   async #esquecerSemVista(h: HistoriaNaMemoria): Promise<void> {
     const s = h.estado;
     if (h.dono === this.pessoa || h.fora || this.#fechado || !s || s.versao !== 2 || !s.membros.has(this.pessoa)) return;
-    const perdidos = new Map<string, string>(); // `cap:<tag>` → o documento do capítulo
+    const perdidos = new Map<string, string>(); // `cap:<tag>` → o documento que sai primeiro
     for (const esq of h.doc.y.getMap<Y.Map<unknown>>('capitulos').values()) {
       if (!(esq instanceof Y.Map)) continue;
       const docId = esq.get('doc');
@@ -1432,22 +1633,32 @@ export class EscritaNoNucleo {
       if (this.#podeVer(h, docId)) h.esquecidos.delete(escopo);
       else if (!h.esquecidos.has(escopo)) perdidos.set(escopo, docId);
     }
+    // B7: o que saiu do esqueleto, pela lista. O lugar (`k.<tag>.i`) sai primeiro: sem ele, o `lerNucleo` não acha o resto.
+    for (const escopo of s.fechados) {
+      if (perdidos.has(escopo)) continue;
+      const docDoLugar = docDoEscondido(escopo.slice(4));
+      if (this.#podeVer(h, docDoLugar)) h.esquecidos.delete(escopo);
+      else if (!h.esquecidos.has(escopo)) perdidos.set(escopo, docDoLugar);
+    }
     if (perdidos.size === 0) return;
     const noAparelho = (await this.#d.armazem.documentos()).map((i) => i.id);
-    for (const [escopo, docDoCapitulo] of perdidos) {
-      const docs = [docDoCapitulo, ...noAparelho.filter((id) => id !== docDoCapitulo && escopoDoDoc(id) === escopo)];
+    let saiu = false;
+    for (const [escopo, primeiro] of perdidos) {
+      const docs = noAparelho.filter((id) => escopoDoDoc(id) === escopo).sort((a, b) => Number(b === primeiro) - Number(a === primeiro));
+      if (docs.length > 0) saiu = true;
       let tudo = true;
       for (const id of docs) {
         await this.#fecharDoc(id);
         h.comentariosDocs.delete(id);
         for (const [capId, d] of h.capDocs) if (d.id === id) h.capDocs.delete(capId);
+        for (const [tag, d] of h.escondidos) if (d.id === id) h.escondidos.delete(tag);
         await this.#d.armazem.apagarDocumento(id).catch(() => {
           tudo = false;
         });
       }
       if (tudo) h.esquecidos.add(escopo);
     }
-    this.#avisar({ origem: 'servidor', ids: [h.id] });
+    if (saiu) this.#avisar({ origem: 'servidor', ids: [h.id] });
   }
 
   #observarSubdoc(h: HistoriaNaMemoria, doc: Documento, mapas: readonly string[]): void {
@@ -1612,8 +1823,8 @@ export class EscritaNoNucleo {
   }
 
   /** Onde mora o item numa história (`formato: 1` ou `formato: 2`, apenas documentos visíveis). */
-  async #ondeEsta(colecao: MapaDaHistoria, id: string): Promise<{ h: HistoriaNaMemoria; doc: Documento; m: Y.Map<unknown>; capId?: string; esq?: Y.Map<unknown> } | null> {
-    const procurar = async (): Promise<{ h: HistoriaNaMemoria; doc: Documento; m: Y.Map<unknown>; capId?: string; esq?: Y.Map<unknown> } | null> => {
+  async #ondeEsta(colecao: MapaDaHistoria, id: string): Promise<Onde | null> {
+    const procurar = async (): Promise<Onde | null> => {
       for (const h of this.#historias.values()) {
         if (!this.#ehV2(h)) {
           const m = h.doc.y.getMap<Y.Map<unknown>>(colecao).get(id);
@@ -1621,13 +1832,13 @@ export class EscritaNoNucleo {
           continue;
         }
         if (colecao === 'capitulos') {
-          const esq = h.doc.y.getMap<Y.Map<unknown>>('capitulos').get(id);
-          if (esq instanceof Y.Map) {
-            const docId = esq.get('doc');
+          const no = this.#esqueleto(h).find((x) => x.capId === id);
+          if (no) {
+            const docId = no.esq.get('doc');
             const capDoc = typeof docId === 'string' ? await this.#abrirCapDoc(h, id, docId) : null;
             if (capDoc) {
               const ficha = capDoc.y.getMap<unknown>('ficha');
-              if (ficha.size > 0 || h.dono === this.pessoa) return { h, doc: capDoc, m: ficha, capId: id, esq };
+              if (ficha.size > 0 || h.dono === this.pessoa) return { h, doc: capDoc, m: ficha, capId: id, esq: no.esq, esqDoc: no.esqDoc };
             }
           }
           continue;
@@ -1642,12 +1853,11 @@ export class EscritaNoNucleo {
           const plan = await this.#abrirPlanDoc(h);
           const ms = plan?.y.getMap<Y.Map<unknown>>('cenas').get(id);
           if (plan && ms instanceof Y.Map) return { h, doc: plan, m: ms };
-          for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
-            if (!(esq instanceof Y.Map)) continue;
+          for (const { capId, esq, esqDoc } of this.#esqueleto(h)) {
             const docId = esq.get('doc');
             const capDoc = typeof docId === 'string' ? await this.#abrirCapDoc(h, capId, docId) : null;
             const mc = capDoc?.y.getMap<Y.Map<unknown>>('cenas').get(id);
-            if (capDoc && mc instanceof Y.Map) return { h, doc: capDoc, m: mc, capId, esq };
+            if (capDoc && mc instanceof Y.Map) return { h, doc: capDoc, m: mc, capId, esq, esqDoc };
           }
         }
       }
@@ -1753,8 +1963,12 @@ export class EscritaNoNucleo {
         }
       }
     }
-    for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
-      if (!(esq instanceof Y.Map)) continue;
+    // B7: o lugar dos escondidos, também o que este aparelho já abriu (o do capítulo reaberto ainda tem a marca dele a subir)
+    for (const tag of new Set([...this.#tagsForaDoEsqueleto(h), ...h.escondidos.keys()])) {
+      const docDoLugar = docDoEscondido(tag);
+      if (this.#podeVer(h, docDoLugar)) ids.add(docDoLugar);
+    }
+    for (const { capId, esq } of this.#esqueleto(h)) {
       const capDocId = esq.get('doc');
       if (typeof capDocId !== 'string' || !this.#podeVer(h, capDocId)) continue;
       ids.add(capDocId);
@@ -1789,9 +2003,13 @@ export class EscritaNoNucleo {
       if (!p || !PAPEIS_QUE_COMENTAM.has(p)) return null;
       return this.#abrirDocConversa(h).catch(() => null);
     }
+    if (ehDocDoEscondido(doc)) {
+      const tag = doc.slice(2, 18);
+      return h.escondidos.has(tag) || this.#tagsForaDoEsqueleto(h).includes(tag) ? this.#abrirEscondido(h, tag).catch(() => null) : null;
+    }
     if (ehDocDeCapitulo(doc)) {
-      for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
-        if (esq instanceof Y.Map && esq.get('doc') === doc) return this.#abrirCapDoc(h, capId, doc).catch(() => null);
+      for (const { capId, esq } of this.#esqueleto(h)) {
+        if (esq.get('doc') === doc) return this.#abrirCapDoc(h, capId, doc).catch(() => null);
       }
     }
     const buscarCena = (mapa: Y.Map<Y.Map<unknown>>): { id: string; m: Y.Map<unknown>; dc: string } | null => {
@@ -1808,8 +2026,7 @@ export class EscritaNoNucleo {
       if (doc === achouPlan.dc) return this.#docDaCena(h, achouPlan.id, achouPlan.m).catch(() => null);
       return this.#abrirDocComentarios(h, achouPlan.id, achouPlan.dc).catch(() => null);
     }
-    for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
-      if (!(esq instanceof Y.Map)) continue;
+    for (const { capId, esq } of this.#esqueleto(h)) {
       const docCapId = esq.get('doc');
       if (typeof docCapId !== 'string' || !this.#podeVer(h, docCapId)) continue;
       const capDoc = h.capDocs.get(capId) ?? (await this.#abrirCapDoc(h, capId, docCapId).catch(() => null));
@@ -2307,17 +2524,16 @@ export class EscritaNoNucleo {
   }
 
   /** Um item de uma história (capítulo, cena, personagem) ou uma ideia: onde ele está. */
-  async #achar(colecao: Exclude<Colecao, 'historias'>, id: string): Promise<{ h: HistoriaNaMemoria | null; doc: Documento; m: Y.Map<unknown>; capId?: string; esq?: Y.Map<unknown> } | null> {
+  async #achar(colecao: Exclude<Colecao, 'historias'>, id: string): Promise<(Omit<Onde, 'h'> & { readonly h: HistoriaNaMemoria | null }) | null> {
     if (colecao === 'ideias') {
       const ideias = await this.#ideiasDoc();
       const m = ideias.y.getMap<Y.Map<unknown>>('ideias').get(id);
       if (m instanceof Y.Map) return { h: null, doc: ideias, m };
     }
-    const onde = await this.#ondeEsta(colecao, id);
-    return onde ? { h: onde.h, doc: onde.doc, m: onde.m, ...(onde.capId ? { capId: onde.capId } : {}), ...(onde.esq ? { esq: onde.esq } : {}) } : null;
+    return this.#ondeEsta(colecao, id);
   }
 
-  async #um<C extends Exclude<Colecao, 'historias'>>(colecao: C, id: string, comApagados = false): Promise<{ h: HistoriaNaMemoria | null; doc: Documento; m: Y.Map<unknown>; e: Entidade<C>; capId?: string; esq?: Y.Map<unknown> }> {
+  async #um<C extends Exclude<Colecao, 'historias'>>(colecao: C, id: string, comApagados = false): Promise<Omit<Onde, 'h'> & { readonly h: HistoriaNaMemoria | null; readonly e: Entidade<C> }> {
     this.#pronto();
     const a = await this.#achar(colecao, id);
     if (!a) throw new ErroEscrita('nao-existe');
@@ -2337,8 +2553,8 @@ export class EscritaNoNucleo {
       return saida;
     }
     if (colecao === 'capitulos') {
-      for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
-        if (!(esq instanceof Y.Map) || (!comApagados && esq.get('apagado') === true)) continue;
+      for (const { capId, esq } of this.#esqueleto(h)) {
+        if (!comApagados && esq.get('apagado') === true) continue;
         const docId = esq.get('doc');
         const capDoc = typeof docId === 'string' ? await this.#abrirCapDoc(h, capId, docId) : null;
         if (!capDoc) continue;
@@ -2374,8 +2590,8 @@ export class EscritaNoNucleo {
         }
       }
     }
-    for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
-      if (!(esq instanceof Y.Map) || (!comApagados && esq.get('apagado') === true)) continue;
+    for (const { capId, esq } of this.#esqueleto(h)) {
+      if (!comApagados && esq.get('apagado') === true) continue;
       const docId = esq.get('doc');
       const capDoc = typeof docId === 'string' ? await this.#abrirCapDoc(h, capId, docId) : null;
       if (!capDoc) continue;
@@ -2406,16 +2622,15 @@ export class EscritaNoNucleo {
     }
   }
 
+  /** A ficha da história e o esqueleto dos capítulos são do dono e do administrador (B7); o coautor só os lê. */
   #exigirEscritaFicha(h: HistoriaNaMemoria): void {
     const papel = this.#papelEm(h, h.doc.id);
-    if (papel === 'dono') return;
-    if (papel === 'editor' && h.estado?.membros.get(this.pessoa)?.escopos?.includes('*')) return;
-    throw new ErroDoNucleo('sem-permissao');
+    if (papel !== 'dono' && papel !== 'admin') throw new ErroDoNucleo('sem-permissao');
   }
 
   /**
    * Traz de volta um item apagado. Uma história volta com tudo o que foi apagado junto com ela, e só pelo dono, como o
-   * `apagarHistoria` (RA-2/B4: o editor fora de um capítulo fechado traria o esqueleto sem aquele capítulo).
+   * `apagarHistoria` (RA-2/B4: quem está fora de um capítulo fechado traria o esqueleto sem aquele capítulo).
    */
   async restaurar(colecao: Colecao, id: string): Promise<void> {
     this.#pronto();
@@ -2427,12 +2642,15 @@ export class EscritaNoNucleo {
       const quando = versoesDoItem(ficha)['apagado'];
       if (this.#ehV2(h)) {
         const v = this.#carimbo(ficha);
+        const nos = this.#esqueleto(h);
+        const voltar = (esq: Y.Map<unknown>) => {
+          if (esq.get('apagado') === true && versoesDoItem(esq)['apagado'] === quando) gravarNoItem(esq, { apagado: false }, v);
+        };
         this.#mudar(h.doc, h, () => {
           gravarNoItem(ficha, { apagado: false }, v);
-          for (const [, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
-            if (esq instanceof Y.Map && esq.get('apagado') === true && versoesDoItem(esq)['apagado'] === quando) gravarNoItem(esq, { apagado: false }, v);
-          }
+          for (const x of nos) if (!x.escondido) voltar(x.esq);
         });
+        this.#mudarEsqueleto(h, nos.filter((x) => x.escondido), voltar);
         const plan = await this.#abrirPlanDoc(h);
         if (plan && plan.podeEscrever) {
           this.#mudar(plan, h, () => {
@@ -2443,8 +2661,7 @@ export class EscritaNoNucleo {
             }
           });
         }
-        for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
-          if (!(esq instanceof Y.Map)) continue;
+        for (const { capId, esq } of nos) {
           const docId = esq.get('doc');
           const capDoc = typeof docId === 'string' ? await this.#abrirCapDoc(h, capId, docId) : null;
           if (!capDoc || !capDoc.podeEscrever) continue;
@@ -2476,7 +2693,7 @@ export class EscritaNoNucleo {
       if (a.m.get('apagado') !== true && a.esq?.get('apagado') !== true) return;
       const quando = versoesDoItem(a.m)['apagado'] ?? (a.esq ? versoesDoItem(a.esq)['apagado'] : undefined);
       const v = this.#carimbo(a.m, a.esq);
-      if (a.esq) this.#mudar(a.h.doc, a.h, () => void gravarNoItem(a.esq!, { apagado: false }, v), false);
+      if (a.esq) this.#mudar(a.esqDoc ?? a.h.doc, a.h, () => void gravarNoItem(a.esq!, { apagado: false }, v), false);
       this.#mudar(a.doc, a.h, () => {
         if (a.m.get('apagado') === true) gravarNoItem(a.m, { apagado: false }, v);
         for (const [, m] of a.doc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
@@ -2558,12 +2775,15 @@ export class EscritaNoNucleo {
     const ficha = this.#ficha(h);
     if (this.#ehV2(h)) {
       const v = this.#carimbo(ficha);
+      const nos = this.#esqueleto(h);
+      const apagar = (esq: Y.Map<unknown>) => {
+        if (esq.get('apagado') !== true) gravarNoItem(esq, { apagado: true }, v);
+      };
       this.#mudar(h.doc, h, () => {
         gravarNoItem(ficha, { apagado: true }, v);
-        for (const [, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
-          if (esq instanceof Y.Map && esq.get('apagado') !== true) gravarNoItem(esq, { apagado: true }, v);
-        }
+        for (const x of nos) if (!x.escondido) apagar(x.esq);
       });
+      this.#mudarEsqueleto(h, nos.filter((x) => x.escondido), apagar);
       const plan = await this.#abrirPlanDoc(h);
       if (plan) {
         this.#mudar(plan, h, () => {
@@ -2574,8 +2794,7 @@ export class EscritaNoNucleo {
           }
         });
       }
-      for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
-        if (!(esq instanceof Y.Map)) continue;
+      for (const { capId, esq } of nos) {
         const docId = esq.get('doc');
         const capDoc = typeof docId === 'string' ? await this.#abrirCapDoc(h, capId, docId) : null;
         if (!capDoc) continue;
@@ -2605,14 +2824,29 @@ export class EscritaNoNucleo {
     return (await this.#lista('capitulos', await this.#historia(historia))).sort(porOrdem);
   }
 
-  async criarCapitulo(historia: string, campos: Omit<Partial<Campos['capitulos']>, 'historia' | 'ordem'> = {}, onde: { depoisDe?: string } = {}): Promise<Capitulo> {
+  /**
+   * Um capítulo novo. `fechado` (B7, numa história compartilhada) o cria já fechado: com `'nada'`, nem o lugar dele passa pela
+   * história, e quem não tem acesso não acha rastro nenhum; com `'linha'`, fica a linha "Capítulo fechado".
+   */
+  async criarCapitulo(
+    historia: string,
+    campos: Omit<Partial<Campos['capitulos']>, 'historia' | 'ordem'> = {},
+    onde: { depoisDe?: string } = {},
+    o: { readonly fechado?: 'nada' | 'linha' } = {},
+  ): Promise<Capitulo> {
     await this.#lerHistoria(historia);
     const h = await this.#historia(historia);
+    if (o.fechado) {
+      this.#exigirCuidado(h);
+      if (!h.estado || !this.#ehV2(h)) await this.compartilhar(historia);
+    }
     const ordem = lugar(await this.capitulos(historia), onde);
     const id = uuidv7(this.#agora());
     if (this.#ehV2(h)) {
       this.#exigirEscritaFicha(h);
       const tag = novaTagDeCapitulo();
+      // a chave só dele antes de qualquer documento: nada deste capítulo sai com a chave dos abertos
+      if (o.fechado) await this.#marcarFechado(h, tag, true);
       const docCap = docDeCapitulo(tag, idDeDocumento());
       const v = this.#carimbo();
       const capDoc = await this.#abrirCapDoc(h, id, docCap);
@@ -2621,13 +2855,18 @@ export class EscritaNoNucleo {
         const ficha = capDoc.y.getMap<unknown>('ficha');
         gravarNoItem(ficha, { historia: this.#historiaCanonica(h), titulo: campos.titulo ?? '', resumo: campos.resumo ?? '', apagado: false } as Dados, v);
       }, false);
-      this.#mudar(h.doc, h, () => {
-        const esq = novoItem(h.doc.y.getMap<Y.Map<unknown>>('capitulos'), id);
-        esq.set('tag', tag);
-        esq.set('doc', docCap);
-        esq.set('fechado', false);
-        gravarNoItem(esq, { ordem, apagado: false } as Dados, v);
-      });
+      if (o.fechado === 'nada') {
+        await this.#gravarLugar(h, tag, { capId: id, doc: docCap, ordem, apagado: false });
+      } else {
+        this.#mudar(h.doc, h, () => {
+          const esq = novoItem(h.doc.y.getMap<Y.Map<unknown>>('capitulos'), id);
+          esq.set('tag', tag);
+          esq.set('doc', docCap);
+          esq.set('fechado', o.fechado !== undefined);
+          if (o.fechado) esq.set('linha', true);
+          gravarNoItem(esq, { ordem, apagado: false } as Dados, v);
+        });
+      }
       this.#refazerHistoria(h);
       return (await this.#um('capitulos', id)).e;
     }
@@ -2641,15 +2880,11 @@ export class EscritaNoNucleo {
   async editarCapitulo(id: string, campos: Omit<Partial<Campos['capitulos']>, 'historia'>): Promise<Capitulo> {
     const a = await this.#um('capitulos', id);
     if (a.h && this.#ehV2(a.h)) {
-      const papel = this.#papelEm(a.h, a.doc.id);
-      if (papel !== 'dono' && papel !== 'editor') throw new ErroDoNucleo('sem-permissao');
+      this.#exigirEscritaFicha(a.h);
       const { ordem, ...fichaCampos } = campos as Dados;
       const v = this.#carimbo(a.m, a.esq);
       if (Object.keys(fichaCampos).length > 0) this.#mudar(a.doc, a.h, () => void gravarNoItem(a.m, fichaCampos, v), false);
-      if (ordem !== undefined && a.esq) {
-        this.#exigirEscritaFicha(a.h);
-        this.#mudar(a.h.doc, a.h, () => void gravarNoItem(a.esq!, { ordem }, v), false);
-      }
+      if (ordem !== undefined && a.esq) this.#mudar(a.esqDoc ?? a.h.doc, a.h, () => void gravarNoItem(a.esq!, { ordem }, v), false);
       return (await this.#um('capitulos', id)).e;
     }
     this.#mudar(a.doc, a.h, () => void gravarNoItem(a.m, campos as Dados, this.#carimbo(a.m)), false);
@@ -2662,7 +2897,7 @@ export class EscritaNoNucleo {
     if (a.h && this.#ehV2(a.h)) {
       this.#exigirEscritaFicha(a.h);
       const v = this.#carimbo(a.m, a.esq);
-      if (a.esq) this.#mudar(a.h.doc, a.h, () => void gravarNoItem(a.esq!, { apagado: true }, v));
+      if (a.esq) this.#mudar(a.esqDoc ?? a.h.doc, a.h, () => void gravarNoItem(a.esq!, { apagado: true }, v));
       this.#mudar(a.doc, a.h, () => {
         gravarNoItem(a.m, { apagado: true }, v);
         for (const [, m] of a.doc.y.getMap<Y.Map<unknown>>('cenas').entries()) {
@@ -2698,7 +2933,7 @@ export class EscritaNoNucleo {
     const ordem = lugar(irmaos, onde);
     if (a.h && this.#ehV2(a.h) && a.esq) {
       this.#exigirEscritaFicha(a.h);
-      this.#mudar(a.h.doc, a.h, () => void gravarNoItem(a.esq!, { ordem }, this.#carimbo(a.esq)), false);
+      this.#mudar(a.esqDoc ?? a.h.doc, a.h, () => void gravarNoItem(a.esq!, { ordem }, this.#carimbo(a.esq)), false);
       return (await this.#um('capitulos', id)).e;
     }
     this.#mudar(a.doc, a.h, () => void gravarNoItem(a.m, { ordem }, this.#carimbo(a.m)), false);
@@ -2740,10 +2975,9 @@ export class EscritaNoNucleo {
         destino = await this.#abrirPlanDoc(h);
         docCena = docDeCenaSolta(idDeDocumento());
       } else {
-        const esq = h.doc.y.getMap<Y.Map<unknown>>('capitulos').get(capId);
-        const tag = esq instanceof Y.Map ? esq.get('tag') : null;
-        const capDocId = esq instanceof Y.Map ? esq.get('doc') : null;
-        if (typeof tag === 'string' && typeof capDocId === 'string') {
+        const capDocId = this.#esqueleto(h).find((x) => x.capId === capId)?.esq.get('doc');
+        const tag = tagDoCapitulo(capDocId);
+        if (tag !== null && typeof capDocId === 'string') {
           destino = await this.#abrirCapDoc(h, capId, capDocId);
           docCena = docDeCenaNoCapitulo(tag, idDeDocumento());
         }
@@ -2841,10 +3075,9 @@ export class EscritaNoNucleo {
         destDoc = await this.#abrirPlanDoc(h);
         novoDocCena = docDeCenaSolta(idDeDocumento());
       } else {
-        const esq = h.doc.y.getMap<Y.Map<unknown>>('capitulos').get(onde.capitulo);
-        const tag = esq instanceof Y.Map ? esq.get('tag') : null;
-        const capDocId = esq instanceof Y.Map ? esq.get('doc') : null;
-        if (typeof tag === 'string' && typeof capDocId === 'string') {
+        const capDocId = this.#esqueleto(h).find((x) => x.capId === onde.capitulo)?.esq.get('doc');
+        const tag = tagDoCapitulo(capDocId);
+        if (tag !== null && typeof capDocId === 'string') {
           destDoc = await this.#abrirCapDoc(h, onde.capitulo, capDocId);
           novoDocCena = docDeCenaNoCapitulo(tag, idDeDocumento());
         }
@@ -3708,6 +3941,17 @@ export class EscritaNoNucleo {
     if (!this.#d.membros || !this.#d.publicas || !this.#d.certificado) throw new ErroDoNucleo('sem-rede');
   }
 
+  /** Só quem cuida da história (o dono ou um administrador, B7) mexe na lista. */
+  #exigirCuidado(h: HistoriaNaMemoria): void {
+    if (!this.#cuidoDe(h)) throw new ErroDoNucleo('so-dono');
+    if (!this.#d.membros || !this.#d.publicas || !this.#d.certificado) throw new ErroDoNucleo('sem-rede');
+  }
+
+  /** Fazer, mudar ou tirar um administrador é só do dono (B7). */
+  #exigirDonoSe(h: HistoriaNaMemoria, tocaAdministrador: boolean): void {
+    if (tocaAdministrador && h.dono !== this.pessoa) throw new ErroDoNucleo('so-dono');
+  }
+
   async #fazerBasesDaHistoria(h: HistoriaNaMemoria, apenasCapitulo?: string): Promise<void> {
     if (!apenasCapitulo) {
       if (h.doc.podeFazerBase) await h.doc.fazerBase().catch(() => undefined);
@@ -3726,8 +3970,9 @@ export class EscritaNoNucleo {
       }
       if (h.conversaDoc?.podeFazerBase) await h.conversaDoc.fazerBase().catch(() => undefined);
     }
-    for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
-      if (!(esq instanceof Y.Map) || (apenasCapitulo && capId !== apenasCapitulo)) continue;
+    for (const { capId, esq, esqDoc, escondido } of this.#esqueleto(h)) {
+      if (apenasCapitulo && capId !== apenasCapitulo) continue;
+      if (escondido && esqDoc.podeFazerBase) await esqDoc.fazerBase().catch(() => undefined);
       const capDocId = esq.get('doc');
       if (typeof capDocId !== 'string') continue;
       const capDoc = await this.#abrirCapDoc(h, capId, capDocId).catch(() => null);
@@ -3902,7 +4147,9 @@ export class EscritaNoNucleo {
 
     for (const d of novosDocs) {
       await d.descarregar().catch(() => undefined);
-      if (d.podeFazerBase) await d.fazerBase().catch(() => undefined);
+      if (!d.podeFazerBase) continue;
+      const fez = await d.fazerBase().then(() => true, () => false);
+      if (fez && d === h.doc) await this.#d.local.gravarConfig(BASE_LIMPA + d.id, true);
     }
     this.#refazerHistoria(h);
     if (this.#ligada === h.id) {
@@ -4000,6 +4247,21 @@ export class EscritaNoNucleo {
   }
 
   /**
+   * Um capítulo que não está no esqueleto pode estar escondido (B7) sem este aparelho saber ainda: a lista de membros que ele
+   * tem é de antes, ou o `k.<tag>.i` não chegou. Só com a lista de agora e o lugar de todo escondido o capítulo não existe mesmo.
+   */
+  async #capituloNaoExiste(h: HistoriaNaMemoria, capId: string): Promise<boolean> {
+    if (!h.semCapitulo.has(capId)) {
+      if (!(await this.#carregarLista(h))) return false;
+      h.semCapitulo.add(capId);
+    }
+    return this.#tagsForaDoEsqueleto(h).every((tag) => {
+      const doc = h.escondidos.get(tag);
+      return doc !== undefined && lugarDoEscondido(doc.y, tag) !== null;
+    });
+  }
+
+  /**
    * RA-2/S3: um aparelho do dono, sem internet e sem saber que a história virou `formato: 2`, escreve nos mapas da X8 do
    * `historia`, que ninguém lê mais: cena, personagem, ideia ou capítulo novos. Cada entrada que aparece ali vai para o
    * planejamento ou para o capítulo certo e sai dali; o capítulo ganha tag e documento, e a cena aponta o documento dela
@@ -4046,13 +4308,16 @@ export class EscritaNoNucleo {
       if (this.#fechado) return;
       if (m instanceof Y.Map && m.get('apagado') !== true) {
         const capId = typeof m.get('capitulo') === 'string' ? (m.get('capitulo') as string) : null;
-        const esq = capId !== null ? caps.get(capId) : undefined;
-        const tag = esq instanceof Y.Map ? esq.get('tag') : null;
-        const docCapId = esq instanceof Y.Map ? esq.get('doc') : null;
+        // pelo esqueleto inteiro: a cena de um capítulo escondido (B7) não pode cair no planejamento, que mais gente lê
+        const esq = capId !== null ? this.#esqueleto(h).find((x) => x.capId === capId)?.esq : undefined;
+        // sem achar o capítulo, ela espera onde está até ter certeza de que ele não é um escondido que ainda não chegou
+        if (capId !== null && !esq && !(await this.#capituloNaoExiste(h, capId))) continue;
+        const docCapId = esq?.get('doc');
+        const tag = tagDoCapitulo(docCapId);
         let dest: Documento = plan;
         let docCena = docDeCenaSolta(uuidDerivado('cena', cenaId));
         let noCapitulo = false;
-        if (capId !== null && typeof tag === 'string' && typeof docCapId === 'string') {
+        if (capId !== null && tag !== null && typeof docCapId === 'string') {
           const capDoc = await this.#abrirCapDoc(h, capId, docCapId);
           if (!capDoc?.podeEscrever) continue;
           dest = capDoc;
@@ -4769,9 +5034,15 @@ export class EscritaNoNucleo {
         saida[e.id] = { dono: e.dono, donoNome: '', souDono: true, papel: 'dono', compartilhada, membros, fora: false };
       } else {
         const fora = Boolean(h?.fora || e.m.get('fora') === true);
-        const papel = fora ? null : (h?.estado?.membros.get(this.pessoa)?.papel ?? e.papel ?? null);
+        const cru = fora ? null : (h?.estado?.membros.get(this.pessoa)?.papel ?? e.papel ?? null);
+        const papel = cru && papelMostrado(cru);
         const donoNome = (h?.lista?.nomes[e.dono] ?? e.donoNome ?? '').slice(0, 60);
-        const membros = h?.estado ? 1 + h.estado.membros.size : typeof e.m.get('membros') === 'number' ? (e.m.get('membros') as number) : 1;
+        const s = h?.estado;
+        const membros = s
+          ? 1 + [...s.membros.keys()].filter((p) => !escondeONome(s, this.pessoa, p)).length
+          : typeof e.m.get('membros') === 'number'
+            ? (e.m.get('membros') as number)
+            : 1;
         saida[e.id] = { dono: e.dono, donoNome, souDono: false, papel, compartilhada: true, membros, fora };
       }
     }
@@ -4784,14 +5055,31 @@ export class EscritaNoNucleo {
     const caps = await this.capitulos(historiaId);
     const h = await this.#historia(historiaId);
     const v2 = this.#ehV2(h);
-    const mapa = h.doc.y.getMap<Y.Map<unknown>>('capitulos');
+    const nos = new Map(this.#esqueleto(h).map((x) => [x.capId, x]));
     return caps.map((c) => {
-      if (!v2) return { id: c.id, titulo: c.titulo, tag: null, fechado: false };
-      const esq = mapa.get(c.id);
-      const tag = esq instanceof Y.Map && typeof esq.get('tag') === 'string' ? (esq.get('tag') as string) : null;
-      const fechado = tag ? (h.estado ? h.estado.fechados.has(`cap:${tag}`) : esq instanceof Y.Map && esq.get('fechado') === true) : false;
-      return { id: c.id, titulo: c.titulo, tag, fechado };
+      const no = nos.get(c.id);
+      const tag = v2 ? tagDoCapitulo(no?.esq.get('doc')) : null;
+      if (!no || tag === null) return { id: c.id, titulo: c.titulo, tag: null, fechado: false, escondido: false, comLinha: false };
+      const fechado = h.estado ? h.estado.fechados.has(`cap:${tag}`) : no.esq.get('fechado') === true;
+      return { id: c.id, titulo: c.titulo, tag, fechado, escondido: fechado && no.escondido, comLinha: fechado && !no.escondido && no.esq.get('linha') === true };
     });
+  }
+
+  /**
+   * B7: os capítulos fechados que o dono quis deixar à vista para quem não tem acesso (a linha "Capítulo fechado"): só o id e
+   * o lugar, nunca o título. Os escondidos e os fechados sem a linha não aparecem aqui.
+   */
+  async capitulosFechadosComLinha(historiaId: string): Promise<CapituloFechadoComLinha[]> {
+    this.#pronto();
+    const h = await this.#historia(historiaId);
+    if (!this.#ehV2(h) || h.fora) return [];
+    return this.#esqueleto(h)
+      .filter(({ esq, escondido }) => {
+        const doc = esq.get('doc');
+        return !escondido && esq.get('linha') === true && esq.get('apagado') !== true && typeof doc === 'string' && ehDocDeCapitulo(doc) && !this.#podeVer(h, doc);
+      })
+      .map(({ capId, esq }) => ({ id: capId, ordem: typeof esq.get('ordem') === 'string' ? (esq.get('ordem') as string) : '' }))
+      .sort(porOrdem);
   }
 
   /** Identidade verificada (pessoa + nome da lista assinada) de um aparelho numa história aberta (R2e B4). */
@@ -4800,10 +5088,24 @@ export class EscritaNoNucleo {
     if (!h) return null;
     const ap = h.porteiro.aparelho(aparelho);
     if (!ap.ok) return null;
-    return { pessoa: ap.pessoa, nome: h.lista?.nomes[ap.pessoa] ?? '' };
+    return { pessoa: ap.pessoa, nome: this.#nomeDe(h, ap.pessoa) };
   }
 
-  /** Quem está na história e os convites abertos. */
+  /** O nome de uma pessoa pela lista; vazio se quem lê é comentador ou leitor e ela também é (DEC-P097). */
+  #nomeDe(h: HistoriaNaMemoria, pessoa: string): string {
+    return escondeONome(h.estado, this.pessoa, pessoa) ? '' : (h.lista?.nomes[pessoa] ?? '');
+  }
+
+  /** O fio como esta pessoa pode vê-lo: os outros comentadores sem o nome (DEC-P097). */
+  #fioParaMim(h: HistoriaNaMemoria, f: FioDeComentario): FioDeComentario {
+    return marcarComentadores(f, (p) => p !== '' && escondeONome(h.estado, this.pessoa, p));
+  }
+
+  /**
+   * Quem está na história. O dono e o administrador (B7) veem tudo; os outros, só o nome e o papel de cada um, sem os escopos
+   * alheios, os convites e os capítulos fechados; e o comentador e o leitor não veem os outros comentadores e leitores
+   * (DEC-P097).
+   */
   async membros(historiaId: string): Promise<MembrosDaHistoria> {
     this.#pronto();
     const e = this.#entrada(historiaId);
@@ -4812,48 +5114,53 @@ export class EscritaNoNucleo {
     const s = h.estado;
     const nomes = h.lista?.nomes ?? {};
     const agora = this.#agora();
-    const membros: Array<{ endereco: string; nome: string; papel: Papel; escopos: readonly string[] | null }> = [
-      { endereco: h.dono, nome: nomes[h.dono] ?? e.donoNome ?? '', papel: 'dono', escopos: ['*'] },
-    ];
-    if (s) {
-      for (const x of [...s.membros.values()].sort((a, b) => a.n - b.n)) {
-        membros.push({ endereco: x.endereco, nome: nomes[x.endereco] ?? '', papel: x.papel, escopos: x.escopos });
-      }
+    const cuido = this.#cuidoDe(h);
+    const membros: MembroDaHistoria[] = [{ endereco: h.dono, nome: nomes[h.dono] ?? e.donoNome ?? '', papel: 'dono', escopos: ['*'] }];
+    for (const x of s ? [...s.membros.values()].sort((a, b) => a.n - b.n) : []) {
+      if (escondeONome(s, this.pessoa, x.endereco)) continue;
+      const vejo = cuido || x.endereco === this.pessoa;
+      membros.push({
+        endereco: x.endereco,
+        nome: nomes[x.endereco] ?? '',
+        papel: papelMostrado(x.papel),
+        escopos: vejo ? x.escopos : null,
+        ...(vejo && x.papel === 'editor' ? { eraEditor: true as const } : {}),
+      });
     }
-    const convites = s
-      ? [...s.convites.values()]
-          .filter((c) => !c.usado && !c.cancelado && c.ate >= agora)
-          .map((c) => ({ n: c.n, papel: c.papel, escopos: c.escopos, ate: c.ate }))
-      : [];
+    const convites =
+      s && cuido
+        ? [...s.convites.values()].filter((c) => !c.usado && !c.cancelado && c.ate >= agora).map((c) => ({ n: c.n, papel: papelMostrado(c.papel), escopos: c.escopos, ate: c.ate }))
+        : [];
+    const souDono = h.dono === this.pessoa;
     const meuMembro = s?.membros.get(this.pessoa);
-    const papel = h.dono === this.pessoa ? 'dono' : h.fora ? null : (meuMembro?.papel ?? e.papel ?? null);
-    const escopos = h.dono === this.pessoa ? (['*'] as const) : (meuMembro?.escopos ?? null);
-    const fechados = s ? [...s.fechados] : [];
-    const acessoParcial =
-      h.dono !== this.pessoa &&
-      (h.fora ||
-        !escopos ||
-        !escopos.includes('*') ||
-        fechados.some((f) => !escopos.includes(f)));
+    const cru = souDono ? 'dono' : h.fora ? null : (meuMembro?.papel ?? e.papel ?? null);
+    const escopos = souDono ? (['*'] as const) : (meuMembro?.escopos ?? null);
+    // o capítulo escondido não conta: esta pessoa nem sabe que ele existe (B7)
+    const temFechadoAVista = () =>
+      this.#ehV2(h) && this.#esqueleto(h).some(({ esq }) => esq.get('apagado') !== true && typeof esq.get('doc') === 'string' && !this.#podeVer(h, esq.get('doc') as string));
+    const acessoParcial = !souDono && (h.fora || (cru !== 'admin' && (!escopos || !escopos.includes('*') || temFechadoAVista())));
     return {
       id: h.id,
       dono: h.dono,
       donoNome: nomes[h.dono] ?? e.donoNome ?? '',
-      souDono: h.dono === this.pessoa,
-      papel,
+      souDono,
+      cuido,
+      papel: cru && papelMostrado(cru),
+      ...(meuMembro?.papel === 'editor' ? { eraEditor: true as const } : {}),
       escopos,
       acessoParcial,
       compartilhada: !!s,
       fora: h.fora,
       membros,
       convites,
-      fechados,
+      fechados: s && cuido ? [...s.fechados] : [],
     };
   }
 
   /**
    * Cria um convite `v: 2` para a história (na primeira vez, prepara a história em `formato: 2` e grava a entrada `dono`).
-   * Devolve o fragmento do link (`2~<espaco>~...`).
+   * Devolve o fragmento do link (`2~<espaco>~...`). O administrador (B7) também convida, com as chaves que recebeu; convidar
+   * outro administrador é só do dono. `todosOsCapitulos`: o comentador e o leitor veem também os capítulos que vierem (`caps`).
    */
   async convidar(
     historiaId: string,
@@ -4863,42 +5170,43 @@ export class EscritaNoNucleo {
       readonly escopos?: readonly string[];
       readonly capituloIds?: readonly string[];
       readonly incluirPlan?: boolean;
+      readonly todosOsCapitulos?: boolean;
     },
   ): Promise<string> {
     this.#pronto();
     const h = await this.#historia(historiaId);
-    this.#doDono(h);
+    this.#exigirCuidado(h);
+    this.#exigirDonoSe(h, o.papel === 'admin');
     if (!h.estado || !this.#ehV2(h)) await this.compartilhar(historiaId);
     const s = h.estado;
     if (!s) throw new ErroDoNucleo('recusado');
-    const tagsAbertas: string[] = [];
-    const capsMapa = h.doc.y.getMap<Y.Map<unknown>>('capitulos');
-    for (const [, esq] of capsMapa.entries()) {
-      if (!(esq instanceof Y.Map) || esq.get('apagado') === true) continue;
-      const tag = esq.get('tag');
-      if (typeof tag === 'string' && !s.fechados.has(`cap:${tag}`)) tagsAbertas.push(tag);
+    const tagsDe = new Map<string, string>();
+    for (const { capId, esq } of this.#esqueleto(h)) {
+      const tag = tagDoCapitulo(esq.get('doc'));
+      if (tag !== null && esq.get('apagado') !== true) tagsDe.set(capId, tag);
     }
     let escopos: string[];
-    if (o.escopos) {
+    if (o.papel === 'admin') {
+      escopos = ['*'];
+    } else if (o.escopos) {
       escopos = normalizarEscopos(o.escopos);
     } else if (o.capituloIds) {
-      const tagsEscolhidas: string[] = [];
-      for (const cid of o.capituloIds) {
-        const esq = capsMapa.get(cid);
-        const tag = esq instanceof Y.Map && esq.get('apagado') !== true ? esq.get('tag') : null;
-        if (typeof tag === 'string') tagsEscolhidas.push(`cap:${tag}`);
-      }
-      escopos = normalizarEscopos(['capa', ...(o.incluirPlan ? ['plan'] : []), ...tagsEscolhidas]);
+      const escolhidas = o.capituloIds.flatMap((id) => (tagsDe.has(id) ? [`cap:${tagsDe.get(id)!}`] : []));
+      escopos = normalizarEscopos(['capa', ...(o.incluirPlan ? ['plan'] : []), ...(o.todosOsCapitulos ? ['caps'] : []), ...escolhidas]);
     } else {
-      escopos = escoposPadrao(o.papel, tagsAbertas);
+      const abertas = [...tagsDe.values()].filter((tag) => !s.fechados.has(`cap:${tag}`));
+      escopos = normalizarEscopos([...escoposPadrao(o.papel, abertas, o.todosOsCapitulos), ...(o.incluirPlan ? ['plan'] : [])]);
     }
-    const chaves = chavesParaEscopos(s, this.#d.geracoes(), escopos);
+    const comArvore = o.papel === 'admin' || escopos.includes('caps');
+    if (comArvore) await this.#garantirArvore2(h);
+    // o editor deixou de existir (B7): na lista que já tem o campo novo, o convite dele é o do coautor
+    const papel = o.papel === 'editor' && h.estado!.comArvore ? 'escritor' : o.papel;
+    const chaves = chavesParaEscopos(h.estado!, this.#d.geracoes(), escopos, { eu: this.pessoa, papel });
     if (chaves.length === 0 || chaves.length > 64) throw new ErroDoNucleo(chaves.length > 64 ? 'muitas-chaves' : 'sem-geracao');
 
     const { segredo, codigo } = novoSegredoDeConvite();
     const ate = this.#agora() + o.dias * DIA;
-    const r = await this.#escreverLista(h, 'convite', () => ({ papel: o.papel, escopos, codigo, ate }));
-    if (r !== 'ok') throw new ErroDoNucleo(r === 'rede' ? 'sem-rede' : 'recusado');
+    this.#conferirEscrita(await this.#escreverLista(h, 'convite', () => ({ papel, escopos, codigo, ate }), comArvore));
     const c = [...(h.estado?.convites.values() ?? [])].find((x) => x.codigo === codigo);
     if (!c) throw new ErroDoNucleo('recusado');
     return escreverLinkV2({ espaco: h.espaco.nome, n: c.n, segredo, doc: h.doc.id, chaves });
@@ -4907,110 +5215,204 @@ export class EscritaNoNucleo {
   async cancelarConvite(historiaId: string, n: number): Promise<void> {
     this.#pronto();
     const h = await this.#historia(historiaId);
-    this.#doDono(h);
+    this.#exigirCuidado(h);
+    this.#exigirDonoSe(h, h.estado?.convites.get(n)?.papel === 'admin');
     const r = await this.#escreverLista(h, 'cancela', () => {
       const c = h.estado?.convites.get(n);
       return c && !c.usado && !c.cancelado ? { alvo: n } : null;
     });
-    if (r !== 'ok') throw new ErroDoNucleo(r === 'rede' ? 'sem-rede' : 'recusado');
+    this.#conferirEscrita(r);
   }
 
+  /**
+   * Muda o papel de um membro. Fazer um administrador (B7, só o dono) dá a ele a história toda, também os capítulos fechados;
+   * rebaixá-lo troca as chaves dos fechados, que ele guardava.
+   */
   async mudarPapel(historiaId: string, pessoa: string, papel: PapelDeConvite): Promise<void> {
     this.#pronto();
     const h = await this.#historia(historiaId);
-    this.#doDono(h);
-    const r = await this.#escreverLista(h, 'papel', () => {
-      const m = h.estado?.membros.get(pessoa);
-      if (!m || !m.escopos || m.papel === papel) return null;
-      return { pessoa: publicasParaJson(m.publicas), papel, escopos: m.escopos, chaves: [] };
-    });
-    if (r !== 'ok') throw new ErroDoNucleo(r === 'rede' ? 'sem-rede' : 'recusado');
+    this.#exigirCuidado(h);
+    const antes = h.estado?.membros.get(pessoa)?.papel;
+    this.#exigirDonoSe(h, papel === 'admin' || antes === 'admin');
+    if (papel === 'admin' && antes !== undefined) await this.#garantirArvore2(h);
+    const r = await this.#escreverLista(
+      h,
+      'papel',
+      () => {
+        const s = h.estado;
+        const m = s?.membros.get(pessoa);
+        const novo = papel === 'editor' && s?.comArvore ? 'escritor' : papel;
+        if (!s || !m || !m.escopos || m.papel === novo) return null;
+        const escopos = novo === 'admin' ? ['*'] : m.escopos;
+        const chaves = novo === 'admin' ? entregasParaEscopos(s, this.#declaracoes(h), this.#d.geracoes(), pessoa, escopos, { eu: this.pessoa, papel: novo }) : [];
+        return { pessoa: publicasParaJson(m.publicas), papel: novo, escopos, chaves };
+      },
+      papel === 'admin',
+    );
+    this.#conferirEscrita(r);
+    if (antes === 'admin') this.#conferirEscrita(await this.#trocarChaves(h));
   }
 
-  /** Altera os escopos (capítulos e planejamento) de um membro: entrega chaves novas ao ampliar, rotaciona ao reduzir. */
+  /**
+   * Altera os escopos (capítulos e planejamento) de um membro: entrega chaves novas ao ampliar, rotaciona ao reduzir. O
+   * administrador (B7) vê tudo: para restringi-lo, o dono muda o papel dele antes.
+   */
   async mudarEscopos(historiaId: string, pessoa: string, escoposNovos: readonly string[]): Promise<void> {
     this.#pronto();
     const h = await this.#historia(historiaId);
-    this.#doDono(h);
+    this.#exigirCuidado(h);
     const escopos = normalizarEscopos(escoposNovos);
-    const sAntes = h.estado;
-    const mAntes = sAntes?.membros.get(pessoa);
-    if (!sAntes || !mAntes || !mAntes.escopos) throw new ErroDoNucleo('nao-compartilhada');
+    const antes = h.estado?.membros.get(pessoa);
+    if (!antes || !antes.escopos) throw new ErroDoNucleo('nao-compartilhada');
+    if (antes.papel === 'admin') throw new ErroDoNucleo(h.dono === this.pessoa ? 'recusado' : 'so-dono');
+    if (this.#epocaNova(h) === null) throw new ErroDoNucleo('sem-geracao');
+    const comArvore = escopos.includes('caps');
+    if (comArvore) await this.#garantirArvore2(h);
 
-    const ger = this.#d.geracoes();
-    const g = geracaoMaisNova(ger);
-    if (g < 1) throw new ErroDoNucleo('sem-geracao');
-
-    const entregas = entregasParaEscopos(sAntes, h.lista?.declaracoes ?? [], ger, pessoa, escopos);
-    const r = await this.#escreverLista(h, 'papel', () => {
-      const m = h.estado?.membros.get(pessoa);
-      if (!m) return null;
-      return { pessoa: publicasParaJson(m.publicas), papel: m.papel, escopos, chaves: entregas };
-    });
-    if (r !== 'ok') throw new ErroDoNucleo(r === 'rede' ? 'sem-rede' : 'recusado');
+    const r = await this.#escreverLista(
+      h,
+      'papel',
+      () => {
+        const s = h.estado;
+        const m = s?.membros.get(pessoa);
+        if (!s || !m || m.papel === 'admin') return null;
+        // o `editor` antigo só fica como está; mudar os escopos dele numa lista com o campo novo o faz coautor (B7)
+        const papel = m.papel === 'editor' && (comArvore || s.comArvore) ? 'escritor' : m.papel;
+        return { pessoa: publicasParaJson(m.publicas), papel, escopos, chaves: entregasParaEscopos(s, this.#declaracoes(h), this.#d.geracoes(), pessoa, escopos, { eu: this.pessoa, papel }) };
+      },
+      comArvore,
+    );
+    this.#conferirEscrita(r);
 
     // Ao reduzir, troca as chaves que a pessoa não pode mais ter (RA-1/M1). Se falhar, a lista guarda a pendência
     // (`rotacoesPendentes`) e o `#completar` tenta de novo na próxima abertura.
-    const re = await this.#trocarChaves(h);
-    if (re !== 'ok') throw new ErroDoNucleo(re === 'rede' ? 'sem-rede' : re === 'sem-geracao' ? 'sem-geracao' : 'recusado');
+    this.#conferirEscrita(await this.#trocarChaves(h));
   }
 
-  /** Marca/desmarca um capítulo como fechado (rotação isolada da chave daquele capítulo + novas bases). */
-  async fecharCapitulo(historiaId: string, capituloId: string, fechado: boolean): Promise<void> {
+  /**
+   * Fecha ou abre um capítulo (a chave só dele e bases novas). Ao fechar, `aosOutros` diz o que fica para quem não tem
+   * acesso (B7): `'nada'` tira o capítulo do esqueleto (o lugar vai para o `k.<tag>.i`, que só quem tem acesso abre) e
+   * `'linha'` deixa uma linha "Capítulo fechado" no lugar. Sem dizer, fica como estava: no esqueleto, sem linha. Num
+   * capítulo que já está fechado, só muda essa escolha. Aberto de novo, ele volta ao esqueleto.
+   */
+  async fecharCapitulo(historiaId: string, capituloId: string, fechado: boolean, o: { readonly aosOutros?: 'nada' | 'linha' } = {}): Promise<void> {
     this.#pronto();
     const h = await this.#historia(historiaId);
-    this.#doDono(h);
+    this.#exigirCuidado(h);
     if (!h.estado || !this.#ehV2(h)) await this.compartilhar(historiaId);
-    const esq = h.doc.y.getMap<Y.Map<unknown>>('capitulos').get(capituloId);
-    const tag = esq instanceof Y.Map ? esq.get('tag') : null;
-    if (!(esq instanceof Y.Map) || typeof tag !== 'string') throw new ErroEscrita('nao-existe');
-    const escopoCap = `cap:${tag}`;
-    const ger = this.#d.geracoes();
-    const g = geracaoMaisNova(ger);
-    const seg = ger.get(g);
-    if (!seg) throw new ErroDoNucleo('sem-geracao');
-
-    const r = await this.#escreverLista(h, 'escopo', () => {
-      const s = h.estado;
-      if (!s) return null;
-      const nova = epocaSeguinte(s.atual, g);
-      if (nova === null) throw new ErroDoNucleo('sem-geracao');
-      return {
-        escopo: escopoCap,
-        fechado,
-        epoca: nova,
-        chaves: entregasParaCapitulo(s, h.lista?.declaracoes ?? [], seg, escopoCap, fechado, nova),
-      };
-    });
-    if (r !== 'ok') throw new ErroDoNucleo(r === 'rede' ? 'sem-rede' : 'recusado');
-
-    this.#mudar(h.doc, h, () => {
-      esq.set('fechado', fechado);
-    }, false);
+    const no = this.#esqueleto(h).find((x) => x.capId === capituloId);
+    const tag = tagDoCapitulo(no?.esq.get('doc'));
+    if (!no || tag === null) throw new ErroEscrita('nao-existe');
+    await this.#marcarFechado(h, tag, fechado);
+    let falhou: unknown = null;
+    if (no.escondido && (!fechado || o.aosOutros === 'linha')) {
+      await this.#mostrarCapitulo(h, no, tag, fechado);
+    } else if (!no.escondido) {
+      this.#mudar(h.doc, h, () => {
+        no.esq.set('fechado', fechado);
+        if (!fechado) no.esq.delete('linha');
+        else if (o.aosOutros === 'linha') no.esq.set('linha', true);
+      }, false);
+      // sem conseguir esconder (a internet caiu), ele segue fechado, com as bases na chave nova, e o erro vai à tela
+      if (fechado && o.aosOutros === 'nada') await this.#esconderCapitulo(h, capituloId, tag).catch((e: unknown) => (falhou = e));
+    }
+    this.#refazerHistoria(h);
     await this.#fazerBasesDaHistoria(h, capituloId);
+    // o esqueleto sem (ou de novo com) a entrada: a base nova não leva o que saiu dele (só o id do capítulo, com a marca de
+    // apagado). Limite: os envelopes desta época continuam no servidor, e neles quem entrar depois ainda acha, com ferramenta, a
+    // tag de um capítulo que já esteve aberto (a lista de membros também a tem) e a ordem dele, se foi criado ou movido depois de
+    // compartilhar; nunca título nem texto, que não passam por aqui
+    if (no.escondido !== (this.#esqueleto(h).find((x) => x.capId === capituloId)?.escondido ?? false) && h.doc.podeFazerBase) await h.doc.fazerBase().catch(() => undefined);
+    if (falhou !== null) throw falhou;
   }
 
-  /** Remove um membro da história (`sai` `v: 2` com nova época global entregue só a quem fica + novas bases). */
+  /** A entrada `escopo` que fecha ou abre um capítulo, com a chave nova só dele; se ele já está assim, nada. */
+  async #marcarFechado(h: HistoriaNaMemoria, tag: string, fechado: boolean): Promise<void> {
+    const escopo = `cap:${tag}`;
+    const ger = this.#d.geracoes();
+    if (this.#epocaNova(h) === null) throw new ErroDoNucleo('sem-geracao');
+    const r = await this.#escreverLista(h, 'escopo', () => {
+      const s = h.estado;
+      if (!s || s.fechados.has(escopo) === fechado) return null;
+      const nova = this.#epocaNova(h);
+      if (nova === null) throw new ErroDoNucleo('sem-geracao');
+      return { escopo, fechado, epoca: nova, chaves: entregasParaCapitulo(s, this.#declaracoes(h), ger, escopo, fechado, nova, { eu: this.pessoa, arvore: this.#arvoreNova(h) }) };
+    });
+    this.#conferirEscrita(r);
+  }
+
+  /** Grava o lugar de um capítulo no `k.<tag>.i` dele. */
+  async #gravarLugar(h: HistoriaNaMemoria, tag: string, l: { readonly capId: string; readonly doc: string; readonly ordem: unknown; readonly apagado: boolean }): Promise<void> {
+    const doc = await this.#abrirEscondido(h, tag);
+    if (!doc?.podeEscrever) throw new ErroDoNucleo('sem-permissao');
+    const m = doc.y.getMap<unknown>('lugar');
+    this.#mudar(doc, h, () => {
+      m.set('id', l.capId);
+      m.set('historia', h.doc.id);
+      m.set('doc', l.doc);
+      gravarNoItem(m, { ordem: l.ordem, apagado: l.apagado } as Dados, this.#carimbo(m));
+    }, false);
+    await doc.descarregar();
+    this.#refazerHistoria(h);
+  }
+
+  /**
+   * Tira um capítulo fechado do esqueleto (B7). O lugar sobe ANTES de a entrada sair: se a internet cair no meio, o capítulo
+   * segue no esqueleto, fechado, e tentar de novo termina; nunca fica um capítulo que ninguém acha.
+   */
+  async #esconderCapitulo(h: HistoriaNaMemoria, capId: string, tag: string): Promise<void> {
+    const caps = h.doc.y.getMap<Y.Map<unknown>>('capitulos');
+    const esq = caps.get(capId);
+    if (!(esq instanceof Y.Map)) return;
+    await this.#gravarLugar(h, tag, { capId, doc: esq.get('doc') as string, ordem: esq.get('ordem'), apagado: esq.get('apagado') === true });
+    if ((this.#comRede || this.#d.nuvem) && !(await this.#visitarHistoria(h.id, ['subir'], undefined, undefined, [docDoEscondido(tag)]).catch(() => false))) {
+      throw new ErroDoNucleo('sem-rede');
+    }
+    this.#mudar(h.doc, h, () => caps.delete(capId), false);
+  }
+
+  /**
+   * Devolve ao esqueleto um capítulo escondido; o lugar dele no `k.<tag>.i` fica marcado como apagado. Reaberto, o `k.<tag>.i`
+   * ganha uma base na chave nova: quem passa a ver o capítulo não abre o que está na antiga, e ficaria esperando por ela.
+   */
+  async #mostrarCapitulo(h: HistoriaNaMemoria, no: NoEsqueleto, tag: string, fechado: boolean): Promise<void> {
+    const v = this.#carimbo(no.esq);
+    this.#mudar(h.doc, h, () => {
+      const esq = novoItem(h.doc.y.getMap<Y.Map<unknown>>('capitulos'), no.capId);
+      esq.set('tag', tag);
+      esq.set('doc', no.esq.get('doc'));
+      esq.set('fechado', fechado);
+      if (fechado) esq.set('linha', true);
+      gravarNoItem(esq, { ordem: no.esq.get('ordem'), apagado: no.esq.get('apagado') === true } as Dados, v);
+    }, false);
+    this.#mudar(no.esqDoc, h, () => void gravarNoItem(no.esq, { apagado: true }, v), false);
+    if (!fechado && no.esqDoc.podeFazerBase) await no.esqDoc.fazerBase().catch(() => undefined);
+  }
+
+  /**
+   * Remove um membro da história (`sai` `v: 2` com nova época global entregue só a quem fica + novas bases). Tirar um
+   * administrador é só do dono (B7).
+   */
   async tirar(historiaId: string, pessoa: string): Promise<void> {
     this.#pronto();
     const h = await this.#historia(historiaId);
-    this.#doDono(h);
+    this.#exigirCuidado(h);
+    this.#exigirDonoSe(h, h.estado?.membros.get(pessoa)?.papel === 'admin');
+    if (h.estado && this.#epocaNova(h) === null) throw new ErroDoNucleo('sem-geracao');
     const ger = this.#d.geracoes();
-    const g = geracaoMaisNova(ger);
-    if (g < 1) throw new ErroDoNucleo('sem-geracao');
     const r = await this.#escreverLista(h, 'sai', () => {
       const s = h.estado;
       const alvo = s?.membros.get(pessoa);
       if (!s || !alvo) return null;
-      const nova = epocaSeguinte(s.atual, g);
+      const nova = this.#epocaNova(h);
       if (nova === null) throw new ErroDoNucleo('sem-geracao');
       return {
         pessoa: publicasParaJson(alvo.publicas),
         epoca: nova,
-        chaves: entregasParaEpocaGlobal(s, h.lista?.declaracoes ?? [], ger, nova, pessoa),
+        chaves: entregasParaEpocaGlobal(s, this.#declaracoes(h), ger, nova, { eu: this.pessoa, arvore: this.#arvoreNova(h), excluir: pessoa }),
       };
     });
-    if (r !== 'ok') throw new ErroDoNucleo(r === 'rede' ? 'sem-rede' : 'recusado');
+    this.#conferirEscrita(r);
     await this.#fazerBasesDaHistoria(h);
   }
 
@@ -5036,7 +5438,9 @@ export class EscritaNoNucleo {
       ce.acao === 'convite' &&
       ce.espaco === l.espaco &&
       ce.n === l.n &&
-      c.autor === d.autor &&
+      // B7: um administrador também convida, menos outro administrador. Aqui só se vê a entrada; se quem a assinou cuida mesmo
+      // da história, a ponte e a lista inteira conferem ao aceitar (`cabeNoRegistro`)
+      (c.autor === d.autor || (ce.arvore !== undefined && ce.papel !== 'admin')) &&
       ce.codigo === codigoDoSegredo(l.segredo) &&
       Array.isArray(ce.escopos);
     if (!confere) throw new ErroDoNucleo('convite');
@@ -5044,20 +5448,21 @@ export class EscritaNoNucleo {
 
     const ja = this.#entrada(l.doc);
     if (ja && (ja.dono !== d.autor || ja.espaco.nome !== l.espaco)) throw new ErroDoNucleo('convite');
-    return { p, l, segredo, r, d, de, ce, ja };
+    return { p, l, segredo, r, d, de, ce, ja, deAdministrador: c.autor !== d.autor };
   }
 
   /** Confere um convite e devolve quem convidou, o papel e os escopos (sem aceitar ainda: para a tela de confirmação). */
   async verConvite(texto: string): Promise<PreviaDoConvite> {
-    const { l, r, d, ce, ja } = await this.#verificarConvite(texto);
+    const { l, r, d, ce, ja, deAdministrador } = await this.#verificarConvite(texto);
     return {
       doc: l.doc,
       espaco: l.espaco,
       dono: d.autor,
       donoNome: r.nome.slice(0, 60),
-      papel: ce.papel as Papel,
+      papel: papelMostrado(ce.papel as Papel),
       escopos: ce.escopos!,
       jaMembro: r.membro !== null || Boolean(ja),
+      ...(deAdministrador ? { deAdministrador: true as const } : {}),
     };
   }
 
@@ -5066,6 +5471,10 @@ export class EscritaNoNucleo {
     const checked = await this.#verificarConvite(texto);
     const { p, l, segredo, d, de, ce, ja } = checked;
     let r = checked.r;
+    // B7: quem entra não vê a lista, então não sabe se ela já tem o campo `arvore`. Tem, se o convite o tem; se o convite é
+    // de antes e a lista ganhou o campo depois, a ponte diz `regra`, e a entrada vai do outro jeito uma vez.
+    let comArvore = ce.arvore !== undefined;
+    let trocou = false;
 
     for (let i = 0; r.membro === null; i++) {
       const ger = this.#d.geracoes();
@@ -5074,7 +5483,7 @@ export class EscritaNoNucleo {
       if (!publica) throw new ErroDoNucleo('sem-geracao');
       const ultimo = r.ultimo;
       if (!ultimo || !Number.isSafeInteger(ultimo.n) || typeof ultimo.id !== 'string') throw new ErroDoNucleo('convite');
-      const e = montarEntradaV2(
+      const e = (comArvore ? montarEntradaComArvore : montarEntradaV2)(
         { identidade: this.#d.identidade, certificado: this.#d.certificado },
         l.espaco,
         ultimo,
@@ -5091,6 +5500,12 @@ export class EscritaNoNucleo {
       );
       const w = await p.escrever(l.espaco, e).catch(() => ({ ok: false as const, erro: 'rede' }));
       if (w.ok) break;
+      if (w.erro === 'regra' && !trocou && !comArvore) {
+        trocou = true;
+        comArvore = true;
+        i--;
+        continue;
+      }
       if (w.erro !== 'ordem' || i >= 2) throw new ErroDoNucleo(w.erro === 'rede' ? 'sem-rede' : 'recusado');
       const proximo = await p.convite(l.espaco, l.n, segredo).catch(() => null);
       if (!proximo) throw new ErroDoNucleo('convite');
@@ -5157,6 +5572,7 @@ export class EscritaNoNucleo {
     for (const d of this.#docsDaHistoria(h)) docsParaApagar.add(d);
     for (const d of h.comentariosDocs.keys()) docsParaApagar.add(d);
     for (const d of h.capDocs.values()) docsParaApagar.add(d.id);
+    for (const d of h.escondidos.values()) docsParaApagar.add(d.id);
 
     if (this.#ligada === historiaId) this.#ligada = null;
     await this.#desligar(this.#ligacoes.get(h.espaco.nome) ?? null);
@@ -5220,11 +5636,12 @@ export class EscritaNoNucleo {
     if (papel === null || !PAPEIS_QUE_COMENTAM.has(papel)) return [];
     const conf = this.#conferencia(h, docCom, docCena);
     const ja = h.comentariosDocs.get(docCom);
-    if (ja) return lerFios(ja.y, cenaId, conf);
+    const ler = (doc: Documento) => lerFios(doc.y, cenaId, conf).map((f) => this.#fioParaMim(h, f));
+    if (ja) return ler(ja);
     const pedacos = await this.#d.armazem.pedacos(docCom);
     if (pedacos.length === 0) return [];
     const doc = await this.#abrirDocComentarios(h, cenaId, docCena);
-    return lerFios(doc.y, cenaId, conf);
+    return ler(doc);
   }
 
   async comentar(
@@ -5252,7 +5669,7 @@ export class EscritaNoNucleo {
       fios.set(id, m);
     }, false);
     const criado = docCom.y.getMap<Y.Map<unknown>>('fios').get(id)!;
-    return lerFio(id, cenaId, criado, this.#conferencia(h, docCom.id, docCena.id));
+    return this.#fioParaMim(h, lerFio(id, cenaId, criado, this.#conferencia(h, docCom.id, docCena.id)));
   }
 
   async responder(cenaId: string, fioId: string, texto: string): Promise<FioDeComentario> {
@@ -5277,7 +5694,7 @@ export class EscritaNoNucleo {
       gravarCampos(r, camposDaRespostaNova(quem, cenaId, fioId, respId, { autor: this.pessoa, texto: limpo, criado_em: agora }));
       (resps as Y.Map<unknown>).set(respId, r);
     }, false);
-    return lerFio(fioId, cenaId, fio, conf);
+    return this.#fioParaMim(h, lerFio(fioId, cenaId, fio, conf));
   }
 
   async resolverComentario(cenaId: string, fioId: string, resolvido = true): Promise<FioDeComentario> {
@@ -5294,7 +5711,7 @@ export class EscritaNoNucleo {
     this.#mudar(docCom, h, () => {
       gravarCampos(fio, camposDoEstado(quem, cenaId, fioId, { estado: resolvido ? 'resolvido' : 'aberto', resolvido_por: resolvido ? this.pessoa : null, resolvido_em: resolvido ? agora : null }));
     }, false);
-    return lerFio(fioId, cenaId, fio, conf);
+    return this.#fioParaMim(h, lerFio(fioId, cenaId, fio, conf));
   }
 
   async aceitarSugestao(cenaId: string, fioId: string, opcoes: { readonly forcar?: boolean } = {}): Promise<ResultadoAceitarSugestao> {
@@ -5353,7 +5770,7 @@ export class EscritaNoNucleo {
     this.#mudar(docCom, h, () => {
       gravarCampos(fioMap, camposDoEstado(quem, cenaId, fioId, { estado: 'aceita', resolvido_por: this.pessoa, resolvido_em: agora }));
     }, false);
-    return { ok: true, fio: lerFio(fioId, cenaId, fioMap, conf) };
+    return { ok: true, fio: this.#fioParaMim(h, lerFio(fioId, cenaId, fioMap, conf)) };
   }
 
   async recusarSugestao(cenaId: string, fioId: string): Promise<FioDeComentario> {
@@ -5371,7 +5788,7 @@ export class EscritaNoNucleo {
     this.#mudar(docCom, h, () => {
       gravarCampos(fio, camposDoEstado(quem, cenaId, fioId, { estado: 'recusada', resolvido_por: this.pessoa, resolvido_em: agora }));
     }, false);
-    return lerFio(fioId, cenaId, fio, conf);
+    return this.#fioParaMim(h, lerFio(fioId, cenaId, fio, conf));
   }
 
   async apagarComentario(cenaId: string, fioId: string): Promise<void> {
@@ -5382,7 +5799,7 @@ export class EscritaNoNucleo {
     const fio = docCom.y.getMap<Y.Map<unknown>>('fios').get(fioId);
     if (!(fio instanceof Y.Map) || fioApagado(fioId, cenaId, fio, conf)) throw new ErroEscrita('nao-existe');
     const papel = this.#papelEm(h, docCom.id);
-    if (lerFio(fioId, cenaId, fio, conf).autor !== this.pessoa && papel !== 'dono' && papel !== 'editor') throw new ErroDoNucleo('sem-permissao');
+    if (lerFio(fioId, cenaId, fio, conf).autor !== this.pessoa && papel !== 'dono' && papel !== 'admin') throw new ErroDoNucleo('sem-permissao');
     const quem = this.#quemSela();
     this.#mudar(docCom, h, () => gravarCampos(fio, camposDaLapide(quem, cenaId, fioId)), false);
   }
@@ -5428,11 +5845,13 @@ export class EscritaNoNucleo {
     const papel = this.#papelEm(h, docConv);
     if (papel === null || !PAPEIS_QUE_COMENTAM.has(papel)) return [];
     const conf = { papelNoDoc: (p: string) => this.#papelDe(h, p, docConv) };
-    if (h.conversaDoc) return lerMensagens(h.conversaDoc.y, docConv, conf);
+    const ler = (doc: Documento) =>
+      lerMensagens(doc.y, docConv, conf).map((m) => (m.autor !== '' && escondeONome(h.estado, this.pessoa, m.autor) ? { ...m, comentador: true as const } : m));
+    if (h.conversaDoc) return ler(h.conversaDoc);
     const pedacos = await this.#d.armazem.pedacos(docConv);
     if (pedacos.length === 0) return [];
     const doc = await this.#abrirDocConversa(h);
-    return lerMensagens(doc.y, docConv, conf);
+    return ler(doc);
   }
 
   async enviarMensagem(historiaId: string, texto: string): Promise<MensagemDaConversa> {
@@ -5460,7 +5879,7 @@ export class EscritaNoNucleo {
     if (!(m instanceof Y.Map) || mensagemApagada(doc.id, msgId, m, conf)) throw new ErroEscrita('nao-existe');
     const papel = this.#papelEm(h, doc.id);
     const autor = lerMensagens(doc.y, doc.id, conf).find((x) => x.id === msgId)?.autor ?? '';
-    if (autor !== this.pessoa && papel !== 'dono' && papel !== 'editor') throw new ErroDoNucleo('sem-permissao');
+    if (autor !== this.pessoa && papel !== 'dono' && papel !== 'admin') throw new ErroDoNucleo('sem-permissao');
     const quem = this.#quemSela();
     this.#mudar(doc, h, () => gravarCampos(m, camposDaLapide(quem, doc.id, msgId)), false);
   }
@@ -5523,8 +5942,7 @@ export class EscritaNoNucleo {
           }
         }
       }
-      for (const [capId, esq] of h.doc.y.getMap<Y.Map<unknown>>('capitulos').entries()) {
-        if (!(esq instanceof Y.Map)) continue;
+      for (const { capId, esq } of this.#esqueleto(h)) {
         const capDocId = esq.get('doc');
         if (typeof capDocId !== 'string') continue;
         const capDoc = await this.#abrirCapDoc(h, capId, capDocId);
@@ -5568,6 +5986,7 @@ export class EscritaNoNucleo {
       nomes: h.lista?.nomes ?? {},
       eu: this.pessoa,
       conta: this.#d.porteiro,
+      estado: h.estado,
     });
   }
 
@@ -5626,7 +6045,6 @@ export class EscritaNoNucleo {
   async presencaDaHistoria(historiaId: string): Promise<PresencaNaHistoria> {
     this.#pronto();
     const h = await this.#historia(historiaId);
-    const nomes = h.lista?.nomes ?? {};
     const porPessoa = new Map<string, { pessoa: string; nome: string; onde: string; cena: string | null }>();
 
     const registrar = (p: { aparelho: string; estado: Readonly<Record<string, unknown>> }, deCapitulo: boolean) => {
@@ -5634,7 +6052,7 @@ export class EscritaNoNucleo {
       if (!ap.ok) return;
       const pessoa = ap.pessoa;
       // só o nome da lista assinada; o que o aparelho anuncia na presença não vale (RA-4/B1): sem nome, a tela diz "Alguém"
-      const nome = nomes[pessoa] ?? '';
+      const nome = this.#nomeDe(h, pessoa);
       const cenaRaw = typeof p.estado['cena'] === 'string' ? (p.estado['cena'] as string) : null;
       const ondeRaw = typeof p.estado['onde'] === 'string' ? (p.estado['onde'] as string) : deCapitulo ? 'cena' : 'historia';
       const atual = porPessoa.get(pessoa);

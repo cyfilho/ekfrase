@@ -23,6 +23,8 @@ export const TIPO_HISTORIA = 'historia';
 export const TIPO_CENA = 'cena';
 export const TIPO_PLANEJAMENTO = 'planejamento';
 export const TIPO_CAPITULO = 'capitulo';
+/** B7: o lugar de um capítulo escondido (`k.<tag>.i`), que saiu do esqueleto da história. */
+export const TIPO_LUGAR = 'lugar';
 export const TIPO_COMENTARIOS = 'comentarios';
 export const TIPO_CONVERSA = 'conversa';
 
@@ -32,6 +34,7 @@ export const TAG_CAPITULO = /^[0-9a-f]{16}$/;
 
 const DOC_CAP_OU_CENA = /^k\.([0-9a-f]{16})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const DOC_PLAN_OU_SOLTA = /^p\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const DOC_LUGAR = /^k\.([0-9a-f]{16})\.i$/;
 const DOC_COMENTARIO_CAP = /^c\.([0-9a-f]{16})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const DOC_COMENTARIO_SOLTA = /^c\.p\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
@@ -67,6 +70,35 @@ export function docDePlanejamento(uuid: string): string {
 
 export function docDeCapitulo(tag: string, uuid: string): string {
   return `k.${tag}.${uuid}`;
+}
+
+/**
+ * B7 (`docs/writer/PLANO.md` §15.13.6): o documento com o lugar de um capítulo escondido. É determinístico pela tag, e a
+ * chave é a do próprio capítulo: quem tem acesso o acha pela tag; quem não tem não acha nem o lugar.
+ */
+export function docDoEscondido(tag: string): string {
+  return `k.${tag}.i`;
+}
+
+export function ehDocDoEscondido(doc: string): boolean {
+  return DOC_LUGAR.test(doc);
+}
+
+/** A tag de um documento de capítulo ou de cena (`k.<tag>.<uuid>`); `null` se não é um. */
+export function tagDoCapitulo(doc: unknown): string | null {
+  return (typeof doc === 'string' ? DOC_CAP_OU_CENA.exec(doc)?.[1] : null) ?? null;
+}
+
+/**
+ * O lugar que o `k.<tag>.i` guarda, se vale: o id do capítulo e o documento dele, da MESMA tag (o de outra tag seria um
+ * capítulo com outra chave). `null` = vazio ou estragado.
+ */
+export function lugarDoEscondido(y: Y.Doc, tag: string): { readonly capId: string; readonly doc: string; readonly m: Y.Map<unknown> } | null {
+  const m = y.getMap<unknown>('lugar');
+  const capId = m.get('id');
+  const doc = m.get('doc');
+  if (typeof capId !== 'string' || !UUID_REGEX.test(capId) || typeof doc !== 'string' || tagDoCapitulo(doc) !== tag) return null;
+  return { capId, doc, m };
 }
 
 export function docDeCenaNoCapitulo(tag: string, uuid: string): string {
