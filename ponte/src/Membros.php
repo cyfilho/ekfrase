@@ -752,6 +752,11 @@ final class Membros
         $pdo->beginTransaction();
         try {
             Banco::linha('SELECT id FROM doc_espacos WHERE id = :e FOR UPDATE', ['e' => $esp['id']]);
+            // B7-2b: a pessoa de novo, com a trava. Um `chaves/pessoa` no meio não deixa a entrada da pessoa de antes passar.
+            if ((string) Banco::valor('SELECT endereco FROM id_pessoas WHERE conta_id = :c LOCK IN SHARE MODE', ['c' => $conta]) !== $l['autor']) {
+                $pdo->rollBack();
+                Resposta::erro('aparelho', 403);
+            }
             [$s] = self::guardado($esp['id'], $esp['nome']);
             if ($s !== null && $s['ultimo']['n'] >= self::ENTRADAS_MAXIMO) {
                 $pdo->rollBack();

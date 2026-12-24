@@ -81,6 +81,10 @@ entrada, da pessoa de agora dela e sem revogação nem "tirar" (`aparelho` 403);
 `aceita` só por quem ainda não é membro (`quem` 403); o convite ainda vale **pelo relógio dela** (o `quando` da entrada
 é de quem assinou). Quem lê não refaz essas três (não sabe das revogações de antes nem da hora do servidor).
 
+**A conta que troca de pessoa** (as chaves novas de quem perdeu a senha e o kit) deixa de ser membro, na ponte, de todo espaço
+que não é dela, e só volta por um convite aceito pela pessoa nova. A lista assinada não muda com isso: a pessoa de antes fica
+nela até um `sai`.
+
 ## 4. O papel e as chaves
 - **O papel** de uma pessoa: o dono é `dono`; um membro, o da última `aceita`/`papel` dele; quem saiu, nenhum — **menos**
   para um envelope de uma época **anterior** à da saída dele: ali vale o papel que tinha (o que escreveu antes de sair

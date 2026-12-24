@@ -224,7 +224,8 @@ Quem roubasse um aparelho ficaria com tudo, inclusive com o que chegasse depois.
   mãos, ele conseguiria redefinir a senha e abrir a cópia. Por isso há o aviso por e-mail, e por isso vale revogar o
   aparelho logo ("Seus aparelhos", de outro aparelho).
 - **Sem kit e sem outro aparelho:** a conta recomeça com uma pessoa nova (um kit novo); os aparelhos de antes saem, e o que
-  estava cifrado para a pessoa de antes não abre mais (a P1).
+  estava cifrado para a pessoa de antes não abre mais (a P1). A conta sai também dos espaços dos outros e só volta por convite
+  (ponte 0.24.2).
 - **Sair** tira o aparelho da conta e apaga as chaves dele do navegador: no computador da escola, nada fica.
 - **A sessão ligada ao aparelho:** o aparelho assina o desafio da sessão (`sessao-aparelho`), e a ponte liga a sessão e o
   "lembrar" a ele. Revogado o aparelho, os dois acabam.
