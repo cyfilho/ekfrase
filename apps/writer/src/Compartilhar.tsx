@@ -2,8 +2,9 @@
 
 /**
  * COMPARTILHAR E CONVITES (X9-3, `docs/writer/PLANO.md` §15.6):
- * - `Compartilhar`: membros, papéis, escopos (capítulos escolhidos + planejamento), capítulos fechados,
- *   convites `v: 2` com validade 1/7 dias, cancelar convite e tirar membro.
+ * - `Compartilhar`: membros, papéis, escopos (todos os capítulos ou os escolhidos + planejamento), capítulos fechados,
+ *   convites `v: 2` com validade 1/7 dias, cancelar convite e tirar membro. Desde a B7 (§15.13.7), vale para quem cuida da
+ *   história (`m.cuido`: o autor e o administrador); o que toca em administrador, só para o autor (`m.souDono`).
  * - `EntrarComConvite`: colar o link/código (indispensável no Electron e no Writer OS) e confirmar.
  * - `TelaConvite`: rota `/writer/app/convite` (o fragmento `#` já foi salvo só na `sessionStorage`).
  *
@@ -11,18 +12,17 @@
  */
 import { noApp } from '@ekfrase/interface';
 import type { Papel } from '@ekfrase/sincronia';
-import { DIAS_DO_CONVITE, ErroDoNucleo, type CapituloComEscopo, type MembroDaHistoria, type PapelDeConvite, type PreviaDoConvite } from '@ekfrase/writer-nucleo/nucleo';
+import { DIAS_DO_CONVITE, ErroDoNucleo, type CapituloComEscopo, type MembroDaHistoria, type MembrosDaHistoria, type PapelDeConvite, type PreviaDoConvite } from '@ekfrase/writer-nucleo/nucleo';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { naCasca, noOS, useEstadoCasca } from './computador/casca.ts';
-import { conviteComTudo, perdeSemTudo, temOsDeAgora } from './escopos.ts';
+import { capitulosMarcados, escoposDoAcesso, temOsDeAgora, temTodos } from './escopos.ts';
 import { pulsar, useMembros, useSessao } from './estado.ts';
 import { lerConviteGuardado, limparConviteGuardado } from './nucleo.ts';
+import { papeisQuePodeDar, semNomeNaPresenca } from './papeis.ts';
 import { pedir } from './pedidos.ts';
 import { ir } from './rotas.ts';
 import { diaEHora, listaDeNomes, t, textoDoErro } from './textos.ts';
 import { Camada, avisar, confirmar } from './ui.tsx';
-
-const PAPEIS_CONVITE: readonly PapelDeConvite[] = ['leitor', 'comentador', 'escritor', 'editor'];
 
 // os títulos das seções do Compartilhar, que recebem o foco quando a linha da ação some (RA-4/B4)
 const TITULO_MEMBROS = '[data-teste="titulo-membros"]';
@@ -37,6 +37,11 @@ export function corDoIndice(pessoa: string): number {
 
 export function papelTexto(p: Papel | null | undefined): string {
   return t(`writer.compartilhar.papel.${p ?? 'nenhum'}`);
+}
+
+/** O nome de quem está presente; entre comentadores e leitores, que não se veem pelo nome (DEC-P097), "Comentador". */
+export function nomeNaPresenca(p: { readonly pessoa: string; readonly nome: string }, m: MembrosDaHistoria | null | undefined): string {
+  return p.nome || (semNomeNaPresenca(p.pessoa, m) ? papelTexto('comentador') : t('writer.compartilhar.alguem'));
 }
 
 export function erroDeCompartilhar(e: unknown): string {
@@ -62,10 +67,12 @@ export function origemDoConvite(servidorCasca?: string | null): string {
 }
 
 function resumoEscopos(escopos: readonly string[] | null, caps: readonly CapituloComEscopo[]): string {
-  if (!escopos || escopos.includes('*')) {
-    const fechadosLiberados = escopos ? escopos.filter((s) => s.startsWith('cap:')).length : 0;
-    if (fechadosLiberados > 0) return t('writer.compartilhar.escopo.todos-e-fechados', { count: fechadosLiberados, n: fechadosLiberados });
-    return t('writer.compartilhar.escopo.todos');
+  if (!escopos) return t('writer.compartilhar.escopo.todos');
+  if (temTodos(escopos)) {
+    // na prévia do convite não há capítulos para conferir: todo `cap:` junto do "todos" é um fechado liberado
+    const fechados = escopos.filter((s) => s.startsWith('cap:') && (caps.length === 0 || caps.some((c) => c.fechado && `cap:${c.tag}` === s))).length;
+    const base = fechados > 0 ? t('writer.compartilhar.escopo.todos-e-fechados', { count: fechados, n: fechados }) : t('writer.compartilhar.escopo.todos');
+    return escopos.includes('*') || escopos.includes('plan') ? t('writer.compartilhar.escopo.com-plan', { base }) : base;
   }
   const nCaps = escopos.filter((s) => s.startsWith('cap:')).length;
   const temPlan = escopos.includes('plan');
@@ -86,6 +93,11 @@ function resumoEscopos(escopos: readonly string[] | null, caps: readonly Capitul
   return temPlan ? t('writer.compartilhar.escopo.com-plan', { base }) : base;
 }
 
+/** O acesso de alguém numa linha: o autor e o administrador têm a história toda, também os capítulos fechados. */
+function resumoDoAcesso(papel: Papel, escopos: readonly string[] | null, caps: readonly CapituloComEscopo[]): string {
+  return papel === 'dono' || papel === 'admin' ? t('writer.compartilhar.escopo.tudo') : resumoEscopos(escopos, caps);
+}
+
 export function Compartilhar({ historiaId, fechar }: { historiaId: string; fechar: () => void }) {
   const s = useSessao();
   const n = s.nucleo;
@@ -93,6 +105,8 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
   const estadoCasca = useEstadoCasca();
   const [caps, setCaps] = useState<CapituloComEscopo[]>([]);
   const [editandoMembro, setEditandoMembro] = useState<string | null>(null);
+  /** O capítulo com a escolha do que os outros veem aberta (B7). */
+  const [fechando, setFechando] = useState<string | null>(null);
   const [papelConvite, setPapelConvite] = useState<PapelDeConvite>('leitor');
   const [dias, setDias] = useState<(typeof DIAS_DO_CONVITE)[number]>(7);
   const [modoEscopo, setModoEscopo] = useState<'todos' | 'escolhidos'>('todos');
@@ -153,8 +167,8 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
 
   const mudarPapelConvite = (novo: PapelDeConvite) => {
     setPapelConvite(novo);
-    // DEC-P089 #4: editor e escritor recebem planejamento por padrão; comentador e leitor não
-    setIncluirPlan(novo === 'editor' || novo === 'escritor');
+    // DEC-P089 #4: o coautor recebe o planejamento por padrão; comentador e leitor não
+    setIncluirPlan(novo === 'escritor');
   };
 
   if (!n || !s.conta) {
@@ -167,9 +181,14 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
 
   /**
    * `foco`: para onde vai o foco quando a ação termina (seletores dentro da janela, o primeiro que existir); `focoNoErro`, se
-   * ela falhar (o padrão é o mesmo). Devolve se deu certo.
+   * ela falhar (o padrão é o mesmo); `dizer`: o texto do erro. Devolve se deu certo.
    */
-  const fazer = async (f: () => Promise<void>, foco?: readonly string[], focoNoErro: readonly string[] | undefined = foco): Promise<boolean> => {
+  const fazer = async (
+    f: () => Promise<void>,
+    foco?: readonly string[],
+    focoNoErro: readonly string[] | undefined = foco,
+    dizer: (e: unknown) => string | Promise<string> = erroDeCompartilhar,
+  ): Promise<boolean> => {
     setOcupado(true);
     setErro('');
     let deu = false;
@@ -177,7 +196,7 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
       await f();
       deu = true;
     } catch (e) {
-      setErro(erroDeCompartilhar(e));
+      setErro(await dizer(e));
     } finally {
       const alvo = deu ? foco : focoNoErro;
       if (alvo) setFocoDepois(alvo);
@@ -187,7 +206,7 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
   };
 
   const doMembro = (endereco: string, teste: string) => `[data-membro="${CSS.escape(endereco)}"] [data-teste="${teste}"]`;
-  const doCapitulo = (id: string) => `[data-cap-escopo="${CSS.escape(id)}"] [data-teste="capitulo-fechar"]`;
+  const doCapitulo = (id: string, teste: string) => `[data-cap-escopo="${CSS.escape(id)}"] [data-teste="${teste}"]`;
   const doConvite = (nConvite: number) => `[data-convite="${nConvite}"] [data-teste="convite-cancelar-aberto"]`;
 
   const salvarPapel = (x: MembroDaHistoria, papel: PapelDeConvite) => fazer(() => n.mudarPapel(historiaId, x.endereco, papel), [doMembro(x.endereco, 'membro-papel')]);
@@ -203,38 +222,15 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
 
   const convidar = () =>
     fazer(async () => {
-      const fechadoPorId = new Set(caps.filter((c) => c.fechado).map((c) => c.id));
-      const padraoPlan = papelConvite === 'editor' || papelConvite === 'escritor';
-      let frag: string;
-      if (modoEscopo === 'todos') {
-        const fechadosMarcados = caps.filter((c) => c.fechado && capsConvite.has(c.id));
-        if (padraoPlan && incluirPlan) {
-          const extras = fechadosMarcados.filter((c) => c.tag).map((c) => `cap:${c.tag}`);
-          frag = await n.convidar(historiaId, {
-            papel: papelConvite,
-            dias,
-            ...(extras.length > 0 ? { escopos: ['*', ...extras] } : {}),
-          });
-        } else if (!padraoPlan && !incluirPlan && fechadosMarcados.length === 0) {
-          frag = await n.convidar(historiaId, { papel: papelConvite, dias });
-        } else {
-          const abertosIds = caps.filter((c) => !fechadoPorId.has(c.id)).map((c) => c.id);
-          const marcadosIds = fechadosMarcados.map((c) => c.id);
-          frag = await n.convidar(historiaId, {
-            papel: papelConvite,
-            dias,
-            capituloIds: [...abertosIds, ...marcadosIds],
-            incluirPlan,
-          });
-        }
-      } else {
-        frag = await n.convidar(historiaId, {
-          papel: papelConvite,
-          dias,
-          capituloIds: [...capsConvite],
-          incluirPlan,
-        });
-      }
+      // "Todos" vai pelos escopos (`*` ou `caps`, B7); a lista vai pelos ids, porque a história que ainda não foi
+      // compartilhada não tem as tags dos capítulos; o administrador tem tudo, sem escolha
+      const acesso =
+        papelConvite === 'admin'
+          ? {}
+          : modoEscopo === 'todos'
+            ? { escopos: escoposDoAcesso({ todos: true, plan: incluirPlan, marcados: capsConvite }, caps) }
+            : { capituloIds: [...capsConvite], incluirPlan };
+      const frag = await n.convidar(historiaId, { papel: papelConvite, dias, ...acesso });
       setLink(`${origemDoConvite(estadoCasca?.servidor)}${noApp('writer', 'convite')}#${frag}`);
     }, ['[data-teste="convite-link"]', '[data-teste="convite-criar"]'], ['[data-teste="convite-criar"]']);
 
@@ -263,12 +259,29 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
     return fazer(() => n.cancelarConvite(historiaId, nConvite), ultimo ? [TITULO_CONVIDAR, TITULO_MEMBROS] : [TITULO_CONVITES, TITULO_CONVIDAR], [doConvite(nConvite), TITULO_CONVITES]);
   };
 
-  const alternarFechado = async (c: CapituloComEscopo) => {
-    const titulo = c.titulo || t('writer.capitulo.sem-titulo');
-    if (!c.fechado && (m?.membros.length ?? 0) > 1) {
-      if (!(await confirmar(t('writer.compartilhar.confirmar-fechar', { titulo }), t('writer.compartilhar.fechar-cap'), true))) return;
-    }
-    await fazer(() => n.fecharCapitulo(historiaId, c.id, !c.fechado), [doCapitulo(c.id)]);
+  /**
+   * Fecha o capítulo, ou muda o que os outros veem de um já fechado (B7). Esconder pede a nuvem no fim: se a internet cai no
+   * meio, ele já está fechado e só falta sair da lista dos outros, e o erro diz isso.
+   */
+  const fecharCap = async (c: CapituloComEscopo, aosOutros: 'nada' | 'linha') => {
+    const dizer = async (e: unknown) => {
+      if (e instanceof ErroDoNucleo && e.codigo === 'sem-rede' && aosOutros === 'nada') {
+        const agora = (await n.capitulosComEscopo(historiaId).catch(() => [])).find((x) => x.id === c.id);
+        if (agora?.fechado && !agora.escondido) return t('writer.compartilhar.erro-esconder');
+      }
+      return erroDeCompartilhar(e);
+    };
+    const botao = doCapitulo(c.id, c.fechado ? 'capitulo-aos-outros' : 'capitulo-fechar');
+    const deu = await fazer(() => n.fecharCapitulo(historiaId, c.id, true, { aosOutros }), [botao], [doCapitulo(c.id, 'capitulo-aos-outros'), botao], dizer);
+    carregarCaps();
+    setFechando(null);
+    if (deu) avisar(t(aosOutros === 'nada' ? 'writer.compartilhar.fechado-nada' : 'writer.compartilhar.fechado-linha'));
+  };
+
+  const abrirCap = async (c: CapituloComEscopo) => {
+    setFechando(null);
+    await fazer(() => n.fecharCapitulo(historiaId, c.id, false), [doCapitulo(c.id, 'capitulo-fechar')]);
+    carregarCaps();
   };
 
   const sairDaHistoria = async () => {
@@ -289,7 +302,11 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
     }
   };
 
-  const qtdChavesEstimada = modoEscopo === 'escolhidos' ? capsConvite.size + (incluirPlan ? 1 : 0) + 1 : caps.length + 2;
+  /** Em quem esta pessoa mexe: quem cuida, em todos; em outro administrador, só o autor. Em si mesma, só o Sair. */
+  const mexoEm = (x: MembroDaHistoria): boolean => Boolean(m?.cuido) && x.papel !== 'dono' && x.endereco !== n.pessoa && (Boolean(m?.souDono) || x.papel !== 'admin');
+
+  const semEscolha = papelConvite === 'admin';
+  const qtdChavesEstimada = semEscolha ? 1 : caps.filter((c) => capsConvite.has(c.id) && (modoEscopo === 'escolhidos' || c.fechado)).length + 2;
 
   return (
     <Camada titulo={t('writer.compartilhar.titulo')} fechar={fechar} teste="compartilhar">
@@ -320,10 +337,10 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
                       <small class="dica">
                         {papelTexto(x.papel)}
                         {/* quem não cuida da história não recebe o acesso dos outros (B7): só o papel */}
-                        {x.papel === 'dono' ? ` · ${t('writer.compartilhar.escopo.todos')}` : x.escopos || m.cuido ? ` · ${resumoEscopos(x.escopos, caps)}` : ''}
+                        {m.cuido ? ` · ${resumoDoAcesso(x.papel, x.escopos, caps)}` : ''}
                       </small>
                     </div>
-                    {m.souDono && x.papel !== 'dono' && (
+                    {mexoEm(x) && (
                       <div class="membro-acoes">
                         <select
                           aria-label={t('writer.compartilhar.papel-de', { nome })}
@@ -335,7 +352,7 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
                           }}
                           data-teste="membro-papel"
                         >
-                          {PAPEIS_CONVITE.map((p) => (
+                          {papeisQuePodeDar(m.souDono).map((p) => (
                             <option key={p} value={p}>
                               {papelTexto(p)}
                             </option>
@@ -353,23 +370,40 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
                             {t('writer.compartilhar.salvar-papel')}
                           </button>
                         )}
-                        <button
-                          type="button"
-                          class="botao pequeno"
-                          disabled={ocupado}
-                          aria-expanded={editandoMembro === x.endereco}
-                          onClick={() => setEditandoMembro(editandoMembro === x.endereco ? null : x.endereco)}
-                          data-teste="membro-escopos"
-                        >
-                          {t('writer.compartilhar.acesso')}
-                        </button>
+                        {/* o administrador tem a história toda: para restringir, o autor muda o papel antes */}
+                        {x.papel !== 'admin' && (
+                          <button
+                            type="button"
+                            class="botao pequeno"
+                            disabled={ocupado}
+                            aria-expanded={editandoMembro === x.endereco}
+                            onClick={() => setEditandoMembro(editandoMembro === x.endereco ? null : x.endereco)}
+                            data-teste="membro-escopos"
+                          >
+                            {t('writer.compartilhar.acesso')}
+                          </button>
+                        )}
                         <button type="button" class="botao pequeno perigo" disabled={ocupado} onClick={() => void tirar(x)} data-teste="membro-tirar">
                           {t('writer.compartilhar.tirar')}
                         </button>
                       </div>
                     )}
                   </div>
-                  {m.souDono && editandoMembro === x.endereco && (
+                  {mexoEm(x) && papelPendente && <small class="dica">{t(`writer.compartilhar.papel-dica.${papelPendente}`)}</small>}
+                  {m.souDono && x.eraEditor && (
+                    <div class="aviso-caixa" role="note" data-teste="membro-era-editor">
+                      <p>{t('writer.compartilhar.era-editor', { nome })}</p>
+                      <div class="acoes-linha esquerda">
+                        <button type="button" class="botao pequeno principal" disabled={ocupado} onClick={() => void salvarPapel(x, 'admin')} data-teste="era-editor-admin">
+                          {t('writer.compartilhar.fazer-admin')}
+                        </button>
+                        <button type="button" class="botao pequeno" disabled={ocupado} onClick={() => void salvarPapel(x, 'escritor')} data-teste="era-editor-coautor">
+                          {t('writer.compartilhar.deixar-coautor')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {mexoEm(x) && x.papel !== 'admin' && editandoMembro === x.endereco && (
                     <EditorDeEscopos
                       membro={x}
                       caps={caps}
@@ -392,27 +426,64 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
             })}
           </ul>
 
-          {m.souDono && caps.length > 0 && (
+          {m.cuido && caps.length > 0 && (
             <section class="compartilhar-secao" data-teste="compartilhar-capitulos">
               <h3>{t('writer.compartilhar.capitulos-fechados')}</h3>
               <p class="dica">{t('writer.compartilhar.capitulos-fechados-dica')}</p>
               <ul class="lista-compartilhar">
                 {caps.map((c) => (
-                  <li key={c.id} class="membro-linha" data-cap-escopo={c.id}>
-                    <div>
-                      <strong>{c.titulo || t('writer.capitulo.sem-titulo')}</strong>
-                      <small class="dica"> · {t(c.fechado ? 'writer.compartilhar.cap-fechado' : 'writer.compartilhar.cap-aberto')}</small>
+                  <li key={c.id} class="capitulo-item" data-cap-escopo={c.id}>
+                    <div class="membro-linha">
+                      <div>
+                        <strong>{c.titulo || t('writer.capitulo.sem-titulo')}</strong>
+                        <small class="dica"> · {t(!c.fechado ? 'writer.compartilhar.cap-aberto' : c.comLinha ? 'writer.compartilhar.cap-fechado-linha' : 'writer.compartilhar.cap-fechado')}</small>
+                      </div>
+                      <div class="membro-acoes">
+                        {/* as chaves: sem elas, ao fechar, o botão que tem o foco viraria o outro */}
+                        {c.fechado && (
+                          <button
+                            key="aos-outros"
+                            type="button"
+                            class="botao pequeno"
+                            disabled={ocupado}
+                            aria-expanded={fechando === c.id}
+                            onClick={() => setFechando(fechando === c.id ? null : c.id)}
+                            data-teste="capitulo-aos-outros"
+                          >
+                            {t('writer.compartilhar.aos-outros')}
+                          </button>
+                        )}
+                        <button
+                          key="fechar"
+                          type="button"
+                          class="botao pequeno"
+                          disabled={ocupado}
+                          aria-expanded={c.fechado ? undefined : fechando === c.id}
+                          onClick={() => (c.fechado ? void abrirCap(c) : setFechando(fechando === c.id ? null : c.id))}
+                          data-teste="capitulo-fechar"
+                        >
+                          {t(c.fechado ? 'writer.compartilhar.abrir-cap' : 'writer.compartilhar.fechar-cap')}
+                        </button>
+                      </div>
                     </div>
-                    <button type="button" class="botao pequeno" disabled={ocupado} onClick={() => void alternarFechado(c)} data-teste="capitulo-fechar">
-                      {t(c.fechado ? 'writer.compartilhar.abrir-cap' : 'writer.compartilhar.fechar-cap')}
-                    </button>
+                    {fechando === c.id && (
+                      <EscolherAosOutros
+                        capitulo={c}
+                        ocupado={ocupado}
+                        gravar={(aosOutros) => void fecharCap(c, aosOutros)}
+                        cancelar={() => {
+                          setFechando(null);
+                          setFocoDepois([doCapitulo(c.id, c.fechado ? 'capitulo-aos-outros' : 'capitulo-fechar')]);
+                        }}
+                      />
+                    )}
                   </li>
                 ))}
               </ul>
             </section>
           )}
 
-          {m.souDono && (
+          {m.cuido && (
             <section class="compartilhar-secao" data-teste="compartilhar-convidar">
               <h3 tabIndex={-1} data-teste="titulo-convidar">
                 {t('writer.compartilhar.convidar')}
@@ -420,7 +491,7 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
               <div class="campo">
                 <label for="convite-papel">{t('writer.compartilhar.papel')}</label>
                 <select id="convite-papel" value={papelConvite} onChange={(e) => mudarPapelConvite(e.currentTarget.value as PapelDeConvite)} data-teste="convite-papel">
-                  {PAPEIS_CONVITE.map((p) => (
+                  {papeisQuePodeDar(m.souDono).map((p) => (
                     <option key={p} value={p}>
                       {papelTexto(p)}
                     </option>
@@ -438,37 +509,39 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
                   ))}
                 </select>
               </div>
-              <fieldset class="grupo-escopo">
-                <legend>{t('writer.compartilhar.quais-capitulos')}</legend>
-                <label class="opcao-linha">
-                  <input type="radio" name="convite-escopo" checked={modoEscopo === 'todos'} onChange={() => setModoEscopo('todos')} data-teste="convite-escopo-todos" />
-                  <span>{t(conviteComTudo(papelConvite, 'todos', incluirPlan) ? 'writer.compartilhar.escopo.todos' : 'writer.compartilhar.escopo.de-agora')}</span>
-                </label>
-                <label class="opcao-linha">
-                  <input type="radio" name="convite-escopo" checked={modoEscopo === 'escolhidos'} onChange={() => setModoEscopo('escolhidos')} data-teste="convite-escopo-escolhidos" />
-                  <span>{t('writer.compartilhar.escopo.escolhidos')}</span>
-                </label>
-                <label class="opcao-linha">
-                  <input type="checkbox" checked={incluirPlan} onChange={(e) => setIncluirPlan(e.currentTarget.checked)} data-teste="convite-plan" />
-                  <span>{t('writer.compartilhar.escopo.plan')}</span>
-                </label>
-                {(modoEscopo === 'escolhidos' || caps.some((c) => c.fechado)) && caps.length > 0 && (
-                  <div class="caps-escolha">
-                    {caps
-                      .filter((c) => modoEscopo === 'escolhidos' || c.fechado)
-                      .map((c) => (
-                        <label key={c.id} class="opcao-linha">
-                          <input type="checkbox" checked={capsConvite.has(c.id)} onChange={() => toggleCapConvite(c.id)} data-teste="convite-cap" />
-                          <span>
-                            {c.titulo || t('writer.capitulo.sem-titulo')}
-                            {c.fechado ? ` (${t('writer.compartilhar.cap-fechado')})` : ''}
-                          </span>
-                        </label>
-                      ))}
-                  </div>
-                )}
-                <AvisoDoEscopo papel={papelConvite} comTudo={conviteComTudo(papelConvite, modoEscopo, incluirPlan)} teste="convite-escopo-aviso" />
-              </fieldset>
+              {!semEscolha && (
+                <fieldset class="grupo-escopo">
+                  <legend>{t('writer.compartilhar.quais-capitulos')}</legend>
+                  <label class="opcao-linha">
+                    <input type="radio" name="convite-escopo" checked={modoEscopo === 'todos'} onChange={() => setModoEscopo('todos')} data-teste="convite-escopo-todos" />
+                    <span>{t('writer.compartilhar.escopo.todos-opcao')}</span>
+                  </label>
+                  <label class="opcao-linha">
+                    <input type="radio" name="convite-escopo" checked={modoEscopo === 'escolhidos'} onChange={() => setModoEscopo('escolhidos')} data-teste="convite-escopo-escolhidos" />
+                    <span>{t('writer.compartilhar.escopo.escolhidos')}</span>
+                  </label>
+                  <label class="opcao-linha">
+                    <input type="checkbox" checked={incluirPlan} onChange={(e) => setIncluirPlan(e.currentTarget.checked)} data-teste="convite-plan" />
+                    <span>{t('writer.compartilhar.escopo.plan')}</span>
+                  </label>
+                  <AvisoDoEscopo todos={modoEscopo === 'todos'} temFechado={caps.some((c) => c.fechado)} teste="convite-escopo-aviso" />
+                  {(modoEscopo === 'escolhidos' || caps.some((c) => c.fechado)) && caps.length > 0 && (
+                    <div class="caps-escolha">
+                      {caps
+                        .filter((c) => modoEscopo === 'escolhidos' || c.fechado)
+                        .map((c) => (
+                          <label key={c.id} class="opcao-linha">
+                            <input type="checkbox" checked={capsConvite.has(c.id)} onChange={() => toggleCapConvite(c.id)} data-teste="convite-cap" />
+                            <span>
+                              {c.titulo || t('writer.capitulo.sem-titulo')}
+                              {c.fechado ? ` (${t('writer.compartilhar.cap-fechado')})` : ''}
+                            </span>
+                          </label>
+                        ))}
+                    </div>
+                  )}
+                </fieldset>
+              )}
               {qtdChavesEstimada > 62 && <p class="dica">{t('writer.compartilhar.aviso-muitas-chaves')}</p>}
               <div class="acoes-linha esquerda">
                 <button type="button" class="botao principal" disabled={ocupado} onClick={() => void convidar()} data-teste="convite-criar">
@@ -507,7 +580,7 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
             </section>
           )}
 
-          {m.souDono && m.convites.length > 0 && (
+          {m.cuido && m.convites.length > 0 && (
             <section class="compartilhar-secao" data-teste="compartilhar-convites">
               <h3 tabIndex={-1} data-teste="titulo-convites">
                 {t('writer.compartilhar.convites-abertos')}
@@ -519,18 +592,20 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
                       <strong>{papelTexto(c.papel)}</strong>
                       <small class="dica">
                         {' '}
-                        · {resumoEscopos(c.escopos, caps)} · {t('writer.compartilhar.ate', { data: diaEHora(c.ate) })}
+                        · {resumoDoAcesso(c.papel, c.escopos, caps)} · {t('writer.compartilhar.ate', { data: diaEHora(c.ate) })}
                       </small>
                     </div>
-                    <button
-                      type="button"
-                      class="botao pequeno"
-                      disabled={ocupado}
-                      onClick={() => void cancelarConvite(c.n)}
-                      data-teste="convite-cancelar-aberto"
-                    >
-                      {t('writer.cancelar')}
-                    </button>
+                    {(m.souDono || c.papel !== 'admin') && (
+                      <button
+                        type="button"
+                        class="botao pequeno"
+                        disabled={ocupado}
+                        onClick={() => void cancelarConvite(c.n)}
+                        data-teste="convite-cancelar-aberto"
+                      >
+                        {t('writer.cancelar')}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -539,7 +614,7 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
 
           {!m.souDono && (
             <div class="compartilhar-secao">
-              {!m.fora && <p class="dica">{t('writer.compartilhar.so-dono')}</p>}
+              {!m.fora && !m.cuido && <p class="dica">{t('writer.compartilhar.so-dono')}</p>}
               <div class="acoes-linha esquerda">
                 <button type="button" class="botao perigo" disabled={ocupado} onClick={() => void sairDaHistoria()} data-teste="compartilhar-sair">
                   {t('writer.historia.sair')}
@@ -550,7 +625,7 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
 
           <p class="dica">{t('writer.compartilhar.privacidade')}</p>
           {erro && (
-            <p class="aviso-caixa" role="alert" data-teste="compartilhar-erro">
+            <p class="aviso-caixa compartilhar-erro" role="alert" data-teste="compartilhar-erro">
               {erro}
             </p>
           )}
@@ -561,15 +636,58 @@ export function Compartilhar({ historiaId, fechar }: { historiaId: string; fecha
 }
 
 /**
- * O que o acesso escolhido quer dizer (RA-4/M2): com `*`, também os capítulos novos; com uma lista, só os de agora (o dono libera
- * os novos), e o editor e o escritor deixam de fazer o que dependia da história inteira.
+ * O que os outros veem de um capítulo fechado (B7): nada, que vem marcado, ou uma linha "Capítulo fechado" sem o título. A mesma
+ * escolha serve para fechar e para mudar um capítulo que já está fechado. O foco começa na opção marcada, e o Enter grava.
  */
-function AvisoDoEscopo({ papel, comTudo, teste }: { papel: string; comTudo: boolean; teste: string }) {
-  if (comTudo) return <small class="dica" data-teste={teste}>{t('writer.compartilhar.escopo.todos-dica')}</small>;
+function EscolherAosOutros({
+  capitulo,
+  ocupado,
+  gravar,
+  cancelar,
+}: {
+  capitulo: CapituloComEscopo;
+  ocupado: boolean;
+  gravar: (aosOutros: 'nada' | 'linha') => void;
+  cancelar: () => void;
+}) {
+  const [aosOutros, setAosOutros] = useState<'nada' | 'linha'>(capitulo.comLinha ? 'linha' : 'nada');
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => form.current?.querySelector<HTMLElement>('input:checked')?.focus(), []);
   return (
-    <small class={perdeSemTudo(papel) ? 'dica aviso-escopo' : 'dica'} data-teste={teste} data-restrito={perdeSemTudo(papel) ? papel : undefined}>
-      {perdeSemTudo(papel) ? `${t(`writer.compartilhar.restrito.${papel}`)} ` : ''}
-      {t('writer.compartilhar.escopo.de-agora-dica')}
+    <form
+      ref={form}
+      class="editor-escopos"
+      data-teste="fechar-escolha"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!ocupado) gravar(aosOutros);
+      }}
+    >
+      {(['nada', 'linha'] as const).map((o) => (
+        <label key={o} class="opcao-linha">
+          <input type="radio" name={`aos-outros-${capitulo.id}`} checked={aosOutros === o} onChange={() => setAosOutros(o)} data-teste={`fechar-${o}`} />
+          <span>{t(`writer.compartilhar.aos-outros.${o}`)}</span>
+        </label>
+      ))}
+      {!capitulo.fechado && <small class="dica">{t('writer.compartilhar.fechar-dica')}</small>}
+      <div class="acoes-linha esquerda">
+        <button type="button" class="botao pequeno" onClick={cancelar} data-teste="fechar-cancelar">
+          {t('writer.cancelar')}
+        </button>
+        <button type="submit" class="botao pequeno principal" disabled={ocupado} data-teste="fechar-gravar">
+          {t(capitulo.fechado ? 'writer.gravar' : 'writer.compartilhar.fechar-cap')}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** O que o acesso escolhido quer dizer (RA-4/M2 e B7): "todos" leva os que vierem, menos os fechados; a lista fica como está. */
+function AvisoDoEscopo({ todos, temFechado, teste }: { todos: boolean; temFechado: boolean; teste: string }) {
+  if (todos && !temFechado) return null;
+  return (
+    <small class="dica" data-teste={teste}>
+      {t(todos ? 'writer.compartilhar.escopo.todos-dica' : 'writer.compartilhar.escopo.de-agora-dica')}
     </small>
   );
 }
@@ -588,65 +706,50 @@ function EditorDeEscopos({
   cancelar: () => void;
 }) {
   const atuais = membro.escopos ?? ['*'];
-  const [amplo, setAmplo] = useState(atuais.includes('*'));
+  const [todos, setTodos] = useState(temTodos(atuais));
   const [plan, setPlan] = useState(atuais.includes('*') || atuais.includes('plan'));
-  const [tags, setTags] = useState<Set<string>>(() => new Set(atuais.filter((s) => s.startsWith('cap:'))));
+  const [marcados, setMarcados] = useState<Set<string>>(() => capitulosMarcados(atuais, caps));
 
-  const toggle = (tag: string) => {
-    setTags((prev) => {
+  const alternar = (id: string) => {
+    setMarcados((prev) => {
       const novo = new Set(prev);
-      if (novo.has(tag)) novo.delete(tag);
-      else novo.add(tag);
+      if (novo.has(id)) novo.delete(id);
+      else novo.add(id);
       return novo;
     });
-  };
-
-  const confirmarEscopos = () => {
-    if (amplo) {
-      const fechadosTags = caps.filter((c) => c.fechado && c.tag && tags.has(`cap:${c.tag}`)).map((c) => `cap:${c.tag}`);
-      void salvar(['*', ...fechadosTags]);
-      return;
-    }
-    const lista = ['capa', ...(plan ? ['plan'] : []), ...tags];
-    void salvar(lista);
   };
 
   return (
     <div class="editor-escopos" data-teste="editor-escopos">
       <label class="opcao-linha">
-        <input type="radio" name={`esc-${membro.endereco}`} checked={amplo} onChange={() => setAmplo(true)} data-teste="membro-escopo-todos" />
-        <span>{t('writer.compartilhar.escopo.todos')}</span>
+        <input type="radio" name={`esc-${membro.endereco}`} checked={todos} onChange={() => setTodos(true)} data-teste="membro-escopo-todos" />
+        <span>{t('writer.compartilhar.escopo.todos-opcao')}</span>
       </label>
       <label class="opcao-linha">
-        <input type="radio" name={`esc-${membro.endereco}`} checked={!amplo} onChange={() => setAmplo(false)} data-teste="membro-escopo-escolhidos" />
+        <input type="radio" name={`esc-${membro.endereco}`} checked={!todos} onChange={() => setTodos(false)} data-teste="membro-escopo-escolhidos" />
         <span>{t('writer.compartilhar.escopo.escolhidos')}</span>
       </label>
-      {!amplo && (
-        <label class="opcao-linha">
-          <input type="checkbox" checked={plan} onChange={(e) => setPlan(e.currentTarget.checked)} data-teste="membro-escopo-plan" />
-          <span>{t('writer.compartilhar.escopo.plan')}</span>
-        </label>
-      )}
+      <label class="opcao-linha">
+        <input type="checkbox" checked={plan} onChange={(e) => setPlan(e.currentTarget.checked)} data-teste="membro-escopo-plan" />
+        <span>{t('writer.compartilhar.escopo.plan')}</span>
+      </label>
+      <AvisoDoEscopo todos={todos} temFechado={caps.some((c) => c.fechado)} teste="membro-escopo-aviso" />
       {caps
-        .filter((c) => c.tag && (!amplo || c.fechado))
-        .map((c) => {
-          const esc = `cap:${c.tag}`;
-          return (
-            <label key={c.id} class="opcao-linha">
-              <input type="checkbox" checked={tags.has(esc)} onChange={() => toggle(esc)} data-teste="membro-escopo-cap" />
-              <span>
-                {c.titulo || t('writer.capitulo.sem-titulo')}
-                {c.fechado ? ` (${t('writer.compartilhar.cap-fechado')})` : ''}
-              </span>
-            </label>
-          );
-        })}
-      <AvisoDoEscopo papel={membro.papel} comTudo={amplo} teste="membro-escopo-aviso" />
+        .filter((c) => c.tag && (!todos || c.fechado))
+        .map((c) => (
+          <label key={c.id} class="opcao-linha">
+            <input type="checkbox" checked={marcados.has(c.id)} onChange={() => alternar(c.id)} data-teste="membro-escopo-cap" />
+            <span>
+              {c.titulo || t('writer.capitulo.sem-titulo')}
+              {c.fechado ? ` (${t('writer.compartilhar.cap-fechado')})` : ''}
+            </span>
+          </label>
+        ))}
       <div class="acoes-linha esquerda">
         <button type="button" class="botao pequeno" onClick={cancelar} data-teste="membro-escopos-cancelar">
           {t('writer.cancelar')}
         </button>
-        <button type="button" class="botao pequeno principal" disabled={ocupado} onClick={confirmarEscopos} data-teste="membro-escopos-salvar">
+        <button type="button" class="botao pequeno principal" disabled={ocupado} onClick={() => void salvar(escoposDoAcesso({ todos, plan, marcados }, caps))} data-teste="membro-escopos-salvar">
           {t('writer.compartilhar.salvar-acesso')}
         </button>
       </div>
@@ -727,12 +830,12 @@ export function EntrarComConvite({ fechar }: { fechar: () => void }) {
       ) : (
         <div class="convite-confirmacao">
           <p data-teste="convite-resumo">
-            {t('writer.convite.confirmar', {
+            {t(previa.deAdministrador ? 'writer.convite.confirmar-admin' : 'writer.convite.confirmar', {
               dono: previa.donoNome || t('writer.compartilhar.alguem'),
               papel: papelTexto(previa.papel),
             })}
           </p>
-          <p class="dica">{resumoEscopos(previa.escopos, [])}</p>
+          <p class="dica">{resumoDoAcesso(previa.papel, previa.escopos, [])}</p>
           {erro && (
             <p class="aviso-caixa" role="alert" data-teste="convite-erro">
               {erro}
@@ -847,12 +950,12 @@ export function TelaConvite() {
       ) : (
         <div class="convite-cartao">
           <p data-teste="convite-resumo">
-            {t('writer.convite.confirmar', {
+            {t(previa.deAdministrador ? 'writer.convite.confirmar-admin' : 'writer.convite.confirmar', {
               dono: previa.donoNome || t('writer.compartilhar.alguem'),
               papel: papelTexto(previa.papel),
             })}
           </p>
-          <p class="dica">{resumoEscopos(previa.escopos, [])}</p>
+          <p class="dica">{resumoDoAcesso(previa.papel, previa.escopos, [])}</p>
           <div class="acoes-linha esquerda">
             <button type="button" class="botao" onClick={cancelar} disabled={ocupado} data-teste="convite-cancelar">
               {t('writer.cancelar')}

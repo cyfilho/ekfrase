@@ -63,7 +63,7 @@ import {
   type Porteiro,
   type Versao,
 } from '@ekfrase/sincronia';
-import { faltaAqui, intervalosDe, nomeDoEspaco, novoEspaco, resumoDoArmazem, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Resumo, type Transporte } from '@ekfrase/transporte';
+import { faltaAqui, intervalosDe, nomeDoEspaco, novoEspaco, resumoDoArmazem, Sincronizador, subiuTudo, TransporteAparelho, type Espaco, type EstadoDaRede, type ResumoDaNuvem, type Transporte } from '@ekfrase/transporte';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 import type { Mudanca } from '../armazem.ts';
 import { copiaDeConflito, mesclar } from '../conflito.ts';
@@ -247,7 +247,7 @@ export interface DependenciasDoWriter {
   /** A trava de líder entre as abas; `null` = esta aba sozinha. */
   readonly lider: (nome: string) => Lider | null;
   /** O que a nuvem tem de um espaço (`docs/fronteira`); `null` = sem resposta. Sem isto, não há nuvem para conferir. */
-  readonly nuvem?: (espaco: Espaco) => Promise<Resumo | null>;
+  readonly nuvem?: (espaco: Espaco) => Promise<ResumoDaNuvem | null>;
   /** Apaga um espaço na nuvem (`docs/apagar`; o que uma tentativa que caiu deixou). */
   readonly apagarEspaco?: (espaco: string) => Promise<boolean>;
   /** Apaga um documento de um espaço na nuvem (`docs/apagar` com `doc`). */
@@ -2177,7 +2177,7 @@ export class EscritaNoNucleo {
       this.#fronteira = n === 0 ? 'vazia' : 'ok';
     }
     const meu = await resumoDoArmazem(this.#d.armazem, docs);
-    if (sentido === 'subir') return { ok: docs.every((d) => !meu.docs[d] || !faltaAqui(nuvem.docs[d], meu.docs[d]!)), soRevogados: false };
+    if (sentido === 'subir') return { ok: subiuTudo(meu, nuvem, docs), soRevogados: false };
     // só os documentos que valem (o de uma tentativa que caiu pode estar lá até alguém apagar); a lista cresce quando a
     // história chega com cenas novas, e a pergunta se repete. Se um documento já tem estado válido no aparelho cobrindo os
     // aparelhos ativos, envelopes residuais de aparelho revogado não prendem a espera. Só `revogado` é "nunca vai chegar"
@@ -5199,8 +5199,7 @@ export class EscritaNoNucleo {
     }
     const comArvore = o.papel === 'admin' || escopos.includes('caps');
     if (comArvore) await this.#garantirArvore2(h);
-    // o editor deixou de existir (B7): na lista que já tem o campo novo, o convite dele é o do coautor
-    const papel = o.papel === 'editor' && h.estado!.comArvore ? 'escritor' : o.papel;
+    const papel = o.papel;
     const chaves = chavesParaEscopos(h.estado!, this.#d.geracoes(), escopos, { eu: this.pessoa, papel });
     if (chaves.length === 0 || chaves.length > 64) throw new ErroDoNucleo(chaves.length > 64 ? 'muitas-chaves' : 'sem-geracao');
 
@@ -5241,11 +5240,10 @@ export class EscritaNoNucleo {
       () => {
         const s = h.estado;
         const m = s?.membros.get(pessoa);
-        const novo = papel === 'editor' && s?.comArvore ? 'escritor' : papel;
-        if (!s || !m || !m.escopos || m.papel === novo) return null;
-        const escopos = novo === 'admin' ? ['*'] : m.escopos;
-        const chaves = novo === 'admin' ? entregasParaEscopos(s, this.#declaracoes(h), this.#d.geracoes(), pessoa, escopos, { eu: this.pessoa, papel: novo }) : [];
-        return { pessoa: publicasParaJson(m.publicas), papel: novo, escopos, chaves };
+        if (!s || !m || !m.escopos || m.papel === papel) return null;
+        const escopos = papel === 'admin' ? ['*'] : m.escopos;
+        const chaves = papel === 'admin' ? entregasParaEscopos(s, this.#declaracoes(h), this.#d.geracoes(), pessoa, escopos, { eu: this.pessoa, papel }) : [];
+        return { pessoa: publicasParaJson(m.publicas), papel, escopos, chaves };
       },
       papel === 'admin',
     );
@@ -5365,7 +5363,9 @@ export class EscritaNoNucleo {
     const esq = caps.get(capId);
     if (!(esq instanceof Y.Map)) return;
     await this.#gravarLugar(h, tag, { capId, doc: esq.get('doc') as string, ordem: esq.get('ordem'), apagado: esq.get('apagado') === true });
-    if ((this.#comRede || this.#d.nuvem) && !(await this.#visitarHistoria(h.id, ['subir'], undefined, undefined, [docDoEscondido(tag)]).catch(() => false))) {
+    // a pessoa espera com a janela aberta: 20 s bastam para um documento pequeno, e tentar de novo termina o que faltou
+    const espera = Math.min(this.#d.esperaDaNuvem ?? MINUTO, 20_000);
+    if ((this.#comRede || this.#d.nuvem) && !(await this.#visitarHistoria(h.id, ['subir'], espera, undefined, [docDoEscondido(tag)]).catch(() => false))) {
       throw new ErroDoNucleo('sem-rede');
     }
     this.#mudar(h.doc, h, () => caps.delete(capId), false);

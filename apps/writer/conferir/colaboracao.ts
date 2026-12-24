@@ -4,7 +4,7 @@
  * Confere colaboração ponta-a-ponta contra a ponte local (`ekfrase_dev`):
  * 1. Zera duas contas (`perfil@exemplo.local` = Dono A e `outra@exemplo.local` = Colaborador B).
  * 2. A cria história com 2 capítulos ("Capítulo Aberto" com Cena 1, "Capítulo Fechado Secreto" com Cena 2),
- *    abre Compartilhar, fecha Cap 2, cria convite `editor` restrito a Cap 1 e copia o link.
+ *    abre Compartilhar, fecha Cap 2, cria convite de coautor restrito a Cap 1 e copia o link.
  * 3. B abre `/writer/app/convite#...`: verifica `#` limpo da URL e salvo só na `sessionStorage`, aceita.
  * 4. Confere ocultação total de Cap 2 e contagem de palavras só dos capítulos visíveis na História e Estante.
  * 5. A e B na Cena 1: texto ao vivo, presença na árvore e cursores remotos R2e B4 (zero atributo `style`).
@@ -29,6 +29,8 @@
  *
  *   node scripts/abrir.ts writer --sem-abrir
  *   node apps/writer/conferir/colaboracao.ts <pasta-dos-prints> [--formato=1]
+ *
+ * A outra parte, do administrador (B7-4), é o `administrador.ts`, com outras quatro contas: os dois rodam ao mesmo tempo.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -156,7 +158,7 @@ async function mostrarTopo(p: Page): Promise<void> {
   }
 }
 
-async function selecionarNoEditor(p: Page, alvo: string): Promise<void> {
+async function selecionarNoEditor(p: Page, alvo: string, vez = 1): Promise<void> {
   const okSel = await p.evaluate((t) => {
     const el = document.querySelector('[data-teste="tela-escrever"] [data-teste="editor"]') as (HTMLElement & { cmTile?: { root?: { view?: { state: { doc: { toString(): string } }; dispatch(tr: unknown): void; focus(): void } } } }) | null;
     if (!el) return false;
@@ -197,6 +199,8 @@ async function selecionarNoEditor(p: Page, alvo: string): Promise<void> {
   if (!okSel) throw new Error(`Trecho "${alvo}" não encontrado no editor`);
   // o ProseMirror lê a seleção do DOM no `selectionchange`
   await p.waitForTimeout(150);
+  // um destaque ou cursor de outra pessoa que chega nesse instante redesenha a folha com a seleção de antes: de novo
+  if (vez < 5 && (await p.evaluate(() => getSelection()?.toString())) !== alvo) await selecionarNoEditor(p, alvo, vez + 1);
 }
 
 async function selecionarPorTeclado(p: Page, alvo: string): Promise<void> {
@@ -274,16 +278,18 @@ try {
   await a.keyboard.type('Texto inicial aberto.', { delay: 10 });
   await a.waitForTimeout(700);
 
-  // Voltar à história, abrir Compartilhar, fechar Cap 2 e convidar B (editor) só para Cap 1
+  // Voltar à história, abrir Compartilhar, fechar Cap 2 e convidar B (coautor) só para Cap 1
   await a.goto(urlHistoriaA, { waitUntil: 'load' });
   await a.waitForSelector('[data-teste="abrir-compartilhar"]', { timeout: 30_000 });
   await a.click('[data-teste="abrir-compartilhar"]');
   await a.waitForSelector('[data-teste="compartilhar"]', { timeout: 15_000 });
 
   await a.locator('[data-teste="compartilhar-capitulos"] li').nth(1).locator('[data-teste="capitulo-fechar"]').click();
-  await a.waitForSelector('[data-teste="compartilhar-capitulos"] li:nth-child(2):has-text("fechado")', { timeout: 30_000 });
+  conferir(await a.isChecked('[data-teste="fechar-nada"]'), 'ao fechar, vem marcado que quem não tem acesso não vê nada (B7)');
+  await a.click('[data-teste="fechar-gravar"]');
+  await a.waitForSelector('[data-teste="compartilhar-capitulos"] li:nth-child(2) [data-teste="capitulo-aos-outros"]:not([disabled])', { timeout: 30_000 });
 
-  await a.selectOption('[data-teste="convite-papel"]', 'editor');
+  await a.selectOption('[data-teste="convite-papel"]', 'escritor');
   await a.click('[data-teste="convite-escopo-escolhidos"]');
   await a.locator('[data-teste="convite-cap"]').first().check();
   await a.click('[data-teste="convite-criar"]');
@@ -322,7 +328,7 @@ try {
   await b.waitForSelector('[data-teste="filtro-estante"]', { timeout: 30_000 });
   const seloB = await b.textContent('[data-teste="livro-selo"]');
   const textoEstanteB = await b.textContent('[data-teste="tela-estante"]');
-  conferir(Boolean(seloB && seloB.includes('Editor')), `Estante de B mostra selo "${seloB}"`);
+  conferir(Boolean(seloB && seloB.includes('Coautor')), `Estante de B mostra selo "${seloB}"`);
   conferir((textoEstanteB ?? '').includes('3 palavras'), 'Estante de B conta apenas palavras dos capítulos visíveis');
   await prints(b, 'estante-compartilhada');
 
@@ -385,7 +391,7 @@ try {
   await a.waitForSelector('[data-teste="abrir-compartilhar"]', { timeout: 30_000 });
   await a.click('[data-teste="abrir-compartilhar"]');
   await a.waitForSelector('[data-teste="membro-papel"]', { timeout: 15_000 });
-  // RA-4/M3: de editor a comentador só pelo teclado (duas setas), uma entrada `papel` só, o foco de volta no papel
+  // RA-4/M3: de coautor a comentador só pelo teclado (passando pelo administrador), uma entrada `papel` só, o foco de volta no papel
   const papelPeloTeclado = await percorrerPapelPeloTeclado(a, 'comentador', (l) => console.log(`  ${l}`));
   conferir(papelPeloTeclado.falhas.length === 0, `Papel pelo teclado (RA-4/M3): ${papelPeloTeclado.passos} passos, ${papelPeloTeclado.falhas.length} falhas`);
   await a.click('[data-teste="compartilhar"] [data-teste="fechar"]');

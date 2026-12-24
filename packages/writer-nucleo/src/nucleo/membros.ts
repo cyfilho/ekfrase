@@ -35,10 +35,10 @@ import {
 export const DIAS_DO_CONVITE = [1, 7] as const;
 
 /**
- * Os papéis de um convite. `admin` (B7) só o dono dá. O `editor` deixou de existir (é o `escritor`, o coautor); fica aqui até
- * a tela da B7-4 e, numa lista que já tem o campo `arvore`, vira `escritor`.
+ * Os papéis de um convite. `admin` (B7) só o dono dá. O `editor` de antes deixou de existir: quem já o tinha aparece como
+ * `escritor` (o coautor), com `eraEditor`.
  */
-export type PapelDeConvite = 'admin' | 'editor' | 'escritor' | 'comentador' | 'leitor';
+export type PapelDeConvite = 'admin' | 'escritor' | 'comentador' | 'leitor';
 
 /** Janela para agrupar edições seguidas da mesma pessoa no mesmo documento (30 minutos). */
 export const JANELA_ALTERACOES_MS = 30 * 60_000;
@@ -270,7 +270,7 @@ export function normalizarEscopos(escopos: readonly string[]): string[] {
  * capítulos abertos, sem o planejamento. Com `caps` (B7), o convite vale também para os capítulos que vierem depois.
  */
 export function escoposPadrao(papel: PapelDeConvite, tagsAbertas: readonly string[], caps = false): string[] {
-  if (papel === 'admin' || papel === 'editor' || papel === 'escritor') return ['*'];
+  if (papel === 'admin' || papel === 'escritor') return ['*'];
   return caps ? ['capa', 'caps'] : ['capa', ...tagsAbertas.map((t) => `cap:${t}`)];
 }
 

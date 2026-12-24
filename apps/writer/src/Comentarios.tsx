@@ -15,8 +15,9 @@ import {
   type ResultadoAceitarSugestao,
 } from '@ekfrase/writer-nucleo/nucleo';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { corDoIndice, erroDeCompartilhar } from './Compartilhar.tsx';
+import { corDoIndice, erroDeCompartilhar, papelTexto } from './Compartilhar.tsx';
 import { pulsar, useSessao } from './estado.ts';
+import { cuida } from './papeis.ts';
 import { diaEHora, t } from './textos.ts';
 import { Camada, avisar, confirmar } from './ui.tsx';
 
@@ -108,7 +109,9 @@ export function GavetaComentarios({
     return mapa;
   }, [membros.membros]);
 
-  const nomeDe = (pessoa: string): string => nomesPorPessoa.get(pessoa) || t('writer.compartilhar.alguem');
+  // outro comentador, para um comentador, vem sem o nome (DEC-P097)
+  const nomeDe = (x: { readonly autor: string; readonly comentador?: true }): string =>
+    x.comentador ? papelTexto('comentador') : nomesPorPessoa.get(x.autor) || t('writer.compartilhar.alguem');
 
   const abertos = useMemo(() => fios.filter((f) => f.estado === 'aberto'), [fios]);
   const resolvidos = useMemo(() => fios.filter((f) => f.estado !== 'aberto'), [fios]);
@@ -313,7 +316,7 @@ export function GavetaComentarios({
               const alterado = Boolean(fio.trecho && pos && !pos.apagado && !pos.igual);
               const ehAutor = n?.pessoa === fio.autor;
               const podeResolver = podeEscrever || ehAutor;
-              const podeApagar = ehAutor || membros.souDono || membros.papel === 'editor';
+              const podeApagar = ehAutor || cuida(membros);
               const confAtual = confirmacao?.fioId === fio.id ? confirmacao.r : null;
 
               return (
@@ -327,7 +330,7 @@ export function GavetaComentarios({
                 >
                   <div class="fio-topo">
                     {fio.confere ? (
-                      <span class={`cracha cracha-${corDoIndice(fio.autor)}`}>{nomeDe(fio.autor)}</span>
+                      <span class={`cracha cracha-${corDoIndice(fio.autor)}`}>{nomeDe(fio)}</span>
                     ) : (
                       <span class="cracha cracha-nao-confere" title={t('writer.comentarios.nao-confere-dica')} data-teste="fio-nao-confere">
                         {t('writer.comentarios.nao-confere')}
@@ -391,7 +394,7 @@ export function GavetaComentarios({
                         <li key={resp.id} class="fio-resposta" data-teste="fio-resposta">
                           <div class="fio-topo">
                             {resp.confere ? (
-                              <span class={`cracha cracha-${corDoIndice(resp.autor)}`}>{nomeDe(resp.autor)}</span>
+                              <span class={`cracha cracha-${corDoIndice(resp.autor)}`}>{nomeDe(resp)}</span>
                             ) : (
                               <span class="cracha cracha-nao-confere" title={t('writer.comentarios.nao-confere-dica')} data-teste="resposta-nao-confere">
                                 {t('writer.comentarios.nao-confere')}

@@ -264,7 +264,10 @@ b}]}` (até 500). Cada aparelho fica em até 10 documentos ao mesmo tempo (o 11�
 
 ### 5.8 Como o app usa (as consultas curtas)
 A aba líder faz a troca ao abrir (e quando a ligação volta); se o servidor tem o que falta aqui num documento que o
-aparelho conhece, lê tudo de novo desde o cursor 0. Depois, `docs/mudancas` a cada 2 s quando há mais alguém no espaço
+aparelho conhece, lê tudo de novo desde o cursor 0. Conta também o documento que o app já lista e que ainda está vazio aqui:
+o envelope que chegou cedo (de quem ainda não estava na lista de membros, ou de um capítulo antes da história) foi recusado
+e o cursor já passou por ele. Para saber se tudo o que é daqui já subiu, a base de um aparelho vale por tudo o que ele fez
+antes dela: o servidor guarda só a mais nova de cada aparelho, e o número da que saiu fica faltando na fronteira. Depois, `docs/mudancas` a cada 2 s quando há mais alguém no espaço
 (a presença) e a cada 20 s sozinho; a presença vai no máximo a cada 5 s. O cursor fica guardado por aparelho e espaço.
 
 ### 5.9 A lista de membros: `GET docs/membros?espaco=`, `POST docs/membros {espaco, entrada}`, `POST docs/convite {espaco, n, segredo}` (X6b/X9)

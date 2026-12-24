@@ -11,7 +11,7 @@ import { LINKS } from './config.ts';
 import { site } from './enderecos.ts';
 
 /** A versão do Motor que a página `/desktop` oferece (a tag `motor-v<versão>` do público). */
-export const MOTOR_VERSAO = '0.1.7';
+export const MOTOR_VERSAO = '0.1.8';
 
 /** Os arquivos do instalador no Release `motor-v<versão>` (os `artifactName` do `electron-builder.yml` do Motor). */
 export const INSTALADOR_DO_MOTOR = { windows: 'Ekfrase-Setup.exe', linux: 'Ekfrase.AppImage' } as const;
@@ -22,8 +22,16 @@ export const enderecoDoMotor = (arquivo: string): string => `${LINKS.codigo}/rel
 /** A página de download (`ekfrase.com/desktop`). */
 export const PAGINA_DO_COMPUTADOR = site.pagina('desktop');
 
-/** Esta página está dentro do Motor (o app servido em `app://<id>/`)? Lá, o cartão "No computador" some. */
-export const noMotor = (): boolean => typeof location !== 'undefined' && location.protocol === 'app:';
+/**
+ * Esta página está dentro do Motor (o app servido em `app://<id>/`)? Lá, o cartão "No computador" some. A casca de antes e o
+ * Writer OS também servem o Writer em `app://writer/`, mas a ponte deles (`ekfraseCasca`) não diz `motor: true`: neles não há
+ * menu do Desktop, e a engrenagem do Writer OS é a última do topo.
+ */
+export const noMotor = (): boolean => {
+  if (typeof location === 'undefined' || location.protocol !== 'app:') return false;
+  const casca = (globalThis as { ekfraseCasca?: { readonly motor?: boolean } }).ekfraseCasca;
+  return !casca || casca.motor === true;
+};
 
 /** O `computador` do `EntradaApp` de um app que está no Motor: leva à `/desktop`; dentro do Motor, some. */
 export const computadorDoEkfrase = (): { aoEscolher: () => void } | null => (noMotor() ? null : { aoEscolher: () => location.assign(PAGINA_DO_COMPUTADOR) });

@@ -143,9 +143,9 @@ describe('idiomas', () => {
       ...['sem-rede', 'lacre', 'sem-espaco', 'sem-dados', 'pendente', 'falhou'].map((e) => `atualizacoes.erro.${e}`),
       ...['situacao.parado', 'situacao.aplicando', 'situacao.pronta', 'modo.automaticas.dica', 'erro.sem-espaco'].map((k) => `atualizacoes.${k}.pc`),
       // X9-3: compartilhamento e papéis
-      ...['dono', 'editor', 'escritor', 'comentador', 'leitor', 'nenhum'].map((p) => `compartilhar.papel.${p}`),
-      ...['editor', 'escritor', 'comentador', 'leitor'].map((p) => `compartilhar.papel-dica.${p}`),
-      ...['editor', 'escritor'].map((p) => `compartilhar.restrito.${p}`),
+      ...['dono', 'admin', 'escritor', 'comentador', 'leitor', 'nenhum'].map((p) => `compartilhar.papel.${p}`),
+      ...['admin', 'escritor', 'comentador', 'leitor'].map((p) => `compartilhar.papel-dica.${p}`),
+      ...['nada', 'linha'].map((o) => `compartilhar.aos-outros.${o}`),
       ...['sem-geracao', 'sem-migracao', 'fechado', 'sem-rede', 'so-dono', 'so-membro', 'sem-permissao', 'nao-compartilhada', 'link', 'convite', 'proprio', 'recusado', 'muitas-chaves'].map(
         (c) => `compartilhar.erro.${c}`,
       ),

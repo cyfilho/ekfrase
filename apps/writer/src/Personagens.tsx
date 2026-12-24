@@ -9,6 +9,7 @@ import { useRef } from 'preact/hooks';
 import { useComandos } from './comandos.ts';
 import { useMembros, useSessao, useVivo } from './estado.ts';
 import { IconeMais } from './icones.tsx';
+import { escreveTexto } from './papeis.ts';
 import { useHistoriaDeAgora } from './pedidos.ts';
 import { t, textoDoErro } from './textos.ts';
 import { Campo, avisar, confirmar } from './ui.tsx';
@@ -24,7 +25,7 @@ export function Personagens({ historia }: { historia: string }) {
   const dados = useVivo(async (x) => ({ historia: await x.escrita.historia(historia), personagens: await x.escrita.personagens(historia) }), [historia]);
   const membros = useMembros(historia);
   const novo = useRef<string | null>(null);
-  const podeEscrever = !membros?.fora && (!membros || membros.souDono || membros.papel === 'editor' || membros.papel === 'escritor');
+  const podeEscrever = escreveTexto(membros);
 
   const criar = async () => {
     if (!podeEscrever) return;

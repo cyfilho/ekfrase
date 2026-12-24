@@ -162,6 +162,10 @@ com `*` vira `leitor` no `historia`, o papel novo que assina na lista de membros
 para um chat de planejamento (prompt no `COMECAR.md`).
 **Planejado em 20/12** (ramo `plano-ra1-b7`): `docs/writer/PLANO.md` §15.13, com o RA-4/B2 e o `caps` do RA-4/M2; espera as
 respostas do Alcy no §15.13.9; os consertos são as partes B7-1 a B7-4 (`COMECAR.md`).
+**Consertado em 23 e 24/12/2026** (ramos `b7-protocolo`, `b7-ponte`, `b7-nucleo` e `b7-telas`; ponte 0.24.1, casca 0.3.23): o coautor
+não escreve mais no `historia`, onde a ficha mora; o administrador cuida da história; e o capítulo fechado pode sair do esqueleto
+(PLANO §15.13.10 a §15.13.13). Sobra um limite, escrito no §15.13.12: nos envelopes antigos que ficam no servidor, quem entra depois
+ainda acha, com ferramenta, a tag e a ordem de um capítulo que já esteve aberto.
 
 ### RA-2, parte 1 (09/12/2026): X9-2, o núcleo colaborativo do Writer
 
@@ -715,6 +719,9 @@ A lista mostra a qualquer membro o papel e o resumo dos escopos dos outros, incl
 capítulos" (que contam capítulos que ele não vê). A lista assinada já é de todo membro, então não é vazamento novo, mas a tela não
 precisa mostrar, e o §15.2 promete o capítulo fechado escondido. *Conserto:* para quem não é dono, só o nome e o papel de cada um;
 os escopos só para o dono. Vai junto com a decisão do RA-1/B7.
+**Consertado em 24/12/2026** (ramos `b7-ponte`, `b7-nucleo` e `b7-telas`): quem não é autor nem administrador vê só o nome e o papel de
+cada um, e comentadores e leitores não veem uns aos outros. Os nomes deles ficam no servidor; a lista assinada, com os endereços, os
+papéis e os escopos, continua chegando inteira a todo membro (o aparelho precisa dela, DEC-P097).
 
 **RA-4/B3: o link do convite fica no histórico do navegador.** `apps/writer/src/nucleo.ts:99-109`. O `replaceState` limpa a barra e a
 entrada da aba, mas a navegação já gravou a URL com o `#` no histórico do navegador (e, com a sincronização ligada, na conta Google ou

@@ -33,7 +33,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { NivelDeBateria } from './bateria.tsx';
 import { useComandos } from './comandos.ts';
 import { GavetaComentarios, type NovoFioInicial } from './Comentarios.tsx';
-import { corDoIndice, papelTexto } from './Compartilhar.tsx';
+import { corDoIndice, nomeNaPresenca, papelTexto } from './Compartilhar.tsx';
 import { GavetaConversa } from './Conversa.tsx';
 import { Nuvem } from './Nuvem.tsx';
 import { SeletorStatus } from './SeletorStatus.tsx';
@@ -44,6 +44,7 @@ import { alternar, alternarTitulo, criarEditor, type DestaqueDeComentario, type 
 import type { AcaoDaFolha, EstadoDaFolha, FolhaRica } from './folha-rica.ts';
 import { pulsar, useMembros, useNaoLidas, usePresencaHistoria, useSessao, useVivo } from './estado.ts';
 import { IconeAa, IconeComentario, IconeConversa, IconeEngrenagem, IconeLampada, IconeLupa, IconeNotas, IconeRelogio, IconeVoltar } from './icones.tsx';
+import { comenta, escreveTexto } from './papeis.ts';
 import { pedir, useHistoriaDeAgora } from './pedidos.ts';
 import { mudarPrefs, usePrefs } from './prefs.ts';
 import { esquecerRascunho, guardarRascunho, resumo } from './rascunho.ts';
@@ -113,15 +114,12 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
   const [docPodeEscrever, setDocPodeEscrever] = useState(true);
   const [recarregar, setRecarregar] = useState(0);
 
-  const somenteLeitura = Boolean(!docPodeEscrever || membros?.fora || (membros && !membros.souDono && membros.papel !== 'editor' && membros.papel !== 'escritor'));
+  const somenteLeitura = !docPodeEscrever || !escreveTexto(membros);
+  const membrosRef = useRef(membros);
+  membrosRef.current = membros;
   const somenteLeituraRef = useRef(somenteLeitura);
   somenteLeituraRef.current = somenteLeitura;
-  const podeComentar = Boolean(
-    s.nucleo &&
-      membros?.compartilhada &&
-      !membros.fora &&
-      (membros.souDono || membros.papel === 'editor' || membros.papel === 'escritor' || membros.papel === 'comentador'),
-  );
+  const podeComentar = Boolean(s.nucleo && comenta(membros));
   const naoLidas = useNaoLidas(cena.historia, podeComentar);
 
   const lugar = useRef<HTMLDivElement>(null);
@@ -375,8 +373,8 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
     const meuNome = (s.conta?.nome ?? '').slice(0, 60);
     return {
       publicar: (cursor) => doc.presenca.definir(cursor ? { nome: meuNome, cursor } : null),
-      // o nome só da lista assinada; sem ele, "Alguém" (nunca o que o aparelho anuncia, RA-4/B1)
-      outros: () => cursoresDosOutros(doc.presenca.outros(), (aparelho) => n.identidadeDoAparelho(cena.historia, aparelho), t('writer.compartilhar.alguem'), corDoIndice),
+      // o nome só da lista assinada; sem ele, "Alguém" ou "Comentador" (nunca o que o aparelho anuncia, RA-4/B1 e B7)
+      outros: () => cursoresDosOutros(doc.presenca.outros(), (aparelho) => n.identidadeDoAparelho(cena.historia, aparelho), (pessoa) => nomeNaPresenca({ pessoa, nome: '' }, membrosRef.current), corDoIndice),
       aoMudar: (f) => {
         const p1 = doc.presenca.aoMudar(f);
         const p2 = n.aoMudarMembros((hid) => hid === cena.historia && f());
@@ -811,7 +809,7 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
             <div class="folha-presentes" aria-label={t('writer.presenca.na-cena')} data-teste="folha-presentes">
               {presentesNaCena.map((p) => (
                 <span key={p.pessoa} class={`cracha cracha-${corDoIndice(p.pessoa)}`}>
-                  {p.nome || t('writer.compartilhar.alguem')}
+                  {nomeNaPresenca(p, membros)}
                 </span>
               ))}
             </div>

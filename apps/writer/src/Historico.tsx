@@ -11,6 +11,7 @@
 import type { TargetedKeyboardEvent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useMembros, useSessao, useVivo } from './estado.ts';
+import { escreveTexto } from './papeis.ts';
 import { useHistoriaDeAgora } from './pedidos.ts';
 import { ricoLigado } from './rico-ligado.ts';
 import { ir } from './rotas.ts';
@@ -31,7 +32,7 @@ export function Historico({ cena: id }: { cena: string }) {
   const membros = useMembros(dados?.cena.historia);
   useHistoriaDeAgora(dados?.cena.historia);
   const [escolhida, setEscolhida] = useState<string | null>(null);
-  const podeEscrever = !membros?.fora && (!membros || membros.souDono || membros.papel === 'editor' || membros.papel === 'escritor');
+  const podeEscrever = escreveTexto(membros);
 
   if (dados === null) return <p class="vazio">{t('writer.cena.nao-existe')}</p>;
   if (!dados) return <p class="carregando">{t('writer.carregando')}</p>;

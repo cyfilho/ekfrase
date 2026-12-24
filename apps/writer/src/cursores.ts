@@ -3,7 +3,7 @@
 /**
  * Os cursores de quem está na mesma cena (R2e B4, RA-4/B1), sem a folha: o nome e a cor saem SÓ da lista assinada de
  * membros (`identidade`). O nome que o aparelho do outro anuncia na presença (`tela.nome`) não entra: sem nome na lista,
- * `semNome` (o "Alguém" dos crachás e das Alterações). Fica fora do `Escrever.tsx` para o teste não carregar o CodeMirror.
+ * `semNome` (o "Alguém" dos crachás e das Alterações, ou "Comentador", entre comentadores e leitores). Fica fora do `Escrever.tsx` para o teste não carregar o CodeMirror.
  */
 import type { CursorRemoto } from './editor.ts';
 
@@ -22,7 +22,7 @@ export interface Identidade {
 export function cursoresDosOutros(
   outros: readonly PresencaDeOutro[],
   identidade: (aparelho: string) => Identidade | null,
-  semNome: string,
+  semNome: string | ((pessoa: string) => string),
   cor: (pessoa: string) => number,
 ): CursorRemoto[] {
   const lista: CursorRemoto[] = [];
@@ -35,7 +35,7 @@ export function cursoresDosOutros(
     if (!c.anchor || !c.head) continue;
     lista.push({
       id: `${ident.pessoa}:${p.cliente}`,
-      nome: (ident.nome || semNome).slice(0, 60),
+      nome: (ident.nome || (typeof semNome === 'string' ? semNome : semNome(ident.pessoa))).slice(0, 60),
       corIndice: cor(ident.pessoa),
       // W4: a folha rica marca o cursor com `formato: 2` (posições no `rico`); sem a marca, é a folha de antes
       formato: c.formato === 2 ? 2 : 1,

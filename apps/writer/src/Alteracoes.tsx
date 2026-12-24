@@ -7,7 +7,7 @@
  */
 import type { AlteracaoDaHistoria, MembrosDaHistoria } from '@ekfrase/writer-nucleo/nucleo';
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { corDoIndice } from './Compartilhar.tsx';
+import { corDoIndice, papelTexto } from './Compartilhar.tsx';
 import { useSessao } from './estado.ts';
 import { ir } from './rotas.ts';
 import { diaEHora, t } from './textos.ts';
@@ -84,7 +84,9 @@ export function GavetaAlteracoes({
             {itens.map((a) => {
               const nome = a.desconhecido
                 ? t('writer.alteracoes.desconhecido')
-                : a.nome || nomesPorPessoa.get(a.pessoa) || t('writer.compartilhar.alguem');
+                : a.comentador
+                  ? papelTexto('comentador')
+                  : a.nome || nomesPorPessoa.get(a.pessoa) || t('writer.compartilhar.alguem');
               const mesmoMomento = Math.abs(a.fim - a.inicio) < 60_000;
               return (
                 <li key={a.id} class="alteracao-item" data-tipo={a.tipo} data-teste="alteracao-item">
