@@ -275,9 +275,13 @@ de antes (§5.1) seguem o papel e os escopos de cada conta.
   [{certificado, revogacao}], declaracoes: [a última declaração de caixa de cada pessoa], nomes: {endereço da pessoa:
   nome da conta}, papel}`. Os aparelhos e as declarações são das pessoas que aparecem na lista (o dono, os membros e quem
   saiu); sem lista, só os do dono. O app confere tudo (o certificado pela pessoa da lista, a declaração pela assinatura).
-- `POST docs/membros {espaco, entrada}`: a entrada seguinte, conferida como em `../membros/README.md` §2 e §3.
+  **Os nomes (B7-2, ponte 0.24.0; DEC-P097):** numa lista `v: 2`, quem é `comentador` ou `leitor` não recebe em `nomes` os
+  outros comentadores e leitores, nem os que saíram com esses papéis (o próprio nome vem). O registro, os aparelhos e as
+  declarações vão inteiros. O app mostra o que falta como o papel, sem nome. Na `v: 1`, todos os nomes, como antes.
+- `POST docs/membros {espaco, entrada}`: a entrada seguinte, conferida como em `../membros/README.md` §2, §3 e §6.7.
   `{n, id}`. Erros: `formato`, `certificado`, `assinatura` (400); `aparelho` 403 (o aparelho não é desta conta, ou
-  foi revogado ou tirado); `quem` 403 (as ações do dono por outra conta; o `aceita` de quem já é membro); `regra` 403;
+  foi revogado ou tirado); `quem` 403 (as ações do dono por outra conta que não é administrador da lista, B7; o que toca
+  um administrador por outro administrador; o `aceita` de quem já é membro); `regra` 403;
   `ordem` 409 (com o `n` da última: outro aparelho escreveu antes; leia de novo e assine outra vez); `muitas` 413 (1000
   entradas); `espaco` 404; `fechado` 403 (o interruptor, §5.2).
 - `POST docs/convite {espaco, n, segredo}` (qualquer conta): o convite `n` ainda vale e o segredo bate → `{dono: a

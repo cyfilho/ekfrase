@@ -759,3 +759,114 @@ describe('B7: o administrador e a árvore 2, os casos congelados (docs/protocolo
     expect(l?.chaves.map((x) => ({ escopo: x.escopo, epoca: x.epoca, chave: paraBase64url(x.chave) }))).toEqual(k.linkV2.chaves);
   });
 });
+
+/**
+ * B7-2 (ponte 0.24.0): a ponte confere as mesmas listas. O `Membros::ler` e o `Membros::aplicar` do PHP leem os três
+ * arquivos congelados (a `v: 1` do Maker, a `v: 2` da X9-1 e a da B7) e dão o mesmo estado, e cada entrada recusada dá o
+ * mesmo erro que o `cabeNoRegistro` do packages/sincronia. Pulado sem PHP com sodium (o Ubuntu do CI do público confere).
+ */
+describe('B7-2: a ponte (PHP) confere as listas congeladas como o packages/sincronia', () => {
+  const php = existsSync('C:/xampp/php/php.exe') ? 'C:/xampp/php/php.exe' : 'php';
+  // o Membros.php confere as assinaturas pelo sodium; o PHP que vem no Windows do GitHub não o tem ligado
+  const temSodium = (() => {
+    const r = spawnSync(php, ['-r', "exit(extension_loaded('sodium') ? 0 : 1);"], { encoding: 'utf8' });
+    return !r.error && r.status === 0;
+  })();
+  const src = (f: string) => fileURLToPath(new URL(`../ponte/src/${f}`, import.meta.url)).replace(/\\/g, '/');
+  const codigo = `
+    foreach (['Nucleo.php', 'Chaves.php', 'Sincronia.php', 'Membros.php'] as $f) { require '${src('')}' . $f; }
+    use Ekfrase\\Ponte\\Membros;
+    $in = json_decode(stream_get_contents(STDIN), true);
+    $lerLista = function (string $espaco, array $registro) {
+      $s = null;
+      foreach ($registro as $i => $x) {
+        $l = Membros::ler($x);
+        $s = is_string($l) ? $l : Membros::aplicar($s, $l, $espaco);
+        if (is_string($s)) { return ['erro' => $s, 'n' => $i + 1]; }
+      }
+      return $s;
+    };
+    $resumo = function ($s) {
+      if (!is_array($s) || isset($s['erro'])) { return $s; }
+      $sorteadas = $s['sorteadas']; sort($sorteadas);
+      $arvore2 = $s['arvore2']; sort($arvore2);
+      return ['dono' => $s['dono'], 'membros' => (object) $s['membros'], 'saidas' => (object) $s['saidas'], 'fechados' => $s['fechados'],
+        'epocas' => $s['epocas'], 'globais' => $s['globais'], 'sorteadas' => $sorteadas, 'arvore2' => $arvore2];
+    };
+    $saida = [];
+    foreach ($in as $caso) {
+      $estados = [];
+      $r = ['estados' => [], 'recusadas' => []];
+      foreach ($caso['listas'] as $nome => $registro) { $estados[$nome] = $lerLista($caso['espaco'], $registro); $r['estados'][$nome] = $resumo($estados[$nome]); }
+      foreach ($caso['recusadas'] as $x) {
+        $s = $x['ate'] === null ? $estados[$x['lista']] : $lerLista($caso['espaco'], array_slice($caso['listas'][$x['lista']], 0, $x['ate']));
+        if ($x['inicial']) { $s = null; }
+        $l = Membros::ler($x['entrada']);
+        $a = is_string($l) ? $l : Membros::aplicar($s, $l, $caso['espaco']);
+        $r['recusadas'][] = is_string($a) ? $a : 'aceita';
+      }
+      $saida[] = $r;
+    }
+    echo json_encode($saida);`;
+
+  type Recusada = { nome: string; entrada: unknown; erro: string; lista?: string; ate?: number | null };
+  const casos = () => {
+    const k1 = JSON.parse(readFileSync(ARQUIVO, 'utf8')) as Casos;
+    const k2 = JSON.parse(readFileSync(ARQUIVO_V2, 'utf8')) as CasosV2;
+    const k3 = JSON.parse(readFileSync(ARQUIVO_V2_ADMIN, 'utf8')) as CasosV2Admin;
+    const rec = (xs: readonly Recusada[]) =>
+      xs.map((x) => ({ lista: x.lista ?? 'principal', ate: x.ate ?? null, inicial: x.erro === 'regra_inicial', entrada: x.entrada }));
+    return {
+      k1,
+      k2,
+      k3,
+      entrada: [
+        { espaco: k1.espaco, listas: { principal: k1.registro }, recusadas: rec(k1.recusadas as Recusada[]) },
+        { espaco: k2.espaco, listas: { principal: k2.registro }, recusadas: rec(k2.recusadas as Recusada[]) },
+        { espaco: k3.espaco, listas: { principal: k3.registro, migracao: k3.migracao.registro }, recusadas: rec(k3.recusadas as Recusada[]) },
+      ],
+    };
+  };
+
+  it.skipIf(!temSodium)('o mesmo estado e os mesmos erros nas três listas', () => {
+    const { k1, k2, k3, entrada } = casos();
+    const r = spawnSync(php, ['-r', codigo], { input: JSON.stringify(entrada), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    if (r.error) return; // sem PHP neste computador: o CI do público confere
+    expect(r.stderr).toBe('');
+    type Resumo = { dono: string; membros: Record<string, { papel: string; escopos: string[] | null }>; saidas: Record<string, string>; fechados: string[]; epocas: number[]; globais: number[]; sorteadas: number[]; arvore2: number[] };
+    const [s1, s2, s3] = JSON.parse(r.stdout) as Array<{ estados: Record<string, Resumo>; recusadas: string[] }>;
+    if (!s1 || !s2 || !s3) throw new Error(r.stdout);
+    const papeis = (o: Record<string, { papel: string }>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.papel]));
+    // a v: 1 (o Maker): a mesma de antes
+    const e1 = s1.estados['principal'] as Resumo;
+    expect(e1.dono).toBe(k1.estado.dono);
+    expect(papeis(e1.membros)).toEqual(k1.estado.membros);
+    expect(e1.saidas).toEqual(papeis(k1.estado.saidas as Record<string, { papel: string }>));
+    expect(e1.epocas).toEqual(k1.estado.epocas);
+    // a v: 2 da X9-1
+    const e2 = s2.estados['principal'] as Resumo;
+    expect(e2.membros).toEqual(k2.estado.membros);
+    expect(e2.saidas).toEqual(papeis(k2.estado.saidas as Record<string, { papel: string }>));
+    expect(e2.fechados).toEqual(k2.estado.fechados);
+    expect(e2.epocas).toEqual(k2.estado.epocas);
+    // a da B7: o administrador, as épocas sorteadas e a árvore 2
+    const e3 = s3.estados['principal'] as Resumo;
+    expect(e3.dono).toBe(k3.estado.dono);
+    expect(e3.membros).toEqual(k3.estado.membros);
+    expect(e3.saidas).toEqual(papeis(k3.estado.saidas as Record<string, { papel: string }>));
+    expect(e3.fechados).toEqual(k3.estado.fechados);
+    expect(e3.epocas).toEqual(k3.estado.epocas);
+    expect(e3.globais).toEqual(k3.estado.epocasGlobais);
+    expect(e3.sorteadas).toEqual(k3.estado.epocasSorteadas);
+    expect(e3.arvore2).toEqual(k3.estado.epocasArvore2);
+    const m3 = s3.estados['migracao'] as Resumo;
+    expect(m3.membros).toEqual(k3.migracao.estado.membros);
+    expect(m3.globais).toEqual(k3.migracao.estado.epocasGlobais);
+    expect(m3.arvore2).toEqual(k3.migracao.estado.epocasArvore2);
+    // cada recusada, o mesmo erro
+    const esperado = (xs: readonly Recusada[]) => xs.map((x) => [x.nome, x.erro === 'regra_inicial' ? 'regra' : x.erro]);
+    expect(k1.recusadas.map((x, i) => [x.nome, s1.recusadas[i]])).toEqual(esperado(k1.recusadas as Recusada[]));
+    expect(k2.recusadas.map((x, i) => [x.nome, s2.recusadas[i]])).toEqual(esperado(k2.recusadas as Recusada[]));
+    expect(k3.recusadas.map((x, i) => [x.nome, s3.recusadas[i]])).toEqual(esperado(k3.recusadas as Recusada[]));
+  });
+});
