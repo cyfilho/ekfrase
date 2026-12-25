@@ -44,7 +44,7 @@ import type { CertificadoDeAparelho } from '@ekfrase/identidade';
 import type { TransporteAparelho } from './aparelho.ts';
 import type { Espaco } from './espaco.ts';
 import { lerPacote, montarPacote, type ErroDoPacote, type PacoteLido } from './pacote.ts';
-import { esperarBaixar, faltaNoOutro, resumoDoArmazem, type Resumo } from './troca.ts';
+import { esperarBaixar, faltaNoOutro, foiRevogado, resumoDoArmazem, type Resumo } from './troca.ts';
 import { cabe, desligado, type Capacidade, type Chegada, type Definitivo, type Fonte, type Limite, type Recusa, type Transporte } from './transporte.ts';
 import type { Identidade } from '@ekfrase/identidade';
 
@@ -434,10 +434,7 @@ export class Sincronizador {
               armazem,
               docs: [id],
               nuvem: () => nuvem({ nome: espaco, sal: this.#espacos.get(espaco)?.sal ?? '' }),
-              revogado: (ap) => {
-                const x = porteiro.aparelho(ap);
-                return !x.ok && x.erro === 'revogado';
-              },
+              revogado: foiRevogado(porteiro),
               espera: b.espera ?? 10_000,
               parar: acabou,
             })

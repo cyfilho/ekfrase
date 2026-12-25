@@ -45,7 +45,7 @@ import {
   type Porteiro,
   type Registro,
 } from '@ekfrase/sincronia';
-import { esperarBaixar, nomeDoEspaco, Sincronizador, TransporteAparelho, type EstadoDaRede, type Espaco, type Resumo, type Transporte } from '@ekfrase/transporte';
+import { esperarBaixar, foiRevogado, nomeDoEspaco, Sincronizador, TransporteAparelho, type EstadoDaRede, type Espaco, type Resumo, type Transporte } from '@ekfrase/transporte';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 import { lerNotasDoEkfr, notasParaEkfr, type NotaNoArquivo, type PastaNoArquivo } from './arquivo.ts';
@@ -586,10 +586,7 @@ export class NotasNoNucleo {
       armazem: this.#d.armazem,
       docs: [id],
       nuvem: () => nuvem(this.espaco),
-      revogado: (ap) => {
-        const x = this.#d.porteiro.aparelho(ap);
-        return !x.ok && x.erro === 'revogado';
-      },
+      revogado: foiRevogado(this.#d.porteiro),
       espera,
       intervalo: 200,
       parar: () => this.#fechado || this.#ciclo.acabou(id),
@@ -1362,10 +1359,7 @@ export class NotasNoNucleo {
       armazem: this.#d.armazem,
       docs: [doc],
       nuvem: () => nuvem(this.espaco),
-      revogado: (ap) => {
-        const x = this.#d.porteiro.aparelho(ap);
-        return !x.ok && x.erro === 'revogado';
-      },
+      revogado: foiRevogado(this.#d.porteiro),
       espera: this.#d.esperaDaNuvem ?? 10_000,
       parar: () => this.#fechado || this.#ciclo.acabou(doc),
     });

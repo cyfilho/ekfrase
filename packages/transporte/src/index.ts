@@ -46,6 +46,7 @@ export {
   esperarBaixar,
   faltaAqui,
   faltaNoOutro,
+  foiRevogado,
   intervalosDe,
   intervalosDoServidor,
   juntarResumos,
@@ -77,3 +78,13 @@ export {
   type Recusa,
   type Transporte,
 } from './transporte.ts';
+export {
+  ESPERAS_DO_ANUNCIADO,
+  ficarEmDia,
+  NOS_DOIS_SENTIDOS,
+  Visitas,
+  type EmDia,
+  type OpcoesDasVisitas,
+  type OpcoesDoFicarEmDia,
+  type Sentido,
+} from './visitas.ts';

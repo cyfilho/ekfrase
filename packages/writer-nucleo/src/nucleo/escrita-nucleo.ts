@@ -77,7 +77,27 @@ import {
   type Versao,
 } from '@ekfrase/sincronia';
 import { antecessoresDe, comoLevar, gravarTroca, intocadaDesde, levarTrocas, limposDe, trocasDe, type TrocaDaCena, type ValeACitacao } from './trocas.ts';
-import { faltaAqui, intervalosDe, nomeDoEspaco, novoEspaco, resumoDoArmazem, Sincronizador, subiuTudo, TransporteAparelho, type Espaco, type EstadoDaRede, type ResumoDaNuvem, type Transporte } from '@ekfrase/transporte';
+import {
+  baixouTudo,
+  faltaAqui,
+  ficarEmDia,
+  foiRevogado,
+  intervalosDe,
+  nomeDoEspaco,
+  NOS_DOIS_SENTIDOS,
+  novoEspaco,
+  resumoDoArmazem,
+  Sincronizador,
+  subiuTudo,
+  TransporteAparelho,
+  Visitas,
+  type EmDia,
+  type Espaco,
+  type EstadoDaRede,
+  type ResumoDaNuvem,
+  type Sentido,
+  type Transporte,
+} from '@ekfrase/transporte';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 import type { Mudanca } from '../armazem.ts';
 import { copiaDeConflito, mesclar } from '../conflito.ts';
@@ -455,25 +475,7 @@ interface Ligacao {
   refazer: ReturnType<typeof setTimeout> | null;
 }
 
-/** O índice da pessoa anunciou um fim ou uma volta que a visita não achou: quanto esperar antes de cada nova visita. */
-const ESPERAS_DO_INDICE = [3_000, 10_000, 30_000] as const;
-
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-const dormirComSinal = (ms: number, sinal?: AbortSignal): Promise<void> => {
-  if (!sinal) return dormir(ms);
-  if (sinal.aborted) return Promise.resolve();
-  return new Promise((r) => {
-    const t = setTimeout(() => {
-      sinal.removeEventListener('abort', parar);
-      r();
-    }, ms);
-    const parar = () => {
-      clearTimeout(t);
-      r();
-    };
-    sinal.addEventListener('abort', parar, { once: true });
-  });
-};
 const ehEspaco = (v: unknown): v is Espaco =>
   typeof v === 'object' && v !== null && typeof (v as Espaco).nome === 'string' && typeof (v as Espaco).sal === 'string';
 
@@ -657,20 +659,15 @@ export class EscritaNoNucleo {
   readonly #ligacoes = new Map<string, Ligacao>();
   #indice: Ligacao | null = null;
   #ligada: string | null = null;
-  readonly #visitar = new Set<string>();
-  /** Das que esperam visita, as que têm de baixar também: o índice diz que outro aparelho as apagou ou restaurou. */
-  readonly #visitarEBaixar = new Set<string>();
+  /** A fila das histórias mexidas sem estarem ligadas (o que mudou sobe em 1 s) e o passeio de fundo. */
+  readonly #visitas = new Visitas({
+    visitar: async (id, sentidos, sinal) => this.#ligada === id || this.#visitarHistoria(id, sentidos, 20_000, sinal),
+    passeio: (sinal) => this.#umPasseio(sinal),
+    aoAcabarOPasseio: () => this.#avisarProgresso(),
+    demora: 1000,
+  });
   /** As histórias que estavam na lixeira do índice na última vez (o documento do espaço de cada uma). */
   #naLixeira: ReadonlySet<string> = new Set();
-  /**
-   * As que o índice diz que outro aparelho apagou (`acabada`) ou restaurou: quantas visitas ainda valem até o fim ou a volta
-   * chegar, porque o índice pode subir antes dela.
-   */
-  readonly #esperadas = new Map<string, { readonly acabada: boolean; vezes: number; relogio: ReturnType<typeof setTimeout> | null }>();
-  #visitando: Promise<void> | null = null;
-  #relogioDaVisita: ReturnType<typeof setTimeout> | null = null;
-  #relogioDoPasseio: ReturnType<typeof setInterval> | null = null;
-  #passeando: Promise<void> | null = null;
   #fechado = false;
   /** Há caminhos para fora (com conta); sem eles, nada de passeio nem de visita. */
   #comRede = false;
@@ -811,11 +808,7 @@ export class EscritaNoNucleo {
   async #pronta(): Promise<void> {
     await this.#ideiasDoc().catch(() => undefined);
     await this.#limparVelhas().catch(() => undefined);
-    const cada = this.#d.passeioACada ?? 10 * MINUTO;
-    if (cada > 0 && this.#relogioDoPasseio === null && this.#comRede) {
-      this.#relogioDoPasseio = setInterval(() => void this.passear().catch(() => undefined), cada);
-      void this.passear().catch(() => undefined);
-    }
+    if (this.#comRede) this.#visitas.passearACada(this.#d.passeioACada ?? 10 * MINUTO);
     // sem rede não há passeio, e é este aparelho que conta as 48 h do que foi apagado
     if (!this.#comRede) void this.#conferirCiclos().catch(() => undefined);
   }
@@ -2286,19 +2279,19 @@ export class EscritaNoNucleo {
     return true;
   }
 
-  async #emDia(espaco: Espaco, docs: readonly string[], sentido: 'subir' | 'baixar'): Promise<{ readonly ok: boolean; readonly soRevogados: boolean }> {
-    if (!this.#d.nuvem) return { ok: true, soRevogados: false };
+  async #emDia(espaco: Espaco, docs: readonly string[], sentido: Sentido): Promise<EmDia> {
+    if (!this.#d.nuvem) return 'sim';
     const daEstante = espaco.nome === this.espacoDaEstante.nome;
     const ciclo = this.#ciclos.get(espaco.nome);
     // a história acabou de vez: a nuvem não tem mais nada dela, nem aceita
-    if (ciclo?.estadoDoEspaco().estado === 'definitivo') return { ok: true, soRevogados: false };
+    if (ciclo?.estadoDoEspaco().estado === 'definitivo') return 'sim';
     const nuvem = await this.#d.nuvem(espaco).catch(() => null);
     if (!nuvem) {
       if (daEstante) {
         this.#fronteira = 'sem-resposta';
         this.#docsNaFronteira = 0;
       }
-      return { ok: false, soRevogados: false };
+      return 'sem-resposta';
     }
     if (daEstante) {
       const n = Object.keys(nuvem.docs).length;
@@ -2309,59 +2302,35 @@ export class EscritaNoNucleo {
     const contam = ciclo ? docs.filter((d) => !ciclo.acabou(d)) : docs;
     const olhar = ciclo && sentido === 'baixar' ? [...contam, ciclo.doc] : contam;
     const meu = await resumoDoArmazem(this.#d.armazem, olhar);
-    if (sentido === 'subir') return { ok: subiuTudo(meu, nuvem, contam) && (!ciclo || (await this.#cicloSubiu(ciclo, nuvem))), soRevogados: false };
+    if (sentido === 'subir') return subiuTudo(meu, nuvem, contam) && (!ciclo || (await this.#cicloSubiu(ciclo, nuvem))) ? 'sim' : 'nao';
     // só os documentos que valem (o de uma tentativa que caiu pode estar lá até alguém apagar); a lista cresce quando a
     // história chega com cenas novas, e a pergunta se repete. Se um documento já tem estado válido no aparelho cobrindo os
-    // aparelhos ativos, envelopes residuais de aparelho revogado não prendem a espera. Só `revogado` é "nunca vai chegar"
+    // aparelhos ativos, envelopes residuais de aparelho revogado não prendem a espera. Só `revogado` é `nunca`
     // (RA-3/M2): o aparelho `desconhecido` (de um coautor, ou um aparelho novo da pessoa que este ainda não conhece) espera,
     // e o porteiro pede a lista de novo.
-    const porteiro = this.#porteiroDoEspaco(espaco);
-    let faltaAtivo = false;
-    let faltaRevogadoSemLocal = false;
-    for (const d of olhar) {
-      const rNuvem = nuvem.docs[d];
-      if (!rNuvem) continue;
-      const rMeu = meu.docs[d];
-      if (!faltaAqui(rMeu, rNuvem)) continue;
-      const aps = new Set<string>([...rNuvem.ultimos, ...rNuvem.fronteira, ...rNuvem.lacunas].map((x) => x.aparelho));
-      let docFaltaAtivo = false;
-      let docFaltaRevogado = false;
-      for (const ap of aps) {
-        const tem = intervalosDe(rMeu, ap);
-        const falta = intervalosDe(rNuvem, ap).some(([a, b]) => !tem.some(([ea, eb]) => ea <= a && eb >= b));
-        if (!falta) continue;
-        const est = porteiro.aparelho(ap);
-        if (!est.ok && est.erro === 'revogado') docFaltaRevogado = true;
-        else docFaltaAtivo = true;
-      }
-      if (docFaltaAtivo) faltaAtivo = true;
-      else if (docFaltaRevogado && !rMeu) faltaRevogadoSemLocal = true;
-    }
-    const ok = !faltaAtivo && !faltaRevogadoSemLocal;
-    const soRevogados = !ok && !faltaAtivo && faltaRevogadoSemLocal && (this.#recusados['revogado'] ?? 0) > 0;
-    return { ok, soRevogados };
+    if (!baixouTudo(meu, nuvem, olhar, foiRevogado(this.#porteiroDoEspaco(espaco)))) return 'nao';
+    // o que falta agora é só de aparelho revogado: prende o documento que este aparelho não tem de jeito nenhum
+    const semNada = olhar.some((d) => nuvem.docs[d] && !meu.docs[d] && faltaAqui(undefined, nuvem.docs[d]));
+    if (!semNada) return 'sim';
+    return (this.#recusados['revogado'] ?? 0) > 0 ? 'nunca' : 'nao';
   }
 
-  async #esperarEmDia(espaco: Espaco, docs: () => readonly string[], sentidos: ReadonlyArray<'subir' | 'baixar'>, espera = this.#d.esperaDaNuvem ?? MINUTO, sinal?: AbortSignal): Promise<boolean> {
-    const fim = this.#agoraReal() + espera;
-    const cada = this.#d.perguntarACada ?? 500;
-    const apenasBaixar = sentidos.length === 1 && sentidos[0] === 'baixar';
-    for (;;) {
-      if (sinal?.aborted) return false;
-      await Promise.all([...this.#abertos.values()].filter((a) => a.espaco === espaco.nome).map((a) => a.doc.descarregar().catch(() => undefined)));
-      if (sinal?.aborted) return false;
-      let ok = true;
-      let soRevogados = false;
-      for (const s of sentidos) {
-        const r = await this.#emDia(espaco, docs(), s);
-        if (!r.ok) ok = false;
-        if (s === 'baixar' && r.soRevogados) soRevogados = true;
-      }
-      if (ok) return true;
-      if (apenasBaixar && soRevogados) return false;
-      if (this.#fechado || sinal?.aborted || this.#agoraReal() >= fim) return false;
-      await dormirComSinal(cada, sinal);
-    }
+  #esperarEmDia(espaco: Espaco, docs: () => readonly string[], sentidos: readonly Sentido[], espera = this.#d.esperaDaNuvem ?? MINUTO, sinal?: AbortSignal): Promise<boolean> {
+    const soBaixar = sentidos.length === 1 && sentidos[0] === 'baixar';
+    return ficarEmDia({
+      espera,
+      cada: this.#d.perguntarACada,
+      parar: () => this.#fechado,
+      sinal,
+      antes: () => Promise.all([...this.#abertos.values()].filter((a) => a.espaco === espaco.nome).map((a) => a.doc.descarregar().catch(() => undefined))),
+      conferir: async () => {
+        const rs: EmDia[] = [];
+        for (const s of sentidos) rs.push(await this.#emDia(espaco, docs(), s));
+        if (rs.every((r) => r === 'sim')) return 'sim';
+        // a nuvem que não respondeu ainda pode responder dentro do prazo
+        return soBaixar && rs[0] === 'nunca' ? 'nunca' : 'nao';
+      },
+    });
   }
 
   #agoraReal(): number {
@@ -2373,7 +2342,7 @@ export class EscritaNoNucleo {
    * Devolve se ficou em dia. `quais` restringe a conferência a alguns documentos da história (que têm de estar entre os
    * que ela recebe, senão não chegam nunca).
    */
-  async #visitarHistoria(id: string, sentidos: ReadonlyArray<'subir' | 'baixar'> = ['subir', 'baixar'], espera?: number, sinal?: AbortSignal, quais?: readonly string[]): Promise<boolean> {
+  async #visitarHistoria(id: string, sentidos: readonly Sentido[] = NOS_DOIS_SENTIDOS, espera?: number, sinal?: AbortSignal, quais?: readonly string[]): Promise<boolean> {
     if (sinal?.aborted) return false;
     const h = await this.#historia(id).catch(() => null);
     if (!h || this.#fechado || sinal?.aborted) return false;
@@ -2396,48 +2365,37 @@ export class EscritaNoNucleo {
   /** Uma história mexida sem estar ligada: o que mudou sobe logo (numa visita curta, uma de cada vez). */
   #agendarVisita(id: string): void {
     if (this.#ligada === id || this.#fechado || this.#montando !== null || !this.#comRede) return;
-    this.#visitar.add(id);
-    if (this.#relogioDaVisita) return;
-    this.#relogioDaVisita = setTimeout(() => {
-      this.#relogioDaVisita = null;
-      this.#visitando ??= (async () => {
-        while (this.#visitar.size && !this.#fechado) {
-          const [proxima] = this.#visitar;
-          this.#visitar.delete(proxima!);
-          const baixar = this.#visitarEBaixar.delete(proxima!);
-          if (this.#ligada !== proxima) await this.#visitarHistoria(proxima!, baixar ? ['subir', 'baixar'] : ['subir'], 20_000).catch(() => false);
-          if (baixar) this.#conferirAEsperada(proxima!);
-        }
-      })().finally(() => (this.#visitando = null));
-    }, 1000);
+    void this.#visitas.visitar(id, ['subir']);
   }
 
   /** O passeio de fundo: visita o espaço de cada história (uma de cada vez), para ter tudo mesmo sem abrir. */
   passear(): Promise<void> {
-    this.#passeando ??= (async () => {
+    return this.#visitas.passear();
+  }
+
+  /** As visitas do passeio não entram na fila das mexidas: o que a pessoa muda sobe sem esperar por elas. */
+  async #umPasseio(sinal: AbortSignal): Promise<void> {
+    try {
       const lista = this.#vivas().filter((e) => this.#ligada !== e.id);
       this.#historiasTotal = lista.length;
       this.#historiasConcluidas = 0;
       this.#avisarProgresso();
       for (const e of lista) {
         if (this.#fechado) return;
-        await this.#visitarHistoria(e.id, ['subir', 'baixar'], 20_000).catch(() => false);
+        await this.#visitarHistoria(e.id, NOS_DOIS_SENTIDOS, 20_000, sinal).catch(() => false);
         this.#historiasConcluidas++;
         this.#avisarProgresso();
       }
       // as que acabaram não contam para a pessoa, mas o fim delas ainda tem de subir, chegar aos outros aparelhos e limpar
       for (const e of this.#aVisitar()) {
         if (this.#fechado) return;
-        if (this.#morta(e) && this.#ligada !== e.id) await this.#visitarHistoria(e.id, ['subir', 'baixar'], 20_000).catch(() => false);
+        if (this.#morta(e) && this.#ligada !== e.id) await this.#visitarHistoria(e.id, NOS_DOIS_SENTIDOS, 20_000, sinal).catch(() => false);
       }
       this.#ultimaVez = Date.now();
-    })().finally(() => {
-      this.#passeando = null;
+    } finally {
       this.#historiasTotal = 0;
       this.#historiasConcluidas = 0;
-      this.#avisarProgresso();
-    });
-    return this.#passeando;
+    }
   }
 
   /**
@@ -2445,10 +2403,10 @@ export class EscritaNoNucleo {
    * do site confere antes de apagar (§14.5) e o que a migração confere antes de dizer `feita` (§14.6, passo 6).
    * Devolve as histórias que não ficaram em dia (vazio = tudo certo).
    */
-  async sincronizarTudo(o: { readonly sentidos?: ReadonlyArray<'subir' | 'baixar'>; readonly espera?: number; readonly soEstante?: boolean; readonly sinal?: AbortSignal } = {}): Promise<{ readonly estante: boolean; readonly historias: string[] }> {
+  async sincronizarTudo(o: { readonly sentidos?: readonly Sentido[]; readonly espera?: number; readonly soEstante?: boolean; readonly sinal?: AbortSignal } = {}): Promise<{ readonly estante: boolean; readonly historias: string[] }> {
     this.#vivo();
     if (o.sinal?.aborted) return { estante: false, historias: [] };
-    const sentidos = o.sentidos ?? ['subir', 'baixar'];
+    const sentidos = o.sentidos ?? NOS_DOIS_SENTIDOS;
     await this.descarregar();
     const estante = await this.#esperarEmDia(this.espacoDaEstante, () => this.#docsDoIndice(), sentidos, o.espera, o.sinal);
     // FB-0049/0052: quem chega a uma conta que já passou só precisa da estante (as histórias vêm pelo passeio, por trás)
@@ -2498,12 +2456,12 @@ export class EscritaNoNucleo {
     }
     return {
       enviando,
-      pendentes: enviando + this.#visitar.size,
+      pendentes: enviando + this.#visitas.pendentes,
       recebendo,
       naoSubiram,
       historiasConcluidas: this.#historiasConcluidas,
       historiasTotal: this.#historiasTotal,
-      passeando: this.#passeando !== null,
+      passeando: this.#visitas.passeando,
       ultimaVez: this.#ultimaVez,
     };
   }
@@ -2596,10 +2554,6 @@ export class EscritaNoNucleo {
     if (this.#fechado) return;
     await this.descarregar();
     this.#fechado = true;
-    if (this.#relogioDoPasseio) clearInterval(this.#relogioDoPasseio);
-    if (this.#relogioDaVisita) clearTimeout(this.#relogioDaVisita);
-    for (const x of this.#esperadas.values()) if (x.relogio) clearTimeout(x.relogio);
-    this.#esperadas.clear();
     for (const h of this.#historias.values()) {
       if (h.vigia) {
         clearInterval(h.vigia);
@@ -2608,7 +2562,7 @@ export class EscritaNoNucleo {
       if (h.maisTarde) clearTimeout(h.maisTarde);
       h.maisTarde = null;
     }
-    await Promise.all([this.#passeando, this.#visitando].map((p) => p?.catch(() => undefined)));
+    await this.#visitas.fechar();
     // a conversão (W2) e o `#arrumar` que estavam no meio terminam antes de os documentos fecharem
     await Promise.all([...this.#convertendo.values(), ...[...this.#historias.values()].flatMap((h) => [h.convertendo, h.arrumando])].map((p) => p?.catch(() => undefined)));
     await Promise.all([...this.#abrindo.values(), ...this.#abrindoHistoria.values()].map((p) => p.catch(() => undefined)));
@@ -4836,7 +4790,7 @@ export class EscritaNoNucleo {
     const cenaAtual = await this.#docDaCena(h, cenaId, a.m);
     const com = await this.#abrirDocComentarios(h, cenaId, docAtual);
     // sem o texto e os comentários de agora, as âncoras cairiam no começo, por cima das que quem trocou já pôs
-    if ((await this.#aindaNaoChegou(cenaId, a.m, cenaAtual)) || !(await this.#emDia(h.espaco, [docAtual, docDeComentarios(docAtual)], 'baixar')).ok) return 'espera';
+    if ((await this.#aindaNaoChegou(cenaId, a.m, cenaAtual)) || (await this.#emDia(h.espaco, [docAtual, docDeComentarios(docAtual)], 'baixar')) !== 'sim') return 'espera';
     if (!com.podeEscrever) return this.#faltamFios(com, fios).length === 0 ? 'feito' : 'nao';
     const yCena = yCenaDeles ?? new Y.Doc();
     try {
@@ -4975,26 +4929,12 @@ export class EscritaNoNucleo {
       const acabada = docs.has(doc);
       // a que saiu da lixeira foi restaurada ou apagada de vez: só a visita diz qual dos dois
       if (acabada === this.#acabadas.has(e.espaco.nome) || (!acabada && !antes.has(doc))) continue;
-      const ja = this.#esperadas.get(e.id);
-      if (ja?.relogio) clearTimeout(ja.relogio);
-      this.#esperadas.set(e.id, { acabada, vezes: ESPERAS_DO_INDICE.length, relogio: null });
-      this.#visitarEBaixar.add(e.id);
-      this.#agendarVisita(e.id);
+      // só com rede: o índice pode subir antes do fim ou da volta, e a visita se repete até chegar
+      if (this.#comRede && this.#montando === null) {
+        this.#visitas.esperarOAnunciado(e.id, () => this.#entrada(e.id) !== null && this.#acabadas.has(e.espaco.nome) !== acabada);
+      }
     }
     this.#avisar({ origem: 'servidor', ids: this.#entradas().filter((e) => this.#morta(e)).map((e) => e.id) });
-  }
-
-  /** Depois da visita: se o fim ou a volta que o índice anunciou ainda não chegou, visita de novo daqui a pouco. */
-  #conferirAEsperada(id: string): void {
-    const x = this.#esperadas.get(id);
-    const e = this.#entrada(id);
-    if (!x || x.relogio) return;
-    if (this.#fechado || !e || this.#acabadas.has(e.espaco.nome) === x.acabada || x.vezes === 0) return void this.#esperadas.delete(id);
-    x.relogio = setTimeout(() => {
-      x.relogio = null;
-      this.#visitarEBaixar.add(id);
-      this.#agendarVisita(id);
-    }, ESPERAS_DO_INDICE[ESPERAS_DO_INDICE.length - x.vezes--]);
   }
 
   /** O documento foi apagado (o trocado não conta: a cena segue no sucessor)? */
@@ -5113,7 +5053,7 @@ export class EscritaNoNucleo {
     const itens = this.#itensDeCena(h);
     const item = itens.find(cita) ?? itens.find(aponta) ?? null;
     const insistir = (h.falhas.get(de) ?? 0) < TENTATIVAS_DO_RESGATE;
-    const semResposta = async (docs: readonly string[]): Promise<boolean> => !(await this.#emDia(h.espaco, docs, 'baixar')).ok;
+    const semResposta = async (docs: readonly string[]): Promise<boolean> => (await this.#emDia(h.espaco, docs, 'baixar')) !== 'sim';
 
     if (deComentarios) {
       if (!item) {
@@ -5376,7 +5316,7 @@ export class EscritaNoNucleo {
     if (comoLevar(cenaId, a.m, de, marca, '') === 'nada') return 'feito';
     const docId = docDaCena(cenaId, a.m);
     const doc = await this.#docDaCena(h, cenaId, a.m);
-    const emDia = o.noGancho ? (await this.#emDia(h.espaco, [docId], 'baixar')).ok : await this.#emDiaParaConverter(h, [docId]);
+    const emDia = o.noGancho ? (await this.#emDia(h.espaco, [docId], 'baixar')) === 'sim' : await this.#emDiaParaConverter(h, [docId]);
     if (!emDia) return 'espera';
     const b = this.#cenaAqui(h, cenaId);
     if (!b || docDaCena(cenaId, b.m) !== docId) return 'falta';

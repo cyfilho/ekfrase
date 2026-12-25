@@ -61,7 +61,12 @@ documento novo, com clientes deste aparelho.
 
 **Vai para:** `copiarDocumento` na base (AP-1). Quem usa hoje passa a chamar na etapa do app. O "sem conta para a conta" do
 Notas e do Writer pode virar uma peça só depois. **Na AP-7a** (25/12/2026) a identidade de sem conta virou uma só (`semConta`, no
-`packages/interface`); levar os documentos (`levarParaAConta`) continua em cada app e fica para a AP-7b.
+`packages/interface`); levar os documentos (`levarParaAConta`) continuou em cada app.
+
+**Na AP-7b** (25/12/2026) olhei os dois `levarParaAConta` e eles ficam nos apps. Em comum só há o roteiro de fora (abrir o que é de sem conta, copiar, gravar,
+fechar e só então apagar), umas seis linhas. O miolo é outro: o Notas copia nota por nota, com as trancas, e pula a que a conta já tem; o Writer junta
+registro por registro pela versão de cada campo, lê também o formato de antes, deixa de fora o que é de outra pessoa, lembra de que conta cada história veio
+e às vezes não apaga a origem. Uma peça comum teria uma opção para cada uma dessas diferenças.
 
 ## 4. A base depois de um aparelho revogado
 
@@ -117,9 +122,17 @@ ponte e com o navegador. A B7 (o administrador) está mexendo no lado do Writer 
   próprios. O que sai dele é só a parte de apagar (as marcas e as datas), que vai para o índice `ciclo` da base.
 - **A espera "em dia com a nuvem" antes de mudar** (o `esperaDaConversao` de 3 s no Notas e no Writer, o `#visitarHistoria`
   com `baixar` do Writer, o `emDia` dos outros) é a mesma pergunta feita de jeitos diferentes. Com o fim `trocado`, a conversão
-  não precisa mais esperar: quem escreveu sem ver resgata depois. O que sobrar dessa espera fica para a AP-7b.
+  não precisa mais esperar: quem escreveu sem ver resgata depois. **Foi para** o `ficarEmDia` do `packages/transporte` (`visitas.ts`), na AP-7b, em
+  25/12/2026: é a única espera, e o `esperarBaixar` a usa.
 - **A visita e o passeio** dos espaços que não estão na tela (o Maker desde a AP-6 e o Writer): ligar um espaço por vez, ficar em dia,
-  desligar. Fica para a AP-7b.
+  desligar. **Foi para** o `Visitas` do `packages/transporte` (`visitas.ts`), na AP-7b, em 25/12/2026: a fila, parar no meio, o passeio de tanto em tanto e
+  as visitas repetidas até chegar o fim ou a volta que o índice anunciou.
+
+**Ficou no app:** a visita em si, que o app entrega ao `Visitas`, porque o que se liga é diferente. O Maker monta o mundo, pergunta à nuvem e só abre o
+documento se falta algo. O Writer liga a história com todos os documentos dela, pode esperar só alguns, e as visitas pedidas por uma operação (mover, compartilhar,
+converter) acontecem dentro de outra visita: numa fila só, uma esperaria pela outra para sempre. **Também ficou no app o que conta como "em dia"**
+(`#emDia`): o Maker desiste se a nuvem não responde e segue cuidando do mundo que acabou enquanto a nuvem guarda o fim dele; o Writer pergunta de novo até o prazo,
+para na hora se só falta o que é de um aparelho revogado e, da história que acabou de vez, não pergunta mais.
 
 ## 8. O que não é repetição
 
