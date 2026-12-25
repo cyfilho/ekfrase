@@ -60,8 +60,8 @@ import {
   PAPEIS_QUE_ESCREVEM,
   papelNoEspaco,
   podeVerDoc,
+  PorteiroComLista,
   preencherChaveiro,
-  refazerBaseSeRevogado,
   rotacoesPendentes,
   TIPO_DO_INDICE_DO_CICLO,
   Y,
@@ -195,7 +195,6 @@ import {
   lerListaDaPonte,
   normalizarEscopos,
   papelMostrado,
-  PorteiroDaHistoria,
   type AlteracaoDaHistoria,
   type CapituloComEscopo,
   type CapituloFechadoComLinha,
@@ -373,7 +372,7 @@ interface HistoriaNaMemoria {
   readonly ciclo: CicloDoEspaco;
   readonly espaco: Espaco;
   readonly chaveiros: Map<string, Chaveiro>;
-  readonly porteiro: PorteiroDaHistoria;
+  readonly porteiro: PorteiroComLista;
   readonly capDocs: Map<string, Documento>;
   /** B7: os `k.<tag>.i` abertos (a tag → o lugar de um capítulo que saiu do esqueleto). */
   readonly escondidos: Map<string, Documento>;
@@ -812,7 +811,6 @@ export class EscritaNoNucleo {
   async #pronta(): Promise<void> {
     await this.#ideiasDoc().catch(() => undefined);
     await this.#limparVelhas().catch(() => undefined);
-    void this.#reassinarSeRevogado(this.estante, this.espacoDaEstante.nome);
     const cada = this.#d.passeioACada ?? 10 * MINUTO;
     if (cada > 0 && this.#relogioDoPasseio === null && this.#comRede) {
       this.#relogioDoPasseio = setInterval(() => void this.passear().catch(() => undefined), cada);
@@ -824,26 +822,6 @@ export class EscritaNoNucleo {
 
   async #conferirCiclos(): Promise<void> {
     for (const e of this.#aVisitar()) if (this.#comCiclo.has(e.espaco.nome) && !this.#fechado) await this.#visitarHistoria(e.id, ['subir'], 1).catch(() => false);
-  }
-
-  /**
-   * A base depois da revogação (RA-5/S1 e RA-3/M1, o ajudante comum `refazerBaseSeRevogado`): só depois de baixar o
-   * documento (não ao abrir), e uma vez por revogação. Sem ficar em dia, fica para a próxima abertura.
-   */
-  async #reassinarSeRevogado(doc: Documento, espaco: string): Promise<void> {
-    if (this.#fechado || !doc.podeFazerBase) return;
-    const esp = espaco === this.espacoDaEstante.nome ? this.espacoDaEstante : [...this.#historias.values()].find((h) => h.espaco.nome === espaco)?.espaco;
-    if (!esp) return;
-    await refazerBaseSeRevogado(doc, { emDia: () => this.#esperarEmDia(esp, () => [doc.id], ['baixar'], 10_000) });
-  }
-
-  /**
-   * Quando chegam revogações novas, confere os documentos abertos e refaz a base dos que tinham envelopes do revogado.
-   */
-  async conferirRevogacoes(): Promise<void> {
-    if (this.#fechado) return;
-    await this.#reassinarSeRevogado(this.estante, this.espacoDaEstante.nome);
-    for (const a of this.#abertos.values()) await this.#reassinarSeRevogado(a.doc, a.espaco);
   }
 
   /**
@@ -1585,7 +1563,7 @@ export class EscritaNoNucleo {
       const e = this.#entrada(id);
       if (!e) throw new ErroEscrita('nao-existe');
       let h!: HistoriaNaMemoria;
-      const porteiro = new PorteiroDaHistoria(this.#d.porteiro, this.pessoa, e.dono, () => this.#desconhecidoNaHistoria(h));
+      const porteiro = new PorteiroComLista(this.#d.porteiro, this.pessoa, e.dono, () => this.#desconhecidoNaHistoria(h));
       h = {
         id,
         dono: e.dono,
@@ -1641,9 +1619,8 @@ export class EscritaNoNucleo {
       (h as { doc: Documento }).doc = doc;
       this.#historias.set(id, h);
       this.#abertos.set(doc.id, { doc, espaco: e.espaco.nome, cena: null, usado: Number.MAX_SAFE_INTEGER });
-      this.#ligacoes.get(e.espaco.nome)?.vigiados.set(doc.id, this.#ligacoes.get(e.espaco.nome)!.sinc.vigiar(doc));
+      this.#ligacoes.get(e.espaco.nome)?.vigiados.set(doc.id, this.#ligacoes.get(e.espaco.nome)!.sinc.vigiar(doc, e.espaco.nome));
       this.#observarHistoria(h);
-      void this.#reassinarSeRevogado(doc, e.espaco.nome);
       if (this.#ehV2(h)) await this.#sincronizarSubdocs(h);
       // agora os documentos da história são conhecidos: o que cada um tem do ciclo
       await ciclo.atualizar();
@@ -1896,12 +1873,11 @@ export class EscritaNoNucleo {
       });
       this.#abertos.set(id, { doc, espaco, cena, usado: cena === null ? Number.MAX_SAFE_INTEGER : this.#agora() });
       const l = this.#ligacoes.get(espaco);
-      if (l) l.vigiados.set(id, l.sinc.vigiar(doc));
+      if (l) l.vigiados.set(id, l.sinc.vigiar(doc, espaco));
       if (cena !== null) {
         doc.y.on('update', (_u: Uint8Array, _o: unknown, _y: Y.Doc, tr: Y.Transaction) => this.#avisar({ origem: tr.local ? 'local' : 'servidor', ids: [cena] }));
       }
       aoAbrir?.(doc);
-      void this.#reassinarSeRevogado(doc, espaco);
       this.#podar();
       return doc;
     })().finally(() => this.#abrindo.delete(id));
@@ -2184,6 +2160,8 @@ export class EscritaNoNucleo {
       aparelho: new TransporteAparelho(this.#d.canal),
       lider,
       ...(this.#d.conflitos ? { conflitos: this.#d.conflitos } : {}),
+      // a base depois da revogação (RA-5/S1 e RA-3/M1) nos documentos abertos; a que começou numa visita acaba depois dela
+      bases: { porteiro: (esp) => (esp === espaco.nome ? this.#porteiroDoEspaco(espaco) : this.#d.porteiro), nuvem: this.#d.nuvem, espera: 10_000, parar: () => this.#fechado },
     });
     const l: Ligacao = { espaco, sinc, lider, parar: [], vigiados: new Map(), documentos: documentos().join(','), refazer: null };
     this.#ligacoes.set(espaco.nome, l);
@@ -2193,7 +2171,7 @@ export class EscritaNoNucleo {
       }),
     );
     if (daEstante) for (const d of [this.estante, this.indiceDoCiclo.documento]) l.vigiados.set(d.id, sinc.vigiar(d));
-    for (const [id, a] of this.#abertos) if (a.espaco === espaco.nome) l.vigiados.set(id, sinc.vigiar(a.doc));
+    for (const [id, a] of this.#abertos) if (a.espaco === espaco.nome) l.vigiados.set(id, sinc.vigiar(a.doc, espaco.nome));
     if (lider && !lider.ehLider) await Promise.race([lider.quandoLider(), dormir(1500)]);
     await Promise.all([
       sinc.abrirEspaco(espaco.nome, async () => documentos(), espaco.sal),
@@ -2552,9 +2530,10 @@ export class EscritaNoNucleo {
     for (const f of [...this.#ouvintesDoProgresso]) f(p);
   }
 
-  /** O app mostrou certificados novos ao porteiro: os avisos olham de novo. */
-  olharAvisos(): void {
-    for (const l of this.#ligacoes.values()) void l.sinc.olharAvisos();
+  /** O porteiro aprendeu certificados ou revogações: os avisos e as bases são conferidos de novo. Devolve quantas bases fez. */
+  async porteiroMudou(): Promise<number> {
+    const feitas = await Promise.all([...this.#ligacoes.values()].map((l) => l.sinc.porteiroMudou()));
+    return feitas.reduce((a, b) => a + b, 0);
   }
 
   /** Avisa a cada mudança (daqui, de outra aba ou de outro aparelho), com os ids que mudaram (como o armazém de hoje). */
@@ -5331,10 +5310,14 @@ export class EscritaNoNucleo {
     if (!x) return;
     const para = docDaCena(cenaId, x.m);
     if (para === de) return;
-    await h.ciclo.trocar(de, para, nome).catch(aceitarFim);
+    // se outro aparelho já o tinha encerrado, quem resgata o que ficou é a base
+    const fimDaqui = await h.ciclo.trocar(de, para, nome).then(
+      () => true,
+      (e: unknown) => (aceitarFim(e), false),
+    );
     const velho = await this.#yDoAparelho(de);
     try {
-      if (velho) await this.#levarDoAntigo(h, cenaId, de, velho.y, { falta: false });
+      if (velho) await this.#levarDoAntigo(h, cenaId, de, velho.y, { falta: false, fimDaqui });
       const com = comentariosDe(de);
       const comPara = comentariosDe(para);
       const yCom = com && comPara ? await this.#yDoAparelho(com) : null;
@@ -5381,9 +5364,10 @@ export class EscritaNoNucleo {
    * Leva para a cena o texto que ficou num documento de antes (`comoLevar`, em `trocas.ts`): entra na cena se ninguém mexeu
    * nela desde a troca; senão, vira uma cópia ao lado. `falta`: este aparelho não tem tudo o que já houve no de antes, e o
    * texto dele não pode tomar o lugar do da cena. `espera` = sem resposta da nuvem; `falta` = a cena nova ainda não chegou,
-   * ou a pessoa não escreve nela.
+   * ou a pessoa não escreve nela. `fimDaqui`: foi esta chamada que encerrou o de antes; o fim já conta como visto o que chegou no
+   * meio da troca, a base não o resgata, e só este caminho o leva.
    */
-  async #levarDoAntigo(h: HistoriaNaMemoria, cenaId: string, de: string, y: Y.Doc, o: { readonly falta: boolean; readonly noGancho?: boolean }): Promise<'feito' | 'espera' | 'falta'> {
+  async #levarDoAntigo(h: HistoriaNaMemoria, cenaId: string, de: string, y: Y.Doc, o: { readonly falta: boolean; readonly noGancho?: boolean; readonly fimDaqui?: boolean }): Promise<'feito' | 'espera' | 'falta'> {
     const a = this.#cenaAqui(h, cenaId);
     if (!a) return 'falta';
     const texto = bemFormado(textoDe(y));
@@ -5400,6 +5384,9 @@ export class EscritaNoNucleo {
     // a cena rica cujo documento ainda não subiu; a que nasceu vazia do `#levarMapasX8` espera justamente por este texto
     const esperaTexto = vazia && trocasDe(cenaId, b.m).some((t) => t.doc === docId && t.tNovo === marcaDoTexto(''));
     if (!esperaTexto && (await this.#aindaNaoChegou(cenaId, b.m, doc))) return 'espera';
+    // o fim do de antes chegou de outro aparelho enquanto se esperava: a base já resgata o que só este aparelho escreveu, e sabe o que falta aqui.
+    // Levar também por este caminho poria o texto velho no lugar do da cena
+    if (!o.noGancho && !o.fimDaqui && h.ciclo.acabou(de) && !h.ciclo.perguntas().some((p) => p.doc === de)) return 'feito';
     if (itemRico(b.m) && !cenaRica(doc) && !esperaTexto) return 'falta';
     const atual = textoDe(doc);
     if (atual === textoNormalizado(texto, cenaRica(doc))) return 'feito';

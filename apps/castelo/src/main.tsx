@@ -253,7 +253,7 @@ function App() {
   const rota = useRota();
   const { conta, carregando } = useConta();
   const [, setVersao] = useState(0);
-  const [chavesVer, setChavesVer] = useState(0);
+  const [chavesDaqui, setChavesDaqui] = useState(chaves.marcaDasChavesDaqui);
   const pessoalRef = useRef<PessoalNoNucleo | null>(null);
   const aplicandoRemoto = useRef(false);
   const contaRef = useRef<string | null>(null);
@@ -265,7 +265,7 @@ function App() {
   };
 
   useEffect(() => tr.aoTrocar(() => setVersao((n) => n + 1)), []);
-  useEffect(() => chaves.aoMudarChaves(() => setChavesVer((n) => n + 1)), []);
+  useEffect(() => chaves.aoMudarChaves(() => setChavesDaqui(chaves.marcaDasChavesDaqui())), []);
 
   // X10: preferências privadas da pessoa no documento `pessoal` cifrado no núcleo
   useEffect(() => {
@@ -343,7 +343,7 @@ function App() {
       if (pessoalRef.current === ligada) pessoalRef.current = null;
       if (ligada) void ligada.descarregar().then(() => ligada?.fechar());
     };
-  }, [conta?.id, carregando, chavesVer]);
+  }, [conta?.id, carregando, chavesDaqui]);
 
   const [lista, setLista] = useState(false);
   const [bolsa, setBolsa] = useState(false);

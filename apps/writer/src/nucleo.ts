@@ -21,23 +21,13 @@
  * o cantinho, os cursores) vai ao cofre da pasta (`usarNaCasca`): tudo é da PASTA, cifrado com a senha dela, e não do
  * computador (duas pastas no mesmo computador, ou a mesma pasta num pendrive levado a outro, não se misturam).
  */
-import { apresentarAparelho, chaveDeCaixa, conferirCertificado, conferirRevogacao, identidadeDaSemente, novaSementeDeAparelho } from '@ekfrase/identidade';
+import { conferirCertificado, conferirRevogacao } from '@ekfrase/identidade';
 import { chaves, noApp, ponte, telaNoApp } from '@ekfrase/interface';
-import { ArmazemIndexedDB, canalDoNavegador, Lider, nomeDasAbas, PorteiroSimples, type Armazem as ArmazemDeDocs, type Porteiro } from '@ekfrase/sincronia';
-import { lembrancaNaMemoria, nuvemDoEspaco, TransportePonte, type Espaco, type Lembranca, type PedirAPonte, type ResumoDaNuvem } from '@ekfrase/transporte';
+import { caminhoDaPonte, chavesDeAgora, CURSOR, guardaDoNavegador, ligarNucleoNoNavegador, membrosPelaPonte, nuvemPelaPonte, semConta } from '@ekfrase/interface/nucleo-no-navegador.ts';
+import { ArmazemIndexedDB, PorteiroSimples, type Armazem as ArmazemDeDocs, type GuardaDeTextos } from '@ekfrase/sincronia';
+import { lembrancaNaMemoria, type Lembranca, type PedirAPonte } from '@ekfrase/transporte';
 import type { EscritaDia } from '@ekfrase/writer-nucleo';
-import {
-  EscritaNoNucleo,
-  lerListaDaPonte,
-  type Arbitro,
-  type Comeco,
-  type ConviteDaPonte,
-  type EstadoNaPonte,
-  type Guardado,
-  type LocalDoAparelho,
-  type PonteDosMembros,
-} from '@ekfrase/writer-nucleo/nucleo';
-import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils.js';
+import { EscritaNoNucleo, type Arbitro, type Comeco, type EstadoNaPonte, type LocalDoAparelho } from '@ekfrase/writer-nucleo/nucleo';
 import { ricoLigado } from './rico-ligado.ts';
 import { t } from './textos.ts';
 
@@ -45,37 +35,15 @@ const NUCLEO = 'ekfrase.writer.nucleo.';
 const SEM_CONTA = 'sem-conta';
 const LOCAL = 'ekfrase.writer.local';
 const CANTINHO = 'ekfrase.writer.cantinho.';
-const CURSOR = 'ekfrase.docs.cursor.';
 
 /** Onde guardar os textos pequenos do Writer no núcleo: o `localStorage`, ou o cofre da pasta na casca. */
-export interface Guarda {
-  ler(chave: string): string | null;
-  gravar(chave: string, valor: string | null): void;
-}
+export type Guarda = GuardaDeTextos;
 
 /** De onde vem o armazém dos documentos de uma pessoa (e como apagá-lo): o IndexedDB, ou o SQLite da pasta na casca. */
 export interface ArmazensDeDocs {
   abrir(pessoa: string): Promise<ArmazemDeDocs>;
   apagar(pessoa: string): Promise<void>;
 }
-
-const guardaDoNavegador: Guarda = {
-  ler(chave) {
-    try {
-      return localStorage.getItem(chave);
-    } catch {
-      return null;
-    }
-  },
-  gravar(chave, valor) {
-    try {
-      if (valor === null) localStorage.removeItem(chave);
-      else localStorage.setItem(chave, valor);
-    } catch {
-      // barrado: segue sem lembrar
-    }
-  },
-};
 
 let guarda: Guarda = guardaDoNavegador;
 let armazens: ArmazensDeDocs = { abrir: (p) => ArmazemIndexedDB.abrir(p), apagar: (p) => ArmazemIndexedDB.apagarBanco(p) };
@@ -142,25 +110,7 @@ export function limparConviteGuardado(): void {
 }
 
 /** A lista de membros de cada história, guardada no navegador ou no cofre da pasta (para abrir sem internet). */
-const guardadoDeMembros: Guardado = { ler, gravar };
-
-/** As rotas da lista de membros na ponte (`docs/membros`, `docs/convite`). */
-const membrosDaPonte: PonteDosMembros = {
-  listar: async (espaco) => {
-    const r = await ponte.pedir('GET', `docs/membros?espaco=${encodeURIComponent(espaco)}`);
-    if (!r.ok) return r.erro === 'espaco' ? 'fora' : null;
-    return lerListaDaPonte(r);
-  },
-  escrever: async (espaco, entrada) => {
-    const r = await ponte.pedir('POST', 'docs/membros', { espaco, entrada });
-    return r.ok ? { ok: true } : { ok: false, erro: r.erro };
-  },
-  convite: async (espaco, n, segredo) => {
-    const r = await ponte.pedir<Partial<ConviteDaPonte>>('POST', 'docs/convite', { espaco, n, segredo });
-    if (!r.ok || !r.ultimo || typeof r.nome !== 'string') return null;
-    return { dono: r.dono, convite: r.convite, ultimo: r.ultimo, nome: r.nome, membro: typeof r.membro === 'string' ? r.membro : null };
-  },
-};
+const guardadoDeMembros: Guarda = { ler, gravar };
 
 /** O cursor de cada espaço: só grava quando muda (no cofre da casca, cada gravação vai ao disco). */
 const cursores = new Map<string, string | null>();
@@ -347,19 +297,7 @@ export function arbitroDaPonte(p: PedirAPonte = pedir): Arbitro {
   };
 }
 
-// ---------- a nuvem (o que a ponte tem de um espaço) ----------
-
-/** O que a nuvem tem de um espaço (`docs/fronteira`); o espaço que ainda não existe lá = vazio, sem resposta = `null`. */
-export function nuvemDaPonte(espaco: Espaco, p: PedirAPonte = pedir): Promise<ResumoDaNuvem | null> {
-  return nuvemDoEspaco(p, espaco.nome);
-}
-
 // ---------- com a conta ----------
-
-const enderecoDoCertificado = (c: unknown): string => {
-  const x = conferirCertificado(c);
-  return x.ok ? x.aparelho : '';
-};
 
 /** Este navegador já passou ao núcleo com esta pessoa (ou sem conta)? Daí em diante, nunca volta ao formato de antes. */
 export const jaPassou = (pessoa: string): boolean => ler(NUCLEO + pessoa) !== null;
@@ -415,91 +353,42 @@ export async function portaDaConta(conta: number, sinal?: AbortSignal): Promise<
   }
 }
 
+/** O que o Writer com a conta usa da ponte além dos documentos: apagar e a lista de membros. */
+const daContaNoWriter = {
+  apagarEspaco: ponte.apagarEspacoDoNucleo,
+  apagarDoc: ponte.apagarDocDoNucleo,
+  membros: membrosPelaPonte,
+  guardado: guardadoDeMembros,
+};
+
 /** Liga o Writer da conta no núcleo (depois de a porta abrir). Lança se não der (as chaves, o armazém). */
 export async function ligarDaConta(dono: string, local: LocalDoAparelho): Promise<EscritaNoNucleo> {
-  const ap = chaves.aparelhoParaDocumentos();
-  const publicas = chaves.estadoDasChaves()?.pessoa;
-  if (!ap) throw new Error('sem-chaves');
-  const armazem: ArmazemDeDocs = await armazens.abrir(ap.pessoa);
-  const simples = new PorteiroSimples();
-  simples.apresentar(ap.certificado);
-  const conta = await chaves.aparelhosDaConta(ap.pessoa);
-  for (const c of conta.certificados) simples.apresentar(c);
-  for (const r of conta.revogacoes) simples.revogar(r);
-  simples.definirPapel(ap.pessoa, 'dono');
-  // o aparelho que a pessoa apresentou depois que esta página abriu: pergunta de novo à ponte (no máximo a cada 10 s)
+  const abertas = chavesDeAgora();
+  if (!abertas) throw new Error('sem-chaves');
+  const { ap, publicas } = abertas;
   let w: EscritaNoNucleo | null = null;
-  let ultimaVez = 0;
-  const aprender = async () => {
-    if (Date.now() - ultimaVez < 10_000) return;
-    ultimaVez = Date.now();
-    const novo = await chaves.aparelhosDaConta(ap.pessoa);
-    let aprendeu = false;
-    let revogou = false;
-    for (const c of novo.certificados) {
-      const antes = simples.aparelho(enderecoDoCertificado(c)).ok;
-      if (simples.apresentar(c) && !antes) aprendeu = true;
-    }
-    for (const r of novo.revogacoes) {
-      const rv = conferirRevogacao(r);
-      const antes = rv ? simples.aparelho(rv.aparelho).ok : false;
-      if (simples.revogar(r) && antes) revogou = true;
-    }
-    if (aprendeu || revogou) {
-      w?.olharAvisos();
-      if (revogou) void w?.conferirRevogacoes();
-      void w?.passear();
-    }
-  };
-  const porteiro: Porteiro = {
-    aparelho: (e) => {
-      const r = simples.aparelho(e);
-      if (!r.ok && r.erro === 'desconhecido') void aprender();
-      return r;
-    },
-    papel: (p, d) => simples.papel(p, d),
-  };
-  const daPessoa = (a: string) => {
-    const x = porteiro.aparelho(a);
-    return x.ok && x.pessoa === ap.pessoa;
-  };
-  w = await EscritaNoNucleo.ligar({
-    pessoa: ap.pessoa,
-    identidade: ap.identidade,
-    geracoes: () => chaves.geracoesDesteAparelho(),
-    armazem,
-    porteiro,
-    canal: canalDoNavegador(nomeDasAbas(ap.pessoa)),
+  const nav = await ligarNucleoNoNavegador(abertas, {
+    grava: true,
+    abrirArmazem: (p) => armazens.abrir(p),
+    lembranca,
     // uma ponte por história: cada uma avisa o próprio progresso, e o Writer soma (RA-1/M3)
-    caminhos: () => {
-      const caminho: TransportePonte = new TransportePonte({
-        pedir,
-        eu: ap.identidade.endereco,
-        temConta: () => {
-          const c = ponte.contaAtual();
-          return !c.carregando && c.conta !== null;
-        },
-        online: () => navigator.onLine !== false,
-        lembranca,
-        daPessoa,
-        aoProgredir: (p) => w?.registrarProgressoTransporte(p, caminho),
-      });
-      return [caminho];
-    },
-    lider: (nome) => new Lider(nome),
-    nuvem: (e) => nuvemDaPonte(e),
-    apagarEspaco: ponte.apagarEspacoDoNucleo,
-    apagarDoc: ponte.apagarDocDoNucleo,
+    aoProgredir: (p, caminho) => w?.registrarProgressoTransporte(p, caminho),
+  });
+  w = await EscritaNoNucleo.ligar({
+    ...nav.dependencias,
+    ...daContaNoWriter,
     local,
     dono,
-    conflitos: () => simples.conflitos(),
-    ...(publicas ? { publicas: { assinar: publicas.assinar, cifrar: publicas.cifrar } } : {}),
+    ...(publicas ? { publicas } : {}),
     certificado: ap.certificado,
-    membros: membrosDaPonte,
-    guardado: guardadoDeMembros,
     ...doRico(),
   });
-  return w;
+  const ligada = w;
+  nav.aoAprender(() => {
+    void ligada.porteiroMudou();
+    void ligada.passear();
+  });
+  return ligada;
 }
 
 /** Um aparelho revogado da pessoa: o nome e quando foi revogado (RA-3/B4). */
@@ -570,11 +459,11 @@ export interface AndamentoDaRecuperacao {
  */
 export async function recuperarContaDeRevogado(dono: string, local: LocalDoAparelho, aoAndamento?: (a: AndamentoDaRecuperacao) => void): Promise<ResultadoDaRecuperacao> {
   aoAndamento?.({ feitos: 0, total: 0 });
-  const ap = chaves.aparelhoParaDocumentos();
-  if (!ap) return NAO_RECUPEROU;
+  const abertas = chavesDeAgora();
+  if (!abertas) return NAO_RECUPEROU;
+  const { ap, publicas } = abertas;
   const estado = await arbitroDaPonte().ver().catch(() => null);
   if (estado?.estado !== 'nucleo') return NAO_RECUPEROU;
-  const publicas = chaves.estadoDasChaves()?.pessoa;
   const conta = await chaves.aparelhosDaConta(ap.pessoa);
   const armazem: ArmazemDeDocs = await armazens.abrir(ap.pessoa);
   const simplesRec = new PorteiroSimples();
@@ -596,29 +485,14 @@ export async function recuperarContaDeRevogado(dono: string, local: LocalDoApare
     armazem,
     porteiro: simplesRec,
     canal: null,
-    caminhos: () => [
-      new TransportePonte({
-        pedir,
-        eu: ap.identidade.endereco,
-        temConta: () => {
-          const c = ponte.contaAtual();
-          return !c.carregando && c.conta !== null;
-        },
-        online: () => navigator.onLine !== false,
-        lembranca: mem,
-        daPessoa,
-      }),
-    ],
+    caminhos: () => [caminhoDaPonte({ eu: ap.identidade.endereco, lembranca: mem, daPessoa })],
     lider: () => null,
-    nuvem: (e) => nuvemDaPonte(e),
-    apagarEspaco: ponte.apagarEspacoDoNucleo,
-    apagarDoc: ponte.apagarDocDoNucleo,
+    nuvem: nuvemPelaPonte,
+    ...daContaNoWriter,
     local,
     dono,
-    ...(publicas ? { publicas: { assinar: publicas.assinar, cifrar: publicas.cifrar } } : {}),
+    ...(publicas ? { publicas } : {}),
     certificado: ap.certificado,
-    membros: membrosDaPonte,
-    guardado: guardadoDeMembros,
   });
   try {
     await w.sincronizarTudo({ sentidos: ['baixar'], espera: 20_000, soEstante: true });
@@ -638,25 +512,7 @@ export async function recuperarContaDeRevogado(dono: string, local: LocalDoApare
 
 // ---------- sem conta: uma identidade só deste aparelho ----------
 
-interface Local {
-  readonly v: 1;
-  /** A semente da pessoa daqui (16 bytes, hex). */
-  readonly pessoa: string;
-  /** A semente do aparelho (32 bytes, hex). */
-  readonly aparelho: string;
-  readonly criado: number;
-}
-
-function lerLocal(): Local | null {
-  try {
-    const o = JSON.parse(ler(LOCAL) ?? 'null') as Partial<Local> | null;
-    if (o?.v !== 1 || typeof o.pessoa !== 'string' || !/^[0-9a-f]{32}$/.test(o.pessoa)) return null;
-    if (typeof o.aparelho !== 'string' || !/^[0-9a-f]{64}$/.test(o.aparelho) || typeof o.criado !== 'number') return null;
-    return o as Local;
-  } catch {
-    return null;
-  }
-}
+const daqui = () => semConta(LOCAL, { guarda: { ler, gravar }, abrirArmazem: (p) => armazens.abrir(p), apagarArmazem: (p) => armazens.apagar(p) });
 
 /**
  * A porta, sem conta: este navegador já passou, ou a ponte diz que o núcleo está aberto a todos (`escrita/servidor`
@@ -671,41 +527,17 @@ export async function portaSemConta(sinal?: AbortSignal): Promise<boolean> {
 }
 
 export const marcarQuePassouSemConta = (): void => marcarQuePassou(SEM_CONTA);
-export const passouSemConta = (): boolean => jaPassou(SEM_CONTA) && lerLocal() !== null;
+export const passouSemConta = (): boolean => jaPassou(SEM_CONTA) && daqui().existe();
 
 /** Liga o Writer sem conta no núcleo (cria a identidade deste aparelho na primeira vez). */
 export async function ligarSemConta(dono: string, local: LocalDoAparelho): Promise<EscritaNoNucleo> {
-  let l = lerLocal();
-  if (!l) {
-    l = { v: 1, pessoa: bytesToHex(randomBytes(16)), aparelho: bytesToHex(novaSementeDeAparelho()), criado: Date.now() };
-    gravar(LOCAL, JSON.stringify(l));
-  }
-  const semente = hexToBytes(l.pessoa);
-  const pessoa = identidadeDaSemente(semente);
-  const aparelho = identidadeDaSemente(hexToBytes(l.aparelho));
-  const geracoes = new Map([[1, chaveDeCaixa(semente, 1).segredo]]);
-  const porteiro = new PorteiroSimples();
-  porteiro.apresentar(apresentarAparelho(pessoa, aparelho, 'local', l.criado));
-  porteiro.definirPapel(pessoa.endereco, 'dono');
-  return EscritaNoNucleo.ligar({
-    pessoa: pessoa.endereco,
-    identidade: aparelho,
-    geracoes: () => geracoes,
-    armazem: await armazens.abrir(pessoa.endereco),
-    porteiro,
-    canal: canalDoNavegador(nomeDasAbas(pessoa.endereco)),
-    caminhos: () => [],
-    lider: (nome) => new Lider(nome),
-    local,
-    dono,
-    ...doRico(),
-  });
+  const d = await daqui().dependencias(true);
+  if (!d) throw new Error('sem-identidade');
+  return EscritaNoNucleo.ligar({ ...d, local, dono, ...doRico() });
 }
 
 /** Depois de levar os textos de sem conta para a conta: a cópia daqui sai (o banco, a identidade, a marca). */
 export async function apagarSemConta(): Promise<void> {
-  const l = lerLocal();
-  if (l) await armazens.apagar(identidadeDaSemente(hexToBytes(l.pessoa)).endereco).catch(() => undefined);
-  gravar(LOCAL, null);
+  await daqui().apagar();
   gravar(NUCLEO + SEM_CONTA, null);
 }

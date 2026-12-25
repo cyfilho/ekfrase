@@ -558,7 +558,7 @@ describe('RA-5/S1: depois de revogar um aparelho, o aparelho novo lê tudo', () 
     for (let vez = 0; vez < 3; vez++) {
       const x = await a.ligar();
       await x.abrirMundo(dr.id);
-      await x.conferirRevogacoes();
+      await x.porteiroMudou();
       await x.sincronizarAgora();
       await x.fechar();
     }
@@ -587,7 +587,7 @@ describe('RA-5/S1: depois de revogar um aparelho, o aparelho novo lê tudo', () 
     expect(porteiro.revogar(revogarAparelho(pessoa, r.id.endereco))).toBe(true);
 
     const calado = await a.ligar({ nuvem: async () => null, esperaDaNuvem: 50 });
-    expect(await calado.conferirRevogacoes()).toBe(0);
+    expect(await calado.porteiroMudou()).toBe(0);
     await calado.fechar();
     expect(await basesDe(a.armazem, indice, a.id.endereco)).toBe(0);
   });

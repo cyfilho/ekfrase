@@ -89,7 +89,6 @@ export {
   JANELA_ALTERACOES_MS,
   lerListaDaPonte,
   normalizarEscopos,
-  PorteiroDaHistoria,
   type AlteracaoDaHistoria,
   type CapituloComEscopo,
   type CapituloFechadoComLinha,

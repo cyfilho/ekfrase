@@ -1,6 +1,6 @@
 {
   "name": "@ekfrase/maker",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "Ekfrase Maker: mapas e worldbuilding (grade hexagonal hierárquica, documento colaborativo, gerador e renderizador)",
   "license": "MPL-2.0",

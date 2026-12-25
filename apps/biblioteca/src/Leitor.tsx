@@ -96,10 +96,10 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
   const semNucleoRef = useRef<SemNucleo>(NADA_SEM_NUCLEO);
   const [soLer, setSoLer] = useState(false);
   const timer = useRef(0);
-  const [chavesVer, setChavesVer] = useState(0);
+  const [chavesDaqui, setChavesDaqui] = useState(chaves.marcaDasChavesDaqui);
   const total = sumario?.length ?? livro?.capitulos ?? 0;
 
-  useEffect(() => chaves.aoMudarChaves(() => setChavesVer((n) => n + 1)), []);
+  useEffect(() => chaves.aoMudarChaves(() => setChavesDaqui(chaves.marcaDasChavesDaqui())), []);
 
   useEffect(() => {
     try {
@@ -213,7 +213,7 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
       }
       fecharLigada();
     };
-  }, [conta?.id, carregando, id, chavesVer]);
+  }, [conta?.id, carregando, id, chavesDaqui]);
 
   // sem capítulo no endereço: volta de onde parou (ou o primeiro)
   useEffect(() => {
