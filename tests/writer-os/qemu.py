@@ -319,6 +319,10 @@ class Qemu:
         i = self.esperar(f'tela {teste}', desde, tempo)
         ok(i is not None, f'{self.nome}: a tela "{teste}" abriu')
         if i is not None:
+            if teste == 'casca-abrir':
+                # O ekfrase-numlock cria um teclado virtual e aperta uma tecla logo depois de a tela da senha abrir: quem digita no
+                # mesmo instante pode perder uma letra (causa provável da falha do writer-os-v0.3.24, 24/12/2026).
+                self.esperar(re.compile(r'^numlock '), desde, 30)
             time.sleep(1.5)  # o foco chega na opção padrão
         return i
 
@@ -560,7 +564,10 @@ def teste_completo(imagem, pasta):
         q.foto('senha-de-novo')
         q.digitar(SENHA)
         q.tecla('ret')
-        ok(q.esperar('texto ok', b, 60) is not None, '4. escrever → reiniciar → a senha → o texto está lá')
+        abriu = q.esperar('texto ok', b, 60) is not None
+        ok(abriu, '4. escrever → reiniciar → a senha → o texto está lá')
+        if not abriu:
+            q.foto('depois-da-senha')  # a senha recusada, ou o que ficou na tela
         ok(q.esperar('integridade ok', b, 60) is not None, '4. o banco está íntegro')
         i = q.esperar(re.compile(r'^vpns \d+$'), b, 60)
         l = q.linhas()[i] if i is not None else 'sem resposta'

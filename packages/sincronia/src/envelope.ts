@@ -18,6 +18,9 @@
  * A cadeia: `seq` conta os envelopes de um aparelho NUM documento (1, 2, 3…) e `anterior` é o SHA-256 do envelope
  * `seq - 1` inteiro (com a assinatura). O primeiro leva 32 zeros. A presença não entra na cadeia: `seq` 0 e zeros.
  * O id de um envelope é o SHA-256 dele em base64url.
+ *
+ * O CICLO DE VIDA (AP-1; `docs/protocolo/ciclo/` §2): o fim (a lápide), a volta e o ciente entram na mesma cadeia. Neles o
+ * campo de `m` bytes é o CORPO: uma parte em claro, que o servidor lê (o retrato, ou o id do fim), e o cifrado de sempre.
  */
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils.js';
@@ -28,17 +31,46 @@ export const VERSAO_DO_ENVELOPE = 1;
 export const CONTEXTO_ENVELOPE = 'envelope-doc';
 
 /** Os tipos de envelope. `membros` fica reservado para a lista assinada dos Espaços (§6.3): ainda não se aceita. */
-export const TIPOS = ['atualizacao', 'base', 'membros', 'presenca'] as const;
+export const TIPOS = ['atualizacao', 'base', 'membros', 'presenca', 'fim', 'volta', 'ciente'] as const;
 export type TipoDeEnvelope = (typeof TIPOS)[number];
-const CODIGO_DO_TIPO: Readonly<Record<TipoDeEnvelope, number>> = { atualizacao: 1, base: 2, membros: 3, presenca: 4 };
+const CODIGO_DO_TIPO: Readonly<Record<TipoDeEnvelope, number>> = { atualizacao: 1, base: 2, membros: 3, presenca: 4, fim: 5, volta: 6, ciente: 7 };
+
+/** Os tipos do ciclo de vida (`docs/protocolo/ciclo/`): apagar ou trocar, restaurar e "este aparelho já tratou". */
+export type TipoDoCiclo = 'fim' | 'volta' | 'ciente';
+export const ehDoCiclo = (tipo: TipoDeEnvelope): tipo is TipoDoCiclo => tipo === 'fim' || tipo === 'volta' || tipo === 'ciente';
 
 /** O maior conteúdo (descomprimido) e o maior envelope aceitos. */
 export const CONTEUDO_MAXIMO = 32 * 1024 * 1024;
 export const ENVELOPE_MAXIMO = CONTEUDO_MAXIMO + 64 * 1024;
 const SEQ_MAXIMA = 0xffffffff;
 const ID_DE_DOC = /^[A-Za-z0-9._-]{1,128}$/;
+/** Os bytes são de um envelope do ciclo? Só olha o tipo (para saber se vale ler o resto). */
+export const ehEnvelopeDoCiclo = (b: Uint8Array): boolean => b[0] === VERSAO_DO_ENVELOPE && (b[1] ?? 0) >= CODIGO_DO_TIPO.fim && (b[1] ?? 0) <= CODIGO_DO_TIPO.ciente;
+/** É uma volta? Ela vai (e se lê) antes do resto da leva: a mudança que ela libera seria recusada com `fim`. */
+export const ehEnvelopeDeVolta = (b: Uint8Array): boolean => b[0] === VERSAO_DO_ENVELOPE && b[1] === CODIGO_DO_TIPO.volta;
+
 const ZEROS = new Uint8Array(32);
 const NONCE_E_TAG = 24 + 16;
+
+/**
+ * O documento reservado do ciclo de um espaço inteiro (a história do Writer, o mundo do Maker): `_espaco.<nome do espaço>`.
+ * O nome vai no id para a assinatura valer só naquele espaço (senão o fim de um espaço, repetido noutro, o apagaria também)
+ * e para dois espaços não dividirem o mesmo documento no armazém. Ele só leva o fim, a volta e o ciente.
+ */
+const PREFIXO_DO_ESPACO = '_espaco.';
+const DOC_DO_ESPACO = /^_espaco\.[A-Za-z0-9_-]{1,64}$/;
+export function docDoEspaco(espaco: string): string {
+  const doc = PREFIXO_DO_ESPACO + espaco;
+  if (!DOC_DO_ESPACO.test(doc)) throw new RangeError(`espaço inválido: "${espaco}"`);
+  return doc;
+}
+export const ehDocDoEspaco = (doc: string): boolean => doc.startsWith(PREFIXO_DO_ESPACO);
+/** De que espaço é o `_espaco.<nome>`; `null` se o documento não é um. */
+export const espacoDoDocDoEspaco = (doc: string): string | null => (DOC_DO_ESPACO.test(doc) ? doc.slice(PREFIXO_DO_ESPACO.length) : null);
+
+/** Os tetos de um fim: documentos no do espaço e aparelhos por documento. */
+export const DOCUMENTOS_NO_FIM = 5000;
+export const APARELHOS_NO_RETRATO = 64;
 /** Abaixo disto não vale comprimir. */
 const COMPRIMIR_A_PARTIR = 64;
 
@@ -64,7 +96,27 @@ export interface Envelope extends CabecalhoDoEnvelope {
   readonly cabecalho: Uint8Array;
   readonly cifrado: Uint8Array;
   readonly assinatura: Uint8Array;
+  /** O que vai em claro no fim, na volta e no ciente (coberto pela assinatura); `null` nos outros tipos. */
+  readonly claro: ClaroDoCiclo | null;
 }
+
+/** O retrato de um documento: aparelho → o último `seq` que quem fez o fim tinha dele. Aparelho fora da lista vale 0. */
+export type Retrato = Readonly<Record<string, number>>;
+
+/** O que um fim leva de cada aparelho: até que `seq` quem o fez tinha, e a prova de que tinha mesmo (`provaDe`). */
+export interface Visto {
+  readonly seq: number;
+  readonly prova: string;
+}
+export type RetratoComProva = Readonly<Record<string, Visto>>;
+/** Só os números, que é o que as decisões e a ponte usam. */
+export const numerosDe = (r: RetratoComProva): Retrato => Object.fromEntries(Object.entries(r).map(([aparelho, v]) => [aparelho, v.seq]));
+
+/** A parte em claro de um envelope do ciclo. No fim de um espaço, um retrato por documento; na volta e no ciente, o fim. */
+export type ClaroDoCiclo =
+  | { readonly tipo: 'fim'; readonly retrato: RetratoComProva; readonly documentos: null }
+  | { readonly tipo: 'fim'; readonly retrato: null; readonly documentos: ReadonlyMap<string, RetratoComProva> }
+  | { readonly tipo: 'volta' | 'ciente'; readonly fim: string };
 
 /** O id de um envelope (SHA-256 em base64url). */
 export const idDoEnvelope = (bytes: Uint8Array): string => paraBase64url(sha256(bytes));
@@ -89,6 +141,7 @@ function montarCabecalho(c: CabecalhoDoEnvelope): Uint8Array {
   if (!Number.isSafeInteger(c.seq) || c.seq < 0 || c.seq > SEQ_MAXIMA) throw new RangeError('seq inválida');
   if ((c.tipo === 'presenca') !== (c.seq === 0)) throw new RangeError('a presença (e só ela) leva seq 0');
   if ((c.seq <= 1) !== (c.anterior === '')) throw new RangeError('só o primeiro envelope (e a presença) vem sem anterior');
+  if (ehDocDoEspaco(c.doc) && (!DOC_DO_ESPACO.test(c.doc) || !ehDoCiclo(c.tipo))) throw new RangeError('o documento do espaço só leva o fim, a volta e o ciente');
   const doc = new TextEncoder().encode(c.doc);
   return concatBytes(
     new Uint8Array([VERSAO_DO_ENVELOPE, CODIGO_DO_TIPO[c.tipo], doc.length]),
@@ -132,17 +185,22 @@ export interface MontarEnvelope extends CabecalhoDoEnvelope {
   readonly chave: ChaveDeDocumento;
   /** As chaves do aparelho do cabeçalho. */
   readonly identidade: Identidade;
-  /** O conteúdo em claro (a mudança Yjs, a base, a presença). */
+  /** O conteúdo em claro (a mudança Yjs, a base, a presença, o que o fim leva cifrado). */
   readonly conteudo: Uint8Array;
+  /** O que vai em claro (só no fim, na volta e no ciente, e ali é obrigatório). */
+  readonly claro?: ClaroDoCiclo;
 }
 
 /** Monta, cifra e assina um envelope. Lança se o pedido estiver errado (é código nosso, não dado de fora). */
 export function montarEnvelope(m: MontarEnvelope): Envelope {
   if (m.identidade.endereco !== m.aparelho) throw new RangeError('o envelope é assinado pelo próprio aparelho');
   if (m.chave.doc !== m.doc || m.chave.epoca !== m.epoca) throw new RangeError('a chave é de outro documento ou de outra época');
+  const claro = m.claro ?? null;
+  if (ehDoCiclo(m.tipo) ? claro?.tipo !== m.tipo : claro !== null) throw new RangeError('só o fim, a volta e o ciente levam uma parte em claro, a deles');
   const cabecalho = montarCabecalho(m);
+  const emClaro = claro ? montarClaro(claro, m) : new Uint8Array(0);
   const cifrado = cifrarComChave(m.chave, embrulhar(m.conteudo), cabecalho);
-  const assinado = concatBytes(cabecalho, u32(cifrado.length), cifrado);
+  const assinado = concatBytes(cabecalho, u32(emClaro.length + cifrado.length), emClaro, cifrado);
   const assinatura = assinar(m.identidade, CONTEXTO_ENVELOPE, assinado);
   const bytes = concatBytes(assinado, assinatura);
   return {
@@ -158,6 +216,7 @@ export function montarEnvelope(m: MontarEnvelope): Envelope {
     cabecalho,
     cifrado,
     assinatura,
+    claro,
   };
 }
 
@@ -184,6 +243,7 @@ export function lerEnvelope(entrada: unknown): Envelope | null {
     return null;
   }
   if (!ID_DE_DOC.test(doc)) return null;
+  if (ehDocDoEspaco(doc) && (!DOC_DO_ESPACO.test(doc) || !ehDoCiclo(tipo))) return null;
   let p = 3 + n;
   const epoca = v.getUint32(p);
   p += 4;
@@ -199,8 +259,16 @@ export function lerEnvelope(entrada: unknown): Envelope | null {
   const m = v.getUint32(p);
   p += 4;
   if (m < NONCE_E_TAG || p + m + 64 !== b.length) return null;
+  let claro: ClaroDoCiclo | null = null;
+  let emClaro = 0;
+  if (ehDoCiclo(tipo)) {
+    const lido = lerClaro(b.subarray(p, p + m), { tipo, doc, aparelho, seq });
+    if (!lido || m - lido.tamanho < NONCE_E_TAG) return null;
+    claro = lido.claro;
+    emClaro = lido.tamanho;
+  }
   const cabecalho = b.slice(0, fimDoCabecalho);
-  const cifrado = b.slice(p, p + m);
+  const cifrado = b.slice(p + emClaro, p + m);
   const assinado = b.slice(0, p + m);
   const assinatura = b.slice(p + m);
   const bytes = b.slice();
@@ -217,6 +285,7 @@ export function lerEnvelope(entrada: unknown): Envelope | null {
     cabecalho,
     cifrado,
     assinatura,
+    claro,
   };
 }
 
@@ -378,4 +447,187 @@ export function lerConteudoDeBase(b: Uint8Array, doc: string): ConteudoDeBase | 
     vinculos.push(x);
   }
   return { cobre, apoios, vinculos, estado: b.slice(p + c * 24) };
+}
+
+// --- o ciclo de vida: o fim, a volta e o ciente (docs/protocolo/ciclo/ §2) -------------------------------------------
+
+const u16 = (n: number): Uint8Array => new Uint8Array([n >> 8, n & 0xff]);
+
+const PROVA_BYTES = 8;
+/**
+ * A prova de quem viu um envelope: os 8 primeiros bytes do id dele, em hex. O `seq` sozinho não prova nada: quem quisesse
+ * esconder calado o texto de outro bastaria acertar o número.
+ */
+export const provaDe = (id: string): string => bytesToHex(idParaBytes(id).subarray(0, PROVA_BYTES));
+const PROVA = /^[0-9a-f]{16}$/;
+
+function montarRetrato(r: RetratoComProva): Uint8Array {
+  const lista = Object.entries(r).sort(([a], [b]) => (a < b ? -1 : 1));
+  if (lista.length > APARELHOS_NO_RETRATO) throw new RangeError('aparelhos demais num retrato');
+  return concatBytes(
+    u16(lista.length),
+    ...lista.map(([aparelho, { seq, prova }]) => {
+      if (!enderecoValido(aparelho) || !Number.isSafeInteger(seq) || seq < 1 || seq > SEQ_MAXIMA || !PROVA.test(prova)) throw new RangeError('retrato inválido');
+      return concatBytes(hexToBytes(aparelho), u32(seq), hexToBytes(prova));
+    }),
+  );
+}
+
+function montarClaro(c: ClaroDoCiclo, e: Pick<CabecalhoDoEnvelope, 'doc' | 'aparelho' | 'seq'>): Uint8Array {
+  if (c.tipo !== 'fim') {
+    if (c.fim === '') throw new RangeError('a volta e o ciente citam um fim');
+    return idParaBytes(c.fim);
+  }
+  if ((c.documentos !== null) !== ehDocDoEspaco(e.doc)) throw new RangeError('o retrato por documento é só do fim de um espaço');
+  if (c.documentos === null) {
+    if ((c.retrato[e.aparelho]?.seq ?? 0) >= e.seq) throw new RangeError('o retrato diz do próprio autor mais do que veio antes do fim');
+    return montarRetrato(c.retrato);
+  }
+  const docs = [...c.documentos].sort(([a], [b]) => (a < b ? -1 : 1));
+  if (docs.length > DOCUMENTOS_NO_FIM) throw new RangeError('documentos demais num fim');
+  return concatBytes(
+    u16(docs.length),
+    ...docs.map(([doc, r]) => {
+      if (!ID_DE_DOC.test(doc) || ehDocDoEspaco(doc)) throw new RangeError(`id de documento inválido: "${doc}"`);
+      return concatBytes(new Uint8Array([doc.length]), new TextEncoder().encode(doc), montarRetrato(r));
+    }),
+  );
+}
+
+/** Lê o que vem em claro no começo do corpo e diz quantos bytes ocupa; `null` se o formato não fecha. */
+function lerClaro(b: Uint8Array, e: { readonly tipo: TipoDoCiclo; readonly doc: string; readonly aparelho: string; readonly seq: number }): { readonly claro: ClaroDoCiclo; readonly tamanho: number } | null {
+  if (e.tipo !== 'fim') {
+    const id = b.subarray(0, 32);
+    if (id.length < 32 || id.every((x) => x === 0)) return null;
+    return { claro: { tipo: e.tipo, fim: paraBase64url(id) }, tamanho: 32 };
+  }
+  const v = new DataView(b.buffer, b.byteOffset, b.length);
+  let p = 0;
+  // sempre em ordem crescente (e por isso sem repetir): o mesmo retrato tem um jeito só de ser escrito
+  const lerRetrato = (): Record<string, Visto> | null => {
+    if (b.length < p + 2) return null;
+    const r = v.getUint16(p);
+    p += 2;
+    if (r > APARELHOS_NO_RETRATO || b.length < p + r * (20 + PROVA_BYTES)) return null;
+    const saida: Record<string, Visto> = {};
+    let antes = '';
+    for (let i = 0; i < r; i++, p += 20 + PROVA_BYTES) {
+      const aparelho = bytesToHex(b.subarray(p, p + 16));
+      const seq = v.getUint32(p + 16);
+      if (seq < 1 || aparelho <= antes) return null;
+      saida[aparelho] = { seq, prova: bytesToHex(b.subarray(p + 20, p + 20 + PROVA_BYTES)) };
+      antes = aparelho;
+    }
+    return saida;
+  };
+  if (!ehDocDoEspaco(e.doc)) {
+    const retrato = lerRetrato();
+    // ninguém tem, da própria cadeia, mais do que o que veio antes do fim
+    if (!retrato || (retrato[e.aparelho]?.seq ?? 0) >= e.seq) return null;
+    return { claro: { tipo: 'fim', retrato, documentos: null }, tamanho: p };
+  }
+  if (b.length < 2) return null;
+  const d = v.getUint16(0);
+  p = 2;
+  if (d > DOCUMENTOS_NO_FIM) return null;
+  const documentos = new Map<string, RetratoComProva>();
+  let docAntes = '';
+  for (let i = 0; i < d; i++) {
+    const n = b[p] ?? 0;
+    // o id é ASCII: o que não for cai na conferência do padrão
+    const doc = String.fromCharCode(...b.subarray(p + 1, p + 1 + n));
+    p += 1 + n;
+    if (doc.length !== n || !ID_DE_DOC.test(doc) || ehDocDoEspaco(doc) || doc <= docAntes) return null;
+    docAntes = doc;
+    const retrato = lerRetrato();
+    if (!retrato) return null;
+    documentos.set(doc, retrato);
+  }
+  return { claro: { tipo: 'fim', retrato: null, documentos }, tamanho: p };
+}
+
+/** Por que um documento acabou: foi para a lixeira, ou continua noutro (o sucessor). */
+export type MotivoDoFim = 'apagado' | 'trocado';
+/** O maior nome (em bytes UTF-8) que um fim leva; o `montarConteudoDoFim` corta o que passar. */
+export const NOME_NO_FIM = 512;
+
+export interface ConteudoDoFim {
+  readonly motivo: MotivoDoFim;
+  /** O documento que continua este (só no `trocado`; nunca o próprio). */
+  readonly sucessor: string | null;
+  /** O relógio de quem fez (ms). Só para a tela: nenhuma decisão olha para ele. */
+  readonly quando: number;
+  /** O nome que a tela mostra ("Capítulo 3", o título da nota). */
+  readonly nome: string;
+}
+
+function montarQuando(ms: number): Uint8Array {
+  if (!Number.isSafeInteger(ms) || ms < 0) throw new RangeError('data inválida');
+  const b = new Uint8Array(8);
+  new DataView(b.buffer).setBigUint64(0, BigInt(ms));
+  return b;
+}
+
+function lerQuando(b: Uint8Array, p: number): number | null {
+  if (b.length < p + 8) return null;
+  const n = Number(new DataView(b.buffer, b.byteOffset, b.length).getBigUint64(p));
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+/** O nome em UTF-8 até `NOME_NO_FIM` bytes, sem partir uma letra ao meio. */
+function cortarNome(nome: string): Uint8Array {
+  const letras = [...nome];
+  let b = new TextEncoder().encode(letras.join(''));
+  while (b.length > NOME_NO_FIM) {
+    letras.length = Math.min(letras.length - 1, NOME_NO_FIM);
+    b = new TextEncoder().encode(letras.join(''));
+  }
+  return b;
+}
+
+/** `motivo (1) · n (1) · sucessor (n) · quando (8) · t (2) · nome (t)`. O fim de um espaço é sempre `apagado`. */
+export function montarConteudoDoFim(c: ConteudoDoFim, doc: string): Uint8Array {
+  if ((c.motivo === 'trocado') !== (c.sucessor !== null)) throw new RangeError('só o trocado tem sucessor, e sempre tem');
+  if (c.sucessor !== null && (!ID_DE_DOC.test(c.sucessor) || c.sucessor === doc || ehDocDoEspaco(c.sucessor) || ehDocDoEspaco(doc))) throw new RangeError('sucessor inválido');
+  const sucessor = new TextEncoder().encode(c.sucessor ?? '');
+  const nome = cortarNome(c.nome);
+  return concatBytes(new Uint8Array([c.motivo === 'apagado' ? 1 : 2, sucessor.length]), sucessor, montarQuando(c.quando), u16(nome.length), nome);
+}
+
+/** Lê o conteúdo de um fim do documento `doc`; `null` se não fecha. */
+export function lerConteudoDoFim(b: Uint8Array, doc: string): ConteudoDoFim | null {
+  if (b.length < 2 || (b[0] !== 1 && b[0] !== 2)) return null;
+  const motivo: MotivoDoFim = b[0] === 1 ? 'apagado' : 'trocado';
+  const n = b[1] as number;
+  const quando = lerQuando(b, 2 + n);
+  const p = 2 + n + 8;
+  if (quando === null || b.length < p + 2) return null;
+  const t = ((b[p] as number) << 8) | (b[p + 1] as number);
+  if (t > NOME_NO_FIM || b.length !== p + 2 + t) return null;
+  if ((motivo === 'trocado') !== (n > 0)) return null;
+  const sucessor = n > 0 ? String.fromCharCode(...b.subarray(2, 2 + n)) : null;
+  if (sucessor !== null && (!ID_DE_DOC.test(sucessor) || sucessor === doc || ehDocDoEspaco(sucessor) || ehDocDoEspaco(doc))) return null;
+  try {
+    return { motivo, sucessor, quando, nome: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(b.subarray(p + 2)) };
+  } catch {
+    return null;
+  }
+}
+
+/** O conteúdo de uma volta: `quando (8)`. */
+export const montarConteudoDaVolta = (quando: number): Uint8Array => montarQuando(quando);
+export function lerConteudoDaVolta(b: Uint8Array): { readonly quando: number } | null {
+  const quando = b.length === 8 ? lerQuando(b, 0) : null;
+  return quando === null ? null : { quando };
+}
+
+/** O que o aparelho fez com o fim (o código do ciente é o lugar na lista, a partir de 1). */
+export const RESPOSTAS_DO_CIENTE = ['escondeu', 'novo', 'copia', 'apagou', 'resgatou'] as const;
+export type RespostaDoCiente = (typeof RESPOSTAS_DO_CIENTE)[number];
+
+/** O conteúdo de um ciente: `resposta (1)`. */
+export const montarConteudoDoCiente = (r: RespostaDoCiente): Uint8Array => new Uint8Array([RESPOSTAS_DO_CIENTE.indexOf(r) + 1]);
+export function lerConteudoDoCiente(b: Uint8Array): { readonly resposta: RespostaDoCiente } | null {
+  const resposta = b.length === 1 ? RESPOSTAS_DO_CIENTE[(b[0] as number) - 1] : undefined;
+  return resposta ? { resposta } : null;
 }

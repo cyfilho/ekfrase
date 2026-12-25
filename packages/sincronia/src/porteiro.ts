@@ -9,6 +9,7 @@
  * assinada dos Espaços (que só cresce, §6.3) vem depois e implementa a mesma interface.
  */
 import { conferirCertificado, conferirRevogacao, type ChavesPublicas } from '@ekfrase/identidade';
+import { ehDocDoEspaco, type TipoDoCiclo } from './envelope.ts';
 
 /**
  * Os papéis. O `admin` (o Administrador, B7) só existe na lista `v: 2`: cuida da história inteira como o dono, menos
@@ -55,6 +56,38 @@ export interface Porteiro {
    * que ela tinha quando aquela época valia: quem saiu de um espaço (X6b) continua valendo no que escreveu antes.
    */
   papel(pessoa: string, doc: string, epoca?: number): Papel | null;
+  /**
+   * O papel da pessoa no ESPAÇO, sem olhar documento nenhum (o coautor, que no documento do espaço só lê). Quem não o
+   * tem (o `PorteiroSimples`) responde pelo `papel`.
+   */
+  papelNoEspaco?(pessoa: string, epoca?: number): Papel | null;
+}
+
+/** O envelope do ciclo que se quer conferir (ou fazer). */
+export interface PedidoDoCiclo {
+  readonly tipo: TipoDoCiclo;
+  readonly doc: string;
+  readonly epoca?: number;
+  /** A pessoa já tem envelope deste aparelho no documento (no envelope que chega: o `seq` dele é maior que 1). */
+  readonly temEnvelope: boolean;
+}
+
+/**
+ * A pessoa pode fazer este envelope do ciclo (`docs/protocolo/ciclo/` §3)?
+ * - o fim e a volta de um documento: quem escreve nele. O comentador não apaga nem os comentários dele: `papeis` são os
+ *   do documento, mas o papel tem de ser também um dos `PAPEIS_QUE_ESCREVEM`;
+ * - o fim e a volta do espaço inteiro: só a pessoa dona;
+ * - o ciente: quem escreve (no documento ou, no do espaço, em algum lugar dele) ou já tem envelope ali.
+ */
+export function podeNoCiclo(porteiro: Porteiro, pessoa: string, e: PedidoDoCiclo, papeis: ReadonlySet<Papel> = PAPEIS_QUE_ESCREVEM): boolean {
+  const papel = porteiro.papel(pessoa, e.doc, e.epoca);
+  if (papel === null) return false;
+  const doEspaco = ehDocDoEspaco(e.doc);
+  if (e.tipo === 'ciente') {
+    const p = doEspaco ? (porteiro.papelNoEspaco?.(pessoa, e.epoca) ?? papel) : papel;
+    return e.temEnvelope || (PAPEIS_QUE_ESCREVEM.has(p) && (doEspaco || papeis.has(p)));
+  }
+  return doEspaco ? papel === 'dono' : PAPEIS_QUE_ESCREVEM.has(papel) && papeis.has(papel);
 }
 
 export class PorteiroSimples implements Porteiro {

@@ -12,14 +12,33 @@
  * - Usar vários caminhos ao mesmo tempo é normal: o CRDT ignora o que chega repetido.
  * - UM DOCUMENTO PERTENCE A UM ESPAÇO (R2e M2): o que chega por um espaço para um documento de outro é ignorado; o
  *   documento novo fica do espaço por onde chegou o primeiro envelope aceito; o que sai vai só pelo espaço dele.
+ * - O CICLO DE VIDA (AP-1): com o `CicloDoEspaco` do app, o documento reservado do espaço (`_espaco.<espaço>`) e os que
+ *   acabaram também andam; o fim, a volta e o ciente que chegam fazem o ciclo conferir; o que a nuvem recusou porque o
+ *   documento acabou vai a ele; e depois de uma volta a troca é feita de novo, com o que tinha sido recusado.
  */
-import { lerEnvelope, type Armazem, type ConflitoDeAparelho, type Documento, type Lider, type Recebido } from '@ekfrase/sincronia';
+import {
+  ehDocDoEspaco,
+  ehDoCiclo,
+  ehEnvelopeDeVolta,
+  ehEnvelopeDoCiclo,
+  espacoDoDocDoEspaco,
+  lerEnvelope,
+  type Armazem,
+  type CicloDoEspaco,
+  type ConflitoDeAparelho,
+  type Documento,
+  type Lider,
+  type Recebido,
+} from '@ekfrase/sincronia';
 import type { CertificadoDeAparelho } from '@ekfrase/identidade';
 import type { TransporteAparelho } from './aparelho.ts';
 import { lerPacote, montarPacote, type ErroDoPacote, type PacoteLido } from './pacote.ts';
 import { faltaNoOutro, resumoDoArmazem, type Resumo } from './troca.ts';
-import { cabe, desligado, type Capacidade, type Chegada, type Fonte, type Limite, type Transporte } from './transporte.ts';
+import { cabe, desligado, type Capacidade, type Chegada, type Fonte, type Limite, type Recusa, type Transporte } from './transporte.ts';
 import type { Identidade } from '@ekfrase/identidade';
+
+/** O que o Sincronizador usa do `CicloDoEspaco`. */
+export type CicloNaRede = Pick<CicloDoEspaco, 'doc' | 'reservado' | 'documentosDoCiclo' | 'conferir' | 'recusou'>;
 
 export interface OpcoesDoSincronizador {
   readonly armazem: Armazem;
@@ -39,6 +58,10 @@ export interface OpcoesDoSincronizador {
   readonly aoConhecer?: (certificados: readonly CertificadoDeAparelho[]) => void;
   /** Os conflitos de certificado do porteiro do app (`PorteiroSimples.conflitos`, R2e M4): vão para os avisos. */
   readonly conflitos?: () => readonly ConflitoDeAparelho[];
+  /** O ciclo de vida de um espaço aberto (AP-1); sem ele (`null`), os envelopes do espaço inteiro são ignorados. */
+  readonly ciclo?: (espaco: string) => CicloNaRede | null;
+  /** Um caminho recusou envelopes porque o documento acabou (o `ciclo` já recebe; isto é para o app que ainda não tem um). */
+  readonly aoRecusar?: (r: Recusa) => void;
 }
 
 /**
@@ -102,6 +125,8 @@ export class Sincronizador {
   readonly #ouvintes = new Set<(e: EstadoDaRede) => void>();
   readonly #tirar: Array<() => void> = [];
   readonly #vistos = new Set<string>();
+  /** Os documentos reservados que este Sincronizador já vigia. */
+  readonly #reservados = new Set<Documento>();
   #ligado = false;
   #fechado = false;
   #avisos: readonly AvisoDaRede[] = [];
@@ -131,6 +156,8 @@ export class Sincronizador {
         t.aoReceber((c) => void this.#chegou(t, c)),
         t.aoMudar(() => this.#avisar()),
       );
+      const parar = t.aoRecusar?.((r) => this.#recusado(r));
+      if (parar) this.#tirar.push(parar);
     }
     if (o.aparelho) this.#tirar.push(o.aparelho.aoReceber((c) => void this.#dasAbas(c)));
     const lider = o.lider ?? null;
@@ -153,7 +180,13 @@ export class Sincronizador {
   async abrirEspaco(espaco: string, documentos: () => Promise<readonly string[]>, sal?: string): Promise<void> {
     this.#espacos.set(espaco, { documentos, ...(sal ? { sal } : {}) });
     await this.#docs(espaco);
-    if (this.#ligado) await Promise.all(this.#o.transportes.map((t) => t.abrir(espaco, this.fonte, sal)));
+    if (this.#ligado) await this.#abrirNosCaminhos(espaco, sal);
+  }
+
+  /** O que este aparelho já pode decidir sozinho (o prazo que venceu, o ciente que faltou) vem antes da troca. */
+  async #abrirNosCaminhos(espaco: string, sal: string | undefined): Promise<void> {
+    await this.#conferirCiclo(espaco);
+    await Promise.all(this.#o.transportes.map((t) => t.abrir(espaco, this.fonte, sal)));
   }
 
   /** Vigia um documento aberto: o que ele grava sai pelos caminhos. Devolve o "parar de vigiar". */
@@ -259,12 +292,16 @@ export class Sincronizador {
 
   // ---------- por dentro ----------
 
-  /** Os documentos do espaço (a lista do app), menos os que já são de outro espaço. */
+  /**
+   * Os documentos do espaço (a lista do app e os que têm ciclo de vida: o fim de um documento que o app já tirou da lista
+   * ainda precisa andar), menos os que já são de outro espaço.
+   */
   async #docs(espaco: string): Promise<readonly string[]> {
     const e = this.#espacos.get(espaco);
     if (!e) return [];
     const saida: string[] = [];
-    for (const d of await e.documentos()) {
+    const ciclo = this.#ciclo(espaco);
+    for (const d of new Set([...(await e.documentos()).filter((x) => !ehDocDoEspaco(x)), ...(ciclo?.documentosDoCiclo() ?? [])])) {
       const dono = this.#donos.get(d);
       if (dono !== undefined && dono !== espaco) continue;
       if (dono === undefined) this.#donos.set(d, espaco);
@@ -273,8 +310,48 @@ export class Sincronizador {
     return saida;
   }
 
+  /** O ciclo do espaço, com o documento reservado dele já vigiado. */
+  #ciclo(espaco: string): CicloNaRede | null {
+    const c = this.#espacos.has(espaco) ? (this.#o.ciclo?.(espaco) ?? null) : null;
+    const reservado = c?.reservado;
+    if (reservado && !this.#reservados.has(reservado)) {
+      this.#reservados.add(reservado);
+      this.#tirar.push(this.vigiar(reservado));
+    }
+    return c;
+  }
+
+  /**
+   * O ciclo decide o que falta, só na aba líder (duas abas decidindo fariam duas cópias). A falha dele não para o
+   * transporte: ele tenta de novo na próxima vez.
+   */
+  async #conferirCiclo(espaco: string): Promise<void> {
+    if (!this.#ligado) return;
+    await this.#ciclo(espaco)
+      ?.conferir()
+      .catch(() => undefined);
+  }
+
+  /** Um documento voltou: o que tinha sido recusado com `fim` (daqui para lá e de lá para cá) vale de novo. */
+  async #voltou(espaco: string): Promise<void> {
+    await this.#conferirCiclo(espaco);
+    if (this.#ligado) for (const t of this.#o.transportes) t.trocarDeNovo?.(espaco);
+  }
+
+  #recusado(r: Recusa): void {
+    this.#o.aoRecusar?.(r);
+    void this.#ciclo(r.espaco)
+      ?.recusou(r)
+      .catch(() => undefined);
+  }
+
   /** De que espaço é o documento (o dono guardado ou, sem, o que a lista de algum espaço diz). */
   async #espacoDe(doc: string): Promise<string | null> {
+    // o reservado diz no próprio nome de que espaço é
+    if (ehDocDoEspaco(doc)) {
+      const espaco = espacoDoDocDoEspaco(doc);
+      return espaco && this.#espacos.has(espaco) ? espaco : null;
+    }
     const dono = this.#donos.get(doc);
     if (dono !== undefined) return dono;
     for (const espaco of this.#espacos.keys()) if ((await this.#docs(espaco)).includes(doc)) return espaco;
@@ -286,7 +363,7 @@ export class Sincronizador {
     this.#ligado = true;
     this.#avisar();
     void this.olharAvisos();
-    for (const [espaco, e] of this.#espacos) await Promise.all(this.#o.transportes.map((t) => t.abrir(espaco, this.fonte, e.sal)));
+    for (const [espaco, e] of this.#espacos) await this.#abrirNosCaminhos(espaco, e.sal);
   }
 
   async #desligar(): Promise<void> {
@@ -319,11 +396,19 @@ export class Sincronizador {
       if (e.tipo === 'presenca') t.presenca(espaco, bytes);
       else await t.enviar(espaco, [bytes]).catch(() => undefined);
     }
+    // a volta deste aparelho (a que chegou de fora já foi tratada em `#receber`)
+    if (e.tipo === 'volta' && de === null && espacoDado === undefined) await this.#voltou(espaco);
   }
 
   /** O que outra aba gravou: segue para fora (a outra aba já aplicou, e o documento aberto aqui também ouve o canal). */
   async #dasAbas(c: Chegada): Promise<void> {
-    for (const b of c.envelopes) await this.#sair(b, null);
+    for (const b of c.envelopes) {
+      // o que outra aba fez no ciclo já está no armazém; quem decide é esta
+      const doc = ehEnvelopeDoCiclo(b) ? lerEnvelope(b)?.doc : undefined;
+      const espaco = doc ? await this.#espacoDe(doc) : null;
+      await this.#sair(b, null);
+      if (espaco) await this.#conferirCiclo(espaco);
+    }
   }
 
   async #chegou(t: Transporte, c: Chegada): Promise<void> {
@@ -336,13 +421,19 @@ export class Sincronizador {
 
   async #receber(de: Transporte | null, espaco: string, envelopes: readonly Uint8Array[]): Promise<Recebido[]> {
     const porDoc = new Map<string, Uint8Array[]>();
-    for (const b of envelopes) {
+    for (const b of [...envelopes.filter(ehEnvelopeDeVolta), ...envelopes.filter((x) => !ehEnvelopeDeVolta(x))]) {
       const e = lerEnvelope(b);
       if (!e) continue;
       porDoc.set(e.doc, [...(porDoc.get(e.doc) ?? []), b]);
     }
     const saida: Recebido[] = [];
-    for (const [doc, lista] of porDoc) {
+    const ciclo = this.#ciclo(espaco);
+    let mexeuNoCiclo = false;
+    let voltou = false;
+    // o fim do espaço vem antes: ele vale para todos os documentos que chegaram com ele
+    for (const [doc, lista] of [...porDoc].sort(([a], [b]) => Number(ehDocDoEspaco(b)) - Number(ehDocDoEspaco(a)))) {
+      // o reservado de outro espaço (ou de um app que ainda não tem o ciclo) não entra em lugar nenhum
+      if (ehDocDoEspaco(doc) && (doc !== ciclo?.doc || !ciclo.reservado)) continue;
       // o envelope de um documento de outro espaço é ignorado e não muda o dono (R2e M2)
       const dono = await this.#espacoDe(doc);
       if (dono !== null && dono !== espaco) continue;
@@ -351,7 +442,7 @@ export class Sincronizador {
       if (dono === null) this.#chegando.set(doc, espaco);
       let rs: Recebido[];
       try {
-        const d = await this.#o.abrir(doc, espaco);
+        const d = doc === ciclo?.doc ? ciclo.reservado : await this.#o.abrir(doc, espaco);
         if (!d) continue;
         rs = await d.receber(lista);
         // o documento novo fica deste espaço só depois de um envelope aceito
@@ -360,12 +451,19 @@ export class Sincronizador {
         if (dono === null && this.#chegando.get(doc) === espaco) this.#chegando.delete(doc);
       }
       saida.push(...rs);
+      for (const x of rs) {
+        if (x.r === 'recusado' || !ehDoCiclo(x.tipo)) continue;
+        mexeuNoCiclo = true;
+        if (x.r === 'aceito' && x.tipo === 'volta') voltou = true;
+      }
       // o que era novo aqui segue para os outros caminhos (a presença dos outros, não: cada um manda a sua)
       for (let i = 0; i < rs.length; i++) {
         const x = rs[i] as Recebido;
         if (x.r === 'aceito' && x.tipo !== 'presenca') await this.#sair(lista[i] as Uint8Array, de, espaco);
       }
     }
+    if (voltou) await this.#voltou(espaco);
+    else if (mexeuNoCiclo) await this.#conferirCiclo(espaco);
     return saida;
   }
 }

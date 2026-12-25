@@ -297,7 +297,7 @@ Cada mudança Yjs vira um **envelope**:
 
 ```
 { v, doc, época, aparelho, seq (do aparelho: 1, 2, 3…), anterior (hash do envelope anterior do mesmo aparelho),
-  tipo: atualizacao | base | membros | presenca | fim | volta | ciente (os três últimos: §6.8, planejados em 23/12),
+  tipo: atualizacao | base | membros | presenca | fim | volta | ciente (os três últimos: §6.8, desde a AP-1),
   cifrado (XChaCha20-Poly1305 com a chave da época; o cabeçalho entra como dado associado),
   assinatura (Ed25519 do aparelho) }
 ```
@@ -337,7 +337,7 @@ Cada mudança Yjs vira um **envelope**:
 - **O app quase não muda.** A interface `Armazem` e o domínio `Escrita` do Writer continuam sendo a cara do app, agora por
   cima do `Documento`.
 
-### 6.8 Apagar e trocar um documento: o ciclo de vida fica na base (desenho de 23/12/2026)
+### 6.8 Apagar e trocar um documento: o ciclo de vida fica na base (desenho de 23/12/2026; a base feita na AP-1, 24/12)
 A especificação exata, com os casos, está em `docs/protocolo/ciclo/`. As etapas são a AP-1 a AP-7 (`COMECAR.md`). O que já
 se repete nos apps está em `docs/revisao/repetido-nos-apps.md`.
 
@@ -391,7 +391,7 @@ aparelhos) sem regra nova no transporte.
 
 **Documento ou espaço.** O app apaga o que para a pessoa é uma coisa só. No Notas é uma nota, ou seja, um documento. No
 Writer é a história e no Maker é o mundo, e cada um deles é um espaço inteiro. O fim de um espaço vai num documento reservado
-(`_espaco`), com um retrato por documento, e só o dono do espaço o faz. Uma cena ou um capítulo apagados dentro da história
+(`_espaco.<nome do espaço>`), com um retrato por documento, e só o dono do espaço o faz. Uma cena ou um capítulo apagados dentro da história
 são fins de documento (um lote, uma lápide por documento, uma confirmação só na tela).
 
 **O que cada aparelho faz quando recebe um fim** (a função pura `decidirFim`, com casos em `docs/protocolo/ciclo/casos.json`):
@@ -442,11 +442,31 @@ ponte continua para sempre: o id de um documento apagado nunca volta a valer naq
 - o `docs/apagar` de hoje continua para os apps antigos, mas vira uma lápide feita pelo servidor, com a fronteira dele naquela
   hora como retrato e as mesmas 48 h.
 
-**O que o app faz, e o que deixa de fazer.** O app chama `apagar`, `restaurar` e `trocar` da base e passa poucos ganchos: o
-nome que a tela mostra, o que fazer no índice dele ao esconder, ao voltar e ao manter como documento novo, e onde registrar a
-cópia do coautor. As telas ("Resolver conflitos", a lixeira, o aviso do dono, o aviso do coautor, o aparelho sumido) são
+**O que o app faz, e o que deixa de fazer.** O app cria um `CicloDoEspaco` por espaço, chama `apagar`, `restaurar` e `trocar`
+dele e passa poucos ganchos: onde criar o documento que recebe uma cópia, onde pôr o resgate ao lado do sucessor, onde pôr o
+documento mantido e onde registrar a cópia do coautor. Para esconder e mostrar não há gancho: a lista do app pergunta
+`acabou(doc)` e se redesenha com o `aoMudar`. Assim nada se perde se o app fechar no meio. As telas ("Resolver conflitos", a lixeira, o aviso do dono, o aviso do coautor, o aparelho sumido) são
 comuns, do `packages/interface`. O app **não** guarda marca de apagado, **não** tem prazo próprio, **não** chama
 `docs/apagar` e **não** guarda vetor para resgatar.
+
+**O que a AP-1 fechou ao implementar (24/12/2026).** O detalhe está em `docs/protocolo/ciclo/`.
+- O documento reservado leva o nome do espaço no id, porque é o id que a assinatura cobre. Sem isso, o fim de uma história
+  valeria noutra da mesma pessoa.
+- Com o fim valendo, ainda entra o que está dentro do retrato: é texto de antes do fim que só chegou depois, e restaurar
+  precisa dele. A ponte faz o mesmo durante as 48 h.
+- O retrato leva, com o número de cada aparelho, um pedaço do id daquele envelope. Se quem apaga disser que viu deste
+  aparelho o que não viu, a prova não bate, a palavra não conta e o aparelho pergunta. Só o número não bastava, porque ele é
+  público.
+- Um fim nunca faz um texto sumir calado quando quem o assinou já não poderia apagar hoje (saiu do espaço, por exemplo), nem
+  quando a nuvem diz que o prazo passou e outro aparelho já tinha restaurado. Nos dois casos, quem escreve é perguntado.
+- O fim de um espaço só mexe no que é daquele espaço. O armazém do aparelho é um só para todos, e cada documento é conferido
+  com as chaves do espaço antes de ser copiado ou limpo.
+- Com dois fins no mesmo documento, a pergunta é uma só.
+- A resposta dada noutro aparelho não vale onde há texto que a pessoa não viu ao responder.
+- A recusa `apagado` da ponte de hoje, que não vem com um fim assinado, nunca esconde nem limpa: só abre a pergunta.
+- A cópia vem sempre antes da confirmação. Uma queda no meio deixa uma cópia a mais, nunca texto a menos.
+- Ao limpar, fica de cada aparelho uma linha sem conteúdo, o toco, para nada ser pedido de novo e a cadeia seguir do número
+  certo.
 
 **Fora da regra.** Os itens dentro de um documento (o personagem e a ideia do Writer, a pasta do Notas) não são documentos:
 apagar um deles é uma edição do Yjs como outra qualquer, e o app cuida. A regra vale para documentos e espaços.
@@ -1079,7 +1099,7 @@ A ordem do Alcy: (1) o núcleo e cada app em Yjs e plugins; (2) o núcleo offlin
 | **X8** (**feita em 04/12**: desenhada em 03/12, `docs/writer/PLANO.md` §14; respondida em 04/12, DEC-P084; as três partes, X8-1 a X8-3, em 04/12) | o Writer: os dados no Yjs (a migração do §12, o `y-codemirror.next`, as versões; web, computador e Writer OS) | a migração com os arquivos congelados; dois aparelhos que escreveram sem rede se juntam sem duplicar e sem perder nada (o primeiro que volta migra, o outro põe por cima); `npm run teclado` | Opus, Extra High |
 | **X9** (**feita em 07/12**: X9-1 a X9-4; DEC-P089) | o Writer: escrever junto (§12.3) | duas pessoas na mesma cena; o leitor não escreve; o capítulo fechado não chega a quem não pode | Opus, alto |
 | **X10** (**feita em 07/12**) | a Biblioteca, o castelo e a conta (as leituras, as anotações, o `pessoal`; o castelo pelos manifestos) | as anotações de antes estão lá | Sonnet, médio (com este plano à mão) |
-| **AP** (desenhada em 23/12; AP-1 a AP-7 no `COMECAR.md`) | apagar e trocar um documento na base (§6.8, `docs/protocolo/ciclo/`): os envelopes fim, volta e ciente, a lixeira de 48 h, o conflito pelo retrato, a cópia do coautor, a ponte com os órfãos; o Notas, o Writer e o Maker passam a usar; o que se repete nos apps vai para a base (`docs/revisao/repetido-nos-apps.md`) | os casos de `ciclo/casos.json`; três aparelhos na memória (um apaga, um escreveu sem internet, um só lê): nada some e só o que escreveu pergunta; a história apagada sai da estante e do passeio | Opus, Extra High (AP-1 e AP-5); Opus, alto (as outras) |
+| **AP** (desenhada em 23/12; a AP-1 feita em 24/12; AP-2 a AP-7 no `COMECAR.md`) | apagar e trocar um documento na base (§6.8, `docs/protocolo/ciclo/`): os envelopes fim, volta e ciente, a lixeira de 48 h, o conflito pelo retrato, a cópia do coautor, a ponte com os órfãos; o Notas, o Writer e o Maker passam a usar; o que se repete nos apps vai para a base (`docs/revisao/repetido-nos-apps.md`) | os casos de `ciclo/casos.json`; três aparelhos na memória (um apaga, um escreveu sem internet, um só lê): nada some e só o que escreveu pergunta; a história apagada sai da estante e do passeio | Opus, Extra High (AP-1 e AP-5); Opus, alto (as outras) |
 | **Parte 2: o núcleo offline (Fase 1 da Rede Ekfrase: X12 → X13 → X14, com Writer, Notas e Maker na rede local)** | | | |
 | **X12** (em cinco partes, §11.8) | o Motor desktop v0 (`sistema/motor`, da casca do Writer): os pacotes dos apps, o castelo offline, o gerenciador, as atualizações dos pacotes; o Writer dentro; os instaladores pelo público | instala sem internet a partir de uma pasta; o castelo mostra só os instalados; a atualização de um app chega e volta se falhar | Opus, alto |
 | **X13** | o Servidor Ekfrase (`sistema/servidor`): o contrato da ponte que os apps usam + `docs/*` + WebSocket + os apps; dentro do Motor e sozinho; **+ descritor de nó (`docs/protocolo/nos/`) e papel `guarda` no protocolo (§20.2)** | `tests/ponte.test.ts` passa contra a ponte e contra ele | Opus, alto |

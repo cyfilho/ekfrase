@@ -64,6 +64,11 @@ Ao abrir um espaço num caminho (e sempre que a ligação volta), cada lado diz 
   cada espaço é a verdade); o documento que nenhuma lista tem fica do espaço por onde chegou o primeiro envelope
   aceito. O que chega por um espaço para um documento de outro é ignorado (nem é aberto) e não muda nada; o que sai vai
   só pelo espaço do documento; o resumo e a troca de um espaço só falam dos documentos dele.
+- **O ciclo de vida anda pela mesma troca** (`../ciclo/README.md`). O fim, a volta e o ciente são envelopes da cadeia do
+  aparelho e entram no resumo como os outros. O documento reservado do espaço (`_espaco.<espaço>`) e os documentos que
+  acabaram continuam no resumo, mesmo fora da lista do app: é assim que o fim chega a quem ainda não o viu. O reservado
+  diz no próprio nome de que espaço é. **As voltas vão, e são lidas, antes do resto da leva.** Depois de uma volta, a
+  troca recomeça com o que tinha sido recusado por causa do fim.
 
 ## 3. O pacote (o pendrive)
 
@@ -181,7 +186,8 @@ volta. `{ok: true}`, também para um documento já apagado ou que o servidor nun
 §5.2.1; o `doc` que não vale: `dados`. **Fica a marca:** daí em diante `docs/enviar` e `docs/base` recusam qualquer
 envelope desse documento (`recusado`, motivo `apagado`) e `docs/presenca` responde `apagado` 410, para que um aparelho
 atrasado não mande o documento de volta. O nome de um documento apagado nunca volta a valer naquele espaço (o app usa um
-id novo: a nota trancada é um documento novo). Quem recebe `apagado` não manda aquele envelope de novo. As marcas saem
+id novo: a nota trancada é um documento novo). Quem recebe `apagado` não manda aquele envelope de novo, mas também não o dá
+por enviado: a recusa vai ao ciclo de vida do espaço, que pergunta à pessoa (`../ciclo/README.md` §8). As marcas saem
 junto com o espaço (§5.2.1). O servidor guarda sempre a marca de um documento que ele tinha; a de um que nunca viu, só
 até 100 000 por espaço.
 
@@ -191,7 +197,8 @@ De 1 a 200 envelopes (`vazio`, `muitos`), até 4 MiB somados (`grande` 413), a c
 o `pedaco` do servidor (`grande`). Responde `{resultados: […]}`, um por envelope, na ordem:
 `{r: "aceito", id, seq}` (o `seq` do servidor), `{r: "repetido", id, seq}` ou `{r: "recusado", motivo}` com o motivo
 `formato`, `tipo`, `grande`, `desconhecido`, `revogado`, `assinatura`, `sem-permissao`, `bifurcacao`, `seq`, `documentos`,
-`apagado` (o documento que a dona apagou, §5.2.2) ou `cota` (a cota conferida de novo com o espaço travado). E os limites da conta (§5.1): `espacos`, `cota`, `devagar`;
+`apagado` (o documento que a dona apagou, §5.2.2) ou `cota` (a cota conferida de novo com o espaço travado). Os tipos 5 a 7 e
+os motivos `fim` e `definitivo` chegam com a AP-2 (`../ciclo/README.md` §8); o cliente já os entende. E os limites da conta (§5.1): `espacos`, `cota`, `devagar`;
 e o nome que não é da pessoa (§5.1): `espaco-alheio` 403.
 
 ### 5.4 `GET docs/mudancas?espaco=&desde=&limite=`

@@ -11,7 +11,9 @@
  * - recebe envelopes de fora em qualquer ordem e com repetição, e recusa o que não vale: o aparelho desconhecido ou
  *   revogado, a assinatura errada, quem não escreve, a época sem chave, a cadeia bifurcada, o cliente de outro;
  * - passa tudo às outras abas do aparelho pelo canal, faz as BASES, guarda as VERSÕES (o histórico) e avisa da
- *   MISTURA GRANDE (§6.5), e leva a PRESENÇA (§6.6).
+ *   MISTURA GRANDE (§6.5), e leva a PRESENÇA (§6.6);
+ * - conhece o CICLO DE VIDA (AP-1, §6.8): com um fim valendo (deste documento ou do espaço inteiro) não muda mais e avisa
+ *   (`aoFim`). Ele só faz e recebe os envelopes; quem decide o que fazer com um fim é o `CicloDoEspaco`.
  *
  * O app mexe no `y` (o Y.Doc) pelos tipos do Yjs; o `Y` sai daqui (`export { Y }`), porque só a sincronia importa o
  * `yjs` (§4). Quem não escreve (o leitor) pode abrir e ver; o que ele mudar não é gravado nem sai (`aoRecusarLocal`).
@@ -22,26 +24,40 @@ import * as Y from 'yjs';
 import type { CanalDeAbas } from './abas.ts';
 import { contarForaDaBase } from './base-por-revogacao.ts';
 import type { Armazem, Lacuna, MotivoDaVersao, Registro, Versao } from './armazem.ts';
+import { fimValendo, lerCiclo, retratoDe, SEM_CICLO, type DadosDoCiclo, type FimValendo } from './ciclo-do-documento.ts';
 import {
   abrirConteudo,
   clienteDe,
   conferirEnvelope,
+  ehDocDoEspaco,
+  ehDoCiclo,
+  lerConteudoDaVolta,
   lerConteudoDeBase,
   lerConteudoDeMudanca,
   lerConteudoDePresenca,
+  lerConteudoDoCiente,
+  lerConteudoDoFim,
   lerEnvelope,
+  montarConteudoDaVolta,
   montarConteudoDeBase,
   montarConteudoDeMudanca,
   montarConteudoDePresenca,
+  montarConteudoDoCiente,
+  montarConteudoDoFim,
   montarEnvelope,
   SESSAO_BYTES,
   vinculoDe,
+  type ClaroDoCiclo,
   type Envelope,
   type Marco,
+  type MotivoDoFim,
+  type RespostaDoCiente,
+  type RetratoComProva,
   type TipoDeEnvelope,
+  type TipoDoCiclo,
   type Vinculo,
 } from './envelope.ts';
-import { PAPEIS_QUE_ESCREVEM, PAPEIS_QUE_FAZEM_BASE, type Papel, type Porteiro } from './porteiro.ts';
+import { PAPEIS_QUE_ESCREVEM, PAPEIS_QUE_FAZEM_BASE, podeNoCiclo, type Papel, type Porteiro } from './porteiro.ts';
 import { clientesDoAviso, Presenca } from './presenca.ts';
 
 export type MotivoDaRecusa =
@@ -61,7 +77,9 @@ export type MotivoDaRecusa =
    * A base traz de um cliente de outro aparelho mais do que este aparelho já tem (R2e A4): fica guardada na memória e é
    * tentada de novo quando chega o que falta (os envelopes daquele aparelho).
    */
-  | 'cedo';
+  | 'cedo'
+  /** O documento (ou o espaço dele) acabou: o que passa do retrato do fim não entra (AP-1; `docs/protocolo/ciclo/` §3). */
+  | 'fim';
 
 export type Recebido =
   | { readonly r: 'aceito'; readonly id: string; readonly tipo: TipoDeEnvelope }
@@ -69,12 +87,24 @@ export type Recebido =
   | { readonly r: 'recusado'; readonly motivo: MotivoDaRecusa };
 
 export class ErroDeSincronia extends Error {
-  /** `sem-sessao`: o estado tem um cliente de que este aparelho não sabe a sessão (a base não pode dizer de quem é). */
-  readonly codigo: 'tipo' | 'sem-chave' | 'sem-permissao' | 'cliente-alheio' | 'sem-sessao' | 'ocupado' | 'fechado';
+  /**
+   * - `sem-sessao`: o estado tem um cliente de que este aparelho não sabe a sessão (a base não pode dizer de quem é);
+   * - `fim`: o documento acabou (foi apagado ou trocado) e não muda mais;
+   * - `definitivo`: passaram as 48 h, e não dá mais para restaurar.
+   */
+  readonly codigo: 'tipo' | 'sem-chave' | 'sem-permissao' | 'cliente-alheio' | 'sem-sessao' | 'ocupado' | 'fechado' | 'fim' | 'definitivo';
   constructor(codigo: ErroDeSincronia['codigo']) {
     super(`sincronia: ${codigo}`);
     this.codigo = codigo;
   }
+}
+
+/** O que o documento precisa saber do espaço dele: o fim do espaço inteiro vale para todos (o `CicloDoEspaco` é um). */
+export interface CicloDoDocumento {
+  /** O fim do espaço, com o retrato deste documento; `null` = o espaço está vivo. */
+  fimDoEspaco(doc: string): FimValendo | null;
+  /** O documento abriu: o espaço o avisa quando algo muda (`conferirFim`). Devolve como desligar. */
+  ligar(documento: Documento): () => void;
 }
 
 export interface OpcoesDoDocumento {
@@ -108,6 +138,8 @@ export interface OpcoesDoDocumento {
    * os recusados de verdade, não as consultas ao porteiro). Não muda o que o documento faz.
    */
   readonly aoRecusar?: (motivo: MotivoDaRecusa) => void;
+  /** O ciclo de vida do espaço (`CicloDoEspaco`); sem ele, só o fim do próprio documento conta. */
+  readonly ciclo?: CicloDoDocumento;
 }
 
 const ORIGEM_ARMAZEM = Symbol('ekfrase:armazem');
@@ -144,6 +176,9 @@ function estadoDeAgora(pedacos: readonly Uint8Array[]): Uint8Array {
   return estado;
 }
 
+/** O retrato de um fim como os marcos de uma base, sem os ids (o `cobre` do registro dele). */
+const marcosDoFim = (c: ClaroDoCiclo): Marco[] => (c.tipo === 'fim' && c.retrato ? Object.entries(c.retrato).map(([aparelho, { seq }]) => ({ aparelho, seq, id: '' })) : []);
+
 /** As bases que esperam (`cedo`): no máximo estas, e no máximo estes bytes somados. */
 const ADIADAS_MAXIMAS = 4;
 const BYTES_ADIADOS = 64 * 1024 * 1024;
@@ -175,7 +210,12 @@ export class Documento {
   readonly #aoSair = new Set<(e: Envelope) => void>();
   readonly #aoMisturar = new Set<(v: Versao) => void>();
   readonly #aoRecusarLocal = new Set<() => void>();
+  readonly #aoFim = new Set<(fim: FimValendo | null) => void>();
   readonly #tirarDoCanal: (() => void) | null;
+  readonly #tirarDoCiclo: (() => void) | null;
+  #ciclo: DadosDoCiclo = SEM_CICLO;
+  /** O fim que vale agora (deste documento ou do espaço). */
+  #fim: FimValendo | null = null;
   readonly #papeisQueEscrevem: ReadonlySet<Papel>;
 
   private constructor(o: OpcoesDoDocumento, y: Y.Doc, vinculos: Map<number, string>, ultimaVersao: number, sessao: string) {
@@ -209,6 +249,8 @@ export class Documento {
       o.canal?.aoReceber((m) => {
         if (m.doc === this.id && !this.#fechado) void this.#naVez(() => this.#receberUm(m.envelope, true));
       }) ?? null;
+    this.#fim = o.ciclo?.fimDoEspaco(o.id) ?? null;
+    this.#tirarDoCiclo = o.ciclo?.ligar(this) ?? null;
   }
 
   /** Abre (ou cria) o documento a partir do armazém. */
@@ -248,6 +290,7 @@ export class Documento {
     const versoes = await o.armazem.versoes(o.id);
     const d = new Documento(o, y, vinculos, versoes.at(-1)?.quando ?? agora(), sessao);
     await d.#conferirRevogados();
+    if (info?.ciclo) await d.#relerCiclo();
     return d;
   }
 
@@ -262,20 +305,27 @@ export class Documento {
     return a.ok ? this.#o.porteiro.papel(a.pessoa, this.id) : null;
   }
 
+  /** Escreve quem tem o papel, enquanto o documento não acabou. No documento do espaço ninguém escreve: só o ciclo dele anda. */
   get podeEscrever(): boolean {
     const p = this.papel;
-    return p !== null && this.#papeisQueEscrevem.has(p);
+    return p !== null && this.#papeisQueEscrevem.has(p) && this.#fim === null && !ehDocDoEspaco(this.id);
+  }
+
+  /** O fim que vale neste documento (o dele ou o do espaço inteiro); `null` = está vivo. */
+  get fim(): FimValendo | null {
+    return this.#fim;
   }
 
   /** Pode fazer base (o dono e o editor; o escritor manda mudanças, R2e A4)? */
   get podeFazerBase(): boolean {
     const p = this.papel;
-    return p !== null && PAPEIS_QUE_FAZEM_BASE.has(p);
+    return p !== null && PAPEIS_QUE_FAZEM_BASE.has(p) && this.#fim === null && !ehDocDoEspaco(this.id);
   }
 
-  /** Muda o documento (numa transação do Yjs). Lança `sem-permissao` para quem não escreve. */
+  /** Muda o documento (numa transação do Yjs). Lança `sem-permissao` para quem não escreve e `fim` se ele acabou. */
   mudar(f: (y: Y.Doc) => void): void {
     if (this.#fechado) throw new ErroDeSincronia('fechado');
+    if (this.#fim) throw new ErroDeSincronia('fim');
     if (!this.podeEscrever) throw new ErroDeSincronia('sem-permissao');
     this.y.transact(() => f(this.y));
   }
@@ -292,7 +342,16 @@ export class Documento {
     return () => void this.#aoMisturar.delete(f);
   }
 
-  /** Quem não escreve mudou o Y.Doc: a mudança não foi gravada nem sai. */
+  /**
+   * O documento acabou (com o fim que vale) ou voltou (`null`). O que a pessoa digitou até aqui já está gravado: o app
+   * fecha a tela dele, e o `CicloDoEspaco` cuida do resto.
+   */
+  aoFim(f: (fim: FimValendo | null) => void): () => void {
+    this.#aoFim.add(f);
+    return () => void this.#aoFim.delete(f);
+  }
+
+  /** Quem não escreve (ou escreve num documento que acabou) mudou o Y.Doc: a mudança não foi gravada nem sai. */
   aoRecusarLocal(f: () => void): () => void {
     this.#aoRecusarLocal.add(f);
     return () => void this.#aoRecusarLocal.delete(f);
@@ -423,6 +482,7 @@ export class Documento {
    * apagar o que ela cobre. Só o dono e o editor fazem base (R2e A4). O que já foi apagado não vai nela (`estadoDeAgora`).
    */
   async fazerBase(): Promise<Envelope> {
+    if (this.#fim) throw new ErroDeSincronia('fim');
     if (!this.podeFazerBase) throw new ErroDeSincronia('sem-permissao');
     await this.descarregar();
     return this.#naVez(async () => {
@@ -444,6 +504,44 @@ export class Documento {
         if (g.r !== 'fora-de-ordem') throw new ErroDeSincronia('cliente-alheio');
       }
       throw new ErroDeSincronia('ocupado');
+    });
+  }
+
+  /**
+   * Encerra o documento (AP-1): apagado, ou trocado por um `sucessor` que o continua. O que estava para gravar entra antes,
+   * e o fim leva o RETRATO do que este aparelho tem de cada um: é por ele que quem escreveu além disso descobre que
+   * precisa perguntar. No documento do espaço, `documentos` traz o retrato de cada um.
+   */
+  async fazerFim(o: { readonly motivo: MotivoDoFim; readonly nome: string; readonly sucessor?: string; readonly documentos?: ReadonlyMap<string, RetratoComProva> }): Promise<Envelope> {
+    if (this.#fechado) throw new ErroDeSincronia('fechado');
+    if (ehDocDoEspaco(this.id) !== (o.documentos !== undefined)) throw new RangeError('o retrato por documento é só do fim de um espaço');
+    await this.descarregar();
+    return this.#naVez(async () => {
+      if (this.#fim) throw new ErroDeSincronia('fim');
+      const conteudo = montarConteudoDoFim({ motivo: o.motivo, sucessor: o.sucessor ?? null, quando: this.#agora(), nome: o.nome }, this.id);
+      const retrato = o.documentos ? null : await retratoDe(this.#o.armazem, this.id, this.#o.porteiro);
+      return this.#fazerDoCiclo('fim', retrato ? { tipo: 'fim', retrato, documentos: null } : { tipo: 'fim', retrato: null, documentos: o.documentos ?? new Map() }, conteudo);
+    });
+  }
+
+  /** Desfaz um fim (restaurar, ou o "Manter" de um conflito). */
+  fazerVolta(fim: string): Promise<Envelope> {
+    if (this.#fechado) return Promise.reject(new ErroDeSincronia('fechado'));
+    return this.#naVez(() => this.#fazerDoCiclo('volta', { tipo: 'volta', fim }, montarConteudoDaVolta(this.#agora())));
+  }
+
+  /** Diz que este aparelho já tratou um fim, e como. */
+  fazerCiente(fim: string, resposta: RespostaDoCiente): Promise<Envelope> {
+    if (this.#fechado) return Promise.reject(new ErroDeSincronia('fechado'));
+    return this.#naVez(() => this.#fazerDoCiclo('ciente', { tipo: 'ciente', fim }, montarConteudoDoCiente(resposta)));
+  }
+
+  /** O que se sabe do ciclo mudou fora daqui (o fim do espaço, o que a nuvem disse): grava o que falta e olha de novo. */
+  conferirFim(): Promise<void> {
+    if (this.#fechado) return Promise.resolve();
+    return this.#naVez(async () => {
+      await this.#descarregar().catch(() => undefined);
+      await this.#relerCiclo();
     });
   }
 
@@ -490,10 +588,12 @@ export class Documento {
   async fechar(): Promise<void> {
     if (this.#fechado) return;
     await this.descarregar();
-    if (this.#editadoDesdeVersao) await this.#naVez(() => this.#marcar('fechar'));
+    // a versão de um documento cujo conteúdo já saiu do aparelho seria o conteúdo de volta
+    if (this.#editadoDesdeVersao && !this.#ciclo.ficha?.limpo) await this.#naVez(() => this.#marcar('fechar'));
     this.presenca.fechar();
     this.#fechado = true;
     this.#tirarDoCanal?.();
+    this.#tirarDoCiclo?.();
     this.y.destroy();
   }
 
@@ -547,7 +647,33 @@ export class Documento {
     throw new ErroDeSincronia('ocupado');
   }
 
-  #montar(tipo: 'atualizacao' | 'base', conteudo: Uint8Array, ultimo: Marco | null): Envelope {
+  /** Um envelope do ciclo na cadeia deste aparelho, como qualquer outro. */
+  async #fazerDoCiclo(tipo: TipoDoCiclo, claro: ClaroDoCiclo, conteudo: Uint8Array): Promise<Envelope> {
+    const ap = this.#o.porteiro.aparelho(this.#eu);
+    for (let tentativa = 0; tentativa < 50; tentativa++) {
+      const ultimo = await this.#o.armazem.ultimo(this.id, this.#eu);
+      if (!ap.ok || !podeNoCiclo(this.#o.porteiro, ap.pessoa, { tipo, doc: this.id, temEnvelope: ultimo !== null }, this.#papeisQueEscrevem)) throw new ErroDeSincronia('sem-permissao');
+      const env = this.#montar(tipo, conteudo, ultimo, claro);
+      const g = await this.#o.armazem.gravar(this.#registro(env, [], marcosDoFim(claro), []), null, 'anexar');
+      if (g.r === 'novo') {
+        await this.#relerCiclo();
+        return this.#saiu(env);
+      }
+      if (g.r !== 'fora-de-ordem') throw new ErroDeSincronia('cliente-alheio');
+    }
+    throw new ErroDeSincronia('ocupado');
+  }
+
+  /** Lê de novo o ciclo do armazém e avisa se o documento acabou, voltou ou acabou por outro fim. */
+  async #relerCiclo(): Promise<void> {
+    this.#ciclo = await lerCiclo(this.#o.armazem, this.id, this.#o.chaveiro);
+    const antes = this.#fim;
+    this.#fim = this.#o.ciclo?.fimDoEspaco(this.id) ?? fimValendo(this.#ciclo);
+    if ((antes === null) === (this.#fim === null) && antes?.ids.join() === this.#fim?.ids.join()) return;
+    for (const f of this.#aoFim) f(this.#fim);
+  }
+
+  #montar(tipo: Exclude<TipoDeEnvelope, 'membros' | 'presenca'>, conteudo: Uint8Array, ultimo: Marco | null, claro?: ClaroDoCiclo): Envelope {
     const chave = this.#o.chaveiro.atual();
     if (!chave) throw new ErroDeSincronia('sem-chave');
     return montarEnvelope({
@@ -560,6 +686,7 @@ export class Documento {
       chave,
       identidade: this.#o.identidade,
       conteudo,
+      ...(claro ? { claro } : {}),
     });
   }
 
@@ -589,7 +716,7 @@ export class Documento {
 
   #enviarPresenca(conteudo: Uint8Array): void {
     const chave = this.#o.chaveiro.atual();
-    if (!chave || this.papel === null) return;
+    if (!chave || this.papel === null || this.#fim || ehDocDoEspaco(this.id)) return;
     const e = montarEnvelope({
       tipo: 'presenca',
       doc: this.id,
@@ -629,6 +756,12 @@ export class Documento {
     const papel = this.#o.porteiro.papel(ap.pessoa, this.id, e.epoca);
     const papeis = e.tipo === 'base' ? PAPEIS_QUE_FAZEM_BASE : e.tipo === 'atualizacao' ? this.#papeisQueEscrevem : null;
     if (papel === null || (papeis && !papeis.has(papel))) return recusa('sem-permissao');
+    const doCiclo = ehDoCiclo(e.tipo);
+    if (doCiclo && !podeNoCiclo(this.#o.porteiro, ap.pessoa, { tipo: e.tipo as TipoDoCiclo, doc: this.id, epoca: e.epoca, temEnvelope: e.seq > 1 }, this.#papeisQueEscrevem)) return recusa('sem-permissao');
+    if (!doCiclo && this.#fim && !(daAba && e.aparelho === this.#eu) && !this.#cabeNoRetrato(e, this.#fim)) {
+      const ja = e.tipo !== 'presenca' && (await this.#o.armazem.registros(this.id, { aparelho: e.aparelho, depoisDe: e.seq - 1 }))[0]?.id === e.id;
+      return ja ? { r: 'repetido', id: e.id, tipo: e.tipo } : recusa('fim');
+    }
     const chave = this.#o.chaveiro.daEpoca(e.epoca);
     if (!chave) return recusa('sem-chave');
     const conteudo = abrirConteudo(e, chave);
@@ -653,6 +786,19 @@ export class Documento {
       if (daAba && meu) for (const f of this.#aoSair) f(e);
       else if (!daAba) this.#o.canal?.postar({ doc: this.id, envelope: e.bytes });
       return { r: 'aceito', id: e.id, tipo: e.tipo };
+    }
+
+    if (e.claro) {
+      const vale = e.tipo === 'fim' ? lerConteudoDoFim(conteudo, this.id) : e.tipo === 'volta' ? lerConteudoDaVolta(conteudo) : lerConteudoDoCiente(conteudo);
+      if (!vale) return recusa('conteudo');
+      // o que a pessoa ainda digitava entra ANTES do fim: é o que faz este aparelho perguntar em vez de esconder
+      if (e.tipo === 'fim') await this.#descarregar().catch(() => undefined);
+      const g = await this.#o.armazem.gravar(this.#registro(e, [], marcosDoFim(e.claro), []), null, 'receber');
+      if (g.r === 'bifurcacao' || g.r === 'cliente-alheio') return recusa(g.r);
+      await this.#relerCiclo();
+      if (daAba && meu) for (const f of this.#aoSair) f(e);
+      if (g.r === 'novo' && !daAba) this.#o.canal?.postar({ doc: this.id, envelope: e.bytes });
+      return { r: g.r === 'novo' ? 'aceito' : 'repetido', id: e.id, tipo: e.tipo };
     }
 
     let estado: Uint8Array;
@@ -702,6 +848,14 @@ export class Documento {
     if (daAba && meu) for (const f of this.#aoSair) f(e);
     if (g.r === 'novo' && !daAba) this.#o.canal?.postar({ doc: this.id, envelope: e.bytes });
     return { r: g.r === 'novo' ? 'aceito' : 'repetido', id: e.id, tipo: e.tipo };
+  }
+
+  /**
+   * Com um fim valendo, ainda entra o que o fim já conhecia (chega fora de ordem, e quem restaurar vai precisar), nunca
+   * o que passa do retrato nem a presença. Depois que o conteúdo saiu daqui, mais nada.
+   */
+  #cabeNoRetrato(e: Envelope, fim: FimValendo): boolean {
+    return e.tipo !== 'presenca' && !this.#ciclo.ficha?.limpo && e.seq <= (fim.retrato[e.aparelho] ?? 0);
   }
 
   /**

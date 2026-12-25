@@ -302,6 +302,11 @@ export class TransportePar implements Transporte {
     if (this.#canal.aberto() && cabe(this.limite, envelope)) this.#canal.mandar(mensagem(PRESENCA, espaco, envelope));
   }
 
+  trocarDeNovo(espaco: string): void {
+    this.#disse.delete(espaco);
+    void this.#dizerTenho(espaco);
+  }
+
   fechar(): Promise<void> {
     for (const t of this.#tirar) t();
     this.#esquecerOFio();

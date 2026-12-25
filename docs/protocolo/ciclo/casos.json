@@ -158,6 +158,36 @@
         "nome": "outro aparelho da própria dona escreveu além do retrato do espaço: conflito",
         "entra": { "eu": "B", "meu": 9, "retrato": { "A": 30, "B": 7 }, "motivo": "apagado", "espaco": true, "souDona": true, "escreviNoEspaco": true, "resposta": null, "estado": "lixeira" },
         "sai": { "resultado": "conflito", "manter": "restaurar" }
+      },
+      {
+        "nome": "a pessoa já respondeu noutro aparelho, mas este escreveu além do retrato: pergunta também aqui",
+        "entra": { "eu": "B", "meu": 7, "retrato": { "A": 5, "B": 4 }, "motivo": "apagado", "espaco": false, "souDona": true, "escreviNoEspaco": true, "resposta": "deixar", "estado": "lixeira" },
+        "sai": { "resultado": "conflito", "manter": "restaurar" }
+      },
+      {
+        "nome": "quem hoje só comenta e tem algo além do retrato (do tempo em que escrevia): esconde",
+        "entra": { "eu": "M", "meu": 9, "retrato": { "A": 30, "M": 4 }, "motivo": "apagado", "espaco": false, "souDona": false, "papel": "comentador", "escreviNoEspaco": false, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "esconder" }
+      },
+      {
+        "nome": "fim do espaço, o coautor sem envelope conhecido nos documentos, mas com algo além do retrato: pergunta a cópia",
+        "entra": { "eu": "K", "meu": 3, "retrato": { "A": 30 }, "motivo": "apagado", "espaco": true, "souDona": false, "papel": "escritor", "escreviNoEspaco": false, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "perguntar-copia" }
+      },
+      {
+        "nome": "outro aparelho já tinha restaurado, e só a nuvem diz que o fim é definitivo: pergunta, mesmo com tudo no retrato",
+        "entra": { "eu": "B", "meu": 4, "retrato": { "A": 5, "B": 4 }, "motivo": "apagado", "espaco": false, "souDona": true, "papel": "dono", "escreviNoEspaco": true, "resposta": null, "estado": "definitivo", "duvida": true },
+        "sai": { "resultado": "conflito", "manter": "novo" }
+      },
+      {
+        "nome": "o mesmo, com quem só lê: esconde",
+        "entra": { "eu": "L", "meu": 0, "retrato": { "A": 5 }, "motivo": "apagado", "espaco": false, "souDona": false, "papel": "leitor", "escreviNoEspaco": false, "resposta": null, "estado": "definitivo", "duvida": true },
+        "sai": { "resultado": "esconder" }
+      },
+      {
+        "nome": "quem trocou já não pode trocar (saiu do espaço): pergunta, em vez de confiar no sucessor que ele disse",
+        "entra": { "eu": "B", "meu": 4, "retrato": { "A": 5, "B": 4 }, "motivo": "trocado", "espaco": false, "souDona": true, "papel": "dono", "escreviNoEspaco": true, "resposta": null, "estado": "lixeira", "duvida": true },
+        "sai": { "resultado": "conflito", "manter": "restaurar" }
       }
     ]
   },
@@ -218,5 +248,260 @@
         "sai": { "ficam": {} }
       }
     ]
+  },
+  "bytes": {
+    "nota": "Os envelopes 5 (fim), 6 (volta) e 7 (ciente) montados e assinados (§2). O nonce é sorteado: os bytes mudam a cada geração, o que se lê deles não.",
+    "aparelho": {
+      "semente": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc",
+      "endereco": "d7250765a1f2695ea4f8c153305fa541"
+    },
+    "chaves": [
+      {
+        "doc": "019b0000-0000-7000-8000-00000000c1c0",
+        "epoca": 0,
+        "chave": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+      },
+      {
+        "doc": "_espaco.historia-dos-casos",
+        "epoca": 0,
+        "chave": "c8c7c6c5c4c3c2c1c0bfbebdbcbbbab9b8b7b6b5b4b3b2b1b0afaeadacabaaa9"
+      }
+    ],
+    "casos": [
+      {
+        "nome": "o fim de um documento apagado, com o retrato de dois aparelhos",
+        "envelope": "AQUkMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAEIB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgEAAACHAAK7u7u7u7u7u7u7u7u7u7u7AAAABwEjRWeJq83v1yUHZaHyaV6k-MFTMF-lQQAAAAMgHx4dHBsaGfD9kQZvWUWBqMi-_ZaXCA-SoPRFLX2ndF2tjC7iOzWrFEkDcWCm8JafyzmgINBB0d7f0xH-4mjb6zzS50plYuQSFduo1tgAw2kCOv-GjwVtqVNooTYCIKxseR6GSUJibUl5t37WSkCkLqBfvYZMS0CeuIGbDp8JtRGTtcLd8K7FmUcG0VjWSZqNx7WrDw",
+        "id": "CnsFtp4D8qfi9A5m6yITWUCEIsUa4U-OAEkFOcUY96E",
+        "tipo": "fim",
+        "doc": "019b0000-0000-7000-8000-00000000c1c0",
+        "seq": 4,
+        "anterior": "IB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgE",
+        "claro": {
+          "retrato": {
+            "d7250765a1f2695ea4f8c153305fa541": {
+              "seq": 3,
+              "prova": "201f1e1d1c1b1a19"
+            },
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+              "seq": 7,
+              "prova": "0123456789abcdef"
+            }
+          }
+        },
+        "conteudo": {
+          "motivo": "apagado",
+          "sucessor": null,
+          "quando": 1798000000000,
+          "nome": "Capítulo 3: a ponte"
+        }
+      },
+      {
+        "nome": "a volta que o desfaz",
+        "envelope": "AQYkMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAFCnsFtp4D8qfi9A5m6yITWUCEIsUa4U-OAEkFOcUY96EAAABVCnsFtp4D8qfi9A5m6yITWUCEIsUa4U-OAEkFOcUY96FLZwoIT0rWDwJ6BglPifVWLSd2VP-PJ4A3OYg5o2vE1JyNyOUV7rSq_OnpnrZb2GWEurgwiA78pb7rg1xxB6y7LXSXvqVHWA8DhczXI8_WQr0AeLcegDT1sgsw2FnHbs90wPae7t7arfpfB3WBEkKqGxuccgs",
+        "id": "Xo_S6ZIe6Bxb2ghI0hyVNjqTzYYkdO-IyZ-elVPBrGs",
+        "tipo": "volta",
+        "doc": "019b0000-0000-7000-8000-00000000c1c0",
+        "seq": 5,
+        "anterior": "CnsFtp4D8qfi9A5m6yITWUCEIsUa4U-OAEkFOcUY96E",
+        "claro": {
+          "fim": "CnsFtp4D8qfi9A5m6yITWUCEIsUa4U-OAEkFOcUY96E"
+        },
+        "conteudo": {
+          "quando": 1798000060000
+        }
+      },
+      {
+        "nome": "o fim de um documento trocado, com o sucessor",
+        "envelope": "AQUkMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAGXo_S6ZIe6Bxb2ghI0hyVNjqTzYYkdO-IyZ-elVPBrGsAAAB_AAHXJQdlofJpXqT4wVMwX6VBAAAABV6P0umSHugcSJ4NZEL2n3Dnp3s5704I4MB9zCKRjrH4u1Mo-h_dIwYlF-3vnHgT485bOgQqPlze7Wf6UUFFMz526LFG9P-ZWqBk9G2II0JVqZRLQ7EVaeSTvDLmmoCyxjVmqpyHe0zw2JGxqKzvNu9hy0g3WA_0dLw35P77X1yJhbMsRsWHmoN_99dhaIn_u3Oaz-UEmbcPZHWoTZ2htkAAcSdpfZlxKgQ",
+        "id": "wrOWPylfVdzlx7_4P6DqKvFkw-BkYUFsRMpRWR0Oli8",
+        "tipo": "fim",
+        "doc": "019b0000-0000-7000-8000-00000000c1c0",
+        "seq": 6,
+        "anterior": "Xo_S6ZIe6Bxb2ghI0hyVNjqTzYYkdO-IyZ-elVPBrGs",
+        "claro": {
+          "retrato": {
+            "d7250765a1f2695ea4f8c153305fa541": {
+              "seq": 5,
+              "prova": "5e8fd2e9921ee81c"
+            }
+          }
+        },
+        "conteudo": {
+          "motivo": "trocado",
+          "sucessor": "019b0000-0000-7000-8000-00000000c1c1",
+          "quando": 1798000120000,
+          "nome": "Nota"
+        }
+      },
+      {
+        "nome": "o ciente de quem resgatou o que era só dele",
+        "envelope": "AQckMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAHwrOWPylfVdzlx7_4P6DqKvFkw-BkYUFsRMpRWR0Oli8AAABOwrOWPylfVdzlx7_4P6DqKvFkw-BkYUFsRMpRWR0Oli_TN8WTzH4fmp3DuKLp9pAlHfQ6p4YFBTCKKyjWV4E5Db3QomvUUMsFPfumfWJTT50EtCfPi25U0HdiMHCLWqpozvOzgXsHFJ17HoycRdNJtyQ5AqKUnY8vv9a9HRpdetOkrtFBy5xvllO_Ecd9AA",
+        "id": "MOzDx6mWDt3iLJCc8KO0_isI4ROaOpQKBgP2KD3jYsY",
+        "tipo": "ciente",
+        "doc": "019b0000-0000-7000-8000-00000000c1c0",
+        "seq": 7,
+        "anterior": "wrOWPylfVdzlx7_4P6DqKvFkw-BkYUFsRMpRWR0Oli8",
+        "claro": {
+          "fim": "wrOWPylfVdzlx7_4P6DqKvFkw-BkYUFsRMpRWR0Oli8"
+        },
+        "conteudo": {
+          "resposta": "resgatou"
+        }
+      },
+      {
+        "nome": "o fim de um espaço inteiro, com um retrato por documento",
+        "envelope": "AQUaX2VzcGFjby5oaXN0b3JpYS1kb3MtY2Fzb3MAAAAA1yUHZaHyaV6k-MFTMF-lQQAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOgAAiQwMTliMDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMGMxYzAAAru7u7u7u7u7u7u7u7u7u7sAAAAHASNFZ4mrze_XJQdlofJpXqT4wVMwX6VBAAAABzDsw8eplg7dJDAxOWIwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwYzFjMQABu7u7u7u7u7u7u7u7u7u7uwAAAAEBI0VniavN7_VQDicJhp7QZkK8sOQX5EUwa1v4Z5XTmcDfXuz4SzkWdqZwmOrL7RnpjPgU-WLWWNlSBxSahTnMfTKomFfQ3orNPnJk1nvy3fgpB86YrHMS3jRCmNuZF0_T6PHDDK3YqOXhLLA_XPKtBEAQKuFDhPHGhCJx0u0avNJtve1GZY-jAX0LBQ",
+        "id": "RL2hLae8qB9tAf4cPwsblfRNjiTwQcSakEo52b14sk4",
+        "tipo": "fim",
+        "doc": "_espaco.historia-dos-casos",
+        "seq": 1,
+        "anterior": "",
+        "claro": {
+          "documentos": {
+            "019b0000-0000-7000-8000-00000000c1c0": {
+              "d7250765a1f2695ea4f8c153305fa541": {
+                "seq": 7,
+                "prova": "30ecc3c7a9960edd"
+              },
+              "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+                "seq": 7,
+                "prova": "0123456789abcdef"
+              }
+            },
+            "019b0000-0000-7000-8000-00000000c1c1": {
+              "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+                "seq": 1,
+                "prova": "0123456789abcdef"
+              }
+            }
+          }
+        },
+        "conteudo": {
+          "motivo": "apagado",
+          "sucessor": null,
+          "quando": 1798000000000,
+          "nome": "A história"
+        }
+      },
+      {
+        "nome": "o fim de um documento em que ninguém escreveu: retrato e nome vazios",
+        "envelope": "AQUkMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA7AABdCBbNEpZ4XssVr3C18JQxAFvibDkOZVJECR4z5cCdY7dondsGjCGWCCeYE9VBBhBhr5R7bdWsAZxJRN39ViIeWg04yP5BSbR3T3PDhFmaMJcV3_Djv2DSzzlDZz47CNLTGugNwYbqh652EtMFPMJdU3i5JtFC2REN",
+        "id": "6swSwEigyp1dn-XJNbslYA3IXSCrNYW-UdR2EVRe6MU",
+        "tipo": "fim",
+        "doc": "019b0000-0000-7000-8000-00000000c1c0",
+        "seq": 1,
+        "anterior": "",
+        "claro": {
+          "retrato": {}
+        },
+        "conteudo": {
+          "motivo": "apagado",
+          "sucessor": null,
+          "quando": 1798000000000,
+          "nome": ""
+        }
+      }
+    ],
+    "recusados": [
+      {
+        "nome": "o retrato repete um aparelho",
+        "erro": "formato",
+        "envelope": "AQUkMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAEIB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgEAAACHAAK7u7u7u7u7u7u7u7u7u7u7AAAAAQEjRWeJq83vu7u7u7u7u7u7u7u7u7u7uwAAAAIBI0VniavN75OedsA7BLBkzaKVHBOiDAby_HXI7nhodVRsj7Bb8vmkPT33U_BXLZzNoKC4GpQK6Ru3K4zloomPD6NPRioYb5QGaBndDJmCKHI7l2kqSIZZvP1XJogXVn7IBm7Kz1NVSRJca4CN4jOnMhX-1AM4mswDhTBe5vou9yMZ9E_byqActXXv5aCcNfcwbx2BDg"
+      },
+      {
+        "nome": "o retrato fora de ordem",
+        "erro": "formato",
+        "envelope": "AQUkMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAEIB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgEAAACHAAK7u7u7u7u7u7u7u7u7u7u7AAAAAQEjRWeJq83vqqqqqqqqqqqqqqqqqqqqqgAAAAIBI0VniavN7_kTMQsx3zlba6_gl4CYtdgEpPnfGYUWF4QaiOLhfBt3Z891V2RDZyDGFblWK39_j72maSMB8gnfUEaXPq9FsJd_TZ82F6aWnhltBbnhBE4zkJ_W6wi3pDO3DwmPSbaIa4M1CykeTqJHQKJHnPVq0_puU5gulcblod-w2_LIYtmArxznw3cOm5GG-8nkCg"
+      },
+      {
+        "nome": "o retrato com seq 0",
+        "erro": "formato",
+        "envelope": "AQUkMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAEIB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgEAAABrAAG7u7u7u7u7u7u7u7u7u7u7AAAAAAEjRWeJq83vupsohLUj237588w55w0W6ULT05_-cUvZuKU9ePRecEYjuC-2AYuABzXqCvqg_nuVHQIiC2KC4a5eIUsQLZWWMM-A6LBqA7ux2x0R72r30qm_JD-WDNgl0lEZJxfQ4w-mqKkPKRr3rMJjKE-XLHVLBKWwMn2Ym5Xipf9rDoTJnwIc4d0Cay_eshKoSuwG"
+      },
+      {
+        "nome": "o retrato de 65 aparelhos",
+        "erro": "formato",
+        "envelope": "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_AAAAAQEjRWeJq83vAAAAAAAAAAAAAAAAAAAAQAAAAAEBI0VniavN73I0TXFZZMiBTk8vZMuf655dKJkmFQS6NF_C_Bkoa_O3563my-8dsWKYDZQmlGouxd8WjuQnGODUPMp_FsejMQHNzkVJj6xv8wewC8RJyiK58IYe3fCufdCNWqJCRIkaolrytpR17hIZfIwFBlGP4T4MeJjOQk-emJYSlgUx2NMAtlcWfAwrXCGioiqlBQ"
+      },
+      {
+        "nome": "o retrato diz do próprio autor o seq do fim",
+        "erro": "formato",
+        "envelope": "AQUkMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAEIB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgEAAABrAAHXJQdlofJpXqT4wVMwX6VBAAAABAEjRWeJq83vRyuVsRdew7_bj_N0y8euxAkisalM1RGfBvMKji0ZR-AepgncZqlOt8rd2G1Bwp_C4c4KbmAxf6VHAUfvVbP2mkWDfMkLODcMiIoKSeh8IBYbDbaWRJO2E6irePzS08og06sYYXOuYnn1loR5d6NtihjMpQZ4yHRszokGmGa9yDUuNqfFt65_BChqb-YP"
+      },
+      {
+        "nome": "o retrato promete mais linhas do que traz",
+        "erro": "formato",
+        "envelope": "AQUkMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAEIB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgEAAABPAAns17saf-JSBGVnQDRydi2-6yCRltV_msK_-U8hh9ESHrLiA5MLFfGA7E14hw-3_y-Xd6fLyX_hMdyUIYt2IOhaa9xWVZbZ1Dk1Vvm5TCucBrbmR2EyRYT1BV0bdN8HgFg2Ipg72vDxOpgCDtq5cmPzDlicB1CblEoUWXmlMhA_RiXxFhzM5lf7KPQqxg4"
+      },
+      {
+        "nome": "a volta sem dizer que fim",
+        "erro": "formato",
+        "envelope": "AQYkMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAEIB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgEAAABVAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACcachfLdQm-IZAJQkCR6wapK6hAtTljqyIVrEoAepFlz8bx8eLWv9LeeeUrq5oZKrwSYKgNpwC0y0W0XPH3Yw8-PdTvUmX8TI30qmPCuXhB8Y2O29VeU8_MqVcedA9SAXwIWgW-xPQ80cMBVsrW0xW_XTCJQ8"
+      },
+      {
+        "nome": "o fim de um espaço repete um documento",
+        "erro": "formato",
+        "envelope": "AQUaX2VzcGFjby5oaXN0b3JpYS1kb3MtY2Fzb3MAAAAA1yUHZaHyaV6k-MFTMF-lQQAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMwAAiQwMTliMDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMGMxYzAAAbu7u7u7u7u7u7u7u7u7u7sAAAABASNFZ4mrze8kMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAG7u7u7u7u7u7u7u7u7u7u7AAAAAQEjRWeJq83vF3ZWE4LyCPLPXNhYLt-C5G5_OwAVzef22xpz1okpOypVszQpkwXuGax5yi9IsgN78gM0twfJwh7i2w6j8oZJXfm1Gt3yFqDV5mupWosGs8lbAC3jyfSb9Jm_3SIbYAjhw4EajQ7nwO6CMYCGlYMWRbbGf1V5IbQpkmtXRtmTBIDz8CQC"
+      },
+      {
+        "nome": "o fim de um espaço com os documentos fora de ordem",
+        "erro": "formato",
+        "envelope": "AQUaX2VzcGFjby5oaXN0b3JpYS1kb3MtY2Fzb3MAAAAA1yUHZaHyaV6k-MFTMF-lQQAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMwAAiQwMTliMDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMGMxYzEAAbu7u7u7u7u7u7u7u7u7u7sAAAABASNFZ4mrze8kMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAG7u7u7u7u7u7u7u7u7u7u7AAAAAQEjRWeJq83v4k5Z2O6fF9dA9kHR3-TmBA2qG1Fy73BTCNJy35Qjs3_kqDuKBOtg_1_qeEowKObttPqWHPSDFQ2_pQvZ2xi74OrKRKWa9Fn3VKWjtjQqkiCXbRVAPAB6jYy9ZMNjxId52WKtiI0UviDlNo24SQca9loU-XO75cXPYZ1T4-5k31Pb3T8K"
+      },
+      {
+        "nome": "o fim de um espaço com mais de 5000 documentos",
+        "erro": "formato",
+        "envelope": "AQUaX2VzcGFjby5oaXN0b3JpYS1kb3MtY2Fzb3MAAAAA1yUHZaHyaV6k-MFTMF-lQQAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEYTiYQ8ZP5Ze_jZas-KxccjanPNcF4SYdHZ7R72Ylkmbcujoslf-U9hbdmbgcn0J7PmDGoPzq7Gs1ZN3Z444eKq3WVIE4ANHVHbd41vyb9-Y4rVzl-gbpMGQU3Mu28EN9b-uSnewdO3PjAa57_-ZRAK-Y8zhZdBDMHyKVFCZwKrTqGBkYH_AA"
+      },
+      {
+        "nome": "uma atualização no documento reservado do espaço",
+        "erro": "formato",
+        "envelope": "AQEaX2VzcGFjby5oaXN0b3JpYS1kb3MtY2Fzb3MAAAAA1yUHZaHyaV6k-MFTMF-lQQAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC7CU201dcLmy1C2Y8iNknnvLHG1gJGMSllKQL7VHOu9_cQMIFjsf40MbaZLhSdmr9OmmYwlA5e9X4BeqcGeajYic3Rn6MCpmVhNhcCvTkFpnK6NKEczqta6wdt57JphBEWId1Cnqv8TT9Ql96jaAg"
+      },
+      {
+        "nome": "o retrato mexido no caminho",
+        "erro": "assinatura",
+        "envelope": "AQUkMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAEIB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgEAAACHAAK7u7u7u7u7u7u7u7u7u7u7AAAAAgEjRWeJq83v1yUHZaHyaV6k-MFTMF-lQQAAAAMgHx4dHBsaGfD9kQZvWUWBqMi-_ZaXCA-SoPRFLX2ndF2tjC7iOzWrFEkDcWCm8JafyzmgINBB0d7f0xH-4mjb6zzS50plYuQSFduo1tgAw2kCOv-GjwVtqVNooTYCIKxseR6GSUJibUl5t37WSkCkLqBfvYZMS0CeuIGbDp8JtRGTtcLd8K7FmUcG0VjWSZqNx7WrDw"
+      },
+      {
+        "nome": "trocado sem sucessor",
+        "erro": "conteudo",
+        "envelope": "AQUkMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAEIB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgEAAABXAAHXJQdlofJpXqT4wVMwX6VBAAAAAwEjRWeJq83vYHV9zP9fn8h5_J7FWTd8C3qRJiZOAaPeiBQHabrZv75I8lefdseyGL6yhm1q3uZCRkMoBZNhLODF5boTKgrzgCQp-rzCNzAaYXOemVZFr4EHL6U9EJkbAoo2gH2La-HoHcewErFxj_7gNDVEtGmbRz3lbU49nimHAQ"
+      },
+      {
+        "nome": "apagado com sucessor",
+        "erro": "conteudo",
+        "envelope": "AQUkMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAEIB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgEAAABYAAHXJQdlofJpXqT4wVMwX6VBAAAAAwEjRWeJq83vUimBQuHLGqFW0aLD3xnDyOmrIfIrK2p5FL0ByQ2Dz7JoJZ2aUXb2-ij-m6WVZPDMJVHHJ-wXmCOMNP6ZuzFuooW2FcB_GOQn4lI5MrMyAFFESRGEaOG9yNHXcC0edMCFCGFCg6-0F3-28c6orgp8wd1kCVdYZz1Gmw0"
+      },
+      {
+        "nome": "o sucessor é o próprio documento",
+        "erro": "conteudo",
+        "envelope": "AQUkMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAEIB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgEAAAB7AAHXJQdlofJpXqT4wVMwX6VBAAAAAwEjRWeJq83vMrA1JixptEhOJMlHJqd_b6v4NqJXkFELZ9tgUHAK-3fWjX5WujXMlcLRwlrfM8YJmOoF7tXUdbtf0_RHv5PHvHBXYXH8eNCbEvC4dfVjgGUKb6mx7nx2s3Tj-yS_m6lMYhqDRonwC7pfKQaGxs52Gvi1BA5TMO_G3JQSA2uauHGn0PB0J92GBFT7o-iJ7BwgMCORWksu1MoijshZCA"
+      },
+      {
+        "nome": "o nome com mais de 512 bytes",
+        "erro": "conteudo",
+        "envelope": "AQUkMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAEIB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgEAAAJYAAHXJQdlofJpXqT4wVMwX6VBAAAAAwEjRWeJq83vEDaKWBglMwIld2Et5EH21P3RYoxuCwpkogUnxAwFBrw9Ac2u52rWZ0CRSAEeGbAQPuPDoivGMQrWJWkPPDHw6Cqcqsd_8nXyF60bQidaiVqQMcjkr0uWXYqXXIA0XSkGFLTrDUjHojOrFIh1ijfKX52TDbTzrv6Z1WDooi_Z3NGUVBDtkFrpuy-TNS0BqH_DUPTc4Tw0cDMdKSq7WjSBHiN5VsGkbanle60WbwuHoJ8KmBZj_ZUEv93h2nP-gDeKtB5TwzQxTYrvhmkfxWroPAovcgg_RhVzv5XGLod57CmTLReZlD_Zzc1TGqPZb1oIv8jfdov7lJOdwxphk6PLyHgsQKfHDBx_OS0_Eue1joyyL9Ug_uGjEaBgrfyN3GWO5rXVfPMCfopKg93w4AHK_-7F_cpOT8SVtQihcrVF6ca8mEMUFRbyOWEEKOOfcc2efZcCHFoKBxlvr9GqN-30ZPICyk7VYdu-lGzzmLOhZczAKPg2PXPk8krWp8WEzrq82xW7LFPKo80lOLgI57761LVnJ_gVtXm2f185iNdbsLwOmlg3k-LI9JqqGvbIizIzoVfj2HR38pYyUawGgjc44ms4gY-JWN-Egv7Bsof_xBic-IMEElRrjLDZnLV9m0hCiVuE0wflLgvGAuJD9LkaoMZkthZ4GdHypzNHOhBPWTpAB7Op9zNxIysLxEzJplxCJ6z05DjyQUOaVgq0tNuT8bp3ZNYCkN--TWdLcjHZPiapUFx_9M_I8WGQ_veGPlN_AQiaYlR89Wj5tQYCyZod3RLopaanQcm6kOAIiPZlPM5DDWfGDLQKKmB-YVWTaoSL5ajS7nQQ5v4bAA"
+      },
+      {
+        "nome": "um motivo que não existe",
+        "erro": "conteudo",
+        "envelope": "AQUkMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAEIB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgEAAABXAAHXJQdlofJpXqT4wVMwX6VBAAAAAwEjRWeJq83vXuAkEZoZp4BjPJgM-RdkKC55tgbt07-XzxKZIH2xYuU-F90Lx_ajgLd1_AlbvrAaAmeOlxnAaGb7LdXDxYqjUOUUpO2GaWcjTkGG9T9O3MKPKy5dvR9DtDZQ4vnAMiS-1sYVKdEdl6YpOlis_0bglK39Z9ndkBN4AA"
+      },
+      {
+        "nome": "um ciente com uma resposta que não existe",
+        "erro": "conteudo",
+        "envelope": "AQckMDE5YjAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDBjMWMwAAAAANclB2Wh8mlepPjBUzBfpUEAAAAEIB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgEAAABOCnsFtp4D8qfi9A5m6yITWUCEIsUa4U-OAEkFOcUY96EA2tbMAcDIR79kIWMC_yzavsKbOxjryoclRKaEI9MtY9m9E4FpoLCfousHolMMfwunngb7FuIKDoWocfamfD2B-z-TuuN2Nmp1Q5crfBkFOrcNnASPHS0YCghubQ98xIKsCNDIM6x-0ArpLenyAA"
+      }
+    ],
+    "chaveDoReservado": {
+      "de": {
+        "doc": "019b0000-0000-7000-8000-00000000c1c0",
+        "epoca": 2,
+        "chave": "050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7de"
+      },
+      "doc": "_espaco.historia-dos-casos",
+      "chave": "b11f64376330d5a711d6a3d88841d3edac79d50f91af9810ba7d953061e0b3ba"
+    }
   }
 }
