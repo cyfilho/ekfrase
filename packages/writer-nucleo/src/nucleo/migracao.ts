@@ -589,6 +589,8 @@ export async function conferirParaLimpar(w: EscritaNoNucleo, d: Pick<Despejo, 'r
   const cenas = new Set<string>();
   for (const r of d.registros) {
     const l = tudo.get(r.id);
+    // já estava apagado antes, e as 48 h da lixeira o tiraram do núcleo
+    if (!l && r.apagado) continue;
     if (!l || l.colecao !== r.colecao) {
       anotar(`${r.colecao}/${r.id}: falta`);
       continue;

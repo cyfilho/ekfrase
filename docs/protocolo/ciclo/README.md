@@ -4,8 +4,8 @@
 **Situação:** a base (§1 a §7) está implementada desde a AP-1 (24/12/2026), em `packages/sincronia` (`ciclo.ts`,
 `ciclo-do-documento.ts`, `ciclo-do-espaco.ts`, `indice-do-ciclo.ts`, `copiar.ts`) e `packages/transporte`. A ponte (§8), desde a
 AP-2 (25/12/2026, ponte 0.25.0), em `ponte/src/Ciclo.php`. As telas, desde a AP-3 (25/12/2026), em
-`packages/interface/src/Ciclo.tsx`. O Notas usa desde a AP-4 (25/12/2026); o Writer e o Maker
-entram na AP-5 e na AP-6. O porquê e as decisões do Alcy estão na
+`packages/interface/src/Ciclo.tsx`. O Notas usa desde a AP-4 e o Writer desde a AP-5 (25/12/2026); o Maker
+entra na AP-6. O porquê e as decisões do Alcy estão na
 `docs/ARQUITETURA.md` §6.8. Os casos (`casos.json`, §9) são conferidos por `tests/ciclo.test.ts` (`npm run conformidade`).
 
 Convenções as de `envelopes/README.md`. **Aparelho** é o endereço de 16 bytes; nos casos, uma letra (`A`, `B`…) faz as vezes
@@ -102,8 +102,8 @@ Só pelos envelopes, e o relógio só entra no item 3:
 ## 5. O que este aparelho faz ao receber um fim (`decidirFim`)
 
 Entra: o retrato (§4.4), o motivo, se é o fim do espaço, `meu`, se a pessoa deste aparelho é a dona do espaço,
-`escreviNoEspaco` (ela tem papel de escrever no espaço e algum envelope dela está num documento dele), o `papel` dela no
-documento, a resposta dela já gravada no índice `ciclo` (§6), o estado (§4) e a `duvida`.
+`jaEscreveu` (ela tem, ou já teve, papel de escrever no espaço), `escreviNoEspaco` (`jaEscreveu`, e alguma mudança dela está num
+documento dele), o `papel` dela no documento, a resposta dela já gravada no índice `ciclo` (§6), o estado (§4) e a `duvida`.
 
 - **`meu`** é o último `seq` com uma **atualização** deste aparelho no documento, contando o que ainda não subiu; `0` se
   nunca escreveu. As bases, as voltas e os cientes não contam: não há neles texto que alguém possa perder.
@@ -111,6 +111,11 @@ documento, a resposta dela já gravada no índice `ciclo` (§6), o estado (§4) 
   diz é o estado, pelos clientes do Yjs que estão nele e o aparelho de cada um (os `vinculos` da base).
 - **Papel de escrever** é o dos `PAPEIS_QUE_ESCREVEM` do porteiro: o dono, o administrador, o escritor (o coautor) e o editor
   de antes.
+- **`jaEscreveu`** sai da lista de membros: toda pessoa que uma entrada `aceita` ou `papel` já pôs num papel de escrever, mesmo que
+  depois ela tenha mudado para comentador ou leitor. Quem só comentou e nunca foi coautor não entra, mesmo que tenha escrito nos
+  comentários e na conversa. Num espaço sem lista, só a dona.
+- **As mudanças da pessoa** são as de todos os aparelhos dela, também os que já saíram da conta: o porteiro continua sabendo de
+  quem eram. O aviso de quantas pessoas escreveram, antes de a dona apagar o espaço, conta do mesmo jeito as que ainda são membros.
 - **O retrato que mente:** antes de comparar, o aparelho confere a prova do que o retrato diz dele: o envelope com aquele `seq`
   tem de ser o que está guardado aqui. Sem a prova certa, a palavra vale `0`. Senão, quem apaga poderia esconder calado o
   texto de outra pessoa dizendo que já o tinha visto (o `seq` é público, e o id só tem quem recebeu o envelope).
@@ -126,36 +131,39 @@ documento, a resposta dela já gravada no índice `ciclo` (§6), o estado (§4) 
   as chaves deste espaço. O que não abre não é dele, e nada se faz.
 
 A primeira regra que serve decide:
-1. O papel é conhecido e não é de escrever: **`esconder`**. O comentador e o leitor nunca são perguntados, mesmo que tenham
-   comentado ou sugerido (P-AP2, DEC-P098): eles não criaram nada ali.
-2. A pessoa já respondeu a este fim noutro aparelho e `meu` ≤ retrato[eu]: **`esconder`**. Com `meu` maior, este aparelho tem
+1. O motivo é `trocado`, `meu` > retrato[eu] e sem `duvida`: **`resgatar`**, qualquer que seja o papel. O que só este aparelho tem
+   segue para o sucessor ou vira uma cópia ao lado dele, sem perguntar. Vale também para o comentário de quem só comenta.
+2. O papel é conhecido, não é de escrever e a pessoa não `jaEscreveu`: **`esconder`**. O comentador e o leitor que nunca foram
+   coautores não são perguntados, mesmo que tenham comentado ou sugerido (P-AP2, DEC-P098): eles não criaram nada ali.
+3. A pessoa já respondeu a este fim noutro aparelho e `meu` ≤ retrato[eu]: **`esconder`**. Com `meu` maior, este aparelho tem
    texto que ela não viu ao responder, e a decisão segue pelas regras de baixo.
-3. Fim do espaço, e a pessoa não é a dona: **`perguntar-copia`** ("Guardar uma cópia" ou "Deixar apagar") se
+4. Fim do espaço, e a pessoa não é a dona: **`perguntar-copia`** ("Guardar uma cópia" ou "Deixar apagar") se
    `escreviNoEspaco` ou `meu` > retrato[eu]; senão, **`esconder`**. Ela nunca vê o conflito: só a dona pode restaurar.
-4. `meu` ≤ retrato[eu] e sem `duvida`: **`esconder`** (em silêncio).
-5. O motivo é `trocado` e sem `duvida`: **`resgatar`** (o que só este aparelho tem vira uma cópia ao lado do sucessor, sem
-   perguntar).
+5. `meu` ≤ retrato[eu] e sem `duvida`: **`esconder`** (em silêncio).
 6. Senão: **`conflito`**, com `manter` = `restaurar` no estado `lixeira` e `novo` no `definitivo`. Quem não pode fazer a volta
    (perdeu o papel no meio do caminho) recebe `novo`.
 
-**O que ainda muda (decidido pelo Alcy em 25/12/2026; entra na AP-5):** quem já teve papel de escrever pode guardar uma cópia,
-qualquer que seja o papel de agora. O coautor que virou leitor com texto que não subiu passa a ser perguntado, e a regra 1 fica só
-para quem nunca pôde escrever. O comentador que nunca foi coautor continua sem cópia. Hoje a base ainda esconde sem perguntar nesse
-caso, e só o Notas usa o ciclo (as notas são só da pessoa, então o caso não acontece nele).
+**Quem já foi coautor guarda a cópia** (decidido pelo Alcy em 25/12/2026, na AP-5): "Se a pessoa chegou a ser coautor, não importa
+que no futuro mude de função, ela tem direito de manter uma cópia". Como ela hoje não manda ciente no reservado (§3), o que diz que
+ela já respondeu é a anotação deste aparelho e o índice `ciclo` dela.
+
+**O documento que só acompanha outro** (`semPergunta`, um gancho do app): os comentários de uma cena do Writer nunca perguntam
+sozinhos. Apagados, eles somem com a cena também no aparelho que comentou depois. Trocados, seguem a regra 1.
 
 O que outros aparelhos escreveram além do retrato não entra: cada um decide por si (decisão 4 do Alcy). No reservado, a
 regra roda em cada documento e o pior resultado vale para o espaço inteiro (`perguntar-copia` > `conflito` > `resgatar` >
 `esconder`).
 
 **Quando um fim está tratado aqui:** quando este aparelho mandou um ciente dele, ou o fez, com `seq` maior que `meu` e maior
-que o da volta que este mesmo aparelho tenha mandado para ele. No fim do espaço, os cientes ficam no reservado, e o aparelho
+que o da volta que este mesmo aparelho tenha mandado para ele. Se o retrato cita deste aparelho um `seq` maior que o último que ele
+tem (o documento já tinha saído dele), ele não manda o ciente: o número seguinte da cadeia já foi usado. No fim do espaço, os cientes ficam no reservado, e o aparelho
 anota na ficha local até onde `meu` ia em cada documento. Quem fez o fim não manda ciente dele.
 
 ## 6. As respostas, e o índice `ciclo` da pessoa
 
 O índice `ciclo` é um documento só da pessoa (`indiceDaPessoa(g1, 'ciclo')`, identidade §14). Guarda o que ela apagou e
 está na lixeira (para a tela e o restaurar), as perguntas abertas e as respostas. A resposta é da pessoa: gravada aqui, vale
-para os outros aparelhos dela, com o cuidado da §5.2.
+para os outros aparelhos dela, com o cuidado da §5.3.
 
 - Três mapas do Yjs: `lixeira` (a chave é o id do documento, ou do reservado), `perguntas` e `respostas` (a chave é
   `<id do fim>.<aparelho>`: cada aparelho pergunta e responde por si). Os valores são objetos simples. O que não se lê é
@@ -164,11 +172,12 @@ para os outros aparelhos dela, com o cuidado da §5.2.
   apagou não viu), `restaurado` ou `saiu` (os dois casos da `duvida`). Na `perguntar-copia` ele é `null`.
 - Cada aparelho tem no máximo uma pergunta por documento, mesmo com vários fins valendo. A que já está aberta continua a
   mesma quando chega outro fim, e uma resposta vale para todos eles.
-- Os documentos apagados de uma vez levam o mesmo `lote` e voltam juntos. O `ordem` (opcional, a partir de 0) é o lugar de cada um
+- Os documentos apagados de uma vez levam o mesmo `lote` e voltam juntos. Os fins deles têm a mesma hora (`quando`, §2), e é por ela que
+  quem não os apagou sabe que foram juntos. O `junto` (opcional) marca o que só acompanha outro do lote e não se conta. O `ordem` (opcional, a partir de 0) é o lugar de cada um
   no lote: o primeiro dá o nome ao grupo na tela.
 - **Apagar de vez** (AP-3): a pessoa abre mão de restaurar. O item sai de `lixeira` e entra em `respostas`, com `apagar`, para cada
   fim valendo dele. Assim nenhum aparelho dela o põe de volta na lixeira. Não há envelope novo: o conteúdo sai quando as 48 h
-  passam, como em qualquer fim, e o aparelho com texto que ela não viu continua perguntando (§5.2). O documento com pergunta aberta
+  passam, como em qualquer fim, e o aparelho com texto que ela não viu continua perguntando (§5.3). O documento com pergunta aberta
   no próprio aparelho não se apaga de vez pela lixeira, só pela pergunta.
 - O documento `trocado` não vai para a lixeira: o conteúdo dele continua no sucessor.
 

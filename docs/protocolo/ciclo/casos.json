@@ -165,9 +165,34 @@
         "sai": { "resultado": "conflito", "manter": "restaurar" }
       },
       {
-        "nome": "quem hoje só comenta e tem algo além do retrato (do tempo em que escrevia): esconde",
-        "entra": { "eu": "M", "meu": 9, "retrato": { "A": 30, "M": 4 }, "motivo": "apagado", "espaco": false, "souDona": false, "papel": "comentador", "escreviNoEspaco": false, "resposta": null, "estado": "lixeira" },
+        "nome": "o comentador que nunca pôde escrever e tem um comentário além do retrato: esconde (P-AP2)",
+        "entra": { "eu": "M", "meu": 9, "retrato": { "A": 30, "M": 4 }, "motivo": "apagado", "espaco": false, "souDona": false, "papel": "comentador", "jaEscreveu": false, "escreviNoEspaco": false, "resposta": null, "estado": "lixeira" },
         "sai": { "resultado": "esconder" }
+      },
+      {
+        "nome": "quem hoje só comenta, mas já foi coautor, e tem algo além do retrato: conflito",
+        "entra": { "eu": "M", "meu": 9, "retrato": { "A": 30, "M": 4 }, "motivo": "apagado", "espaco": false, "souDona": false, "papel": "comentador", "jaEscreveu": true, "escreviNoEspaco": false, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "conflito", "manter": "restaurar" }
+      },
+      {
+        "nome": "quem hoje só lê, mas já foi coautor e escreveu na história que a dona apagou: pergunta a cópia",
+        "entra": { "eu": "L", "meu": 0, "retrato": { "A": 30 }, "motivo": "apagado", "espaco": true, "souDona": false, "papel": "leitor", "jaEscreveu": true, "escreviNoEspaco": true, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "perguntar-copia" }
+      },
+      {
+        "nome": "já foi coautor, mas nunca escreveu nada ali: esconde",
+        "entra": { "eu": "L", "meu": 0, "retrato": { "A": 30 }, "motivo": "apagado", "espaco": true, "souDona": false, "papel": "leitor", "jaEscreveu": true, "escreviNoEspaco": false, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "esconder" }
+      },
+      {
+        "nome": "já foi coautor e já respondeu: segue a resposta",
+        "entra": { "eu": "L", "meu": 0, "retrato": { "A": 30 }, "motivo": "apagado", "espaco": true, "souDona": false, "papel": "leitor", "jaEscreveu": true, "escreviNoEspaco": true, "resposta": "deixar", "estado": "lixeira" },
+        "sai": { "resultado": "esconder" }
+      },
+      {
+        "nome": "trocado, o comentário que o comentador escreveu sem internet: resgata, segue para o documento novo",
+        "entra": { "eu": "M", "meu": 9, "retrato": { "A": 30, "M": 4 }, "motivo": "trocado", "espaco": false, "souDona": false, "papel": "comentador", "jaEscreveu": false, "escreviNoEspaco": false, "resposta": null, "estado": "lixeira" },
+        "sai": { "resultado": "resgatar" }
       },
       {
         "nome": "fim do espaço, o coautor sem envelope conhecido nos documentos, mas com algo além do retrato: pergunta a cópia",

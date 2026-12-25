@@ -3273,3 +3273,13 @@ kbd {
   font-size: 0.85rem;
   color: var(--tinta-suave);
 }
+
+/* ---------- AP-5: a lixeira e os conflitos (Lixeira.tsx) ---------- */
+.faixa-conflitos .ekf-faixa-ciclo {
+  margin-bottom: 1rem;
+}
+
+/* a gaveta já diz "Lixeira" no título */
+.lixeira-comum > h2 {
+  display: none;
+}

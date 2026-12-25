@@ -63,6 +63,10 @@ export function GavetaAlteracoes({
       const acao = a.acao && conhecida.has(a.acao) ? a.acao : 'outro';
       return t(`writer.alteracoes.acao.${acao}`);
     }
+    // o ciclo da base: alguém apagou ou restaurou
+    if ((a.acao === 'apagar' || a.acao === 'restaurar') && (a.tipo === 'capitulo' || a.tipo === 'cena')) {
+      return t(`writer.alteracoes.${a.acao}.${a.tipo}`, { titulo: a.titulo || t(`writer.${a.tipo}.sem-titulo`) });
+    }
     if (a.tipo === 'capitulo') return t('writer.alteracoes.tipo.capitulo', { titulo: a.titulo || t('writer.capitulo.sem-titulo') });
     if (a.tipo === 'cena') return t('writer.alteracoes.tipo.cena', { titulo: a.titulo || t('writer.cena.sem-titulo') });
     if (a.tipo === 'comentarios') return t('writer.alteracoes.tipo.comentarios', { titulo: a.titulo || t('writer.cena.sem-titulo') });
@@ -96,7 +100,7 @@ export function GavetaAlteracoes({
                   </div>
                   <strong>{descricaoDe(a)}</strong>
                   <div class="alteracao-rodape">
-                    {a.tipo !== 'membros' && (
+                    {a.tipo !== 'membros' && a.acao !== 'apagar' && a.acao !== 'restaurar' && (
                       <span>{t('writer.alteracoes.volume', { count: a.envelopes, n: a.envelopes, tamanho: formatarBytes(a.bytes) })}</span>
                     )}
                     {(a.tipo === 'cena' || a.tipo === 'comentarios') && a.itemId && (

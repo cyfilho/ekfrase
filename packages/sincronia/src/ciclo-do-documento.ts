@@ -44,6 +44,8 @@ export interface VoltaGuardada {
   readonly fim: string;
   readonly aparelho: string;
   readonly seq: number;
+  /** Quando chegou a este aparelho. */
+  readonly recebido: number;
 }
 
 export interface CienteGuardado extends VoltaGuardada {
@@ -62,7 +64,7 @@ export interface DadosDoCiclo {
 export const SEM_CICLO: DadosDoCiclo = { ficha: null, fins: [], voltas: [], cientes: [] };
 
 /** Lê o ciclo de um documento. Barato para quem nunca teve um: só a ficha é consultada. */
-export async function lerCiclo(armazem: Armazem, doc: string, chaveiro: Chaveiro | null): Promise<DadosDoCiclo> {
+export async function lerCiclo(armazem: Pick<Armazem, 'info' | 'registros'>, doc: string, chaveiro: Chaveiro | null): Promise<DadosDoCiclo> {
   const ficha = (await armazem.info(doc))?.ciclo;
   if (!ficha) return SEM_CICLO;
   const fins: FimGuardado[] = [];
@@ -74,7 +76,7 @@ export async function lerCiclo(armazem: Armazem, doc: string, chaveiro: Chaveiro
     if (!e?.claro) continue;
     const chave = chaveiro?.daEpoca(e.epoca);
     const conteudo = chave ? abrirConteudo(e, chave) : null;
-    const de = { id: r.id, aparelho: r.aparelho, seq: r.seq };
+    const de = { id: r.id, aparelho: r.aparelho, seq: r.seq, recebido: r.recebido };
     if (e.claro.tipo !== 'fim') {
       if (e.claro.tipo === 'volta') voltas.push({ ...de, fim: e.claro.fim });
       else cientes.push({ ...de, fim: e.claro.fim, resposta: (conteudo && lerConteudoDoCiente(conteudo)?.resposta) ?? null });
@@ -88,7 +90,6 @@ export async function lerCiclo(armazem: Armazem, doc: string, chaveiro: Chaveiro
       sucessor: f?.sucessor ?? null,
       nome: f?.nome ?? '',
       quando: f?.quando ?? null,
-      recebido: r.recebido,
       retrato: numerosDe(e.claro.retrato ?? {}),
       vistos: e.claro.retrato ?? {},
       documentos: e.claro.documentos,

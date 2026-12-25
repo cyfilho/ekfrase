@@ -24,7 +24,7 @@ import { arquivoDosDocs, DadosDoWriter, NOME_DA_PASTA } from '../sistema/writer-
 import { arquivoDoDono } from '../sistema/writer-os/casca/src/writer/armazem-sqlite.ts';
 import { arquivosDoEspelho } from '../sistema/writer-os/casca/src/writer/espelho-md.ts';
 import { ArmazemPonte } from '@ekfrase/writer-nucleo';
-import { EscritaNoNucleo, lerNucleo, LocalNaMemoria, migrar } from '@ekfrase/writer-nucleo/nucleo';
+import { EscritaNoNucleo, lerNucleo, LocalNaMemoria, migrar, type FonteDoLeitor } from '@ekfrase/writer-nucleo/nucleo';
 import { apresentarAparelho, chaveDeCaixa, identidadeDaSemente, novoAparelho, publicasParaJson } from '@ekfrase/identidade';
 import { NotasNoNucleo } from '@ekfrase/notas';
 import { ArmazemPelaPonte, PorteiroSimples, type MetodoDocs } from '@ekfrase/sincronia';
@@ -1274,7 +1274,12 @@ describe('X8-3: o Writer no núcleo, no SQLite cifrado da pasta', { timeout: 120
     const d2 = novo(base);
     expect(await d2.abrir('senha dos testes')).toMatchObject({ ok: true });
     const alca = await d2.abrirDocs(pessoa.endereco);
-    const fonte = { pedacos: async (doc: string) => ((await d2.chamarDocs(alca, 'pedacos', [doc])) as { ok: true; valor: Array<{ bytes: Uint8Array }> }).valor };
+    const pedir = async <T,>(metodo: 'pedacos' | 'info' | 'registros', args: unknown[]) => ((await d2.chamarDocs(alca, metodo, args)) as { ok: true; valor: T }).valor;
+    const fonte: FonteDoLeitor = {
+      pedacos: (doc) => pedir('pedacos', [doc]),
+      info: (doc) => pedir('info', [doc]),
+      registros: (doc, filtro) => pedir('registros', filtro ? [doc, filtro] : [doc]),
+    };
     const lido = await lerNucleo({ fonte, estante: w.estante.id, pessoa: pessoa.endereco, dono: DONO_LOCAL });
     expect((await lido!.completa(h.id)).soltas.map((x) => x.texto)).toEqual(['A última frase antes de trancar.']);
 
@@ -1409,6 +1414,8 @@ describe('X8-3: o Writer no núcleo, no SQLite cifrado da pasta', { timeout: 120
             if (tagFechada && doc.startsWith(`k.${tagFechada}.`)) return [];
             return armColab.pedacos(doc);
           },
+          info: (doc) => armColab.info(doc),
+          registros: (doc, filtro) => armColab.registros(doc, filtro),
         },
         estante: w2.estante.id,
         pessoa: pessoa.endereco,

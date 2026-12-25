@@ -1096,5 +1096,18 @@
   "inicio.pc.texto": "Open your stories. What you write stays on this computer, encrypted with your password, and also in your account if you signed in.",
   "cmd.inicio_pc": "Go to the start",
   "entrada.descricao_pc": "An app for writing fiction without distractions. Organize chapters and scenes, keep ideas in a bank and write on a full-screen page, with nothing around it.",
-  "computador.servidor.erro.recusado": "The address was not checked, because you did not allow it."
+  "computador.servidor.erro.recusado": "The address was not checked, because you did not allow it.",
+  "lixeira.titulo": "Trash",
+  "lixeira.da-historia": "Story trash",
+  "lixeira.na-historia": "{nome} (in {historia})",
+  "lixeira.dica": "Chapters and scenes deleted from this story stay here for 48 hours. You see the ones you can restore. After that, they are removed from devices and from the cloud.",
+  "lixeira.vazia": "Nothing to restore in this story.",
+  "lixeira.quem": "Deleted by {quem} on {quando}",
+  "lixeira.voce": "you",
+  "lixeira.foi": "Moved to the trash. You can restore it for 48 hours.",
+  "historia.apagar-ideias": "The ideas in this story are kept, in your list of loose ideas.",
+  "alteracoes.apagar.capitulo": "Deleted the chapter {titulo}",
+  "alteracoes.apagar.cena": "Deleted the scene {titulo}",
+  "alteracoes.restaurar.capitulo": "Restored the chapter {titulo}",
+  "alteracoes.restaurar.cena": "Restored the scene {titulo}"
 }

@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { Ajustes } from './Ajustes.tsx';
 import { Abrir, Arquivos } from './Arquivos.tsx';
 import { EntrarComConvite, TelaConvite } from './Compartilhar.tsx';
+import { AvisoDeConflitos } from './Lixeira.tsx';
 import { useContaDoWriter } from './conta.ts';
 import { comandosDeAgora, emCampo, teclaDe, useComandos } from './comandos.ts';
 import { registrarDiagnostico } from './diagnostico.ts';
@@ -673,6 +674,7 @@ function Casca() {
       </a>
       <TopoDoWriter rota={rota} />
       <main class="conteudo writer" id="conteudo" tabIndex={-1}>
+        <AvisoDeConflitos />
         <Tela rota={rota} />
       </main>
       <RodapeEkfrase t={t} />

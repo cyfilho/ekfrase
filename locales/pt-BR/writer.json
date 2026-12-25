@@ -1096,5 +1096,18 @@
   "inicio.pc.texto": "Abra suas histórias. O que você escreve fica neste computador, cifrado com sua senha, e também na sua conta, se você entrou numa.",
   "cmd.inicio_pc": "Ir ao início",
   "entrada.descricao_pc": "Um app para escrever ficção sem distração. Organize capítulos e cenas, guarde ideias num banco e escreva numa folha em tela cheia, sem nada em volta.",
-  "computador.servidor.erro.recusado": "O endereço não foi conferido, porque você não autorizou."
+  "computador.servidor.erro.recusado": "O endereço não foi conferido, porque você não autorizou.",
+  "lixeira.titulo": "Lixeira",
+  "lixeira.da-historia": "Lixeira da história",
+  "lixeira.na-historia": "{nome} (em {historia})",
+  "lixeira.dica": "Os capítulos e as cenas apagados desta história ficam aqui por 48 horas. Você vê os que pode restaurar. Depois, eles saem dos aparelhos e da nuvem.",
+  "lixeira.vazia": "Nada para restaurar nesta história.",
+  "lixeira.quem": "Apagado por {quem} em {quando}",
+  "lixeira.voce": "você",
+  "lixeira.foi": "Foi para a lixeira. Dá para restaurar por 48 horas.",
+  "historia.apagar-ideias": "As ideias desta história ficam, na lista de ideias soltas.",
+  "alteracoes.apagar.capitulo": "Apagou o capítulo {titulo}",
+  "alteracoes.apagar.cena": "Apagou a cena {titulo}",
+  "alteracoes.restaurar.capitulo": "Restaurou o capítulo {titulo}",
+  "alteracoes.restaurar.cena": "Restaurou a cena {titulo}"
 }

@@ -80,10 +80,12 @@ export interface EntradaDaDecisao {
   readonly espaco: boolean;
   /** A pessoa deste aparelho é a dona do espaço? */
   readonly souDona: boolean;
-  /** Ela tem papel de escrever no espaço e algum envelope dela está num documento dele. */
+  /** Ela tem ou já teve papel de escrever no espaço, e algum envelope dela está num documento dele. */
   readonly escreviNoEspaco: boolean;
   /** O papel dela no documento, se se sabe. */
   readonly papel?: Papel | null;
+  /** Ela já teve papel de escrever no espaço, mesmo que hoje só leia ou comente? */
+  readonly jaEscreveu?: boolean;
   /** O que ela já respondeu a este fim noutro aparelho. */
   readonly resposta: RespostaDaPessoa | null;
   readonly estado: Exclude<EstadoDoDocumento, 'vivo'>;
@@ -106,15 +108,16 @@ const ESCONDER: Decisao = { resultado: 'esconder' };
 
 /** O que este aparelho faz com um fim que recebeu (§5). O que os OUTROS escreveram nunca entra: cada um decide por si. */
 export function decidirFim(e: EntradaDaDecisao): Decisao {
-  // quem só lê ou comenta não criou nada ali (P-AP2, DEC-P098)
-  if (e.papel != null && !PAPEIS_QUE_ESCREVEM.has(e.papel)) return ESCONDER;
   const alem = e.meu > (e.retrato[e.eu] ?? 0);
+  // o documento continua noutro: o que só este aparelho tem segue para lá, também o comentário de quem só comenta
+  if (e.motivo === 'trocado' && alem && !e.duvida) return { resultado: 'resgatar' };
+  // quem nunca pôde escrever não criou nada ali (P-AP2, DEC-P098)
+  if (e.papel != null && !PAPEIS_QUE_ESCREVEM.has(e.papel) && !e.jaEscreveu) return ESCONDER;
   // a resposta dada noutro aparelho não viu o texto que só este tem: com ele, pergunta aqui também
   if (e.resposta !== null && !alem) return ESCONDER;
   // o espaço de outra pessoa: só ela o restaura; a quem escreveu nele fica a cópia
   if (e.espaco && !e.souDona) return e.escreviNoEspaco || alem ? { resultado: 'perguntar-copia' } : ESCONDER;
   if (!alem && !e.duvida) return ESCONDER;
-  if (e.motivo === 'trocado' && !e.duvida) return { resultado: 'resgatar' };
   return { resultado: 'conflito', manter: e.estado === 'definitivo' ? 'novo' : 'restaurar' };
 }
 

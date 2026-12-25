@@ -15,7 +15,8 @@ import { erroDeSair, papelTexto } from './Compartilhar.tsx';
 import { useComandos } from './comandos.ts';
 import { noOS } from './computador/casca.ts';
 import { pulsar, useSessao, useVivo } from './estado.ts';
-import { IconeAviso, IconeLampada, IconeMais } from './icones.tsx';
+import { IconeAviso, IconeLampada, IconeLixeira, IconeMais } from './icones.tsx';
+import { LixeiraDaEstante } from './Lixeira.tsx';
 import { pedir, recuperarNuvemAgora, useFaltaramNaRecuperacao, useRecuperando } from './pedidos.ts';
 import { ir } from './rotas.ts';
 import { diaEHora, haQuanto, palavras, t, textoDaRecuperacao, textoDoErro } from './textos.ts';
@@ -66,6 +67,7 @@ export function Estante() {
   const [aba, setAba] = useState<'historias' | 'ideias'>('historias');
   const [filtro, setFiltro] = useState<FiltroEstante>('todas');
   const [confirmandoRecuperar, setConfirmandoRecuperar] = useState(false);
+  const [lixeira, setLixeira] = useState(false);
   const recuperandoNuvem = useRecuperando();
   const faltaram = useFaltaramNaRecuperacao();
 
@@ -76,7 +78,10 @@ export function Estante() {
     });
   };
 
-  useComandos(() => [{ id: 'aba-ideias', rotulo: t('writer.cmd.aba-ideias'), fazer: () => setAba('ideias') }]);
+  useComandos(() => [
+    { id: 'aba-ideias', rotulo: t('writer.cmd.aba-ideias'), fazer: () => setAba('ideias') },
+    ...(s.nucleo ? [{ id: 'lixeira', rotulo: t('writer.lixeira.titulo'), fazer: () => setLixeira(true) }] : []),
+  ]);
 
   const abas = (e: TargetedKeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -137,6 +142,11 @@ export function Estante() {
             {s.conta && s.nucleo && (
               <button type="button" class="botao" onClick={() => pedir('entrar-convite')} data-teste="entrar-convite-estante">
                 {t('writer.cmd.entrar-convite')}
+              </button>
+            )}
+            {s.nucleo && (
+              <button type="button" class="botao" onClick={() => setLixeira(true)} data-teste="abrir-lixeira">
+                <IconeLixeira tamanho={14} /> {t('writer.lixeira.titulo')}
               </button>
             )}
             <button type="button" class="botao principal" onClick={() => void novaHistoria(s)} data-teste="nova-historia">
@@ -288,6 +298,7 @@ export function Estante() {
           {t('writer.ideias.abrir-banco')}
         </a>
       </aside>
+      {lixeira && <LixeiraDaEstante fechar={() => setLixeira(false)} />}
     </div>
   );
 }

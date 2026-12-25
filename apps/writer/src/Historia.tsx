@@ -19,6 +19,7 @@ import { Compartilhar, corDoIndice, erroDeCompartilhar, erroDeSair, nomeNaPresen
 import { comOCapitulo, quemTinhaOsDeAgora, type CapituloDoEscopo } from './escopos.ts';
 import { GavetaAlteracoes } from './Alteracoes.tsx';
 import { GavetaConversa } from './Conversa.tsx';
+import { ApagarHistoria, LixeiraDaHistoria } from './Lixeira.tsx';
 import { SeletorStatus } from './SeletorStatus.tsx';
 import { teclaDe, useComandos } from './comandos.ts';
 import { pulsar, useMembros, useNaoLidas, usePresencaHistoria, useSessao, useVivo } from './estado.ts';
@@ -68,6 +69,8 @@ export function Historia({ id }: { id: string }) {
   const [compartilhar, setCompartilhar] = useState(false);
   const [conversa, setConversa] = useState(false);
   const [alteracoes, setAlteracoes] = useState(false);
+  const [lixeira, setLixeira] = useState(false);
+  const [apagando, setApagando] = useState(false);
   const [comentariosPorCena, setComentariosPorCena] = useState<Record<string, number>>({});
   const [renomear, setRenomear] = useState<Item | null>(null);
   const focarDepois = useRef<string | null>(null);
@@ -138,6 +141,7 @@ export function Historia({ id }: { id: string }) {
   const podeComentar = Boolean(s.nucleo && comenta(membros));
   const acessoParcial = Boolean(membros?.acessoParcial);
   const naoLidas = useNaoLidas(id, podeComentar);
+  const temLixeira = Boolean(s.nucleo) && podeEscreverTexto;
 
   // contagem de comentários abertos por cena visível (nunca para leitor nem quando fora)
   useEffect(() => {
@@ -233,9 +237,16 @@ export function Historia({ id }: { id: string }) {
 
   const apagarHistoria = async () => {
     if (!h || !souDono) return;
+    if (s.nucleo) return setApagando(true);
     if (!(await confirmar(t('writer.historia.apagar-pergunta', { titulo: h.titulo || t('writer.historia.sem-titulo') }), t('writer.apagar'), true))) return;
     await s.escrita.apagarHistoria(id).catch(falhou);
     avisar(t('writer.historia.apagada'));
+    ir({ tela: 'estante' });
+  };
+
+  const historiaApagada = () => {
+    avisar(t('writer.lixeira.foi'));
+    pulsar();
     ir({ tela: 'estante' });
   };
 
@@ -259,6 +270,7 @@ export function Historia({ id }: { id: string }) {
     ...(podeCompartilhar ? [{ id: 'compartilhar', rotulo: t('writer.compartilhar.titulo'), fazer: () => setCompartilhar(true) }] : []),
     ...(podeComentar ? [{ id: 'conversa', rotulo: t('writer.cmd.conversa'), fazer: () => setConversa(true) }] : []),
     ...(s.nucleo && membros?.compartilhada ? [{ id: 'alteracoes', rotulo: t('writer.cmd.alteracoes'), fazer: () => setAlteracoes(true) }] : []),
+    ...(temLixeira ? [{ id: 'lixeira-historia', rotulo: t('writer.lixeira.da-historia'), fazer: () => setLixeira(true) }] : []),
     { id: 'escrever', rotulo: t(podeEscreverTexto ? 'writer.cmd.escrever' : 'writer.cmd.ler'), fazer: escreverPrimeira },
     ...(podeVerPlan
       ? [
@@ -317,7 +329,7 @@ export function Historia({ id }: { id: string }) {
       focarPosicao.current = Math.max(0, pos);
       if (item.tipo === 'cena') await s.escrita.apagarCena(item.cena.id);
       else await s.escrita.apagarCapitulo(item.capitulo.id);
-      avisar(t('writer.apagado'));
+      avisar(t(s.nucleo ? 'writer.lixeira.foi' : 'writer.apagado'));
     } catch (e) {
       focarPosicao.current = null;
       falhou(e);
@@ -552,6 +564,7 @@ export function Historia({ id }: { id: string }) {
               podeVerPlan && { rotulo: t('writer.cmd.personagens'), fazer: () => ir({ tela: 'personagens', id }) },
               podeVerPlan && { rotulo: t('writer.cmd.ideias-historia'), fazer: () => ir({ tela: 'ideias', id }) },
               { rotulo: t('writer.cmd.exportar-historia'), fazer: () => ir({ tela: 'arquivos', id }) },
+              temLixeira && { rotulo: t('writer.lixeira.da-historia'), teste: 'abrir-lixeira-historia', fazer: () => setLixeira(true) },
               souDono
                 ? { rotulo: t('writer.cmd.apagar-historia'), perigo: true, fazer: () => void apagarHistoria() }
                 : { rotulo: t('writer.historia.sair'), perigo: true, fazer: () => void sairDaHistoria() },
@@ -682,6 +695,8 @@ export function Historia({ id }: { id: string }) {
       {compartilhar && <Compartilhar historiaId={id} fechar={() => setCompartilhar(false)} />}
       {conversa && podeComentar && membros && <GavetaConversa historiaId={id} membros={membros} fechar={() => setConversa(false)} />}
       {alteracoes && membros?.compartilhada && <GavetaAlteracoes historiaId={id} membros={membros} fechar={() => setAlteracoes(false)} />}
+      {lixeira && temLixeira && <LixeiraDaHistoria historiaId={id} membros={membros ?? null} fechar={() => setLixeira(false)} />}
+      {apagando && <ApagarHistoria id={id} titulo={h.titulo} fechar={() => setApagando(false)} aoApagar={historiaApagada} />}
       {renomear && <Renomear item={renomear} fechar={() => setRenomear(null)} />}
     </div>
   );
