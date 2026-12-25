@@ -15,7 +15,6 @@ import {
   comCelula,
   comColuna,
   comLinha,
-  DIAS_NA_LIXEIRA,
   escreverTabela,
   lerNotasDoEkfr,
   lerTabela,
@@ -30,7 +29,7 @@ import {
   tituloDe,
   trocarTabela,
 } from '../src/index.ts';
-import { ate, cena, LigacaoDaNuvem, Nuvem } from './apoio.ts';
+import { ate, cena, DOIS_DIAS, LigacaoDaNuvem, Nuvem, temConteudo } from './apoio.ts';
 
 describe('X7-1: o texto da nota', () => {
   it('o título é a primeira linha com algo, sem a marcação; a prévia, o resto', () => {
@@ -117,7 +116,8 @@ describe('X7-1: o Notas no núcleo', () => {
     await na.fecharNota(doc.id);
     await na.descarregar();
     const tudo = [...nuvem.espacos.values()].flat();
-    expect(nuvem.espacos.size).toBe(1);
+    // o caderno e as notas num espaço só (o do índice do ciclo está aberto e vazio)
+    expect([...nuvem.espacos.values()].filter((l) => l.length > 0)).toHaveLength(1);
     for (const env of tudo) expect(Buffer.from(env).includes(Buffer.from('mercado'))).toBe(false);
 
     const nb = await b.ligar();
@@ -164,12 +164,13 @@ describe('X7-1: o Notas no núcleo', () => {
     await n.fechar();
   });
 
-  it('a nota vazia some ao fechar; a lixeira guarda 30 dias e depois a nota sai de vez, daqui, da nuvem e do outro aparelho', async () => {
-    const { a, b, nuvem, relogio } = cena();
+  it('a nota vazia some ao fechar (sem passar pela lixeira); a lixeira da base guarda 48 h e depois a nota sai de vez, daqui e do outro aparelho', async () => {
+    const { a, b, relogio } = cena();
     const na = await a.ligar();
     const vazia = await na.criarNota();
     expect(await na.descartarSeVazia(vazia.id)).toBe(true);
     expect(na.nota(vazia.id)).toBeNull();
+    expect(na.quantasNaLixeira()).toBe(0);
     const doc = await na.criarNota({ texto: 'Para apagar' });
     expect(await na.descartarSeVazia(doc.id)).toBe(false);
     await na.fecharNota(doc.id);
@@ -180,27 +181,33 @@ describe('X7-1: o Notas no núcleo', () => {
     await nb.fecharNota(doc.id);
     expect((await b.armazem.registros(doc.id)).length).toBeGreaterThan(0);
 
-    na.apagarNota(doc.id);
+    na.colorir(doc.id, 'rosa');
+    await na.apagarNota(doc.id);
     expect(na.notas()).toEqual([]);
-    expect(na.notas({ lixeira: true }).map((m) => m.id)).toEqual([doc.id]);
-    na.restaurarNota(doc.id);
-    expect(na.notas().map((m) => m.id)).toEqual([doc.id]);
-    na.apagarNota(doc.id);
-    relogio.agora += (DIAS_NA_LIXEIRA - 1) * 86_400_000;
-    await na.limparLixeira();
-    expect(na.nota(doc.id)).not.toBeNull();
-    relogio.agora += 2 * 86_400_000;
-    await na.limparLixeira();
-    expect(na.nota(doc.id)).toBeNull();
-    expect(nuvem.docs().has(doc.id)).toBe(false);
-    expect((await a.armazem.registros(doc.id)).length).toBe(0);
-    await ate(async () => nb.nota(doc.id) === null && (await b.armazem.registros(doc.id)).length === 0);
+    expect(na.ciclo.lixeira()).toMatchObject([{ nome: 'Para apagar', doc: doc.id, app: 'notas' }]);
+    await ate(() => nb.nota(doc.id) === null && nb.quantasNaLixeira() === 1);
+    // o outro aparelho restaura, e a cor volta com ela
+    await nb.restaurarNota(doc.id);
+    await ate(() => na.notas().map((m) => m.id).join() === doc.id && na.quantasNaLixeira() === 0);
+    expect(na.nota(doc.id)).toMatchObject({ titulo: 'Para apagar', cor: 'rosa' });
+    await na.apagarNota(doc.id);
+    await ate(() => nb.nota(doc.id) === null);
+    relogio.agora += DOIS_DIAS - 120_000;
+    await na.sincronizarAgora();
+    expect(await temConteudo(a.armazem, doc.id)).toBe(true);
+    relogio.agora += 120_000;
+    await na.sincronizarAgora();
+    await nb.sincronizarAgora();
+    // o conteúdo sai dos dois aparelhos, e o título, do caderno
+    await ate(async () => !(await temConteudo(a.armazem, doc.id)) && !(await temConteudo(b.armazem, doc.id)));
+    await ate(() => !na.caderno.y.getMap('notas').has(doc.id) && !nb.caderno.y.getMap('notas').has(doc.id));
+    await expect(na.restaurarNota(doc.id)).rejects.toMatchObject({ codigo: 'definitivo' });
     await na.fechar();
     await nb.fechar();
   });
 
-  it('a tranca (P5): a nota trancada vira um documento novo; o de antes, com o texto em claro, sai de todo lugar', async () => {
-    const { a, b, nuvem } = cena();
+  it('a tranca (P5): a nota trancada vira um documento novo; o de antes, com o texto em claro, sai de todo lugar com as 48 h', async () => {
+    const { a, b, relogio } = cena();
     const na = await a.ligar();
     const doc = await na.criarNota({ texto: 'Segredo\nA senha do cofre é 1234' });
     const velho = doc.id;
@@ -215,8 +222,12 @@ describe('X7-1: o Notas no núcleo', () => {
     await expect(na.abrirNota(novo)).rejects.toMatchObject({ codigo: 'trancada' });
     expect(await na.lerTrancada(novo)).toBe('Segredo\nA senha do cofre é 1234');
     await na.descarregar();
-    expect(nuvem.docs().has(velho)).toBe(false);
-    expect((await a.armazem.registros(velho)).length).toBe(0);
+    // o texto em claro não aparece mais (nem na lixeira), e o conteúdo sai do aparelho quando completa as 48 h
+    expect(na.quantasNaLixeira()).toBe(0);
+    expect(na.migradaPara(velho)).toBe(novo);
+    relogio.agora += DOIS_DIAS;
+    await na.sincronizarAgora();
+    await ate(async () => !(await temConteudo(a.armazem, velho)));
 
     // o outro aparelho: a tranca fechada até a senha certa
     const nb = await b.ligar();
@@ -398,7 +409,6 @@ describe('RA-5/S1: depois de revogar um aparelho, o aparelho novo lê tudo', () 
             canal: null,
             caminhos: () => [new LigacaoDaNuvem(nuvem)],
             lider: () => null,
-            apagarDoc: async (e, d) => nuvem.apagarDoc(e, d),
             fecharTrancaEm: 0,
             ...extra,
           }),

@@ -22,7 +22,7 @@ import {
   textoDe,
   type NotasNoNucleo,
 } from '../src/index.ts';
-import { ate, cena, dormir } from './apoio.ts';
+import { ate, cena, DOIS_DIAS, dormir, temConteudo } from './apoio.ts';
 
 const RICO = { rico: true } as const;
 const negrito = (t: string) => s.text(t, [s.marks['negrito']!.create()]);
@@ -93,8 +93,8 @@ describe('N1: a nota rica no núcleo', () => {
 });
 
 describe('N1: as notas de antes viram ricas ao abrir (§11.4)', () => {
-  it('um documento novo com tudo da de antes; a de antes sai daqui, da nuvem e do outro aparelho', async () => {
-    const { a, b, nuvem, relogio } = cena();
+  it('um documento novo com tudo da de antes; a de antes sai das listas na hora e dos dois aparelhos com as 48 h', async () => {
+    const { a, b, relogio } = cena();
     const nb = await b.ligar();
     const pasta = nb.criarPasta('Casa')!;
     const velha = await nb.criarNota({ texto: '# Compras\n- [ ] pão\n- [x] **leite**\n\nfim', pasta });
@@ -116,18 +116,22 @@ describe('N1: as notas de antes viram ricas ao abrir (§11.4)', () => {
     expect(na.migradaPara(velha.id)).toBe(nova.id);
     // a pasta, fixada, a cor, as horas e a ideia vão junto (a conversão não muda a hora)
     expect(na.nota(nova.id)).toMatchObject({ titulo: 'Compras', pasta, fixada: true, cor: 'verde', criada: antes.criada, mudou: antes.mudou, ideia: 'ideia-1', formato: 2, copia: false });
-    expect(nuvem.docs().has(velha.id)).toBe(false);
-    expect(await temDoc(a.armazem, velha.id)).toBe(false);
+    expect(na.quantasNaLixeira()).toBe(0);
     // abrir de novo não converte de novo
     await na.fecharNota(nova.id);
     expect((await na.abrirNota(nova.id)).id).toBe(nova.id);
     await na.fecharNota(nova.id);
 
-    // o outro aparelho apaga a de antes e lê a nova (sem a opção também)
-    await ate(async () => nb.nota(velha.id) === null && nb.nota(nova.id) !== null && !(await temDoc(b.armazem, velha.id)));
+    // o outro aparelho deixa de mostrar a de antes e lê a nova (sem a opção também)
+    await ate(() => nb.nota(velha.id) === null && nb.nota(nova.id) !== null);
     const lida = await nb.abrirNota(nova.id);
     await ate(() => textoDe(lida) === '# Compras\n- [ ] pão\n- [x] **leite**\n\nfim');
     expect(nb.notas()).toHaveLength(1);
+    relogio.agora += DOIS_DIAS;
+    await na.sincronizarAgora();
+    await nb.sincronizarAgora();
+    await ate(async () => !(await temConteudo(a.armazem, velha.id)) && !(await temConteudo(b.armazem, velha.id)));
+    expect(na.migradaPara(velha.id)).toBe(nova.id);
     await na.fechar();
     await nb.fechar();
   });
@@ -237,14 +241,14 @@ describe('N1: as notas de antes viram ricas ao abrir (§11.4)', () => {
     await na.descarregar();
     // C volta: a de antes sai, e o que só C tinha fica numa nota nova (cópia)
     const volta = await c.ligar();
-    await ate(async () => volta.nota(x) === null && volta.notas().some((n) => n.copia) && !(await temDoc(c.armazem, x)), 8000);
+    await ate(async () => volta.nota(x) === null && volta.notas().some((n) => n.copia), 8000);
     const copia = volta.notas().find((n) => n.copia)!;
     expect(copia.titulo).toBe('Texto original');
     expect(copia.previa).toBe('escrito sem internet');
     await ate(() => na.notas().length === 2, 8000);
     // B volta: não tinha nada de seu, não guarda cópia
     const nb2 = await b.ligar();
-    await ate(async () => nb2.nota(x) === null && !(await temDoc(b.armazem, x)), 8000);
+    await ate(() => nb2.nota(x) === null, 8000);
     await dormir(200);
     expect(nb2.notas()).toHaveLength(2);
     expect(na.notas()).toHaveLength(2);

@@ -4,7 +4,8 @@
 **Situação:** a base (§1 a §7) está implementada desde a AP-1 (24/12/2026), em `packages/sincronia` (`ciclo.ts`,
 `ciclo-do-documento.ts`, `ciclo-do-espaco.ts`, `indice-do-ciclo.ts`, `copiar.ts`) e `packages/transporte`. A ponte (§8), desde a
 AP-2 (25/12/2026, ponte 0.25.0), em `ponte/src/Ciclo.php`. As telas, desde a AP-3 (25/12/2026), em
-`packages/interface/src/Ciclo.tsx`. Nenhum app usa o ciclo ainda. O porquê e as decisões do Alcy estão na
+`packages/interface/src/Ciclo.tsx`. O Notas usa desde a AP-4 (25/12/2026); o Writer e o Maker
+entram na AP-5 e na AP-6. O porquê e as decisões do Alcy estão na
 `docs/ARQUITETURA.md` §6.8. Os casos (`casos.json`, §9) são conferidos por `tests/ciclo.test.ts` (`npm run conformidade`).
 
 Convenções as de `envelopes/README.md`. **Aparelho** é o endereço de 16 bytes; nos casos, uma letra (`A`, `B`…) faz as vezes
@@ -140,7 +141,7 @@ A primeira regra que serve decide:
 **O que ainda muda (decidido pelo Alcy em 25/12/2026; entra na AP-5):** quem já teve papel de escrever pode guardar uma cópia,
 qualquer que seja o papel de agora. O coautor que virou leitor com texto que não subiu passa a ser perguntado, e a regra 1 fica só
 para quem nunca pôde escrever. O comentador que nunca foi coautor continua sem cópia. Hoje a base ainda esconde sem perguntar nesse
-caso, e nenhum app usa o ciclo.
+caso, e só o Notas usa o ciclo (as notas são só da pessoa, então o caso não acontece nele).
 
 O que outros aparelhos escreveram além do retrato não entra: cada um decide por si (decisão 4 do Alcy). No reservado, a
 regra roda em cada documento e o pior resultado vale para o espaço inteiro (`perguntar-copia` > `conflito` > `resgatar` >

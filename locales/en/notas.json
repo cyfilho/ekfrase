@@ -79,8 +79,6 @@
   "tabela.linha-nova": "New row",
   "tabela.coluna-nova": "New column",
   "lixeira.titulo": "Trash",
-  "lixeira.dica": "Notes stay here for {dias} days and are then deleted for good, from all your devices.",
-  "lixeira.nada": "The trash is empty.",
   "lixeira.restam.zero": "deleted for good today",
   "lixeira.restam.one": "deleted for good in {count} day",
   "lixeira.restam.other": "deleted for good in {count} days",
@@ -88,9 +86,6 @@
   "lixeira.restaurada": "The note is back in the list.",
   "lixeira.de-vez": "Delete for good",
   "lixeira.de-vez.texto": "Delete \"{titulo}\" for good? It leaves all your devices and can't come back.",
-  "lixeira.esvaziar": "Empty the trash",
-  "lixeira.esvaziar.texto.one": "Delete the note in the trash for good? It leaves all your devices and can't come back.",
-  "lixeira.esvaziar.texto.other": "Delete the {count} notes in the trash for good? They leave all your devices and can't come back.",
   "lixeira.mandar": "Move to trash",
   "lixeira.foi": "The note went to the trash.",
   "exportar.todas": "Export all (.ekfr)",
@@ -163,5 +158,6 @@
   "pastas.recolher": "Hide folders",
   "pastas.mostrar": "Show folders",
   "lista.recolher": "Hide the note list",
-  "lista.mostrar": "Show the note list"
+  "lista.mostrar": "Show the note list",
+  "lixeira.antes": "These notes were already in the trash before the limit changed to 48 hours, and they stay until their 30 days are up."
 }

@@ -24,6 +24,11 @@
   min-width: 0;
 }
 
+/* Sem aviso nem conflito, a faixa não ocupa uma linha (a janela dos conflitos ainda pode estar aberta nela). */
+.nt-notas:not(.nt-com-aviso) > .nt-faixa {
+  display: contents;
+}
+
 .nt-col-pastas,
 .nt-lado {
   border-right: var(--px, 2px) solid var(--borda);
@@ -440,8 +445,8 @@
   color: var(--nt-cor, currentColor);
 }
 
-.nt-item-lixo {
-  border-left-color: var(--borda);
+.nt-lixeira-comum h2 {
+  margin: 0 0 0.6rem;
 }
 
 .nt-marca {
