@@ -48,6 +48,7 @@ import {
   parametrosValidos,
   pessoaDoKit,
   assinarPedido,
+  assinarSenhaPeloKit,
   provarSessao,
   publicaDaGeracao,
   publicasDoJson,
@@ -840,6 +841,43 @@ export async function redefinir(codigo: string, nova: string, o: Opcoes = {}): P
     return { ok: true, conta: r.conta, situacao };
   } finally {
     apagar(k.entrar, k.cofre);
+  }
+}
+
+/**
+ * A senha nova só com o kit, num servidor sem e-mail (o `esqueciSenha` responde `email_desligado` com `kit`). A pessoa das 12
+ * palavras assina a chave de entrar e o cofre novos, e o servidor acha a conta por ela: a tela não pergunta o e-mail.
+ */
+export async function redefinirComKit(palavras: string, nova: string, o: Opcoes = {}): Promise<ComConta> {
+  if (!palavras.trim() || !nova) return falha('vazio');
+  if (nova.length < 8) return falha('senha_curta');
+  const kit = pessoaDoKit(palavras);
+  if (!kit.ok) return falha(erroDoKit(kit.erro));
+  try {
+    const kdf = novosParametros();
+    const k = await derivar(nova, kdf, o.aoProgredir);
+    try {
+      const d = await pedir<{ desafio: unknown }>('POST', 'chaves/desafio', {});
+      if (!d.ok) return d;
+      if (typeof d.desafio !== 'string' || !/^[0-9a-f]{64}$/.test(d.desafio)) return falha('servidor');
+      const pedido = assinarSenhaPeloKit(kit.identidade, { entrar: b64(k.entrar), cofre: fecharCofre(kit.semente, k.cofre, kdf), desafio: d.desafio });
+      const r = await pedir<{ conta: Conta; chaves: unknown }>('POST', 'conta/recuperar', { pedido });
+      if (!r.ok) return r;
+      const est = lerEstado(r.chaves);
+      if (!est) return falha('servidor');
+      lembrarContaComChaves(hashDoEmail(r.conta.email));
+      const situacao = await preparando<Situacao>(async () => {
+        mudarConta(r.conta);
+        return depoisDeEntrar(est, k);
+      });
+      return { ok: true, conta: r.conta, situacao };
+    } finally {
+      apagar(k.entrar, k.cofre);
+    }
+  } catch {
+    return falha('kdf');
+  } finally {
+    apagar(kit.semente);
   }
 }
 

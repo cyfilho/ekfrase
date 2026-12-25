@@ -29,11 +29,13 @@ import {
   assinar,
   assinarCofre,
   assinarPedido,
+  assinarSenhaPeloKit,
   chaveDeCaixa,
   codigoDoAparelho,
   conferirCofreAssinado,
   conferirDeclaracaoDeCaixa,
   conferirPedido,
+  conferirSenhaPeloKit,
   contextoDeGeracao,
   CONTEXTO_SESSAO,
   declararCaixa,
@@ -85,6 +87,7 @@ import {
   novaSementeDeAparelho,
   type ParametrosDaSenha,
   type PedidoDoAparelho,
+  type SenhaPeloKit,
   type ValorCanonico,
 } from '@ekfrase/identidade';
 import { _abrirHpke, _derivarParHpke, _selarHpke } from '../packages/identidade/src/caixa.ts';
@@ -288,6 +291,7 @@ describe('os casos congelados do protocolo (docs/protocolo/identidade)', () => {
       entrega_de_geracao: { contexto: string; caixa: string; segredo: string };
       sessao: { desafio: string; prova: string };
       pedido: { tirar: PedidoDoAparelho; cancelar: PedidoDoAparelho };
+      senha_pelo_kit: SenhaPeloKit;
     };
     const c = caso<G>('geracoes.json');
     const semente = h(c.semente_da_pessoa);
@@ -313,6 +317,33 @@ describe('os casos congelados do protocolo (docs/protocolo/identidade)', () => {
       expect(assinarPedido(aparelho, p.pessoa, p.acao, p.alvo, p.desafio)).toEqual(p);
       expect(conferirPedido(p, aparelho.publicas.assinar, p.desafio)).toBe(true);
     }
+    // X13-2: a senha nova pelo kit, assinada pela pessoa
+    const kit = c.senha_pelo_kit;
+    expect(assinarSenhaPeloKit(pessoa, kit)).toEqual(kit);
+    expect(conferirSenhaPeloKit(kit, pessoa.publicas.assinar, kit.desafio)).toBe(true);
+  });
+
+  it('a senha nova pelo kit: formato estrito, o desafio certo e a chave da pessoa (X13-2)', () => {
+    const kit = caso<{ senha_pelo_kit: SenhaPeloKit }>('geracoes.json').senha_pelo_kit;
+    const pessoa = identidadeDaSemente(h('000102030405060708090a0b0c0d0e0f'));
+    const outra = identidadeDaSemente(novaSementeDeAparelho());
+    const vale = (p: unknown, publica = pessoa.publicas.assinar, desafio = kit.desafio): boolean => conferirSenhaPeloKit(p, publica, desafio);
+    expect(vale(kit)).toBe(true);
+    expect(vale(kit, outra.publicas.assinar)).toBe(false);
+    expect(vale(kit, pessoa.publicas.assinar, 'cd'.repeat(32))).toBe(false);
+    // o que foi assinado não muda: a senha, o cofre, a pessoa e o desafio
+    expect(vale({ ...kit, entrar: paraBase64url(new Uint8Array(32)) })).toBe(false);
+    expect(vale({ ...kit, cofre: { ...kit.cofre, nonce: paraBase64url(new Uint8Array(24)) } })).toBe(false);
+    expect(vale({ ...kit, pessoa: outra.endereco })).toBe(false);
+    expect(vale({ ...kit, desafio: 'cd'.repeat(32) }, pessoa.publicas.assinar, 'cd'.repeat(32))).toBe(false);
+    // campo a mais ou a menos, e o que não é um pedido
+    expect(vale({ ...kit, extra: 1 })).toBe(false);
+    const { cofre: _, ...semCofre } = kit;
+    for (const lixo of [semCofre, null, 'x', [kit], { ...kit, v: 2 }, { ...kit, assinatura: 'curta' }]) expect(vale(lixo)).toBe(false);
+    // a assinatura de outro contexto não serve
+    expect(vale({ ...kit, assinatura: assinarCofre(pessoa, kit.cofre) })).toBe(false);
+    expect(() => assinarSenhaPeloKit(pessoa, { ...kit, desafio: 'curto' })).toThrow(RangeError);
+    expect(() => assinarSenhaPeloKit(pessoa, { ...kit, entrar: 'curta' })).toThrow(RangeError);
   });
 
   it('o pedido assinado pelo aparelho: formato estrito, o desafio certo e a chave do aparelho (X2c-4)', () => {

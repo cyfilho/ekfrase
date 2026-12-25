@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { ambienteFechado } from './ambiente.ts';
 import { site } from './enderecos.ts';
 import { PassosDoCadastro } from './Cadastro.tsx';
-import { criarConta, entrar, modoDoCadastro, pedirCadastro, redefinir } from './chaves.ts';
+import { criarConta, entrar, modoDoCadastro, pedirCadastro, redefinir, redefinirComKit } from './chaves.ts';
 import { mostrarSituacao } from './Chaves.tsx';
 import { esqueciSenha, type Conta } from './ponte.ts';
 import { ErroDeRede, EscolhaDoServidor, lerServidorDoDesktop } from './ServidorDoDesktop.tsx';
@@ -22,7 +22,7 @@ const ERROS = new Set([
   'senha_atual', 'antiga', 'versao', 'chaves', 'sem_sodium', 'kdf', 'assinatura', 'revogado', 'trancado', 'rebaixado', 'cofre',
   'kit_quantidade', 'kit_palavra', 'kit_conferencia', 'kit_outra_pessoa', 'sem_copia', 'pedido_vencido', 'cancelado',
   'nao_trancado', 'muitos', 'prova', 'outra_pessoa', 'nome', 'codigo_errado', 'codigo_recusado', 'servidor_antigo', 'recente',
-  'espera', 'tirado', 'sem_aparelho', 'nao_existe', 'aparelho_alheio',
+  'espera', 'tirado', 'sem_aparelho', 'nao_existe', 'aparelho_alheio', 'kit_conta',
 ]);
 /** A chave do texto de um código de erro da conta (para quem guarda o aviso como chave, como o Vernákula). */
 export function chaveDoErro(codigo: string): string {
@@ -113,6 +113,8 @@ export function FormConta({
   const [cadastro, setCadastro] = useState<'email' | 'direto' | null>(null);
   // o passo 1 foi: a espera pelo código (o nome e o e-mail pedidos)
   const [pedido, setPedido] = useState<{ nome: string; email: string } | null>(null);
+  // este servidor não manda e-mail: a senha nova sai do kit de recuperação
+  const [peloKit, setPeloKit] = useState(false);
   const comSenha = modo !== 'criar' || Boolean(convite) || cadastro === 'direto';
 
   useEffect(() => {
@@ -131,6 +133,7 @@ export function FormConta({
 
   const trocar = (m: ModoConta) => {
     setModo(m);
+    setPeloKit(false);
     setErro('');
     setAviso('');
   };
@@ -145,6 +148,8 @@ export function FormConta({
     );
   }
 
+  if (modo === 'esqueci' && peloKit) return <FormSenhaPeloKit t={t} idioma={idioma} aoEntrar={aoEntrar} aoVoltar={() => trocar('entrar')} />;
+
   async function enviar(e: Event) {
     e.preventDefault();
     // lê do próprio formulário: o preenchimento automático de senha nem sempre avisa o campo
@@ -158,6 +163,7 @@ export function FormConta({
       const r = await esqueciSenha(email, app, idioma);
       setOcupado(false);
       if (r.ok) setAviso(t('nucleo.conta.esqueci.enviado'));
+      else if (r.erro === 'email_desligado' && r['kit'] === true) setPeloKit(true);
       else falhou(r.erro, r);
       return;
     }
@@ -301,6 +307,65 @@ export function FormConta({
         </p>
       </form>
     </>
+  );
+}
+
+/** A senha nova pelo kit de recuperação, num servidor que não manda e-mail. Já entra. */
+function FormSenhaPeloKit({ t, idioma, aoEntrar, aoVoltar }: { t: T; idioma: string; aoEntrar: (c: Conta) => void; aoVoltar: () => void }) {
+  const [palavras, setPalavras] = useState('');
+  const [nova, setNova] = useState('');
+  const [erro, setErro] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const [progresso, setProgresso] = useState<number | null>(null);
+  const campo = useRef<HTMLTextAreaElement>(null);
+  // o formulário do e-mail deu lugar a este
+  useEffect(() => campo.current?.focus(), []);
+  return (
+    <form
+      class="ekf-form"
+      noValidate
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setErro('');
+        setOcupado(true);
+        const r = await redefinirComKit(palavras, nova, { idioma, aoProgredir: setProgresso });
+        setOcupado(false);
+        setProgresso(null);
+        if (r.ok) {
+          aoEntrar(r.conta);
+          mostrarSituacao(t, r.situacao, idioma);
+        } else setErro(textoDoErro(t, r.erro, r));
+      }}
+    >
+      <p class="ekf-dica">{t('nucleo.conta.kit.explicacao')}</p>
+      <label class="ekf-campo">
+        <span>{t('nucleo.chaves.trancado.kit.campo')}</span>
+        <textarea ref={campo} rows={4} autoComplete="off" autoCapitalize="none" spellcheck={false} required value={palavras} onInput={(e) => setPalavras(e.currentTarget.value)} />
+        <small>{t('nucleo.chaves.trancado.kit.dica')}</small>
+      </label>
+      <label class="ekf-campo">
+        <span>{t('nucleo.conta.senha_nova')}</span>
+        <input type="password" autoComplete="new-password" required minLength={8} value={nova} onInput={(e) => setNova(e.currentTarget.value)} />
+        <small>{t('nucleo.conta.senha.ajuda')}</small>
+      </label>
+      <BarraDaSenha t={t} fracao={progresso} />
+      {erro && (
+        <p class="ekf-erro" role="alert">
+          {erro}
+        </p>
+      )}
+      <div class="ekf-linha">
+        <button type="submit" class="ekf-botao principal" disabled={ocupado} aria-busy={ocupado}>
+          {t('nucleo.conta.senha_nova.botao')}
+        </button>
+      </div>
+      <p class="ekf-dica">{t('nucleo.conta.kit.sem')}</p>
+      <p class="ekf-trocar">
+        <button type="button" class="ekf-link" onClick={aoVoltar}>
+          {t('nucleo.conta.entrar.link')}
+        </button>
+      </p>
+    </form>
   );
 }
 

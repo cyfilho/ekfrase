@@ -99,5 +99,14 @@
   "redefinicao_cancelada.ola": "Hello, {nome}.",
   "redefinicao_cancelada.texto": "On {quando}, the device “{aparelho}” cancelled the password reset made by email. Your previous password works again, and whoever reset it was signed out.",
   "redefinicao_cancelada.nao_fui": "Someone may have access to your email. Change your email password now and then, in “Your devices”, remove the devices you don’t recognize.",
-  "redefinicao_cancelada.botao": "See your account"
+  "redefinicao_cancelada.botao": "See your account",
+  "rodape.servidor": "Sent by {servidor}, an Ekfrase server independent of ekfrase.com.",
+  "pessoa_nova.nao_fui_servidor": "Wasn’t you? Someone may have access to your email. Change your email password, then reset your account password with “I forgot my password” and talk to whoever runs this server.",
+  "confirmar_email.texto_servidor": "To confirm this email is yours, use the button below. It is valid for {horas} hours.",
+  "email_ja_usado.assunto": "{app}: this email is already on your account",
+  "email_ja_usado.titulo": "This email is already on your account",
+  "email_ja_usado.ola": "Hello, {nome}.",
+  "email_ja_usado.texto": "Someone (probably you) tried to move another Ekfrase account to this email, but it already belongs to yours. Nothing changed. To use the same email on the other account, change this one first.",
+  "email_ja_usado.nao_fui": "Wasn’t you? You can delete this message.",
+  "email_ja_usado.botao": "Open {app}"
 }

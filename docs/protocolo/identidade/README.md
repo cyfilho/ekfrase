@@ -25,7 +25,7 @@ canônico (os bits de sobra do último caractere são zero; quem lê recusa qual
 - `assinatura = Ed25519.sign(segredo_assinar, utf8("ekfrase/" + contexto) ‖ 0x00 ‖ mensagem)`, 64 bytes.
 - O contexto casa com `^[a-z][a-z0-9-]{0,62}$`. Os de hoje: `certificado-aparelho`, `certificado-aparelho-posse` (a prova de
   posse, §4), `revogacao-aparelho`,
-  `caixa-da-pessoa` (§9), `cofre-da-pessoa` (§10), `sessao-aparelho` (§12), `pedido-aparelho` (§13) e `envelope-doc` (os envelopes dos documentos,
+  `caixa-da-pessoa` (§9), `cofre-da-pessoa` (§10), `sessao-aparelho` (§12), `pedido-aparelho` (§13), `senha-pelo-kit` (§15) e `envelope-doc` (os envelopes dos documentos,
   `../envelopes/README.md`) `membros-espaco` (as entradas da lista de membros, `../membros/README.md`) (o próximo: os pacotes).
 - **Conferir é estrito** (RFC 8032 §5.1.7, sem as folgas do ZIP-215): `S < L`, a pública e o `R` na codificação
   canônica, nada de ponto de ordem pequena, como no `crypto_sign_verify_detached` do libsodium. Ao ler as públicas
@@ -205,3 +205,29 @@ tem de refazer a chave sozinho em todos os aparelhos dele.
   (o `:` não aparece num id de documento, então nunca coincide com a do §14).
 - Dois aparelhos do dono que abrem a mesma época ao mesmo tempo (os dois tiram alguém) chegam ao mesmo número e à mesma
   chave. Os membros recebem a chave pela lista (as entregas).
+
+## 15. A senha nova pelo kit (X13-2)
+Num servidor sem e-mail não há link de "esqueci a senha". Quem tem o kit de 12 palavras (§6) refaz a chave da pessoa e
+assina com ela a senha nova:
+```json
+{ "v": 1, "pessoa": "<endereço da pessoa>", "entrar": "<b64u, 32 bytes>", "cofre": { "…": "o cofre do §8" },
+  "desafio": "<64 letras hex>", "assinatura": "<b64u>" }
+```
+- `entrar` é a chave de entrar da senha nova e `cofre`, a semente da pessoa fechada com a chave do cofre da mesma senha
+  (§8). O `kdf` que o servidor passa a responder no `conta/parametros` é o de dentro do `cofre`. Exatamente esses campos:
+  campo a mais ou a menos é recusado.
+- A assinatura é da **pessoa** (§2, contexto `senha-pelo-kit`) sobre o JSON canônico (§3) do objeto **sem** o campo
+  `assinatura`. O `desafio` é o que o servidor sorteou para o pedido (vale uma vez e por poucos minutos).
+- **Conferir:** o formato; o desafio igual ao esperado; uma conta com essa `pessoa`; e a assinatura com a pública de
+  assinar que o servidor guarda dela. Qualquer falha tem a mesma resposta (`kit_conta`). A conta se acha pelo endereço da
+  pessoa, então o pedido não leva e-mail nem diz se um e-mail tem conta.
+- Aceito o pedido, o servidor troca a senha e o cofre, derruba as outras sessões e o "lembrar" de todos os aparelhos e
+  avisa a conta.
+- **Só num servidor sem e-mail.** Onde há e-mail, a rota não existe (`rota`, 404): ali, a senha nova pede o e-mail, e um
+  kit roubado sozinho não abre a conta. O servidor que aceita a senha pelo kit diz `"kit": true` junto do
+  `email_desligado`; sem esse campo, o app manda a pessoa falar com quem cuida do servidor.
+- **O que o corpo não diz é o servidor.** Hoje cada conta nasce com uma pessoa nova, e a chave de uma pessoa só vale num
+  servidor. Se a mesma pessoa puder ter conta em dois (X13-9), um servidor malicioso poderia pedir o desafio ao outro,
+  dá-lo a quem usa o kit e levar para lá a senha assinada. Antes disso, a versão 2 deste pedido tem de trazer o endereço
+  do servidor.
+- Casos: `geracoes.json` (`senha_pelo_kit`: a pessoa do mesmo arquivo, com o cofre e a chave de entrar de `cofre.json`).
