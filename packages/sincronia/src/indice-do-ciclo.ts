@@ -27,6 +27,8 @@ export interface NaLixeira {
   readonly quando: number;
   /** Os que foram apagados juntos (um capítulo com as cenas dele) voltam juntos. */
   readonly lote: string;
+  /** O lugar dele no lote: o primeiro (o capítulo) é o que dá o nome ao grupo na tela. */
+  readonly ordem?: number;
 }
 
 /**
@@ -64,7 +66,7 @@ const textos = (x: Campos, ...campos: string[]): boolean => campos.every((c) => 
 const ehHora = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 
 function lerItem(x: Campos): NaLixeira | null {
-  return textos(x, 'doc', 'espaco', 'app', 'nome', 'fim', 'lote') && ehHora(x['quando']) ? (x as unknown as NaLixeira) : null;
+  return textos(x, 'doc', 'espaco', 'app', 'nome', 'fim', 'lote') && ehHora(x['quando']) && (x['ordem'] === undefined || ehHora(x['ordem'])) ? (x as unknown as NaLixeira) : null;
 }
 function lerPergunta(x: Campos): Pergunta | null {
   if (!textos(x, 'fim', 'aparelho', 'doc', 'espaco', 'app', 'nome') || !ehHora(x['quando'])) return null;
@@ -124,6 +126,19 @@ export class IndiceDoCiclo {
 
   tirarDaLixeira(doc: string): void {
     if (this.#mapa('lixeira').has(doc)) this.documento.mudar(() => this.#mapa('lixeira').delete(doc));
+  }
+
+  /** A pessoa abriu mão de restaurar: tira da lixeira e guarda a resposta, para nenhum aparelho o pôr de volta. */
+  apagarDeVez(doc: string, fins: readonly string[], aparelho: string, quando: number): void {
+    this.documento.mudar(() => {
+      for (const fim of fins) this.#mapa('respostas').set(chave({ fim, aparelho }), { fim, aparelho, resposta: 'apagar', quando });
+      this.#mapa('lixeira').delete(doc);
+    });
+  }
+
+  /** A pessoa já disse que este fim é para valer (na lixeira ou numa pergunta)? */
+  apagouDeVez(fim: string): boolean {
+    return this.respostaPara([fim]) === 'apagar';
   }
 
   /** Põe a pergunta; a mesma de novo não muda nada, e a de outro `manter` (passaram as 48 h) troca. */

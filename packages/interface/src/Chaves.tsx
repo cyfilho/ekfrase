@@ -48,6 +48,7 @@ import {
   type Situacao,
 } from './chaves.ts';
 import { BarraDaSenha, textoDoErro } from './Conta.tsx';
+import { sumiu } from './ciclo-textos.ts';
 import { Janela } from './Janela.tsx';
 import { TelaDoKit } from './Kit.tsx';
 import type { Resposta } from './ponte.ts';
@@ -638,7 +639,7 @@ function Pedido({ t, idioma, p, aoResolver }: { t: T; idioma: string; p: PedidoA
  * "Tirar" sem a senha (X2c-4, com o cofre trancado): pergunta antes; o aparelho deste navegador assina o pedido. O
  * tirado perde as chaves e sai agora; sai de vez (a revogação) quando o cofre abrir.
  */
-function TirarSemSenha({ t, nome, endereco, aoTirar }: { t: T; nome: string; endereco: string; aoTirar: (nome: string) => void }) {
+function TirarSemSenha({ t, nome, endereco, botao, aoTirar }: { t: T; nome: string; endereco: string; botao: string; aoTirar: (nome: string) => void }) {
   const [confirmando, setConfirmando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState('');
@@ -647,7 +648,7 @@ function TirarSemSenha({ t, nome, endereco, aoTirar }: { t: T; nome: string; end
     return (
       <span class="ekf-linha">
         <button type="button" class="ekf-botao" onClick={() => setConfirmando(true)}>
-          {t('nucleo.chaves.aparelhos.tirar')}
+          {botao}
         </button>
       </span>
     );
@@ -694,8 +695,11 @@ function LinhaDoAparelho({ t, idioma, a, trancado, aoTirar }: { t: T; idioma: st
   const [progresso, setProgresso] = useState<number | null>(null);
   const campo = useFoco<HTMLInputElement>(tirando);
   const nome = a.nome || t('nucleo.chaves.aparelhos.sem_nome');
+  // mais de um ano sem aparecer (AP-3): esquecer é tirar da conta, com o mesmo botão (P-AP4)
+  const sumido = !a.tirado && sumiu(a, Date.now());
+  const botao = t(sumido ? 'nucleo.chaves.aparelhos.esquecer' : 'nucleo.chaves.aparelhos.tirar');
   return (
-    <li class="ekf-aparelho" data-este={a.este ? 'sim' : undefined}>
+    <li class="ekf-aparelho" data-sumido={sumido ? 'sim' : undefined} data-este={a.este ? 'sim' : undefined}>
       <span class="ekf-aparelho-nome">
         <strong>{nome}</strong>
         {a.este && <span class="ekf-etiqueta">{t('nucleo.chaves.aparelhos.este')}</span>}
@@ -706,14 +710,17 @@ function LinhaDoAparelho({ t, idioma, a, trancado, aoTirar }: { t: T; idioma: st
           .filter(Boolean)
           .join(' · ')}
       </small>
+      {sumido && (
+        <p class="ekf-aviso">{t('nucleo.chaves.aparelhos.sumido', { nome, data: quando(idioma, a.vistoEm ?? a.criado) })}</p>
+      )}
       {!a.confere && <small class="ekf-alerta">{t('nucleo.chaves.aparelhos.nao_confere')}</small>}
-      {!a.este && trancado && !a.tirado && <TirarSemSenha t={t} nome={nome} endereco={a.endereco} aoTirar={aoTirar} />}
+      {!a.este && trancado && !a.tirado && <TirarSemSenha t={t} nome={nome} endereco={a.endereco} botao={botao} aoTirar={aoTirar} />}
       {!a.este &&
         !trancado &&
         (!tirando ? (
           <span class="ekf-linha">
             <button type="button" class="ekf-botao" onClick={() => setTirando(true)}>
-              {t('nucleo.chaves.aparelhos.tirar')}
+              {botao}
             </button>
           </span>
         ) : (
@@ -746,7 +753,7 @@ function LinhaDoAparelho({ t, idioma, a, trancado, aoTirar }: { t: T; idioma: st
             )}
             <div class="ekf-linha">
               <button type="submit" class="ekf-botao principal" disabled={ocupado} aria-busy={ocupado}>
-                {t('nucleo.chaves.aparelhos.tirar')}
+                {botao}
               </button>
               <button type="button" class="ekf-botao" disabled={ocupado} onClick={() => (setTirando(false), setSenha(''), setErro(''))}>
                 {t('nucleo.chaves.cancelar')}
@@ -1000,6 +1007,7 @@ function AvisoDaRedefinicao({ t, idioma, aviso, fechar }: { t: T; idioma: string
                       t={t}
                       nome={nome}
                       endereco={a.endereco}
+                      botao={t('nucleo.chaves.aparelhos.tirar')}
                       aoTirar={(n) => {
                         setOk(t('nucleo.chaves.aparelhos.tirado', { nome: n }));
                         setAparelhos((l) => l.map((x) => (x.endereco === a.endereco ? { ...x, tirado: true } : x)));

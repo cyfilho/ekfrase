@@ -1053,6 +1053,32 @@
   font-weight: 700;
 }
 
+/* ---------- apagar, restaurar e os conflitos (AP-3, Ciclo.tsx) ---------- */
+.ekf-aparelho p {
+  margin: 0;
+}
+
+.ekf-conflito {
+  border-color: var(--destaque);
+  border-width: 2px;
+}
+
+.ekf-faixa-ciclo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border: 2px solid var(--destaque);
+  background: var(--papel-forte);
+  color: var(--tinta);
+}
+
+.ekf-janela .ekf-paragrafo {
+  margin: 0;
+}
+
 /* ---------- instalar no celular (DEC-P092, InstalarNoCelular.tsx) ---------- */
 .ekf-faixa-celular {
   position: fixed;

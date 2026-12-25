@@ -930,6 +930,62 @@ describe('a lixeira da pessoa', () => {
     expect(pc.indice.lixeira().map((x) => x.nome)).toEqual(['Outra']);
   });
 
+  it('apagar de vez: sai da lixeira em todos os aparelhos, não volta a ela, e o conteúdo sai só com as 48 h', async () => {
+    const [pc, cel] = [await aparelho('pc'), await aparelho('cel')];
+    const [nota, fica] = [novoId(), novoId()];
+    for (const d of [nota, fica]) await pc.escrever(d, 'x');
+    await juntar(pc, cel);
+    // os dois aparelhos apagam sem saber um do outro: um não pode pôr de volta o que o outro tirou
+    await pc.ciclo.apagar([{ doc: nota, nome: 'N' }, { doc: fica, nome: 'F' }]);
+    await cel.ciclo.apagar([{ doc: nota, nome: 'N' }]);
+    await juntar(pc, cel);
+    expect(pc.ciclo.lixeira().map((x) => x.nome).sort()).toEqual(['F', 'N']);
+    await pc.ciclo.apagarDeVez([nota]);
+    for (let i = 0; i < 2; i++) {
+      await juntar(pc, cel);
+      for (const a of [pc, cel]) expect([a.ciclo.lixeira().map((x) => x.nome), a.ciclo.acabou(nota), await a.guardado(nota)], a.nome).toEqual([['F'], true, 'x']);
+    }
+    for (const a of [pc, cel]) {
+      a.hora += 49 * HORA;
+      await a.ciclo.conferir();
+      expect([await a.guardado(nota), a.ciclo.perguntas(), a.falhas], a.nome).toEqual(['', [], []]);
+    }
+  });
+
+  it('apagar de vez não responde por cima de uma pergunta: o texto que ninguém viu continua esperando', async () => {
+    const [pc, cel] = [await aparelho('pc'), await aparelho('cel')];
+    const nota = novoId();
+    await pc.escrever(nota, 'Um.');
+    await juntar(pc, cel);
+    await cel.escrever(nota, ' No ônibus.');
+    await pc.ciclo.apagar([{ doc: nota, nome: 'N' }]);
+    await passar(pc, cel);
+    const p = cel.pergunta();
+    await cel.ciclo.apagarDeVez([nota]);
+    expect([cel.ciclo.perguntas(), cel.ciclo.lixeira().length]).toEqual([[p], 1]);
+    // no outro aparelho a pessoa pode abrir mão; quem tem o texto que falta continua perguntando
+    await pc.ciclo.apagarDeVez([nota]);
+    await juntar(pc, cel);
+    expect([cel.pergunta().fim, cel.ciclo.lixeira(), await cel.guardado(nota)]).toEqual([p.fim, [], 'Um. No ônibus.']);
+    await cel.ciclo.responder(cel.pergunta(), 'manter');
+    await juntar(pc, cel);
+    expect([pc.ciclo.acabou(nota), await pc.guardado(nota)]).toEqual([false, 'Um. No ônibus.']);
+  });
+
+  it('os detalhes de uma pergunta: quem apagou, em que aparelho e quando, e a última edição daqui', async () => {
+    const [pc, bia] = [await aparelho('pc'), await aparelho('bia')];
+    const nota = novoId();
+    await pc.escrever(nota, 'Um.');
+    await juntar(pc, bia);
+    bia.hora = T0 + 2 * HORA;
+    await bia.escrever(nota, ' Dois.');
+    pc.hora = T0 + HORA;
+    await pc.ciclo.apagar([{ doc: nota, nome: 'N' }]);
+    bia.hora = T0 + 5 * HORA;
+    await passar(pc, bia);
+    expect(await bia.ciclo.detalhes(bia.pergunta())).toEqual({ apagou: { aparelho: pc.identidade.endereco, pessoa: pc.pessoa, quando: T0 + HORA }, restaurou: null, editado: T0 + 2 * HORA });
+  });
+
   it('a queda entre o fim e o índice: o que este aparelho apagou aparece na lixeira na próxima conferência', async () => {
     const pc = await aparelho('pc');
     const nota = novoId();
@@ -1169,6 +1225,28 @@ describe('apagar o espaço inteiro (a história, o mundo)', () => {
     }
     await bia.ciclo.conferir();
     expect(bia.copias).toHaveLength(1);
+  });
+
+  it('quantas pessoas escreveram: conta quem pode guardar a cópia, não quem comenta nem a própria dona', async () => {
+    const { pc, bia, c1 } = await historia();
+    expect(await pc.ciclo.escritores()).toEqual([bia.pessoa]);
+    // um espaço em que só a dona escreveu
+    const so = await aparelho('tab');
+    await passar(pc, so, (e) => e.doc === c1);
+    expect(await so.ciclo.escritores()).toEqual([]);
+  });
+
+  it('o aparelho novo só recebe a base: quem escreveu continua contando, e a coautora continua podendo guardar a cópia', async () => {
+    const { pc, bia, c2 } = await historia();
+    const base = await (await pc.abrir(c2)).fazerBase();
+    const soABase = (e: Envelope) => e.doc !== c2 || e.id === base?.id;
+    const [tab, biaCel] = [await aparelho('tab'), await aparelho('biaCel')];
+    await passar(pc, tab, soABase);
+    expect([await tab.guardado(c2), await tab.ciclo.escritores()]).toEqual(['Capítulo dois, da Bia.', [bia.pessoa]]);
+    await passar(pc, biaCel, soABase);
+    await pc.ciclo.apagarEspaco('A ponte');
+    await passar(pc, biaCel, soABase);
+    expect(biaCel.pergunta().tipo).toBe('perguntar-copia');
   });
 
   it('enquanto a coautora não responde, ela guarda tudo, mesmo passadas as 48 h', async () => {
