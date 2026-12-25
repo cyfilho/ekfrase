@@ -80,6 +80,14 @@ export interface Recusa extends RecusaDoCiclo {
   readonly espaco: string;
 }
 
+/** A nuvem diz que as 48 h de um fim passaram (`docs/protocolo/ciclo/` §8). */
+export interface Definitivo {
+  readonly espaco: string;
+  readonly doc: string;
+  /** O id do envelope do fim. */
+  readonly fim: string;
+}
+
 /**
  * O que este aparelho tem, para a troca "o que eu tenho" (§7.1): o caminho pergunta à fonte, compara com o que o outro
  * lado tem e manda só o que falta.
@@ -99,6 +107,8 @@ export interface Fonte {
    * cobre a mudança. `null` = este aparelho não escreve, não tem o documento ou o documento não é deste espaço.
    */
   fazerBase(espaco: string, doc: string): Promise<Uint8Array | null>;
+  /** O fim `fim`, que barrou um envelope do documento, está guardado aqui (no próprio documento ou no reservado do espaço)? */
+  temFim?(espaco: string, doc: string, fim: string): Promise<boolean>;
 }
 
 export interface Transporte {
@@ -120,6 +130,10 @@ export interface Transporte {
   aoReceber(f: (c: Chegada) => void): () => void;
   /** O outro lado recusou envelopes por causa do ciclo de vida (só o caminho que recebe uma resposta). */
   aoRecusar?(f: (r: Recusa) => void): () => void;
+  /** O outro lado conta as 48 h da lixeira e diz quando um fim ficou definitivo (AP-2; só a nuvem). */
+  aoDefinitivo?(f: (d: Definitivo) => void): () => void;
+  /** As 48 h são contadas do outro lado (a ponte nova), e não pelo relógio deste aparelho? Vale também sem internet. */
+  contaAsHoras?(): boolean;
   /**
    * Faz de novo a troca "o que eu tenho" deste espaço, esquecendo o que foi recusado: um documento voltou, e o que o fim
    * barrou (daqui para lá e de lá para cá) vale outra vez.
@@ -134,6 +148,7 @@ export class Avisos {
   readonly #aoMudar = new Set<(c: Capacidade) => void>();
   readonly #aoReceber = new Set<(c: Chegada) => void>();
   readonly #aoRecusar = new Set<(r: Recusa) => void>();
+  readonly #aoDefinitivo = new Set<(d: Definitivo) => void>();
 
   constructor(inicial: Capacidade) {
     this.#capacidade = inicial;
@@ -168,6 +183,15 @@ export class Avisos {
     for (const f of this.#aoRecusar) f(r);
   }
 
+  aoDefinitivo(f: (d: Definitivo) => void): () => void {
+    this.#aoDefinitivo.add(f);
+    return () => void this.#aoDefinitivo.delete(f);
+  }
+
+  definitivo(d: Definitivo): void {
+    for (const f of this.#aoDefinitivo) f(d);
+  }
+
   chegou(c: Chegada): void {
     if (c.envelopes.length === 0) return;
     for (const f of this.#aoReceber) f(c);
@@ -177,6 +201,7 @@ export class Avisos {
     this.#aoMudar.clear();
     this.#aoReceber.clear();
     this.#aoRecusar.clear();
+    this.#aoDefinitivo.clear();
   }
 }
 

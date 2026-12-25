@@ -27,12 +27,13 @@ require_once $base . '/src/Perfil.php';
 require_once $base . '/src/Inventario.php';
 require_once $base . '/src/Escolas.php';
 require_once $base . '/src/Escrita.php';
+require_once $base . '/src/Ciclo.php';
 require_once $base . '/src/Sincronia.php';
 require_once $base . '/src/Membros.php';
 require_once $base . '/src/Painel.php';
 require_once $base . '/src/Visitas.php';
 
-const VERSAO = '0.24.2';
+const VERSAO = '0.25.0';
 
 ini_set('display_errors', '0');
 date_default_timezone_set('America/Sao_Paulo');

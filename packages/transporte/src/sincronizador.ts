@@ -34,11 +34,11 @@ import type { CertificadoDeAparelho } from '@ekfrase/identidade';
 import type { TransporteAparelho } from './aparelho.ts';
 import { lerPacote, montarPacote, type ErroDoPacote, type PacoteLido } from './pacote.ts';
 import { faltaNoOutro, resumoDoArmazem, type Resumo } from './troca.ts';
-import { cabe, desligado, type Capacidade, type Chegada, type Fonte, type Limite, type Recusa, type Transporte } from './transporte.ts';
+import { cabe, desligado, type Capacidade, type Chegada, type Definitivo, type Fonte, type Limite, type Recusa, type Transporte } from './transporte.ts';
 import type { Identidade } from '@ekfrase/identidade';
 
 /** O que o Sincronizador usa do `CicloDoEspaco`. */
-export type CicloNaRede = Pick<CicloDoEspaco, 'doc' | 'reservado' | 'documentosDoCiclo' | 'conferir' | 'recusou'>;
+export type CicloNaRede = Pick<CicloDoEspaco, 'doc' | 'reservado' | 'documentosDoCiclo' | 'conferir' | 'recusou' | 'nuvemDisse' | 'temFim'>;
 
 export interface OpcoesDoSincronizador {
   readonly armazem: Armazem;
@@ -127,6 +127,8 @@ export class Sincronizador {
   readonly #vistos = new Set<string>();
   /** Os documentos reservados que este Sincronizador já vigia. */
   readonly #reservados = new Set<Documento>();
+  /** Os fins que a nuvem disse definitivos e que ainda não chegaram aqui: espaço → id do fim → documento. */
+  readonly #definitivos = new Map<string, Map<string, string>>();
   #ligado = false;
   #fechado = false;
   #avisos: readonly AvisoDaRede[] = [];
@@ -150,6 +152,7 @@ export class Sincronizador {
         if (!d || !d.podeFazerBase) return null;
         return (await d.fazerBase()).bytes;
       },
+      temFim: async (espaco, doc, fim) => (await this.#ciclo(espaco)?.temFim(doc, fim).catch(() => false)) ?? false,
     };
     for (const t of o.transportes) {
       this.#tirar.push(
@@ -158,6 +161,8 @@ export class Sincronizador {
       );
       const parar = t.aoRecusar?.((r) => this.#recusado(r));
       if (parar) this.#tirar.push(parar);
+      const pararDefinitivo = t.aoDefinitivo?.((d) => void this.#definitivo(d));
+      if (pararDefinitivo) this.#tirar.push(pararDefinitivo);
     }
     if (o.aparelho) this.#tirar.push(o.aparelho.aoReceber((c) => void this.#dasAbas(c)));
     const lider = o.lider ?? null;
@@ -171,6 +176,14 @@ export class Sincronizador {
   /** Esta aba cuida da rede agora? */
   get ligado(): boolean {
     return this.#ligado;
+  }
+
+  /**
+   * Há uma nuvem que conta as 48 h da lixeira (AP-2)? É o que o app passa em `OpcoesDoCiclo.temNuvem`: com ela, o prazo é o
+   * do servidor; sem (sem conta, ou a ponte de antes), vale o relógio deste aparelho.
+   */
+  get temNuvem(): boolean {
+    return this.#o.transportes.some((t) => t.contaAsHoras?.() === true);
   }
 
   /**
@@ -345,6 +358,16 @@ export class Sincronizador {
       .catch(() => undefined);
   }
 
+  /** A nuvem diz que as 48 h de um fim passaram. O aviso pode chegar antes do próprio fim: aí ele espera por ele. */
+  async #definitivo({ espaco, doc, fim }: Definitivo): Promise<void> {
+    const ciclo = this.#ciclo(espaco);
+    if (!ciclo) return;
+    const esperam = this.#definitivos.get(espaco) ?? new Map<string, string>();
+    this.#definitivos.set(espaco, esperam);
+    esperam.set(fim, doc);
+    if (await ciclo.nuvemDisse(doc, fim).catch(() => false)) esperam.delete(fim);
+  }
+
   /** De que espaço é o documento (o dono guardado ou, sem, o que a lista de algum espaço diz). */
   async #espacoDe(doc: string): Promise<string | null> {
     // o reservado diz no próprio nome de que espaço é
@@ -462,6 +485,7 @@ export class Sincronizador {
         if (x.r === 'aceito' && x.tipo !== 'presenca') await this.#sair(lista[i] as Uint8Array, de, espaco);
       }
     }
+    for (const [fim, doc] of this.#definitivos.get(espaco) ?? []) if (porDoc.has(doc)) await this.#definitivo({ espaco, doc, fim });
     if (voltou) await this.#voltou(espaco);
     else if (mexeuNoCiclo) await this.#conferirCiclo(espaco);
     return saida;

@@ -10,7 +10,8 @@
  *
  * Com `EKFRASE_GERAR_CASOS=1` os casos em bytes são escritos de novo (só quando o formato mudar de propósito: é contrato).
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -291,6 +292,43 @@ describe('os casos em bytes: os envelopes 5, 6 e 7', () => {
     });
   }
 
+  it('a ponte (PHP) lê e recusa os mesmos envelopes', () => {
+    const php = existsSync('C:/xampp/php/php.exe') ? 'C:/xampp/php/php.exe' : 'php';
+    const rodar = (codigo: string, entrada = '') => spawnSync(php, ['-r', codigo], { input: entrada, encoding: 'utf8', maxBuffer: 1 << 26 });
+    // sem PHP com o sodium neste computador: o ponte.test.ts e o CI conferem
+    if (rodar("exit(extension_loaded('sodium') ? 0 : 1);").status !== 0) return;
+    const src = fileURLToPath(new URL('../ponte/src/', import.meta.url)).replace(/\\/g, '/');
+    const r = rodar(
+      `foreach (['Nucleo.php', 'Chaves.php', 'Ciclo.php', 'Sincronia.php'] as $f) { require '${src}' . $f; }
+       $in = json_decode(stream_get_contents(STDIN), true);
+       echo json_encode(array_map(function ($b64) use ($in) {
+         $e = Ekfrase\\Ponte\\EnvelopeDoc::ler(base64_decode(strtr($b64, '-_', '+/')));
+         if ($e === null) { return null; }
+         return ['id' => $e['id'], 'tipo' => $e['tipo'], 'doc' => $e['doc'], 'seq' => $e['seq'], 'anterior' => $e['anterior'], 'claro' => $e['claro'],
+           'assinatura' => Ekfrase\\Ponte\\EnvelopeDoc::conferir($e, hex2bin($in['publica']))];
+       }, $in['envelopes']));`,
+      JSON.stringify({ publica: emHex(ap.publicas.assinar), envelopes: [...B.casos, ...B.recusados].map((c) => c.envelope) }),
+    );
+    expect(r.stderr).toBe('');
+    type Lido = { id: string; tipo: string; doc: string; seq: number; anterior: string; claro: Record<string, unknown>; assinatura: boolean } | null;
+    const lidos = JSON.parse(r.stdout) as Lido[];
+    /** O retrato do JSON dos casos no jeito do PHP (aparelho → [seq, prova]; o vazio vira a lista vazia). */
+    const vistos = (x: unknown) => {
+      const pares = Object.entries(x as Record<string, { seq: number; prova: string }>).map(([a, v]) => [a, [v.seq, v.prova]] as const);
+      return pares.length ? Object.fromEntries(pares) : [];
+    };
+    B.casos.forEach((c, i) => {
+      const claro =
+        'fim' in c.claro ? c.claro : 'documentos' in c.claro ? { vistos: null, documentos: Object.fromEntries(Object.entries(c.claro['documentos'] as object).map(([d, x]) => [d, vistos(x)])) } : { vistos: vistos(c.claro['retrato']), documentos: null };
+      expect(lidos[i], c.nome).toEqual({ id: c.id, tipo: c.tipo, doc: c.doc, seq: c.seq, anterior: c.anterior, claro, assinatura: true });
+    });
+    // o cifrado a ponte não abre: o que só está errado lá dentro passa por ela, e quem recusa é o aparelho
+    B.recusados.forEach((c, i) => {
+      const l = lidos[B.casos.length + i];
+      expect(l === null ? 'formato' : l?.assinatura ? 'conteudo' : 'assinatura', c.nome).toBe(c.erro);
+    });
+  });
+
   it('a chave do documento reservado sai da do documento único (lista v: 1), época por época', () => {
     const { de, doc, chave } = B.chaveDoReservado;
     const doDocumento = new Chaveiro(de.doc);
@@ -443,7 +481,7 @@ class Aparelho {
         },
         aoFalhar: (doc, e) => void this.falhas.push(`${doc}: ${String(e)}`),
       },
-      temNuvem: () => this.temNuvem,
+      temNuvem: () => this.temNuvem || (this.sinc?.temNuvem ?? false),
       canal: this.canal,
       agora: () => this.hora,
     });
@@ -1438,6 +1476,8 @@ class Nuvem {
   readonly guardados: Envelope[] = [];
   readonly pedidos: string[] = [];
   definitivos = new Set<string>();
+  /** Os fins que a nuvem ainda não entrega (o cursor de alguém passou por cima, ou ela esconde). */
+  escondidos = new Set<string>();
   /** A de antes: não conhece os tipos novos e apaga sem fim. */
   apagados = new Set<string>();
   semRede = new Set<string>();
@@ -1449,6 +1489,12 @@ class Nuvem {
     const desfeitos = new Set(doDoc.flatMap((e) => (e.claro?.tipo === 'volta' ? [e.claro.fim] : [])));
     return doDoc.filter((e) => e.tipo === 'fim' && !desfeitos.has(e.id));
   }
+  /** As 48 h do fim passaram: o conteúdo do documento sai, e a nuvem passa a dizer. */
+  passaram(doc: string): void {
+    for (const f of this.#fins(doc)) this.definitivos.add(f.id);
+    // o contador da ponte nunca volta: o conteúdo deixa de ser entregue, sem mexer no lugar dos outros
+    for (const e of this.guardados) if (e.doc === doc && !ehDoCiclo(e.tipo)) this.escondidos.add(e.id);
+  }
   #retrato(doc: string, aparelho: string): number | null {
     const fins = [...this.#fins(doc), ...this.#fins(RESERVADO)];
     if (fins.length === 0) return null;
@@ -1456,11 +1502,11 @@ class Nuvem {
   }
   #receber(b: Uint8Array): Record<string, unknown> {
     const e = lerEnvelope(b) as Envelope;
-    if (this.guardados.some((x) => x.id === e.id)) return { r: 'repetido', id: e.id };
+    if (this.guardados.some((x) => x.id === e.id)) return { r: 'repetido', id: e.id, ...(this.definitivos.has(e.id) ? { definitivo: true } : {}) };
     if (this.apagados.has(e.doc)) return { r: 'recusado', motivo: 'apagado' };
     if (e.claro?.tipo === 'volta' && this.definitivos.has(e.claro.fim)) return { r: 'recusado', motivo: 'definitivo' };
     const ate = ehDoCiclo(e.tipo) ? null : this.#retrato(e.doc, e.aparelho);
-    if (ate !== null && e.seq > ate) return { r: 'recusado', motivo: 'fim' };
+    if (ate !== null && e.seq > ate) return { r: 'recusado', motivo: 'fim', fim: [...this.#fins(e.doc), ...this.#fins(RESERVADO)].at(-1)?.id };
     this.guardados.push(e);
     return { r: 'aceito', id: e.id };
   }
@@ -1478,7 +1524,8 @@ class Nuvem {
         }
         return {
           ok: true,
-          docs: [...docs].map(([doc, m]) => ({ doc, aparelhos: [...m].map(([aparelho, s]) => ({ aparelho, ate: s.at(-1), n: s.length, ...(s.length < (s.at(-1) ?? 0) ? { seqs: s } : {}) })), bases: [] })),
+          docs: [...docs].map(([doc, m]) => ({ doc, aparelhos: [...m].map(([aparelho, s]) => ({ aparelho, ate: s.at(-1), n: s.length, ...(s.length < (s.at(-1) ?? 0) ? { seqs: s } : {}) })), bases: [], definitivo: this.#fins(doc).filter((f) => this.definitivos.has(f.id)).map((f) => f.id) })),
+          ciclo: 1,
           mais: false,
           pedaco: this.pedaco,
           envelopes_por_pedido: 200,
@@ -1487,12 +1534,13 @@ class Nuvem {
       }
       if (r === 'docs/mudancas') {
         const desde = Number(new URLSearchParams(rota.split('?')[1]).get('desde'));
-        return { ok: true, envelopes: this.guardados.slice(desde).filter((e) => e.tipo !== 'base').map((e) => ({ b: paraBase64url(e.bytes) })), cursor: this.guardados.length, mais: false, bases: [] };
+        return { ok: true, envelopes: this.guardados.slice(desde).filter((e) => e.tipo !== 'base' && !this.escondidos.has(e.id)).map((e) => ({ b: paraBase64url(e.bytes) })), cursor: this.guardados.length, mais: false, bases: [], definitivos: this.guardados.filter((e) => this.definitivos.has(e.id)).map((e) => ({ doc: e.doc, fim: e.id })) };
       }
       if (r === 'docs/presenca') return { ok: true, presenca: [] };
       if (r === 'docs/enviar') return { ok: true, resultados: (corpo as { envelopes: string[] }).envelopes.map((b) => this.#receber(doBase64url(b) as Uint8Array)) };
       if (r === 'docs/base' && metodo === 'POST') {
-        const c = corpo as { id: string; parte: number; partes: number; b: string };
+        const c = corpo as { id: string; parte: number; partes: number; b: string; tipo?: string };
+        this.pedidos.push(`${quem.nome} em pedaços ${c.tipo ?? 'base'}`);
         const partes = this.#chegando.get(c.id) ?? [];
         partes[c.parte] = doBase64url(c.b) as Uint8Array;
         this.#chegando.set(c.id, partes);
@@ -1530,8 +1578,8 @@ describe('pela ponte: a recusa não conta como enviada', () => {
     const recusadas = new Map<Nome, Recusa[]>();
     const saida: Aparelho[] = [];
     for (const nome of nomes) {
-      const a = await aparelho(nome, { temNuvem: true });
-      const t = new TransportePonte({ pedir: nuvem.pedirDe(a), eu: a.identidade.endereco, temConta: () => true, sozinho: 60_000, depoisDoErro: 60_000 });
+      const a = await aparelho(nome);
+      const t = new TransportePonte({ pedir: nuvem.pedirDe(a), eu: a.identidade.endereco, temConta: () => true, sozinho: 60_000, acompanhado: 20, depoisDoErro: 60_000 });
       pontes.set(nome, t);
       recusadas.set(nome, await ligarNaRede(a, [t]));
       saida.push(a);
@@ -1627,6 +1675,70 @@ describe('pela ponte: a recusa não conta como enviada', () => {
     await pc.ciclo.restaurar([nota]);
     await vi.waitFor(() => expect(pc.mantidos).toEqual([{ texto: 'Um.', de: nota }]));
     expect(pc.ciclo.estado(nota).estado).toBe('definitivo');
+  });
+
+  it('a nuvem conta as 48 h: o relógio do aparelho não vale, e com a palavra dela o conteúdo sai de todos', async () => {
+    const { nuvem, voltaPara, aparelhos } = await naNuvem('pc', 'cel');
+    const [pc, cel] = aparelhos as [Aparelho, Aparelho];
+    expect(pc.sinc?.temNuvem).toBe(true);
+    const nota = novoId();
+    await pc.escrever(nota, 'Um.');
+    await vi.waitFor(async () => expect(await nuvem.tem(pc, nota)).toEqual([]));
+    voltaPara('cel');
+    await vi.waitFor(async () => expect(await cel.guardado(nota)).toBe('Um.'));
+    nuvem.semRede.add('cel');
+    await pc.ciclo.apagar([{ doc: nota, nome: 'N' }]);
+    await vi.waitFor(async () => expect(await nuvem.tem(pc, nota)).toEqual([]));
+    pc.hora = T0 + 100 * HORA;
+    await pc.ciclo.conferir();
+    expect([pc.ciclo.estado(nota).estado, await pc.guardado(nota)]).toEqual(['lixeira', 'Um.']);
+    nuvem.passaram(nota);
+    voltaPara('pc');
+    await vi.waitFor(async () => expect([pc.ciclo.estado(nota).estado, await pc.guardado(nota)]).toEqual(['definitivo', '']));
+    // o celular ficou fora o tempo todo: o fim e o aviso de que ele é definitivo chegam juntos, e o aviso espera por ele
+    voltaPara('cel');
+    await vi.waitFor(async () => expect([cel.ciclo.estado(nota).estado, await cel.guardado(nota)]).toEqual(['definitivo', '']));
+    expect(cel.ciclo.perguntas()).toEqual([]);
+  });
+
+  it('a recusa cita um fim que não está aqui: as mudanças são lidas de novo, e sem ele a mudança conta como não enviada', async () => {
+    const { nuvem, pontes, voltaPara, aparelhos } = await naNuvem('pc', 'cel');
+    const [pc, cel] = aparelhos as [Aparelho, Aparelho];
+    const nota = novoId();
+    await pc.escrever(nota, 'Um.');
+    await vi.waitFor(async () => expect(await nuvem.tem(pc, nota)).toEqual([]));
+    voltaPara('cel');
+    await vi.waitFor(async () => expect(await cel.guardado(nota)).toBe('Um.'));
+    nuvem.semRede.add('cel');
+    await cel.escrever(nota, ' Sem internet.');
+    await pc.ciclo.apagar([{ doc: nota, nome: 'N' }]);
+    await vi.waitFor(async () => expect(await nuvem.tem(pc, nota)).toEqual([]));
+    const fim = nuvem.guardados.find((e) => e.tipo === 'fim')?.id as string;
+    nuvem.escondidos.add(fim);
+    voltaPara('cel');
+    await vi.waitFor(() => expect(pontes.get('cel')?.progresso().naoSubiram).toBe(1));
+    expect([cel.ciclo.perguntas(), await cel.guardado(nota)]).toEqual([[], 'Um. Sem internet.']);
+    // o fim aparece: vira a pergunta de sempre, e o aviso de que algo não subiu sai
+    nuvem.escondidos.clear();
+    nuvem.semRede.add('cel');
+    pontes.get('cel')?.trocarDeNovo(ESPACO);
+    voltaPara('cel');
+    await vi.waitFor(() => expect(cel.pergunta()).toMatchObject({ doc: nota, tipo: 'conflito' }));
+    await vi.waitFor(() => expect(pontes.get('cel')?.progresso().naoSubiram).toBe(0));
+  });
+
+  it('o fim de um espaço grande sobe em pedaços, como fim', async () => {
+    const { nuvem, aparelhos } = await naNuvem('pc');
+    const [pc] = aparelhos as [Aparelho];
+    const docs = Array.from({ length: 12 }, () => novoId());
+    for (const d of docs) await pc.escrever(d, 'x');
+    await vi.waitFor(async () => expect((await Promise.all(docs.map((d) => nuvem.tem(pc, d)))).flat()).toEqual([]));
+    nuvem.pedaco = 512;
+    await pc.sinc?.abrirEspaco(ESPACO, pc.documentos);
+    await pc.ciclo.apagarEspaco('A história');
+    await vi.waitFor(() => expect(nuvem.guardados.find((e) => e.doc === RESERVADO)?.tipo).toBe('fim'));
+    expect(nuvem.pedidos).toContain('pc em pedaços fim');
+    expect(nuvem.pedidos).not.toContain('pc em pedaços atualizacao');
   });
 
   it('a ponte de antes apagou o documento: a pergunta aparece, e o texto continua aqui', async () => {

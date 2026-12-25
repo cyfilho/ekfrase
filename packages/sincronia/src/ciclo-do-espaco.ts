@@ -87,6 +87,8 @@ export interface RecusaDoCiclo {
    * - `apagado`: uma ponte de antes, que apagava sem um fim assinado.
    */
   readonly motivo: 'fim' | 'definitivo' | 'apagado';
+  /** O id do fim que barrou (só no motivo `fim`, e só da ponte que o diz). */
+  readonly fim?: string;
   /** Os envelopes recusados. */
   readonly envelopes: readonly Uint8Array[];
 }
@@ -324,13 +326,23 @@ export class CicloDoEspaco implements CicloDoDocumento {
     return this.#naVez(() => this.#conferir());
   }
 
-  /** A nuvem disse que um fim é definitivo: as 48 h dela passaram. */
-  nuvemDisse(doc: string, fim: string): Promise<void> {
+  /**
+   * A nuvem disse que um fim é definitivo: as 48 h dela passaram. `false` = o fim ainda não chegou aqui, e nada foi
+   * anotado (quem chamou diz de novo depois que ele chegar).
+   */
+  nuvemDisse(doc: string, fim: string): Promise<boolean> {
     return this.#naVez(async () => {
-      if (!(await this.#eDaqui(doc))) return;
+      if (!(await this.#temFim(doc, fim)) || !(await this.#eDaqui(doc))) return false;
+      if ((await this.#o.armazem.info(doc))?.ciclo?.definitivos?.includes(fim)) return true;
       await this.#o.armazem.anotarCiclo(doc, { definitivo: fim });
       await this.#conferir();
+      return true;
     });
+  }
+
+  /** Este fim está guardado aqui, no próprio documento ou no reservado (o do espaço inteiro)? */
+  temFim(doc: string, fim: string): Promise<boolean> {
+    return this.#naVez(async () => (await this.#temFim(doc, fim)) || (await this.#temFim(this.doc, fim)));
   }
 
   /** A nuvem recusou envelopes deste aparelho por causa do ciclo. */
@@ -377,6 +389,10 @@ export class CicloDoEspaco implements CicloDoDocumento {
     if (!d) return VIVO;
     const e = estadoDoCiclo(d, this.#relogio());
     return e.estado === 'vivo' && d.ficha?.recusado === 'tratado' ? { estado: 'definitivo', retrato: {}, motivo: 'apagado' } : e;
+  }
+
+  async #temFim(doc: string, fim: string): Promise<boolean> {
+    return (await lerCiclo(this.#o.armazem, doc, this.#o.chaveiroDe(doc))).fins.some((f) => f.id === fim);
   }
 
   /** O documento é deste espaço? (O armazém é um só para todos os espaços da pessoa.) */

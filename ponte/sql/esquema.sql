@@ -545,10 +545,12 @@ CREATE TABLE IF NOT EXISTS doc_membros (
 -- servidor. O id é o SHA-256 do envelope (base64url) e o anterior, o id do envelope aseq − 1 ('' no primeiro).
 -- A atualização maior que o pedaço (RA-1/M3, migração 0009) fica aqui com `bytes` vazio e `partes` > 0: os bytes dela
 -- ficam em `doc_base_pedacos`, pela chave `id`, como os de uma base.
+-- `tipo` (AP-2, migração 0012): 1 atualização, 5 fim, 6 volta, 7 ciente (docs/protocolo/ciclo/).
 CREATE TABLE IF NOT EXISTS doc_envelopes (
   espaco_id INT UNSIGNED NOT NULL,
   seq BIGINT UNSIGNED NOT NULL,
   doc VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  tipo TINYINT UNSIGNED NOT NULL DEFAULT 1,
   aparelho CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   aseq INT UNSIGNED NOT NULL,
   id CHAR(43) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
@@ -643,6 +645,42 @@ CREATE TABLE IF NOT EXISTS doc_apagados (
   apagado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (espaco_id, doc),
   CONSTRAINT fk_doc_apagados_espaco FOREIGN KEY (espaco_id) REFERENCES doc_espacos (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- AP-2 (ponte 0.25.0, docs/protocolo/ciclo/ §8): os fins de cada documento (ponte/src/Ciclo.php). O envelope assinado fica
+-- em doc_envelopes; aqui, em que pé ele está. `aparelho` vazio = o fim feito pelo servidor (o docs/apagar de antes).
+-- `estado`: 0 na lixeira, 1 desfeito por uma volta, 2 definitivo (o conteúdo ainda está saindo), 3 definitivo e limpo,
+-- 4 a lápide saiu. `vez_em`: quando a faxina olha de novo (NULL = nunca mais). `dito_seq`: o contador do espaço em que ele
+-- virou definitivo (docs/mudancas avisa por ele). `limpo_ate`: no fim do espaço inteiro, o último documento já limpo.
+-- A linha fica depois que o envelope sai: quem o mandar outra vez recebe `repetido`.
+CREATE TABLE IF NOT EXISTS doc_fins (
+  espaco_id INT UNSIGNED NOT NULL,
+  id CHAR(43) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  doc VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  aparelho CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  estado TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  recebido_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  vez_em DATETIME NULL,
+  dito_seq BIGINT UNSIGNED NULL,
+  limpo_ate VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
+  PRIMARY KEY (espaco_id, id),
+  KEY ix_doc_fins_doc (espaco_id, doc),
+  KEY ix_doc_fins_dito (espaco_id, dito_seq),
+  KEY ix_doc_fins_vez (vez_em),
+  CONSTRAINT fk_doc_fins_espaco FOREIGN KEY (espaco_id) REFERENCES doc_espacos (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- As voltas (tipo 6) e os cientes (tipo 7), cada um com o fim que cita. A volta pode chegar antes do fim dela.
+CREATE TABLE IF NOT EXISTS doc_respostas (
+  espaco_id INT UNSIGNED NOT NULL,
+  id CHAR(43) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  doc VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  tipo TINYINT UNSIGNED NOT NULL,
+  fim CHAR(43) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  aparelho CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  PRIMARY KEY (espaco_id, id),
+  KEY ix_doc_respostas_fim (espaco_id, fim),
+  CONSTRAINT fk_doc_respostas_espaco FOREIGN KEY (espaco_id) REFERENCES doc_espacos (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- P1 (ponte 0.19.0): os apps que cada pessoa usa, em ordem (o painel da equipe). `ordem` é um CONTADOR por conta (o

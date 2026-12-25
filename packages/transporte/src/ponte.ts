@@ -14,12 +14,14 @@
  *   coberto por uma base do servidor baixa a base; a atualização grande desce em pedaços no lugar dela em `docs/mudancas`.
  *   A que a nuvem recusa (o servidor de antes, a cota) vira o aviso `naoSubiram` do progresso, em vez do silêncio.
  * - O que ela recusa porque o documento ACABOU (`fim`, `definitivo`, `apagado`; AP-1) não sobe de novo a cada volta, mas
- *   também não conta como enviado: sai pelo `aoRecusar`, e o ciclo de vida decide (`docs/protocolo/ciclo/` §8).
+ *   também não conta como enviado: sai pelo `aoRecusar`, e o ciclo de vida decide (`docs/protocolo/ciclo/` §8). Se o fim
+ *   que barrou não está aqui, as mudanças são lidas de novo; se nem assim ele chega, a mudança entra em `naoSubiram`.
+ * - A ponte 0.25.0 conta as 48 h da lixeira (AP-2): diz `ciclo: 1`, e os fins que ficaram definitivos saem pelo `aoDefinitivo`.
  */
-import { ehEnvelopeDeVolta, idDoEnvelope, lerEnvelope } from '@ekfrase/sincronia';
+import { ehEnvelopeDeVolta, ehEnvelopeDoCiclo, idDoEnvelope, lerEnvelope } from '@ekfrase/sincronia';
 import { doBase64url, paraBase64url } from '@ekfrase/identidade';
 import { faltaAqui, intervalosDoServidor, RESUMO_VAZIO, resumoDeIntervalos, temNoResumo, type Intervalo, type Resumo, type ResumoDaNuvem, type ResumoDoDoc } from './troca.ts';
-import { Avisos, desligado, ligado, SEM_LIMITE, type Capacidade, type Chegada, type Fonte, type Limite, type PorqueDoTransporte, type Recusa, type Transporte } from './transporte.ts';
+import { Avisos, desligado, ligado, SEM_LIMITE, type Capacidade, type Chegada, type Definitivo, type Fonte, type Limite, type PorqueDoTransporte, type Recusa, type Transporte } from './transporte.ts';
 
 /** A resposta da ponte: `{ok: true, …}` ou `{ok: false, erro}`. */
 export type RespostaDaPonte = { ok: true; [k: string]: unknown } | { ok: false; erro: string; [k: string]: unknown };
@@ -99,7 +101,10 @@ interface FronteiraDoServidor {
     readonly aparelhos: Array<{ readonly aparelho: string; readonly ate: number; readonly n: number; readonly seqs?: number[] }>;
     /** As bases que valem no servidor: uma por aparelho (a de agora de cada um). */
     readonly bases: ReadonlyArray<{ readonly id: string; readonly aparelho: string; readonly seq: number; readonly tamanho: number; readonly partes: number }>;
+    /** Os fins do documento que passaram das 48 h (AP-2). */
+    readonly definitivo?: readonly unknown[];
   }>;
+  readonly ciclo?: unknown;
   readonly pedaco: number;
   readonly envelopes_por_pedido: number;
   readonly bytes_por_pedido: number;
@@ -160,6 +165,14 @@ const ehObjeto = <T>(x: T): x is T & object => typeof x === 'object' && x !== nu
 /** Uma base vem em no máximo tantas partes (§5.6); a inteira não passa do maior envelope. */
 const PARTES_MAXIMAS = 64;
 
+/** Um envelope que a nuvem recusou porque o documento acabou; `fim` é o id que ela disse (de fora: ainda não conferido). */
+interface Recusado {
+  readonly b: Uint8Array;
+  readonly motivo: Recusa['motivo'];
+  readonly fim?: unknown;
+}
+type BasePedida = 'subiu' | 'recusada' | Omit<Recusado, 'b'> | null;
+
 interface EspacoAberto {
   readonly fonte: Fonte;
   /** O sal do nome (§5.1): vai em `docs/enviar` e `docs/base`, para o espaço nascer no servidor. */
@@ -177,9 +190,14 @@ interface EspacoAberto {
    * base deste aparelho a cobre; `recusada`; o motivo do ciclo, se o documento acabou; `null`, este aparelho não faz base
    * (e a mudança sobe ela mesma, RA-1/M3).
    */
-  readonly basesPedidas: Map<string, Promise<'subiu' | 'recusada' | Recusa['motivo'] | null>>;
+  readonly basesPedidas: Map<string, Promise<BasePedida>>;
   /** As mudanças grandes que a nuvem recusou (id → documento; RA-1/M3): não sobem de novo até o espaço ser aberto outra vez. */
   readonly naoSubiram: Map<string, string>;
+  /**
+   * Os fins que barraram envelopes daqui e que este aparelho não tem (id do fim → o que ele barrou): as mudanças são lidas
+   * de novo desde o começo (`pedir`), e depois disso o que continua sem fim conta como não enviado.
+   */
+  readonly semFim: Map<string, { readonly doc: string; readonly ids: Set<string>; passo: 'pedir' | 'esperar' | 'faltou' }>;
   acompanhado: boolean;
   /** A presença que espera para ir (a última de cada documento). */
   readonly presencas: Map<string, Uint8Array>;
@@ -245,7 +263,7 @@ export class TransportePonte implements Transporte {
     this.#basesVistas.delete(espaco);
     // e as mudanças grandes que a nuvem recusou sobem de novo (o papel ou o servidor podem ter mudado: RA-1/M3)
     const recusadas = this.#espacos.get(espaco)?.naoSubiram.size ?? 0;
-    this.#espacos.set(espaco, { fonte, ...(sal ? { sal } : {}), precisaTroca: true, mandados: new Set(), recusados: new Set(), basesPedidas: new Map(), naoSubiram: new Map(), acompanhado: false, presencas: new Map(), ultimaPresenca: 0 });
+    this.#espacos.set(espaco, { fonte, ...(sal ? { sal } : {}), precisaTroca: true, mandados: new Set(), recusados: new Set(), basesPedidas: new Map(), naoSubiram: new Map(), semFim: new Map(), acompanhado: false, presencas: new Map(), ultimaPresenca: 0 });
     if (recusadas > 0) this.#avisarProgresso();
     return this.#rodarAgora();
   }
@@ -271,6 +289,18 @@ export class TransportePonte implements Transporte {
 
   aoRecusar(f: (r: Recusa) => void): () => void {
     return this.#avisos.aoRecusar(f);
+  }
+
+  aoDefinitivo(f: (d: Definitivo) => void): () => void {
+    return this.#avisos.aoDefinitivo(f);
+  }
+
+  /**
+   * A nuvem conta as 48 h (a ponte 0.25.0 em diante)? Fica lembrado para valer também sem internet; sem conta, quem conta é
+   * o aparelho.
+   */
+  contaAsHoras(): boolean {
+    return this.#o.temConta() && this.#lembranca.ler(this.#chaveDoCiclo()) === '1';
   }
 
   /** O espaço recomeça como se tivesse sido aberto agora: nada do que foi recusado (aqui ou lá) fica lembrado. */
@@ -352,7 +382,8 @@ export class TransportePonte implements Transporte {
             if (e.precisaTroca) await this.#trocar(espaco, e);
             await this.#ler(espaco, e);
             await this.#mandarPresencas(espaco, e);
-            if (e.acompanhado) espera = Math.min(espera, this.#o.acompanhado ?? 2000);
+            // (com um fim por encontrar, a pessoa espera para saber se o que ela escreveu subiu)
+            if (e.acompanhado || [...e.semFim.values()].some((x) => x.passo !== 'faltou')) espera = Math.min(espera, this.#o.acompanhado ?? 2000);
           } catch (x) {
             falhou = true;
             this.#falhou(e, x);
@@ -389,6 +420,7 @@ export class TransportePonte implements Transporte {
       this.#pedaco = f.pedaco;
       this.#porPedido = f.envelopes_por_pedido;
       this.#bytesPorPedido = f.bytes_por_pedido;
+      this.#soubeDoCiclo(f.ciclo === 1);
     } catch (x) {
       // o espaço ainda não existe no servidor: nasce no primeiro envio
       if (!(x instanceof ErroDaPonte && x.codigo === 'espaco')) throw x;
@@ -408,6 +440,7 @@ export class TransportePonte implements Transporte {
     // tudo o que falta lá (sem limite de tamanho: o que passa do pedaço vai em pedaços em #mandar)
     const falta = await e.fonte.faltaNoOutro(espaco, servidor, { maxEnvelope: Number.MAX_SAFE_INTEGER, presenca: false, bases: false });
     await this.#mandar(espaco, e, falta);
+    for (const d of f?.docs ?? []) if (ehObjeto(d) && Array.isArray(d.definitivo)) for (const fim of d.definitivo) this.#definitivo(espaco, d.doc, fim);
     e.precisaTroca = false;
   }
 
@@ -481,7 +514,41 @@ export class TransportePonte implements Transporte {
     return `ekfrase.docs.cursor:${this.#o.eu}:${espaco}`;
   }
 
+  #chaveDoCiclo(): string {
+    return `ekfrase.docs.ciclo:${this.#o.eu}`;
+  }
+
+  #soubeDoCiclo(conta: boolean): void {
+    const agora = conta ? '1' : '0';
+    if (this.#lembranca.ler(this.#chaveDoCiclo()) !== agora) this.#lembranca.gravar(this.#chaveDoCiclo(), agora);
+  }
+
+  #definitivo(espaco: string, doc: unknown, fim: unknown): void {
+    if (typeof doc === 'string' && DOC.test(doc) && typeof fim === 'string' && ID.test(fim)) this.#avisos.definitivo({ espaco, doc, fim });
+  }
+
+  /** Um passo por volta com cada fim que falta aqui: ler tudo de novo, dar tempo de ele entrar e, sem ele, avisar a pessoa. */
+  async #procurarFins(espaco: string, e: EspacoAberto): Promise<void> {
+    let deNovo = false;
+    for (const [fim, x] of e.semFim) {
+      if (await e.fonte.temFim?.(espaco, x.doc, fim)) {
+        e.semFim.delete(fim);
+        let saiu = false;
+        for (const id of x.ids) if (e.naoSubiram.delete(id)) saiu = true;
+        if (saiu) this.#avisarProgresso();
+      } else if (x.passo === 'pedir') {
+        x.passo = 'esperar';
+        deNovo = true;
+      } else {
+        x.passo = 'faltou';
+        for (const id of x.ids) this.#naoSubiu(e, id, x.doc);
+      }
+    }
+    if (deNovo) this.#lembranca.gravar(this.#chaveDoCursor(espaco), '0');
+  }
+
   async #ler(espaco: string, e: EspacoAberto): Promise<void> {
+    await this.#procurarFins(espaco, e);
     const q = encodeURIComponent(espaco);
     this.#recebendo++;
     this.#avisarProgresso();
@@ -516,6 +583,10 @@ export class TransportePonte implements Transporte {
           e.mandados.add(x.id);
         }
         this.#avisos.chegou({ de: this.id, espaco, envelopes });
+        if (Array.isArray(r['definitivos'])) {
+          this.#soubeDoCiclo(true);
+          for (const x of r['definitivos'] as unknown[]) if (ehObjeto(x)) this.#definitivo(espaco, (x as { doc?: unknown }).doc, (x as { fim?: unknown }).fim);
+        }
         // uma base nova que cobre o que falta aqui (a mudança grande de outro aparelho)
         const bases = Array.isArray(r['bases']) ? (r['bases'] as Array<{ doc?: unknown; id?: unknown; aparelho?: unknown; seq?: unknown; partes?: unknown }>) : [];
         if (bases.length > 0) {
@@ -546,10 +617,12 @@ export class TransportePonte implements Transporte {
   }
 
   async #mandar(espaco: string, e: EspacoAberto, envelopes: readonly Uint8Array[]): Promise<void> {
-    // a volta vai antes, num lote dela: a mudança que ela libera seria recusada com `fim` (AP-1)
-    const resto = envelopes.filter((b) => !ehEnvelopeDeVolta(b));
-    if (resto.length > 0 && resto.length < envelopes.length) {
-      await this.#mandar(espaco, e, envelopes.filter(ehEnvelopeDeVolta));
+    // a volta vai antes, num lote dela: a mudança que ela libera seria recusada com `fim` (AP-1); depois o fim e o ciente,
+    // também à parte: com a cota cheia, o lote que só leva o ciclo ainda passa (AP-2)
+    for (const antes of [ehEnvelopeDeVolta, ehEnvelopeDoCiclo]) {
+      const resto = envelopes.filter((b) => !antes(b));
+      if (resto.length === 0 || resto.length === envelopes.length) continue;
+      await this.#mandar(espaco, e, envelopes.filter(antes));
       return this.#mandar(espaco, e, resto);
     }
     try {
@@ -566,7 +639,8 @@ export class TransportePonte implements Transporte {
           continue;
         }
         if (b.length > this.#pedaco) {
-          await this.#mandarGrande(espaco, e, b, env.id, env.doc);
+          if (env.tipo === 'fim') await this.#mandarInteiro(espaco, e, b, env.id, env.doc, 'fim');
+          else await this.#mandarGrande(espaco, e, b, env.id, env.doc);
           continue;
         }
         pequenos.push(b);
@@ -580,14 +654,16 @@ export class TransportePonte implements Transporte {
         this.#avisarProgresso();
         try {
           const r = await this.#pedir('POST', 'docs/enviar', { espaco, ...(e.sal ? { sal: e.sal } : {}), envelopes: lote.map((b) => paraBase64url(b)) });
-          const resultados = Array.isArray(r['resultados']) ? (r['resultados'] as Array<{ r?: unknown; id?: unknown; motivo?: unknown }>) : [];
-          const acabaram: Array<{ readonly b: Uint8Array; readonly motivo: Recusa['motivo'] }> = [];
+          const resultados = Array.isArray(r['resultados']) ? (r['resultados'] as Array<{ r?: unknown; id?: unknown; motivo?: unknown; fim?: unknown; definitivo?: unknown }>) : [];
+          const acabaram: Recusado[] = [];
           resultados.forEach((x, i) => {
             const b = lote[i];
-            if ((x.r === 'aceito' || x.r === 'repetido') && typeof x.id === 'string') e.mandados.add(x.id);
-            else if (b && x.r === 'recusado' && ehMotivoDoCiclo(x.motivo)) acabaram.push({ b, motivo: x.motivo });
+            if ((x.r === 'aceito' || x.r === 'repetido') && typeof x.id === 'string') {
+              e.mandados.add(x.id);
+              if (b && x.definitivo === true) this.#definitivo(espaco, lerEnvelope(b)?.doc, x.id);
+            } else if (b && x.r === 'recusado' && ehMotivoDoCiclo(x.motivo)) acabaram.push({ b, motivo: x.motivo, fim: x.fim });
           });
-          this.#recusados(espaco, e, acabaram);
+          await this.#recusados(espaco, e, acabaram);
         } finally {
           this.#enviando = Math.max(0, this.#enviando - quantos);
           this.#avisarProgresso();
@@ -608,16 +684,21 @@ export class TransportePonte implements Transporte {
   }
 
   /** O servidor recusou porque o documento acabou: não sobe de novo, e quem cuida do ciclo fica sabendo, por documento. */
-  #recusados(espaco: string, e: EspacoAberto, lista: ReadonlyArray<{ readonly b: Uint8Array; readonly motivo: Recusa['motivo'] }>): void {
-    const porDoc = new Map<string, { doc: string; motivo: Recusa['motivo']; envelopes: Uint8Array[] }>();
-    for (const { b, motivo } of lista) {
+  async #recusados(espaco: string, e: EspacoAberto, lista: readonly Recusado[]): Promise<void> {
+    const porDoc = new Map<string, { doc: string; motivo: Recusa['motivo']; fim?: string; envelopes: Uint8Array[] }>();
+    for (const { b, motivo, fim: dito } of lista) {
       const env = lerEnvelope(b);
       if (!env || e.recusados.has(env.id)) continue;
       e.recusados.add(env.id);
-      const chave = `${motivo}:${env.doc}`;
-      const x = porDoc.get(chave) ?? { doc: env.doc, motivo, envelopes: [] };
+      const fim = motivo === 'fim' && typeof dito === 'string' && ID.test(dito) ? dito : null;
+      const chave = `${motivo}:${fim ?? ''}:${env.doc}`;
+      const x = porDoc.get(chave) ?? { doc: env.doc, motivo, ...(fim ? { fim } : {}), envelopes: [] };
       x.envelopes.push(b);
       porDoc.set(chave, x);
+      if (!fim || (await e.fonte.temFim?.(espaco, env.doc, fim))) continue;
+      const falta = e.semFim.get(fim) ?? { doc: env.doc, ids: new Set<string>(), passo: 'pedir' as const };
+      falta.ids.add(env.id);
+      e.semFim.set(fim, falta);
     }
     for (const x of porDoc.values()) this.#avisos.recusou({ de: this.id, espaco, ...x });
   }
@@ -634,11 +715,17 @@ export class TransportePonte implements Transporte {
     if (!base) e.basesPedidas.set(doc, (base = this.#baseQueCobre(espaco, e, doc)));
     const feita = await base;
     if (feita === 'recusada') return this.#naoSubiu(e, id, doc);
-    if (ehMotivoDoCiclo(feita)) return this.#recusados(espaco, e, [{ b, motivo: feita }]);
-    if (feita === 'subiu' || e.naoSubiram.has(id)) return;
+    if (typeof feita === 'object' && feita) return this.#recusados(espaco, e, [{ b, ...feita }]);
+    if (feita === 'subiu') return;
+    return this.#mandarInteiro(espaco, e, b, id, doc, 'atualizacao');
+  }
+
+  /** Sobe o próprio envelope em pedaços; a recusa fica em `naoSubiram` (o fim de um espaço grande também passa por aqui). */
+  async #mandarInteiro(espaco: string, e: EspacoAberto, b: Uint8Array, id: string, doc: string, tipo: 'atualizacao' | 'fim'): Promise<void> {
+    if (e.naoSubiram.has(id)) return;
     let r: Record<string, unknown> | null;
     try {
-      r = await this.#mandarEmPedacos(espaco, e, b, id, 'atualizacao');
+      r = await this.#mandarEmPedacos(espaco, e, b, id, tipo);
     } catch (x) {
       if (!(x instanceof ErroDaPonte) || Object.hasOwn(ERROS_QUE_DESLIGAM, x.codigo) || ERROS_DE_PASSAGEM.has(x.codigo)) throw x;
       return this.#naoSubiu(e, id, doc);
@@ -651,12 +738,12 @@ export class TransportePonte implements Transporte {
    * A base nova do documento, que cobre a mudança grande: `subiu`; `recusada` (a nuvem não a aceitou); o motivo do ciclo
    * (o documento acabou: nem a base nem a mudança sobem); ou `null`, quando este aparelho não faz base. A base aceita cobre também as mudanças grandes do documento que a nuvem tinha recusado.
    */
-  async #baseQueCobre(espaco: string, e: EspacoAberto, doc: string): Promise<'subiu' | 'recusada' | Recusa['motivo'] | null> {
+  async #baseQueCobre(espaco: string, e: EspacoAberto, doc: string): Promise<BasePedida> {
     const base = await e.fonte.fazerBase(espaco, doc);
     const lida = base ? lerEnvelope(base) : null;
     if (!base || !lida) return null;
     const r = await this.#mandarEmPedacos(espaco, e, base, lida.id, 'base');
-    if (e.recusados.has(lida.id)) return ehMotivoDoCiclo(r?.['motivo']) ? r['motivo'] : 'fim';
+    if (e.recusados.has(lida.id)) return { motivo: ehMotivoDoCiclo(r?.['motivo']) ? r['motivo'] : 'fim', fim: r?.['fim'] };
     if (!e.mandados.has(lida.id)) return r?.['completa'] === true ? 'recusada' : 'subiu';
     let saiu = false;
     for (const [id, d] of e.naoSubiram) if (d === doc && e.naoSubiram.delete(id)) saiu = true;
@@ -674,7 +761,7 @@ export class TransportePonte implements Transporte {
    * Sobe um envelope em pedaços por `docs/base`: uma base, ou a atualização grande de quem não faz base (RA-1/M3). A
    * resposta do último pedaço; `null` quando ele já subiu ou já está subindo por outra ida.
    */
-  async #mandarEmPedacos(espaco: string, e: EspacoAberto, b: Uint8Array, id: string, tipo: 'base' | 'atualizacao'): Promise<Record<string, unknown> | null> {
+  async #mandarEmPedacos(espaco: string, e: EspacoAberto, b: Uint8Array, id: string, tipo: 'base' | 'atualizacao' | 'fim'): Promise<Record<string, unknown> | null> {
     // a base feita aqui sai também pelo `aoSair` do documento: uma subida só
     if (e.mandados.has(id) || e.recusados.has(id) || this.#subindo.has(id)) return null;
     this.#subindo.add(id);
@@ -685,7 +772,7 @@ export class TransportePonte implements Transporte {
     }
   }
 
-  async #subirEmPedacos(espaco: string, e: EspacoAberto, b: Uint8Array, id: string, tipo: 'base' | 'atualizacao'): Promise<Record<string, unknown> | null> {
+  async #subirEmPedacos(espaco: string, e: EspacoAberto, b: Uint8Array, id: string, tipo: 'base' | 'atualizacao' | 'fim'): Promise<Record<string, unknown> | null> {
     const tamanho = this.#pedaco;
     const partes = Math.max(1, Math.ceil(b.length / tamanho));
     let ultima: Record<string, unknown> | null = null;
@@ -694,10 +781,10 @@ export class TransportePonte implements Transporte {
     try {
       for (let p = 0; p < partes; p++) {
         // a base vai sem `tipo`, como antes da 0.23.0
-        ultima = await this.#pedir('POST', 'docs/base', { espaco, ...(e.sal ? { sal: e.sal } : {}), ...(tipo === 'atualizacao' ? { tipo } : {}), id, parte: p, partes, b: paraBase64url(b.subarray(p * tamanho, (p + 1) * tamanho)) });
+        ultima = await this.#pedir('POST', 'docs/base', { espaco, ...(e.sal ? { sal: e.sal } : {}), ...(tipo === 'base' ? {} : { tipo }), id, parte: p, partes, b: paraBase64url(b.subarray(p * tamanho, (p + 1) * tamanho)) });
         if (ultima['completa'] !== true) continue;
         if (ultima['r'] === 'aceito' || ultima['r'] === 'repetido') e.mandados.add(id);
-        else if (ehMotivoDoCiclo(ultima['motivo'])) this.#recusados(espaco, e, [{ b, motivo: ultima['motivo'] }]);
+        else if (ehMotivoDoCiclo(ultima['motivo'])) await this.#recusados(espaco, e, [{ b, motivo: ultima['motivo'], fim: ultima['fim'] }]);
       }
     } finally {
       this.#enviando = Math.max(0, this.#enviando - 1);
