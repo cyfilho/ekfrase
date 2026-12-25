@@ -10,7 +10,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { strToU8, unzipSync, zipSync } from 'fflate';
-import { apresentarAparelho, Chaveiro, doBase64url, novaChaveDeDocumento, novaPessoa, novoAparelho, paraBase64url, type CertificadoDeAparelho, type ChaveDeDocumento, type Identidade } from '../packages/identidade/src/index.ts';
+import { apresentarAparelho, Chaveiro, doBase64url, novaChaveDeDocumento, novaPessoa, novoAparelho, paraBase64url, revogarAparelho, type CertificadoDeAparelho, type ChaveDeDocumento, type Identidade } from '../packages/identidade/src/index.ts';
 import { ArmazemMemoria, canalDoNavegador, Documento, idDoEnvelope, lerEnvelope, Lider, Memoria, PorteiroSimples, type Armazem, type Travas } from '../packages/sincronia/src/index.ts';
 import {
   BANDA_ESTREITA,
@@ -49,6 +49,7 @@ import {
   type Resumo,
   type ResumoDoDoc,
   type Transporte,
+  type CicloNaRede,
 } from '../packages/transporte/src/index.ts';
 import { ErroArquivo, gravarEkfr, lerEkfr } from '../packages/arquivo/src/ekfr.ts';
 
@@ -842,6 +843,88 @@ describe('os consertos da R2e no transporte (X4c-2)', () => {
 });
 
 // --- RA-1/M3: a mudança grande de quem não faz base ----------------------------------------------------------------------
+
+describe('AP-7: a base depois da revogação é do Sincronizador', () => {
+  const basesDe = async (a: Aparelho, doc: string) => (await a.armazem.registros(doc)).filter((r) => r.tipo === 'base' && r.aparelho === a.identidade.endereco).length;
+  /** O PC da Ana com `n` notas que o celular escreveu; depois o celular é revogado. As notas ficam fechadas. */
+  const comRevogado = async (n: number) => {
+    const cel = aparelho(AP.anaCel);
+    const pc = aparelho(AP.anaPC);
+    const ids: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const id = novoId();
+      ids.push(id);
+      await cel.escrever(id, 'do celular');
+      await (await pc.abrir(id)).receber((await cel.armazem.registros(id)).map((r) => r.bytes));
+    }
+    for (const d of pc.abertos.values()) await d.fechar();
+    pc.abertos.clear();
+    expect(pc.porteiro.revogar(revogarAparelho(ana, AP.anaCel.endereco))).toBe(true);
+    return { pc, ids };
+  };
+
+  it('os abertos: ao abrir o espaço, ao vigiar depois dele e só quando o porteiro do espaço vale; sem a opção, nenhuma', async () => {
+    const { pc, ids } = await comRevogado(3);
+    const [a, b, c] = ids as [string, string, string];
+    await pc.abrir(a);
+    await pc.ligar([]);
+    expect(await pc.sinc.porteiroMudou()).toBe(0);
+    await pc.sinc.fechar();
+
+    let vale = false;
+    await pc.ligar([], { bases: { porteiro: () => (vale ? pc.porteiro : null) } });
+    expect(await pc.sinc.conferirRevogacoes()).toBe(0);
+    vale = true;
+    expect(await pc.sinc.conferirRevogacoes()).toBe(1);
+    expect(await pc.sinc.conferirRevogacoes()).toBe(0);
+    expect([await basesDe(pc, a), await basesDe(pc, b)]).toEqual([1, 0]);
+    // o que abre depois é conferido ao ser vigiado; o que fica fechado, não
+    await pc.abrir(b);
+    await vi.waitFor(async () => expect(await basesDe(pc, b)).toBe(1));
+    expect(await basesDe(pc, c)).toBe(0);
+    await pc.sinc.fechar();
+
+    // e sozinho, ao abrir o espaço
+    await pc.abrir(c);
+    await pc.ligar([], { bases: { porteiro: () => pc.porteiro } });
+    await vi.waitFor(async () => expect(await basesDe(pc, c)).toBe(1));
+  });
+
+  it('todos: abre só os que precisam, pula o que acabou e, sem a nuvem em dia, não faz nenhuma', async () => {
+    const { pc, ids } = await comRevogado(2);
+    const [a, b] = ids as [string, string];
+    const limpo = novoId();
+    await pc.escrever(limpo, 'só do PC');
+    await pc.abertos.get(limpo)?.fechar();
+    pc.abertos.clear();
+    const perguntas: string[] = [];
+    await pc.ligar([], { bases: { quais: 'todos', porteiro: () => pc.porteiro, espera: 30, nuvem: async (e) => (perguntas.push(e.nome), null) } });
+    expect(await pc.sinc.conferirRevogacoes()).toBe(0);
+    expect(new Set(perguntas)).toEqual(new Set([ESPACO]));
+    expect(pc.abertos.has(limpo)).toBe(false);
+    await pc.sinc.fechar();
+
+    const ciclo = { doc: 'x', reservado: null, documentosDoCiclo: () => [b], conferir: async () => undefined, acabou: (d: string) => d === b };
+    await pc.ligar([], { ciclo: () => ciclo as unknown as CicloNaRede, bases: { quais: 'todos', porteiro: () => pc.porteiro } });
+    await pc.sinc.conferirRevogacoes();
+    expect([await basesDe(pc, a), await basesDe(pc, b), await basesDe(pc, limpo)]).toEqual([1, 0, 0]);
+  });
+
+  it('a cadeia longa, com `maxSemBase`; e o app que fechou não faz mais base', async () => {
+    const pc = aparelho(AP.anaPC);
+    const id = novoId();
+    for (let i = 0; i < 6; i++) await pc.escrever(id, String(i));
+    await pc.ligar([], { bases: { porteiro: () => pc.porteiro, maxSemBase: 6 } });
+    expect(await pc.sinc.conferirRevogacoes()).toBe(0);
+    await pc.sinc.fechar();
+    await pc.ligar([], { bases: { porteiro: () => pc.porteiro, maxSemBase: 5, parar: () => true } });
+    expect(await pc.sinc.conferirRevogacoes()).toBe(0);
+    await pc.sinc.fechar();
+    await pc.ligar([], { bases: { porteiro: () => pc.porteiro, maxSemBase: 5 } });
+    await pc.sinc.conferirRevogacoes();
+    expect(await basesDe(pc, id)).toBe(1);
+  });
+});
 
 describe('RA-1/M3: a mudança grande do escritor sobe ela mesma, em pedaços (ponte 0.23.0)', () => {
   const PEDACO = 4096;

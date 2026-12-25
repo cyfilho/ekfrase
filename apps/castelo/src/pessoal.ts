@@ -11,8 +11,8 @@
  * nuvem respondeu e não tem o documento (sem nuvem, semeia), para a semente nunca passar por cima da conta.
  */
 import { chaveiroDaPessoa, indiceDaPessoa, type Identidade } from '@ekfrase/identidade';
-import { Documento, nomeDasAbas, refazerBaseSeLonga, refazerBaseSeRevogado, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
-import { esperarBaixar, nomeDoEspaco, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Resumo, type Transporte } from '@ekfrase/transporte';
+import { Documento, nomeDasAbas, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
+import { nomeDoEspaco, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Resumo, type Transporte } from '@ekfrase/transporte';
 
 export const TIPO_PESSOAL = 'pessoal';
 
@@ -45,6 +45,8 @@ export interface DependenciasDoPessoal {
   readonly nuvem?: (espaco: Espaco) => Promise<Resumo | null>;
   /** Quanto esperar a nuvem antes da base depois da revogação (ms; 10 s). Sem ficar em dia, a base fica para depois (RA-5/S1). */
   readonly esperaDaNuvem?: number;
+  /** Quantos envelopes sem base o documento aguenta antes de ganhar uma ao abrir (200, RA-5/B2). */
+  readonly maxSemBase?: number;
   /**
    * Quanto o `onde` na mesma cena espera para ir ao documento (ms; 3 min, RA-5/B2): cada parada no castelo viraria um
    * envelope para sempre. A troca de cena, o `descarregar` e o `fechar` levam na hora.
@@ -175,59 +177,7 @@ export class PessoalNoNucleo {
     });
     const p = new PessoalNoNucleo(d, doc, { nome, sal });
     await p.#ligarRede();
-    // o porteiro aprende as revogações ao abrir: a base depois delas corre à parte (espera baixar); depois, a da cadeia
-    // longa (RA-5/B2)
-    void p.conferirRevogacoes().then((fez) => (fez ? false : p.conferirCadeia()));
     return p;
-  }
-
-  /**
-   * A base depois da revogação (RA-5/S1): com envelopes de um aparelho revogado no documento, depois de baixar o que a
-   * nuvem tem dele, uma base deste aparelho, uma vez por revogação (`refazerBaseSeRevogado`); sem ela, o aparelho novo
-   * recusa o que o revogado escreveu e não lê as preferências que vieram depois. Devolve se fez.
-   */
-  conferirRevogacoes(): Promise<boolean> {
-    const nuvem = this.#d.nuvem;
-    const emDia = nuvem
-      ? () =>
-          esperarBaixar({
-            armazem: this.#d.armazem,
-            docs: [this.doc.id],
-            nuvem: () => nuvem(this.espaco),
-            revogado: (ap) => {
-              const x = this.#d.porteiro.aparelho(ap);
-              return !x.ok && x.erro === 'revogado';
-            },
-            espera: this.#d.esperaDaNuvem ?? 10_000,
-            parar: () => this.#fechado,
-          })
-      : undefined;
-    if (this.#fechado) return Promise.resolve(false);
-    return refazerBaseSeRevogado(this.doc, emDia ? { emDia } : {});
-  }
-
-  /**
-   * A base da cadeia longa (RA-5/B2): passando de `max` envelopes sem base (200), depois de baixar, uma base deste
-   * aparelho; sem ela, todo aparelho novo baixa a cadeia inteira. Devolve se fez.
-   */
-  conferirCadeia(max?: number): Promise<boolean> {
-    const nuvem = this.#d.nuvem;
-    if (this.#fechado) return Promise.resolve(false);
-    const emDia = nuvem
-      ? () =>
-          esperarBaixar({
-            armazem: this.#d.armazem,
-            docs: [this.doc.id],
-            nuvem: () => nuvem(this.espaco),
-            revogado: (ap) => {
-              const x = this.#d.porteiro.aparelho(ap);
-              return !x.ok && x.erro === 'revogado';
-            },
-            espera: this.#d.esperaDaNuvem ?? 10_000,
-            parar: () => this.#fechado,
-          })
-      : undefined;
-    return refazerBaseSeLonga(this.doc, { ...(emDia ? { emDia } : {}), ...(max !== undefined ? { max } : {}) });
   }
 
   get #prefs(): Y.Map<unknown> {
@@ -336,6 +286,11 @@ export class PessoalNoNucleo {
     return () => void this.#ouvintesDaRede.delete(f);
   }
 
+  /** O porteiro aprendeu certificados ou revogações: os avisos e as bases são conferidos de novo. Devolve quantas bases fez. */
+  async porteiroMudou(): Promise<number> {
+    return (await this.#sinc?.porteiroMudou()) ?? 0;
+  }
+
   async sincronizarAgora(): Promise<void> {
     await this.descarregar();
     await this.#sinc?.abrirEspaco(this.espaco.nome, async () => [this.doc.id], this.espaco.sal);
@@ -369,6 +324,8 @@ export class PessoalNoNucleo {
       aparelho: new TransporteAparelho(this.#d.canal),
       lider,
       ...(this.#d.conflitos ? { conflitos: this.#d.conflitos } : {}),
+      // com envelopes de um aparelho revogado (RA-5/S1) ou a cadeia longa (RA-5/B2), o documento ganha uma base
+      bases: { porteiro: () => this.#d.porteiro, nuvem: this.#d.nuvem, espera: this.#d.esperaDaNuvem, maxSemBase: this.#d.maxSemBase ?? true, parar: () => this.#fechado },
     });
     this.#sinc = sinc;
     this.#parar.push(

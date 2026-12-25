@@ -211,6 +211,16 @@ export {
   type RegistroLido,
   type RotacoesPendentes,
 } from './membros.ts';
+export {
+  DIAS_DO_CONVITE,
+  geracaoMaisNova,
+  lerListaDaPonte,
+  PorteiroComLista,
+  type ConviteDaPonte,
+  type GuardaDeTextos,
+  type ListaDaPonte,
+  type PonteDosMembros,
+} from './lista-de-membros.ts';
 export { IndiceDoCiclo, TIPO_DO_INDICE_DO_CICLO, type NaLixeira, type Pergunta, type PorqueDoConflito, type RespostaGuardada } from './indice-do-ciclo.ts';
 export {
   PAPEIS,

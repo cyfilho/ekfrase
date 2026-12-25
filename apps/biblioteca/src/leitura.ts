@@ -14,8 +14,8 @@
  * cursor do espaço na ponte só anda sobre o que ficou guardado. O `LeituraNoNucleo` é só o documento de um livro.
  */
 import { chaveiroDaPessoa, indiceDaPessoa, type Identidade } from '@ekfrase/identidade';
-import { contarForaDaBase, Documento, MAX_SEM_BASE, nomeDasAbas, refazerBaseSeLonga, refazerBaseSeRevogado, temAparelhoRevogado, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
-import { esperarBaixar, nomeDoEspaco, resumoDoArmazem, Sincronizador, subiuTudo, TransporteAparelho, type Espaco, type EstadoDaRede, type ResumoDaNuvem, type Transporte } from '@ekfrase/transporte';
+import { Documento, nomeDasAbas, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
+import { nomeDoEspaco, resumoDoArmazem, Sincronizador, subiuTudo, TransporteAparelho, type Espaco, type EstadoDaRede, type ResumoDaNuvem, type Transporte } from '@ekfrase/transporte';
 import { lerDados, type Anotacao, type DadosLivro } from './anotacoes.ts';
 
 export const TIPO_LEITURA = 'leitura';
@@ -667,7 +667,6 @@ export class BibliotecaNoNucleo {
   readonly #ouvintesDaRede = new Set<(e: EstadoDaRede) => void>();
   #sinc: Sincronizador | null = null;
   #lider: Lider | null = null;
-  #conferindo: Promise<number> | null = null;
   #fechado = false;
 
   private constructor(d: DependenciasDaLeitura, g1: Uint8Array, espaco: Espaco, fecharSemLivros: boolean) {
@@ -691,8 +690,6 @@ export class BibliotecaNoNucleo {
     if (!nome) throw new Error('sem-geracao');
     const b = new BibliotecaNoNucleo(d, g1, { nome, sal }, o.fecharSemLivros === true);
     await b.#ligarRede();
-    // o porteiro aprende as revogações ao abrir: a base depois delas corre à parte (espera baixar)
-    void b.conferirRevogacoes();
     return b;
   }
 
@@ -741,18 +738,6 @@ export class BibliotecaNoNucleo {
     return { tem: Boolean(la), emDia: Boolean(la) && subiuTudo({ v: 1, docs: meu ? { [doc]: meu } : {} }, nuvem, [doc]) };
   }
 
-  /**
-   * A base depois da revogação (RA-5/S1): cada livro com envelopes de um aparelho revogado, depois de baixar o que a nuvem
-   * tem dele, ganha uma base deste aparelho, uma vez por revogação (`refazerBaseSeRevogado`); sem ela, o aparelho novo
-   * recusa o que o revogado escreveu e não lê nada do que veio depois. E a da cadeia longa (RA-5/B2): o livro com mais de
-   * `maxSemBase` envelopes sem base (200) ganha uma, também depois de baixar (`refazerBaseSeLonga`). Roda ao abrir;
-   * devolve quantas bases fez.
-   */
-  conferirRevogacoes(): Promise<number> {
-    this.#conferindo ??= this.#conferir().finally(() => (this.#conferindo = null));
-    return this.#conferindo;
-  }
-
   /** O documento como está no armazém (os pedaços num `Y.Doc` novo; quem chama o destrói), ou `null` sem nada lá (RA-5/B4). */
   async lerDoArmazem(doc: string): Promise<Y.Doc | null> {
     const pedacos = await this.#d.armazem.pedacos(doc).catch(() => null);
@@ -765,6 +750,11 @@ export class BibliotecaNoNucleo {
       return null;
     }
     return y;
+  }
+
+  /** O porteiro aprendeu certificados ou revogações: os avisos e as bases são conferidos de novo. Devolve quantas bases fez. */
+  async porteiroMudou(): Promise<number> {
+    return (await this.#sinc?.porteiroMudou()) ?? 0;
   }
 
   /** A troca "o que eu tenho" de novo (depois de o porteiro aprender um aparelho novo, ou para mandar tudo agora). */
@@ -791,40 +781,6 @@ export class BibliotecaNoNucleo {
 
   // ---------- por dentro ----------
 
-  async #conferir(): Promise<number> {
-    const { armazem, porteiro } = this.#d;
-    let feitas = 0;
-    for (const i of await armazem.documentos().catch(() => [])) {
-      if (this.#fechado) break;
-      if (i.tipo !== TIPO_LEITURA) continue;
-      const max = this.#d.maxSemBase ?? MAX_SEM_BASE;
-      const revogado = await temAparelhoRevogado(armazem, porteiro, i.id).catch(() => false);
-      if (!revogado && (await contarForaDaBase(armazem, porteiro, i.id).catch(() => 0)) <= max) continue;
-      const a = await this.#doc(i.id).catch(() => null);
-      if (!a) continue;
-      const emDia = () => this.#baixou(i.id);
-      if ((revogado && (await refazerBaseSeRevogado(a.doc, { emDia }))) || (await refazerBaseSeLonga(a.doc, { max, emDia }))) feitas++;
-    }
-    return feitas;
-  }
-
-  /** O documento já tem o que a nuvem tem dele (o de aparelho revogado não conta)? Sem nuvem, sim. */
-  #baixou(doc: string): Promise<boolean> {
-    const nuvem = this.#d.nuvem;
-    if (!nuvem) return Promise.resolve(true);
-    return esperarBaixar({
-      armazem: this.#d.armazem,
-      docs: [doc],
-      nuvem: () => nuvem(this.espaco),
-      revogado: (ap) => {
-        const x = this.#d.porteiro.aparelho(ap);
-        return !x.ok && x.erro === 'revogado';
-      },
-      espera: this.#d.esperaDaNuvem ?? 10_000,
-      parar: () => this.#fechado,
-    });
-  }
-
   /** Os documentos do espaço: os livros do inventário, os `leitura` do armazém e os abertos. */
   async #documentos(): Promise<string[]> {
     const ids = new Set<string>(this.#abertos.keys());
@@ -843,6 +799,8 @@ export class BibliotecaNoNucleo {
       aparelho: new TransporteAparelho(this.#d.canal),
       lider,
       ...(this.#d.conflitos ? { conflitos: this.#d.conflitos } : {}),
+      // cada livro com envelopes de um aparelho revogado ganha uma base (RA-5/S1), e o de cadeia longa também (RA-5/B2)
+      bases: { porteiro: () => this.#d.porteiro, nuvem: this.#d.nuvem, espera: this.#d.esperaDaNuvem, quais: 'todos', maxSemBase: this.#d.maxSemBase ?? true, parar: () => this.#fechado },
     });
     this.#sinc = sinc;
     this.#parar.push(

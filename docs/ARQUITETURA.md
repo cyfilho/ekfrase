@@ -515,6 +515,12 @@ comuns, do `packages/interface`. O app **não** guarda marca de apagado, **não*
 - O id de um documento que vem de um link pode ser o de outro documento da pessoa, em qualquer aparelho dela. O app confere antes de abrir.
 - A cópia de quem editou nasce sem a lista de membros e com as chaves dessa pessoa. Quem só lê não é perguntado.
 
+**O que a AP-7a subiu para a base (25/12/2026).** Está em `docs/revisao/repetido-nos-apps.md`, itens 3 a 6.
+- Um app novo com documentos usa o `ligarNucleoNoNavegador` (`packages/interface`), a opção `bases` do `Sincronizador` e, se compartilha, o
+  `PorteiroComLista` (`packages/sincronia`). Nenhum deles se copia para dentro do app.
+- Quando a base resgata o que um aparelho atrasado escreveu, o app não pode levar o mesmo texto por outro caminho. O Writer fazia os dois, e às vezes
+  o texto velho ficava na cena no lugar do novo.
+
 **Fora da regra.** Os itens dentro de um documento (o personagem e a ideia do Writer, a pasta do Notas) não são documentos:
 apagar um deles é uma edição do Yjs como outra qualquer, e o app cuida. A regra vale para documentos e espaços.
 
@@ -1146,7 +1152,7 @@ A ordem do Alcy: (1) o núcleo e cada app em Yjs e plugins; (2) o núcleo offlin
 | **X8** (**feita em 04/12**: desenhada em 03/12, `docs/writer/PLANO.md` §14; respondida em 04/12, DEC-P084; as três partes, X8-1 a X8-3, em 04/12) | o Writer: os dados no Yjs (a migração do §12, o `y-codemirror.next`, as versões; web, computador e Writer OS) | a migração com os arquivos congelados; dois aparelhos que escreveram sem rede se juntam sem duplicar e sem perder nada (o primeiro que volta migra, o outro põe por cima); `npm run teclado` | Opus, Extra High |
 | **X9** (**feita em 07/12**: X9-1 a X9-4; DEC-P089) | o Writer: escrever junto (§12.3) | duas pessoas na mesma cena; o leitor não escreve; o capítulo fechado não chega a quem não pode | Opus, alto |
 | **X10** (**feita em 07/12**) | a Biblioteca, o castelo e a conta (as leituras, as anotações, o `pessoal`; o castelo pelos manifestos) | as anotações de antes estão lá | Sonnet, médio (com este plano à mão) |
-| **AP** (desenhada em 23/12; a AP-1 feita em 24/12, a AP-2 a AP-6 em 25/12; a AP-7 no `COMECAR.md`) | apagar e trocar um documento na base (§6.8, `docs/protocolo/ciclo/`): os envelopes fim, volta e ciente, a lixeira de 48 h, o conflito pelo retrato, a cópia do coautor, a ponte com os órfãos; o Notas, o Writer e o Maker passam a usar; o que se repete nos apps vai para a base (`docs/revisao/repetido-nos-apps.md`) | os casos de `ciclo/casos.json`; três aparelhos na memória (um apaga, um escreveu sem internet, um só lê): nada some e só o que escreveu pergunta; a história apagada sai da estante e do passeio | Opus, Extra High (AP-1 e AP-5); Opus, alto (as outras) |
+| **AP** (desenhada em 23/12; a AP-1 feita em 24/12, a AP-2 a AP-7a em 25/12; a AP-7b no `COMECAR.md`) | apagar e trocar um documento na base (§6.8, `docs/protocolo/ciclo/`): os envelopes fim, volta e ciente, a lixeira de 48 h, o conflito pelo retrato, a cópia do coautor, a ponte com os órfãos; o Notas, o Writer e o Maker passam a usar; o que se repete nos apps vai para a base (`docs/revisao/repetido-nos-apps.md`) | os casos de `ciclo/casos.json`; três aparelhos na memória (um apaga, um escreveu sem internet, um só lê): nada some e só o que escreveu pergunta; a história apagada sai da estante e do passeio | Opus, Extra High (AP-1 e AP-5); Opus, alto (as outras) |
 | **Parte 2: o núcleo offline (Fase 1 da Rede Ekfrase: X12 → X13 → X14, com Writer, Notas e Maker na rede local)** | | | |
 | **X12** (em cinco partes, §11.8) | o Motor desktop v0 (`sistema/motor`, da casca do Writer): os pacotes dos apps, o castelo offline, o gerenciador, as atualizações dos pacotes; o Writer dentro; os instaladores pelo público | instala sem internet a partir de uma pasta; o castelo mostra só os instalados; a atualização de um app chega e volta se falhar | Opus, alto |
 | **X13** | o Servidor Ekfrase (`sistema/servidor`): o contrato da ponte que os apps usam + `docs/*` + WebSocket + os apps; dentro do Motor e sozinho; **+ descritor de nó (`docs/protocolo/nos/`) e papel `guarda` no protocolo (§20.2)** | `tests/ponte.test.ts` passa contra a ponte e contra ele | Opus, alto |

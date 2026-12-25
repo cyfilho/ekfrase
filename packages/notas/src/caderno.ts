@@ -35,8 +35,6 @@ import {
   ErroDeSincronia,
   IndiceDoCiclo,
   nomeDasAbas,
-  refazerBaseSeRevogado,
-  temAparelhoRevogado,
   TIPO_DO_INDICE_DO_CICLO,
   Y,
   type Armazem,
@@ -287,7 +285,6 @@ export class NotasNoNucleo {
   #ids = '';
   #refazer: ReturnType<typeof setTimeout> | null = null;
   #fechado = false;
-  #conferindo: Promise<number> | null = null;
   /** A conversão de cada nota de antes em andamento (abrir duas vezes não converte duas). */
   readonly #convertendo = new Map<string, Promise<string>>();
   #juntando: Promise<void> | null = null;
@@ -339,7 +336,6 @@ export class NotasNoNucleo {
     await n.#ligarRede();
     n.#apagarRemovidas();
     void n.limparLixeiraDeAntes().catch(() => undefined);
-    void n.conferirRevogacoes();
     void n
       .#acabarTrocas()
       .catch(() => undefined)
@@ -356,16 +352,6 @@ export class NotasNoNucleo {
   /** O texto rico está ligado neste núcleo (a opção `rico`)? */
   get rico(): boolean {
     return this.#d.rico === true;
-  }
-
-  /**
-   * A base depois da revogação (RA-5/S1): o caderno e cada nota com envelopes de um aparelho revogado, depois de baixar o
-   * que a nuvem tem deles, ganham uma base deste aparelho, uma vez por revogação (`refazerBaseSeRevogado`); sem ela, o
-   * aparelho novo recusa o que o revogado escreveu e não lê nada do que veio depois. Roda ao ligar; devolve quantas bases fez.
-   */
-  conferirRevogacoes(): Promise<number> {
-    this.#conferindo ??= this.#conferir().finally(() => (this.#conferindo = null));
-    return this.#conferindo;
   }
 
   // ---------- o caderno ----------
@@ -1325,9 +1311,9 @@ export class NotasNoNucleo {
     return () => void this.#ouvintesDaRede.delete(f);
   }
 
-  /** O app mostrou certificados novos ao porteiro: os avisos olham de novo. */
-  olharAvisos(): void {
-    void this.#sinc?.olharAvisos();
+  /** O porteiro aprendeu certificados ou revogações: os avisos e as bases são conferidos de novo. Devolve quantas bases fez. */
+  async porteiroMudou(): Promise<number> {
+    return (await this.#sinc?.porteiroMudou()) ?? 0;
   }
 
   /** A troca "o que eu tenho" de novo (depois de o porteiro aprender um aparelho novo, ou para mandar tudo agora). */
@@ -1366,19 +1352,6 @@ export class NotasNoNucleo {
 
   #vivo(): void {
     if (this.#fechado) throw new ErroDasNotas('fechado');
-  }
-
-  async #conferir(): Promise<number> {
-    const { armazem, porteiro } = this.#d;
-    let feitas = 0;
-    for (const id of this.#documentos()) {
-      if (this.#fechado) break;
-      if (this.#ciclo.acabou(id)) continue;
-      if (!(await temAparelhoRevogado(armazem, porteiro, id).catch(() => false))) continue;
-      const doc = id === this.caderno.id ? this.caderno : await this.#doc(id).catch(() => null);
-      if (doc && (await refazerBaseSeRevogado(doc, { emDia: () => this.#baixou(id) }))) feitas++;
-    }
-    return feitas;
   }
 
   /** O documento já tem o que a nuvem tem dele (o de aparelho revogado não conta)? Sem nuvem, sim. */
@@ -1589,6 +1562,8 @@ export class NotasNoNucleo {
       aparelho: new TransporteAparelho(this.#d.canal),
       lider,
       ...(this.#d.conflitos ? { conflitos: this.#d.conflitos } : {}),
+      // o caderno e cada nota com envelopes de um aparelho revogado ganham uma base (RA-5/S1); a nota fechada também
+      bases: { porteiro: () => this.#d.porteiro, nuvem: this.#d.nuvem, espera: this.#d.esperaDaNuvem, quais: 'todos', parar: () => this.#fechado },
     });
     this.#sinc = sinc;
     this.#parar.push(

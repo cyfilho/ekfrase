@@ -15,30 +15,60 @@
  * - O CICLO DE VIDA (AP-1): com o `CicloDoEspaco` do app, o documento reservado do espaço (`_espaco.<espaço>`) e os que
  *   acabaram também andam; o fim, a volta e o ciente que chegam fazem o ciclo conferir; o que a nuvem recusou porque o
  *   documento acabou vai a ele; e depois de uma volta a troca é feita de novo, com o que tinha sido recusado.
+ * - A BASE DEPOIS DA REVOGAÇÃO (RA-5/S1, RA-3/M1; aqui desde a AP-7): com a opção `bases`, cada espaço que abre é conferido
+ *   uma vez, à parte: o documento com envelopes de um aparelho revogado (e, com `maxSemBase`, o de cadeia longa) ganha uma
+ *   base deste aparelho depois de baixar o que a nuvem tem dele. Confere de novo quando o app diz `porteiroMudou()`. Toda aba
+ *   confere o que tem aberto, não só a líder: a líder pode ainda não saber da revogação.
  */
 import {
+  contarForaDaBase,
   ehDocDoEspaco,
   ehDoCiclo,
   ehEnvelopeDeVolta,
   ehEnvelopeDoCiclo,
   espacoDoDocDoEspaco,
   lerEnvelope,
+  MAX_SEM_BASE,
+  refazerBaseSeLonga,
+  refazerBaseSeRevogado,
+  temAparelhoRevogado,
   type Armazem,
   type CicloDoEspaco,
   type ConflitoDeAparelho,
   type Documento,
   type Lider,
+  type Porteiro,
   type Recebido,
 } from '@ekfrase/sincronia';
 import type { CertificadoDeAparelho } from '@ekfrase/identidade';
 import type { TransporteAparelho } from './aparelho.ts';
+import type { Espaco } from './espaco.ts';
 import { lerPacote, montarPacote, type ErroDoPacote, type PacoteLido } from './pacote.ts';
-import { faltaNoOutro, resumoDoArmazem, type Resumo } from './troca.ts';
+import { esperarBaixar, faltaNoOutro, resumoDoArmazem, type Resumo } from './troca.ts';
 import { cabe, desligado, type Capacidade, type Chegada, type Definitivo, type Fonte, type Limite, type Recusa, type Transporte } from './transporte.ts';
 import type { Identidade } from '@ekfrase/identidade';
 
 /** O que o Sincronizador usa do `CicloDoEspaco`. */
-export type CicloNaRede = Pick<CicloDoEspaco, 'doc' | 'reservado' | 'documentosDoCiclo' | 'conferir' | 'recusou' | 'nuvemDisse' | 'temFim'>;
+export type CicloNaRede = Pick<CicloDoEspaco, 'doc' | 'reservado' | 'documentosDoCiclo' | 'conferir' | 'recusou' | 'nuvemDisse' | 'temFim' | 'acabou'>;
+
+/** Como o Sincronizador faz a base depois da revogação (e a da cadeia longa) nos documentos do app. */
+export interface OpcoesDasBases {
+  /** Quem escreve no espaço: é ele que diz qual aparelho foi revogado. `null` = agora não (este espaço fica sem base). */
+  readonly porteiro: (espaco: string) => Porteiro | null;
+  /**
+   * O que a nuvem tem do espaço (`null` = não respondeu): a base espera o documento baixar tudo. Sem isto não há nuvem, e o
+   * documento já está em dia.
+   */
+  readonly nuvem?: ((espaco: Espaco) => Promise<Resumo | null>) | null | undefined;
+  /** Quanto esperar a nuvem, por documento (ms; 10 s). Sem ficar em dia, a base fica para a próxima abertura. */
+  readonly espera?: number | undefined;
+  /** `abertos` (o padrão) = só os documentos vigiados; `todos` = abre também os outros do espaço, um de cada vez. */
+  readonly quais?: 'abertos' | 'todos';
+  /** Também a base da cadeia longa (RA-5/B2), passando de tantos envelopes sem base; `true` = 200. */
+  readonly maxSemBase?: number | true;
+  /** O app fechou: desistir. Sem isto, vale o `fechar()` do Sincronizador. */
+  readonly parar?: () => boolean;
+}
 
 export interface OpcoesDoSincronizador {
   readonly armazem: Armazem;
@@ -62,6 +92,8 @@ export interface OpcoesDoSincronizador {
   readonly ciclo?: (espaco: string) => CicloNaRede | null;
   /** Um caminho recusou envelopes porque o documento acabou (o `ciclo` já recebe; isto é para o app que ainda não tem um). */
   readonly aoRecusar?: (r: Recusa) => void;
+  /** A base depois da revogação; sem isto, o Sincronizador não faz nenhuma. */
+  readonly bases?: OpcoesDasBases;
 }
 
 /**
@@ -127,6 +159,10 @@ export class Sincronizador {
   readonly #vistos = new Set<string>();
   /** Os documentos reservados que este Sincronizador já vigia. */
   readonly #reservados = new Set<Documento>();
+  /** Os documentos vigiados e o espaço de cada um, se o app disse. */
+  readonly #vigiados = new Map<Documento, string | undefined>();
+  /** A conferência das bases de cada espaço que já abriu: a de agora (`null` = nenhuma) e se é para repetir. */
+  readonly #conferencias = new Map<string, { agora: Promise<number> | null; deNovo: boolean }>();
   /** Os fins que a nuvem disse definitivos e que ainda não chegaram aqui: espaço → id do fim → documento. */
   readonly #definitivos = new Map<string, Map<string, string>>();
   #ligado = false;
@@ -194,6 +230,7 @@ export class Sincronizador {
     this.#espacos.set(espaco, { documentos, ...(sal ? { sal } : {}) });
     await this.#docs(espaco);
     if (this.#ligado) await this.#abrirNosCaminhos(espaco, sal);
+    if (!this.#conferencias.has(espaco)) void this.#conferirBases(espaco);
   }
 
   /** O que este aparelho já pode decidir sozinho (o prazo que venceu, o ciente que faltou) vem antes da troca. */
@@ -202,9 +239,36 @@ export class Sincronizador {
     await Promise.all(this.#o.transportes.map((t) => t.abrir(espaco, this.fonte, sal)));
   }
 
-  /** Vigia um documento aberto: o que ele grava sai pelos caminhos. Devolve o "parar de vigiar". */
-  vigiar(doc: Documento): () => void {
-    return doc.aoSair((e) => void this.#sair(e.bytes, null));
+  /**
+   * Vigia um documento aberto: o que ele grava sai pelos caminhos. Devolve o "parar de vigiar". O `espaco` é para o documento
+   * que a lista `documentos()` pode ainda não ter; sem ele, a lista diz de que espaço é.
+   */
+  vigiar(doc: Documento, espaco?: string): () => void {
+    this.#vigiados.set(doc, espaco);
+    if (this.#o.bases && this.#o.bases.quais !== 'todos') void this.#conferirAoVigiar(doc);
+    const parar = doc.aoSair((e) => void this.#sair(e.bytes, null));
+    return () => {
+      this.#vigiados.delete(doc);
+      parar();
+    };
+  }
+
+  /**
+   * O porteiro do app aprendeu certificados ou revogações: os avisos são olhados de novo e os documentos do aparelho que acabou
+   * de ser revogado ganham a base. Devolve quantas bases fez.
+   */
+  porteiroMudou(): Promise<number> {
+    void this.olharAvisos();
+    return this.conferirRevogacoes();
+  }
+
+  /**
+   * Confere agora as bases de todos os espaços abertos (ver `OpcoesDasBases`) e devolve quantas foram feitas. Roda sozinho ao
+   * abrir cada espaço e no `porteiroMudou`; se uma conferência já está andando, espera por ela e confere de novo.
+   */
+  async conferirRevogacoes(): Promise<number> {
+    const feitas = await Promise.all([...this.#espacos.keys()].map((e) => this.#conferirBases(e)));
+    return feitas.reduce((a, b) => a + b, 0);
   }
 
   estado(): EstadoDaRede {
@@ -304,6 +368,86 @@ export class Sincronizador {
   }
 
   // ---------- por dentro ----------
+
+  #parou(): boolean {
+    return (this.#o.bases?.parar ?? (() => this.#fechado))();
+  }
+
+  #conferirBases(espaco: string): Promise<number> {
+    if (!this.#o.bases || this.#parou()) return Promise.resolve(0);
+    const c = this.#conferencias.get(espaco) ?? { agora: null, deNovo: false };
+    this.#conferencias.set(espaco, c);
+    if (c.agora) {
+      c.deNovo = true;
+      return c.agora;
+    }
+    c.agora = (async () => {
+      let feitas = 0;
+      do {
+        c.deNovo = false;
+        feitas += await this.#umaVezNasBases(espaco).catch(() => 0);
+      } while (c.deNovo && !this.#parou());
+      return feitas;
+    })().finally(() => void (c.agora = null));
+    return c.agora;
+  }
+
+  async #umaVezNasBases(espaco: string): Promise<number> {
+    if (this.#o.bases?.quais !== 'todos') {
+      const docs = await Promise.all([...this.#vigiados].map(async ([doc, e]) => ((e ?? (await this.#espacoDe(doc.id))) === espaco ? doc : null)));
+      const feitas = await Promise.all(docs.map((doc) => (doc ? this.#baseDe(doc.id, espaco, async () => doc) : false)));
+      return feitas.filter(Boolean).length;
+    }
+    let feitas = 0;
+    for (const id of await this.#docs(espaco)) {
+      if (this.#parou()) break;
+      if (await this.#baseDe(id, espaco, () => this.#o.abrir(id, espaco))) feitas++;
+    }
+    return feitas;
+  }
+
+  /** O documento que o app abre depois de o espaço já ter sido conferido. */
+  async #conferirAoVigiar(doc: Documento): Promise<void> {
+    const espaco = this.#vigiados.get(doc) ?? (await this.#espacoDe(doc.id).catch(() => null));
+    if (espaco && this.#conferencias.has(espaco)) await this.#baseDe(doc.id, espaco, async () => doc);
+  }
+
+  /** A base de um documento, se precisa. Só abre (`abrir`) o que precisa. Nunca lança: o que falhar fica para a próxima vez. */
+  async #baseDe(id: string, espaco: string, abrir: () => Promise<Documento | null>): Promise<boolean> {
+    const b = this.#o.bases;
+    const porteiro = b?.porteiro(espaco);
+    if (!b || !porteiro || ehDocDoEspaco(id)) return false;
+    const acabou = () => this.#parou() || (this.#ciclo(espaco)?.acabou(id) ?? false);
+    const { armazem } = this.#o;
+    try {
+      if (acabou()) return false;
+      const max = b.maxSemBase === true ? MAX_SEM_BASE : b.maxSemBase;
+      // o aberto se confere sozinho nas duas; o fechado só é aberto se o armazém diz que uma delas vale
+      const revogado = b.quais !== 'todos' || (await temAparelhoRevogado(armazem, porteiro, id));
+      if (!revogado && (max === undefined || (await contarForaDaBase(armazem, porteiro, id)) <= max)) return false;
+      const doc = await abrir();
+      if (!doc) return false;
+      const nuvem = b.nuvem;
+      const emDia = () =>
+        nuvem
+          ? esperarBaixar({
+              armazem,
+              docs: [id],
+              nuvem: () => nuvem({ nome: espaco, sal: this.#espacos.get(espaco)?.sal ?? '' }),
+              revogado: (ap) => {
+                const x = porteiro.aparelho(ap);
+                return !x.ok && x.erro === 'revogado';
+              },
+              espera: b.espera ?? 10_000,
+              parar: acabou,
+            })
+          : Promise.resolve(true);
+      if (revogado && (await refazerBaseSeRevogado(doc, { emDia }))) return true;
+      return max !== undefined && (await refazerBaseSeLonga(doc, { max, emDia }));
+    } catch {
+      return false;
+    }
+  }
 
   /**
    * Os documentos do espaço (a lista do app e os que têm ciclo de vida: o fim de um documento que o app já tirou da lista

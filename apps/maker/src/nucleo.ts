@@ -50,6 +50,8 @@ import {
   CicloDoEspaco,
   codigoDoSegredo,
   copiarDocumento,
+  type ConviteDaPonte,
+  type DIAS_DO_CONVITE,
   docDoEspaco,
   Documento,
   ehDoCiclo,
@@ -58,42 +60,46 @@ import {
   escreverLink,
   espacoDoDocDoEspaco,
   finsValendo,
+  geracaoMaisNova,
   IndiceDoCiclo,
   lerCiclo,
   lerEntrada,
   lerEnvelope,
   lerLink,
+  lerListaDaPonte,
   lerRegistro,
   membrosSemAChave,
   montarEntrada,
   nomeDasAbas,
   nomeDoEspacoDe,
   novoSegredoDeConvite,
-  PorteiroDoEspaco,
+  PorteiroComLista,
   preencherChaveiro,
   preencherChaveiroDoCiclo,
-  refazerBaseSeRevogado,
   TIPO_DO_INDICE_DO_CICLO,
   Y,
   type AcaoDeMembros,
-  type AparelhoDoPorteiro,
   type Armazem,
   type CamposDaEntrada,
   type CanalDeAbas,
   type ConflitoDeAparelho,
-  type EntradaDeMembros,
   type Entrega,
   type EstadoDosMembros,
+  type GuardaDeTextos,
   type Lider,
+  type ListaDaPonte,
   type Papel,
   type Pergunta,
+  type PonteDosMembros,
   type Porteiro,
   type RespostaDaPessoa,
   type TipoDeRaiz,
 } from '@ekfrase/sincronia';
+
+// a lista de membros pela ponte e o guardado dela são da base desde a AP-7 (`lista-de-membros.ts` da sincronia)
+export { DIAS_DO_CONVITE, type GuardaDeTextos as Guardado, type PonteDosMembros } from '@ekfrase/sincronia';
 import {
   baixouTudo,
-  esperarBaixar,
   nomeDoEspaco,
   novoEspaco,
   resumoDoArmazem,
@@ -110,8 +116,6 @@ import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 /** O tipo do documento de um mundo (o `donoDe` do `ekfrase.app.json`). */
 export const TIPO_MUNDO = 'mundo';
 export const TIPO_INDICE = 'maker-mundos';
-/** Os dias que um convite pode valer. */
-export const DIAS_DO_CONVITE = [1, 7] as const;
 const DIA = 86_400_000;
 /** As raízes do Y.Doc de um mundo (`packages/maker-doc`), para a cópia: todas são mapas. */
 const RAIZES_DO_MUNDO: Readonly<Record<string, TipoDeRaiz>> = { meta: 'mapa', world: 'mapa', edits: 'mapa', entities: 'mapa', features: 'mapa', annotations: 'mapa', plugins: 'mapa' };
@@ -119,42 +123,6 @@ const RAIZES_DO_MUNDO: Readonly<Record<string, TipoDeRaiz>> = { meta: 'mapa', wo
 const ESPERAS_DO_INDICE = [3_000, 10_000, 30_000];
 /** O primeiro passeio espera a tela abrir o mundo dela. */
 const ANTES_DO_PASSEIO = 5_000;
-
-/** O que a ponte diz da lista de um espaço (`GET docs/membros`). */
-export interface ListaDaPonte {
-  readonly registro: readonly unknown[];
-  readonly aparelhos: readonly { readonly certificado: unknown; readonly revogacao: unknown }[];
-  readonly declaracoes: readonly unknown[];
-  /** O endereço da pessoa → o nome da conta dela. */
-  readonly nomes: Readonly<Record<string, string>>;
-}
-
-/** O que a ponte diz de um convite (`POST docs/convite`). */
-export interface ConviteDaPonte {
-  readonly dono: unknown;
-  readonly convite: unknown;
-  readonly ultimo: { readonly n: number; readonly id: string };
-  /** O nome da conta dona. */
-  readonly nome: string;
-  /** O papel desta conta no espaço, se já é membro. */
-  readonly membro: string | null;
-}
-
-/** As rotas da lista de membros (no navegador, a ponte; no teste, a memória). */
-export interface PonteDosMembros {
-  /** A lista; `'fora'` = esta conta não é membro (ou o espaço ainda não existe lá); `null` = sem resposta. */
-  listar(espaco: string): Promise<ListaDaPonte | 'fora' | null>;
-  /** A entrada seguinte; o erro é o código da ponte (`ordem`: outro escreveu antes; `rede`: sem resposta). */
-  escrever(espaco: string, entrada: EntradaDeMembros): Promise<{ readonly ok: true } | { readonly ok: false; readonly erro: string }>;
-  /** O convite que ainda vale (`null` = não vale, ou sem resposta). */
-  convite(espaco: string, n: number, segredo: string): Promise<ConviteDaPonte | null>;
-}
-
-/** Onde guardar a lista de cada espaço para abrir sem internet (no navegador, o `localStorage`). */
-export interface Guardado {
-  ler(chave: string): string | null;
-  gravar(chave: string, valor: string | null): void;
-}
 
 export interface Dependencias {
   readonly pessoa: string;
@@ -176,7 +144,7 @@ export interface Dependencias {
   readonly lider: (nome: string) => Lider | null;
   /** A lista de membros (X6b); sem isto, nada de compartilhar. */
   readonly membros?: PonteDosMembros;
-  readonly guardado?: Guardado;
+  readonly guardado?: GuardaDeTextos;
   /** O que a nuvem tem de um espaço (a `docs/fronteira`); `null` = a ponte não respondeu. Sem isto (só no aparelho), nada a esperar. */
   readonly nuvem?: (espaco: Espaco) => Promise<ResumoDaNuvem | null>;
   /** Quanto esperar a nuvem numa visita e antes da base depois da revogação (ms; 10 s). Sem ficar em dia, fica para depois (RA-5/S1). */
@@ -284,7 +252,7 @@ interface MundoMontado {
   readonly chaveiro: Chaveiro;
   /** As chaves do documento reservado do espaço, que saem das do mundo (também no mundo só da pessoa). */
   readonly chaveiroDoCiclo: Chaveiro;
-  readonly porteiro: PorteiroDoMundo;
+  readonly porteiro: PorteiroComLista;
   ciclo: CicloDoEspaco;
   doc: Documento | null;
   ligacao: Ligacao | null;
@@ -294,8 +262,12 @@ interface MundoMontado {
   ultimaBusca: number;
   buscando: Promise<void> | null;
   vigia: ReturnType<typeof setInterval> | null;
-  /** A base depois da revogação ao abrir (RA-5/S1; depois do `#completar` do dono, para sair na época nova). */
-  revogacao: Promise<boolean> | null;
+  /**
+   * O `#completar` de quando o mundo abriu na tela (`null` = fechado, ou só em visita). A base depois da revogação (RA-5/S1)
+   * espera por ele, para sair na época nova do dono; por isso o porteiro das bases só vale com o `completo`.
+   */
+  completando: Promise<void> | null;
+  completo: boolean;
 }
 
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -320,82 +292,6 @@ const ehRevogado = (porteiro: Porteiro) => (aparelho: string): boolean => {
 const ehEspaco = (x: unknown): x is Espaco =>
   !!x && typeof x === 'object' && typeof (x as Espaco).nome === 'string' && typeof (x as Espaco).sal === 'string';
 
-const ehObjeto = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
-
-/** A lista que veio da ponte (ou do guardado) com a forma certa; `null` se não. O conteúdo é conferido depois. */
-export function lerListaDaPonte(x: unknown): ListaDaPonte | null {
-  if (!ehObjeto(x) || !Array.isArray(x['registro']) || !Array.isArray(x['aparelhos']) || !Array.isArray(x['declaracoes'])) return null;
-  const aparelhos = (x['aparelhos'] as unknown[]).filter(ehObjeto).map((a) => ({ certificado: a['certificado'], revogacao: a['revogacao'] ?? null }));
-  const nomes: Record<string, string> = {};
-  if (ehObjeto(x['nomes'])) for (const [k, v] of Object.entries(x['nomes'])) if (ENDERECO.test(k) && typeof v === 'string') nomes[k] = v.slice(0, 60);
-  return { registro: x['registro'] as unknown[], aparelhos, declaracoes: x['declaracoes'] as unknown[], nomes };
-}
-
-/** A maior geração que este aparelho tem (0 = nenhuma). */
-function geracaoMaisNova(g: ReadonlyMap<number, Uint8Array>): number {
-  let m = 0;
-  for (const k of g.keys()) if (k > m) m = k;
-  return m;
-}
-
-/**
- * O porteiro de um mundo aberto: o `PorteiroDoEspaco` com a lista (os aparelhos das pessoas dela) e, para os aparelhos da
- * própria pessoa, o porteiro da conta (que sabe dos aparelhos novos e das revogações dela antes da lista). Um aparelho
- * que nenhum dos dois conhece faz ler a lista de novo (`aoDesconhecido`).
- */
-class PorteiroDoMundo implements Porteiro {
-  readonly espaco: PorteiroDoEspaco;
-  readonly #conta: Porteiro;
-  readonly #eu: string;
-  readonly #dono: string;
-  readonly #aoDesconhecido: () => void;
-
-  constructor(conta: Porteiro, eu: string, dono: string, aoDesconhecido: () => void) {
-    this.espaco = new PorteiroDoEspaco(dono);
-    this.#conta = conta;
-    this.#eu = eu;
-    this.#dono = dono;
-    this.#aoDesconhecido = aoDesconhecido;
-  }
-
-  #souDaLista(): boolean {
-    const s = this.espaco.estado;
-    return this.#eu === this.#dono || (!!s && (s.membros.has(this.#eu) || s.saidas.has(this.#eu)));
-  }
-
-  aparelho(endereco: string): AparelhoDoPorteiro {
-    const a = this.espaco.aparelho(endereco);
-    if (a.ok || a.erro !== 'desconhecido') return a;
-    const c = this.#conta.aparelho(endereco);
-    if (c.ok && c.pessoa === this.#eu && this.#souDaLista()) return c;
-    if (!c.ok && c.erro === 'revogado') return c;
-    this.#aoDesconhecido();
-    return a;
-  }
-
-  papel(pessoa: string, doc: string, epoca?: number): Papel | null {
-    return this.espaco.papel(pessoa, doc, epoca);
-  }
-
-  // sem estes quatro, a base só veria o papel de agora: quem já foi editor ficaria sem a cópia, e um editor encerraria o mundo
-  papelNoEspaco(pessoa: string, epoca?: number): Papel | null {
-    return this.espaco.papelNoEspaco(pessoa, epoca);
-  }
-
-  jaEscreveu(pessoa: string): boolean {
-    return this.espaco.jaEscreveu(pessoa);
-  }
-
-  soADonaApaga(): boolean {
-    return this.espaco.soADonaApaga();
-  }
-
-  pessoaDoAparelho(endereco: string): string | null {
-    const p = this.espaco.pessoaDoAparelho(endereco);
-    if (p !== null) return p;
-    return this.#souDaLista() && this.#conta.pessoaDoAparelho?.(endereco) === this.#eu ? this.#eu : null;
-  }
-}
 
 export class MakerNoNucleo {
   readonly pessoa: string;
@@ -459,28 +355,10 @@ export class MakerNoNucleo {
     await m.#lerCiclosDoAparelho();
     m.#naLixeira = new Set(m.indiceDoCiclo.lixeira().map((x) => x.doc));
     m.indiceDoCiclo.aoMudar(() => m.#mudouOIndiceDoCiclo());
-    m.#ligacaoDoIndice = await m.#sincronizar('indice', [indice, ciclo]);
-    void m.#baseSeRevogado(indice.doc, indice.espaco, d.porteiro);
-    void m.#baseSeRevogado(ciclo.doc, ciclo.espaco, d.porteiro);
+    m.#ligacaoDoIndice = await m.#sincronizar('indice', [indice, ciclo], () => d.porteiro);
     const cada = d.passeio ?? 600_000;
     if (cada > 0) m.#daquiA(Math.min(cada, ANTES_DO_PASSEIO), () => m.#passearSempre(cada));
     return m;
-  }
-
-  /**
-   * A base depois da revogação (RA-5/S1): o índice e o mundo aberto, se têm envelopes de um aparelho revogado, depois de
-   * baixar o que a nuvem tem deles, ganham uma base deste aparelho, uma vez por revogação (`refazerBaseSeRevogado`); sem
-   * ela, o aparelho novo recusa o que o revogado escreveu e não lê nada do que veio depois. Roda sozinho ao ligar e ao
-   * abrir um mundo; isto espera essas vezes e confere de novo. Devolve quantas bases fez.
-   */
-  async conferirRevogacoes(): Promise<number> {
-    const m = this.#mundo;
-    const feitas = await Promise.all([
-      this.#baseSeRevogado(this.indice, this.espacoDoIndice, this.#d.porteiro),
-      this.#baseSeRevogado(this.indiceDoCiclo.documento, this.#espacoDoCiclo, this.#d.porteiro),
-      m?.doc ? (m.revogacao ?? Promise.resolve(false)).then(async (a) => (await this.#baseSeRevogado(m.doc!, m.espaco, m.porteiro)) || a) : false,
-    ]);
-    return feitas.filter(Boolean).length;
   }
 
   // ---------- o índice ----------
@@ -625,9 +503,12 @@ export class MakerNoNucleo {
       await this.#ligar(m, doc);
       const vigiar = this.#d.vigiarLista ?? 60_000;
       if (vigiar > 0 && this.#d.membros) m.vigia = setInterval(() => void this.#atualizar(m), vigiar);
-      m.revogacao = this.#completar(m)
+      m.completando = this.#completar(m)
         .catch(() => undefined)
-        .then(() => this.#baseSeRevogado(doc, m.espaco, m.porteiro));
+        .then(() => {
+          m.completo = this.#mundo === m;
+          if (m.completo) void m.ligacao?.sinc.conferirRevogacoes();
+        });
       if (esperar && !DocStore.hasWorld(doc.y) && !(await this.#esperarMundo(m, doc))) {
         if (this.#mundo === m) await this.fecharMundo();
         throw new ErroDoMaker(this.mundo(id) ? 'nao-chegou' : 'nao-existe');
@@ -648,6 +529,8 @@ export class MakerNoNucleo {
     const m = this.#mundo;
     if (!m) return;
     this.#mundo = null;
+    m.completando = null;
+    m.completo = false;
     if (m.vigia) clearInterval(m.vigia);
     m.vigia = null;
     await this.#desligarMundo(m);
@@ -938,10 +821,11 @@ export class MakerNoNucleo {
     return () => void this.#ouvintesDaRede.delete(f);
   }
 
-  /** O app mostrou certificados novos ao porteiro: os avisos olham de novo. */
-  olharAvisos(): void {
-    void this.#ligacaoDoIndice?.sinc.olharAvisos();
-    void this.#mundo?.ligacao?.sinc.olharAvisos();
+  /** O porteiro aprendeu certificados ou revogações: os avisos e as bases são conferidos de novo. Devolve quantas bases fez. */
+  async porteiroMudou(): Promise<number> {
+    const m = this.#mundo;
+    const feitas = await Promise.all([this.#ligacaoDoIndice?.sinc.porteiroMudou(), Promise.resolve(m?.completando).then(() => m?.ligacao?.sinc.porteiroMudou())]);
+    return feitas.reduce<number>((a, b) => a + (b ?? 0), 0);
   }
 
   /**
@@ -1163,9 +1047,9 @@ export class MakerNoNucleo {
   /**
    * O sincronizador de um ou mais espaços, cada um com um documento só (e, no mundo, o ciclo dele). Se esta aba ganha a
    * trava (em até 1,5 s), espera a primeira volta com a nuvem (a troca e a leitura); se outra aba a tem, aquela cuida e o
-   * que chega vem pelo canal.
+   * que chega vem pelo canal. O `porteiro` é o das bases depois da revogação (`null` = agora nenhuma).
    */
-  async #sincronizar(nome: string, partes: readonly Parte[], ciclo: CicloDoEspaco | null = null): Promise<Ligacao> {
+  async #sincronizar(nome: string, partes: readonly Parte[], porteiro: () => Porteiro | null, ciclo: CicloDoEspaco | null = null): Promise<Ligacao> {
     const lider = this.#d.lider(`${nomeDasAbas(this.pessoa)}:maker:${nome}`);
     const transportes = this.#d.caminhos();
     const sinc = new Sincronizador({
@@ -1176,30 +1060,12 @@ export class MakerNoNucleo {
       aparelho: new TransporteAparelho(this.#d.canal),
       lider,
       ...(this.#d.conflitos ? { conflitos: this.#d.conflitos } : {}),
+      bases: { porteiro, nuvem: this.#d.nuvem, espera: this.#d.esperaDaNuvem, parar: () => this.#fechado },
     });
     const parar = [...partes.map((p) => sinc.vigiar(p.doc)), sinc.aoMudar(() => this.#avisarRede())];
     if (lider && !lider.ehLider) await Promise.race([lider.quandoLider(), dormir(1500)]);
     for (const { espaco, doc } of partes) await sinc.abrirEspaco(espaco.nome, async () => [doc.id], espaco.sal);
     return { sinc, transportes, lider, parar };
-  }
-
-  /** A base depois da revogação de um documento (o porteiro dele diz quem foi revogado). */
-  #baseSeRevogado(doc: Documento, espaco: Espaco, porteiro: Porteiro): Promise<boolean> {
-    return refazerBaseSeRevogado(doc, { emDia: () => this.#baixou(doc.id, espaco, porteiro) });
-  }
-
-  /** O documento já tem o que a nuvem tem dele (o de aparelho revogado não conta)? Sem nuvem, sim. */
-  #baixou(doc: string, espaco: Espaco, porteiro: Porteiro): Promise<boolean> {
-    const nuvem = this.#d.nuvem;
-    if (!nuvem) return Promise.resolve(true);
-    return esperarBaixar({
-      armazem: this.#d.armazem,
-      docs: [doc],
-      nuvem: () => nuvem(espaco),
-      revogado: ehRevogado(porteiro),
-      espera: this.#d.esperaDaNuvem ?? 10_000,
-      parar: () => this.#fechado,
-    });
   }
 
   async #desligar(l: Ligacao | null): Promise<void> {
@@ -1256,7 +1122,7 @@ export class MakerNoNucleo {
       espaco,
       chaveiro: new Chaveiro(id),
       chaveiroDoCiclo: new Chaveiro(docDoEspaco(espaco.nome)),
-      porteiro: new PorteiroDoMundo(this.#d.porteiro, this.pessoa, dono, () => this.#desconhecido(m)),
+      porteiro: new PorteiroComLista(this.#d.porteiro, this.pessoa, dono, () => this.#desconhecido(m)),
       ciclo: null as unknown as CicloDoEspaco,
       doc: null,
       ligacao: null,
@@ -1266,7 +1132,8 @@ export class MakerNoNucleo {
       ultimaBusca: 0,
       buscando: null,
       vigia: null,
-      revogacao: null,
+      completando: null,
+      completo: false,
     };
     this.#renovarChaves(m);
     const guardada = lerListaDaPonte(this.#lerGuardado(espaco.nome));
@@ -1344,7 +1211,7 @@ export class MakerNoNucleo {
   }
 
   async #ligar(m: MundoMontado, doc: Documento): Promise<void> {
-    m.ligacao = await this.#sincronizar(`mundo:${m.id}`, [{ doc, espaco: m.espaco }], m.ciclo);
+    m.ligacao = await this.#sincronizar(`mundo:${m.id}`, [{ doc, espaco: m.espaco }], () => (m.completo ? m.porteiro : null), m.ciclo);
   }
 
   async #desligarMundo(m: MundoMontado): Promise<void> {

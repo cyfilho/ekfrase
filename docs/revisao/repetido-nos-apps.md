@@ -60,7 +60,8 @@ A cópia do coautor (decisão 2 do Alcy) e o "Manter" depois das 48 h precisam d
 documento novo, com clientes deste aparelho.
 
 **Vai para:** `copiarDocumento` na base (AP-1). Quem usa hoje passa a chamar na etapa do app. O "sem conta para a conta" do
-Notas e do Writer pode virar uma peça só depois (AP-7).
+Notas e do Writer pode virar uma peça só depois. **Na AP-7a** (25/12/2026) a identidade de sem conta virou uma só (`semConta`, no
+`packages/interface`); levar os documentos (`levarParaAConta`) continua em cada app e fica para a AP-7b.
 
 ## 4. A base depois de um aparelho revogado
 
@@ -77,8 +78,7 @@ base deste aparelho com o `refazerBaseSeRevogado` da sincronia.
 
 O ajudante já está na base. O que se repete é quem o chama e quando.
 
-**Vai para:** o `Sincronizador` do `packages/transporte`, que já sabe quais documentos tem abertos e quando a ligação volta
-(AP-7).
+**Foi para:** o `Sincronizador` do `packages/transporte` (a opção `bases` e o `porteiroMudou()`), na AP-7a, em 25/12/2026. Os cinco saíram.
 
 ## 5. Ligar o núcleo no navegador
 
@@ -93,8 +93,8 @@ pergunta de novo à ponte ao ver um aparelho desconhecido), a `TransportePonte`,
 | `apps/biblioteca/src/nucleo.ts` |
 | `apps/castelo/src/nucleo-pessoal.ts` |
 
-**Vai para:** uma função comum (`ligarNucleoNoNavegador`, no `packages/interface`, que já tem o cliente da ponte), que devolve
-as dependências que todo app passa ao seu núcleo (AP-7). É aqui que o ciclo também se liga, uma vez para todos.
+**Foi para:** o `ligarNucleoNoNavegador` (`packages/interface/src/nucleo-no-navegador.ts`), que devolve as dependências que todo app
+passa ao seu núcleo, na AP-7a, em 25/12/2026. O ciclo de cada espaço continua sendo ligado pelo núcleo do app, que é quem tem os ganchos.
 
 ## 6. A lista de membros e o porteiro do espaço
 
@@ -108,8 +108,8 @@ o porteiro do espaço que junta a lista com os aparelhos da própria pessoa.
 O `PorteiroDoEspaco` e as regras da lista já estão no `packages/sincronia` (`membros.ts`). O que se repete é a cola com a
 ponte e com o navegador. A B7 (o administrador) está mexendo no lado do Writer agora.
 
-**Vai para:** o `packages/sincronia` (o porteiro do espaço com os aparelhos da pessoa) e o `packages/interface` (a ponte da lista
-e o guardado), depois da B7-4 (AP-7). Fazer antes faria a B7 andar sobre um chão que muda.
+**Foi para:** o `packages/sincronia` (`lista-de-membros.ts`: o `PorteiroComLista`) e o `packages/interface` (`membrosPelaPonte`,
+`guardaDoNavegador`), na AP-7a, em 25/12/2026.
 
 ## 7. O índice da pessoa e a espera "em dia"
 
@@ -117,7 +117,9 @@ e o guardado), depois da B7-4 (AP-7). Fazer antes faria a B7 andar sobre um chã
   próprios. O que sai dele é só a parte de apagar (as marcas e as datas), que vai para o índice `ciclo` da base.
 - **A espera "em dia com a nuvem" antes de mudar** (o `esperaDaConversao` de 3 s no Notas e no Writer, o `#visitarHistoria`
   com `baixar` do Writer, o `emDia` dos outros) é a mesma pergunta feita de jeitos diferentes. Com o fim `trocado`, a conversão
-  não precisa mais esperar: quem escreveu sem ver resgata depois. O que sobrar dessa espera fica para a AP-7.
+  não precisa mais esperar: quem escreveu sem ver resgata depois. O que sobrar dessa espera fica para a AP-7b.
+- **A visita e o passeio** dos espaços que não estão na tela (o Maker desde a AP-6 e o Writer): ligar um espaço por vez, ficar em dia,
+  desligar. Fica para a AP-7b.
 
 ## 8. O que não é repetição
 

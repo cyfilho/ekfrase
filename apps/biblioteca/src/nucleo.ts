@@ -10,10 +10,8 @@
  * Uma `BibliotecaNoNucleo` por pessoa (RA-5/M2): os livros que a tela abre passam todos por ela (um sincronizador e um
  * líder entre as abas), e ela fecha quando a tela solta o último livro.
  */
-import { conferirCertificado } from '@ekfrase/identidade';
-import { chaves, ponte } from '@ekfrase/interface';
-import { ArmazemIndexedDB, canalDoNavegador, Lider, nomeDasAbas, PorteiroSimples, type Porteiro } from '@ekfrase/sincronia';
-import { nuvemDoEspaco, TransportePonte, type Lembranca, type PedirAPonte } from '@ekfrase/transporte';
+import { ponte } from '@ekfrase/interface';
+import { chavesDaConta, contaGrava, CURSOR as CURSOR_VELHO, guardaDoNavegador, lembrancaEm, lembrarQueGrava, ligarNucleoNoNavegador, type ChavesAbertas } from '@ekfrase/interface/nucleo-no-navegador.ts';
 import { registrarDiagnostico } from './diagnostico.ts';
 import { BibliotecaNoNucleo, migrarComMarca, type ItemDaPonte, type LeituraNoNucleo } from './leitura.ts';
 
@@ -31,33 +29,6 @@ const GRAVOU = 'ekfrase.biblioteca.grava.';
  * começo, com o sincronizador único, e a velha sai.
  */
 const CURSOR = 'ekfrase.biblioteca.cursor.';
-const CURSOR_VELHO = 'ekfrase.docs.cursor.';
-
-function ler(chave: string): string | null {
-  try {
-    return localStorage.getItem(chave);
-  } catch {
-    return null;
-  }
-}
-
-function gravar(chave: string, valor: string | null): void {
-  try {
-    if (valor === null) localStorage.removeItem(chave);
-    else localStorage.setItem(chave, valor);
-  } catch {
-    // sem armazenamento: segue sem lembrar
-  }
-}
-
-const lembranca: Lembranca = { ler: (c) => ler(CURSOR + c), gravar: (c, v) => gravar(CURSOR + c, v) };
-
-function enderecoDoCertificado(c: unknown): string {
-  const x = conferirCertificado(c);
-  return x.ok ? x.aparelho : '';
-}
-
-type AparelhoDosDocumentos = NonNullable<ReturnType<typeof chaves.aparelhoParaDocumentos>>;
 
 interface BibliotecaAberta {
   readonly biblioteca: BibliotecaNoNucleo;
@@ -85,97 +56,34 @@ function livrosDoInventario(): () => readonly string[] {
   };
 }
 
-async function abrirBiblioteca(ap: AparelhoDosDocumentos): Promise<BibliotecaAberta | null> {
-  let grava = ler(GRAVOU + ap.pessoa) !== null;
-  if (!grava) {
-    const r = await ponte.pedir<{ grava?: boolean }>('GET', 'docs/espacos');
-    grava = r.ok && r.grava === true;
-  }
-  const armazem = await ArmazemIndexedDB.abrir(ap.pessoa);
-  const simples = new PorteiroSimples();
-  simples.apresentar(ap.certificado);
-  const conta = await chaves.aparelhosDaConta(ap.pessoa);
-  for (const c of conta.certificados) simples.apresentar(c);
-  for (const r of conta.revogacoes) simples.revogar(r);
-  simples.definirPapel(ap.pessoa, 'dono');
-
-  let biblioteca: BibliotecaNoNucleo | null = null;
-  let ultimaVez = 0;
-  const aprender = async () => {
-    if (Date.now() - ultimaVez < 10_000) return;
-    ultimaVez = Date.now();
-    const novo = await chaves.aparelhosDaConta(ap.pessoa);
-    let aprendeu = false;
-    for (const c of novo.certificados) {
-      const antes = simples.aparelho(enderecoDoCertificado(c)).ok;
-      if (simples.apresentar(c) && !antes) aprendeu = true;
-    }
-    for (const r of novo.revogacoes) simples.revogar(r);
-    if (aprendeu) await biblioteca?.sincronizarAgora().catch(() => undefined);
-  };
-
-  const porteiro: Porteiro = {
-    aparelho: (e) => {
-      const r = simples.aparelho(e);
-      if (!r.ok && r.erro === 'desconhecido') void aprender();
-      return r;
-    },
-    papel: (p, d) => simples.papel(p, d),
-  };
-  const daPessoa = (a: string) => {
-    const x = porteiro.aparelho(a);
-    return x.ok && x.pessoa === ap.pessoa;
-  };
-
-  biblioteca = await BibliotecaNoNucleo.abrir(
-    {
-      pessoa: ap.pessoa,
-      identidade: ap.identidade,
-      geracoes: () => chaves.geracoesDesteAparelho(),
-      armazem,
-      porteiro,
-      canal: canalDoNavegador(nomeDasAbas(ap.pessoa)),
-      caminhos: () =>
-        grava
-          ? [
-              new TransportePonte({
-                pedir: ponte.pedir as PedirAPonte,
-                eu: ap.identidade.endereco,
-                temConta: () => {
-                  const c = ponte.contaAtual();
-                  return !c.carregando && c.conta !== null;
-                },
-                online: () => navigator.onLine !== false,
-                lembranca,
-                daPessoa,
-              }),
-            ]
-          : [],
-      lider: (nome) => new Lider(nome),
-      conflitos: () => simples.conflitos(),
-      livros: livrosDoInventario(),
-      ...(grava ? { nuvem: (e: { readonly nome: string }) => nuvemDoEspaco(ponte.pedir as PedirAPonte, e.nome) } : {}),
-    },
-    { fecharSemLivros: true },
-  );
-  if (grava) gravar(GRAVOU + ap.pessoa, String(Date.now()));
+async function abrirBiblioteca(abertas: ChavesAbertas): Promise<BibliotecaAberta | null> {
+  const { ap } = abertas;
+  const { grava } = await contaGrava(GRAVOU, ap.pessoa);
+  const nav = await ligarNucleoNoNavegador(abertas, { grava, lembranca: lembrancaEm(guardaDoNavegador, CURSOR) });
+  const biblioteca = await BibliotecaNoNucleo.abrir({ ...nav.dependencias, livros: livrosDoInventario() }, { fecharSemLivros: true });
+  nav.aoAprender(() => {
+    void biblioteca.porteiroMudou();
+    void biblioteca.sincronizarAgora().catch(() => undefined);
+  });
+  if (grava) lembrarQueGrava(GRAVOU, ap.pessoa);
   // o cursor de antes do RA-5/M2 sai (a chave nova lê o espaço uma vez desde o começo)
-  gravar(`${CURSOR_VELHO}ekfrase.docs.cursor:${ap.identidade.endereco}:${biblioteca.espaco.nome}`, null);
+  guardaDoNavegador.gravar(`${CURSOR_VELHO}ekfrase.docs.cursor:${ap.identidade.endereco}:${biblioteca.espaco.nome}`, null);
   return { biblioteca, onde: grava ? 'nuvem' : 'aparelho' };
 }
 
 /** A biblioteca aberta da pessoa (abre se preciso; a que fechou ao soltar o último livro abre de novo). */
-async function bibliotecaDe(ap: AparelhoDosDocumentos): Promise<BibliotecaAberta | null> {
+async function bibliotecaDe(abertas: ChavesAbertas): Promise<BibliotecaAberta | null> {
+  const { ap } = abertas;
   const antes = atual;
   if (antes && antes.pessoa === ap.pessoa) {
     const b = await antes.aberta;
     if (b && !b.biblioteca.fechado) return b;
     // outra chamada já abriu a nova enquanto esta esperava
-    if (atual !== antes) return bibliotecaDe(ap);
+    if (atual !== antes) return bibliotecaDe(abertas);
   } else if (antes) {
     void antes.aberta.then((b) => b?.biblioteca.fechar());
   }
-  const nova = { pessoa: ap.pessoa, aberta: abrirBiblioteca(ap).catch(() => null) };
+  const nova = { pessoa: ap.pessoa, aberta: abrirBiblioteca(abertas).catch(() => null) };
   atual = nova;
   const b = await nova.aberta;
   if (!b && atual === nova) atual = null;
@@ -189,14 +97,13 @@ async function bibliotecaDe(ap: AparelhoDosDocumentos): Promise<BibliotecaAberta
  */
 export async function ligarLeituraNoNavegador(livroId: string, item: () => Promise<ItemDaPonte | undefined>): Promise<LeituraLigada | null> {
   try {
-    if ((await chaves.verChaves()).ok === false && !chaves.estadoDasChaves()) return null;
-    const ap = chaves.aparelhoParaDocumentos();
-    if (!ap) return null;
+    const abertas = await chavesDaConta();
+    if (!abertas) return null;
     let leitura: LeituraNoNucleo | null = null;
     let onde: Onde = 'aparelho';
     // a biblioteca pode fechar entre achá-la e abrir o livro (a tela soltou o último livro): então abre de novo
     for (let vez = 0; vez < 3 && !leitura; vez++) {
-      const b = await bibliotecaDe(ap);
+      const b = await bibliotecaDe(abertas);
       if (!b) return null;
       try {
         leitura = await b.biblioteca.livro(livroId);

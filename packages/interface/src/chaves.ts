@@ -1416,6 +1416,17 @@ export function aparelhoParaDocumentos(): AparelhoParaDocumentos | null {
   return { pessoa, identidade, certificado: local.certificado };
 }
 
+/**
+ * O que, nas chaves deste aparelho, obriga um app a ligar os documentos de novo: o aparelho e as gerações que ele tem ('' = as chaves
+ * não estão abertas aqui). O `aoMudarChaves` avisa a cada resposta da ponte, também quando nada mudou, e ligar pergunta à ponte
+ * (`verChaves`): quem religa a cada aviso não para mais (o castelo e o leitor da Biblioteca pediam `chaves/eu` umas 3 vezes por
+ * segundo, até a AP-7). Guardar esta marca e religar só quando ela muda.
+ */
+export function marcaDasChavesDaqui(): string {
+  const ap = aparelhoParaDocumentos();
+  return ap ? `${ap.pessoa}:${ap.identidade.endereco}:${[...geracoesDesteAparelho().keys()].sort((a, b) => a - b).join(',')}` : '';
+}
+
 /** Os certificados e as revogações dos aparelhos da conta (o porteiro dos documentos confere com eles) e os nomes. */
 export interface AparelhosDaConta {
   readonly certificados: readonly unknown[];
