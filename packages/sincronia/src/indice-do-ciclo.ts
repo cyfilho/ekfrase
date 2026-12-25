@@ -29,6 +29,8 @@ export interface NaLixeira {
   readonly lote: string;
   /** O lugar dele no lote: o primeiro (o capítulo) é o que dá o nome ao grupo na tela. */
   readonly ordem?: number;
+  /** Só acompanha outro do lote (os comentários de uma cena): a tela não o conta. */
+  readonly junto?: boolean;
 }
 
 /**
@@ -66,7 +68,7 @@ const textos = (x: Campos, ...campos: string[]): boolean => campos.every((c) => 
 const ehHora = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 
 function lerItem(x: Campos): NaLixeira | null {
-  return textos(x, 'doc', 'espaco', 'app', 'nome', 'fim', 'lote') && ehHora(x['quando']) && (x['ordem'] === undefined || ehHora(x['ordem'])) ? (x as unknown as NaLixeira) : null;
+  return textos(x, 'doc', 'espaco', 'app', 'nome', 'fim', 'lote') && ehHora(x['quando']) && (x['ordem'] === undefined || ehHora(x['ordem'])) && (x['junto'] === undefined || typeof x['junto'] === 'boolean') ? (x as unknown as NaLixeira) : null;
 }
 function lerPergunta(x: Campos): Pergunta | null {
   if (!textos(x, 'fim', 'aparelho', 'doc', 'espaco', 'app', 'nome') || !ehHora(x['quando'])) return null;

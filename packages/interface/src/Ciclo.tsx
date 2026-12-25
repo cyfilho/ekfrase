@@ -278,7 +278,7 @@ export function Lixeira({ classe = 'ekf-secao', children, ...o }: DadosDoCicloNa
           <ComPergunta
             t={t}
             botao={t('nucleo.ciclo.lixeira.esvaziar')}
-            texto={t('nucleo.ciclo.lixeira.esvaziar.texto', { count: itens.length })}
+            texto={t('nucleo.ciclo.lixeira.esvaziar.texto', { count: lotes.reduce((n, l) => n + l.quantos, 0) })}
             sim={t('nucleo.ciclo.lixeira.de_vez.sim')}
             fazer={() => fazer(lotes, (c, docs) => c.apagarDeVez(docs), t('nucleo.ciclo.lixeira.esvaziada'))}
           />
@@ -286,10 +286,10 @@ export function Lixeira({ classe = 'ekf-secao', children, ...o }: DadosDoCicloNa
         {lotes.length > 0 && (
           <ul class="ekf-lista-chaves">
             {lotes.map((l) => (
-              <li key={`${l.espaco} ${l.lote}`} class="ekf-aparelho" data-lote={l.docs.length}>
+              <li key={`${l.espaco} ${l.lote}`} class="ekf-aparelho" data-lote={l.quantos}>
                 <span class="ekf-aparelho-nome">
                   <strong>{nomeDe(l)}</strong>
-                  {l.docs.length > 1 && <span class="ekf-etiqueta">{t('nucleo.ciclo.lixeira.mais', { count: l.docs.length - 1 })}</span>}
+                  {l.quantos > 1 && <span class="ekf-etiqueta">{t('nucleo.ciclo.lixeira.mais', { count: l.quantos - 1 })}</span>}
                 </span>
                 <small>
                   {t('nucleo.ciclo.lixeira.apagado', { data: dataEHora(idioma, l.quando) })} · {textoDoPrazo(t, l.quando, agora)}
@@ -319,7 +319,8 @@ export function Lixeira({ classe = 'ekf-secao', children, ...o }: DadosDoCicloNa
 
 /**
  * A pergunta antes de apagar um espaço inteiro. Só a pessoa dona chega aqui. Diz quantas outras pessoas escreveram, porque
- * cada uma poderá guardar uma cópia. `aoApagar` roda depois de apagado.
+ * cada uma poderá guardar uma cópia. `aoApagar` roda depois de apagado. `children`: o que o app ainda precisa dizer ali (para
+ * onde vão as ideias da história, por exemplo).
  */
 export function ApagarEspaco({
   t,
@@ -328,6 +329,7 @@ export function ApagarEspaco({
   nome,
   fechar,
   aoApagar,
+  children,
 }: {
   readonly t: T;
   readonly ciclo: Pick<CicloDoEspaco, 'escritores' | 'apagarEspaco'>;
@@ -335,6 +337,7 @@ export function ApagarEspaco({
   readonly nome: string;
   readonly fechar: () => void;
   readonly aoApagar?: () => void;
+  readonly children?: ComponentChildren;
 }) {
   /** `null` = ainda conferindo; `falhou` = não se sabe quantas, e o aviso diz isso. */
   const [escreveram, setEscreveram] = useState<number | 'falhou' | null>(null);
@@ -356,6 +359,7 @@ export function ApagarEspaco({
     <Janela titulo={t('nucleo.ciclo.apagar.titulo', { nome: oNome })} t={t} fechar={() => !ocupado && fechar()}>
       <div class="ekf-secao" data-ekf-secao="apagar-espaco">
         <p class="ekf-paragrafo">{t(`nucleo.ciclo.apagar.texto.${coisa}`)}</p>
+        {children}
         {escreveram === null && (
           <p class="ekf-dica" role="status">
             {t('nucleo.ciclo.apagar.conferindo')}

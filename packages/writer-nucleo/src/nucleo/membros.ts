@@ -13,6 +13,7 @@ import {
   cuidaDaLista,
   derivarChaveDeEscopo,
   entregarEscopo,
+  ehDoCiclo,
   escoposFaltando,
   escoposPedidos,
   lerEntrada,
@@ -135,6 +136,7 @@ export interface AlteracaoDaHistoria {
   readonly desconhecido?: true;
   /** Outro comentador ou leitor, visto por um deles: o nome não vem (DEC-P097). */
   readonly comentador?: true;
+  /** Nos `membros`, a ação da lista; num capítulo ou numa cena, `apagar` ou `restaurar` (AP-5). */
   readonly acao?: string;
   readonly inicio: number;
   readonly fim: number;
@@ -250,6 +252,21 @@ export class PorteiroDaHistoria implements Porteiro {
 
   papel(pessoa: string, doc: string, epoca?: number): Papel | null {
     return this.espaco.papel(pessoa, doc, epoca);
+  }
+
+  papelNoEspaco(pessoa: string, epoca?: number): Papel | null {
+    return this.espaco.papelNoEspaco(pessoa, epoca);
+  }
+
+  jaEscreveu(pessoa: string): boolean {
+    return this.espaco.jaEscreveu(pessoa);
+  }
+
+  /** O aparelho da própria pessoa que saiu da conta antes de a lista o conhecer: quem sabe dele é o porteiro da conta. */
+  pessoaDoAparelho(endereco: string): string | null {
+    const p = this.espaco.pessoaDoAparelho(endereco);
+    if (p !== null) return p;
+    return this.#conta.pessoaDoAparelho?.(endereco) === this.#eu && this.#souDaLista() ? this.#eu : null;
   }
 }
 
@@ -541,6 +558,18 @@ export interface FonteDeAlteracoesDoc {
   readonly registros: readonly RegistroDeDoc[];
 }
 
+/** Uma exclusão ou uma restauração (AP-5), já lida do ciclo: uma por gesto, e não uma por documento. */
+export interface EventoDoCiclo {
+  readonly id: string;
+  readonly acao: 'apagar' | 'restaurar';
+  readonly tipo: 'capitulo' | 'cena';
+  readonly doc: string;
+  readonly itemId: string | null;
+  readonly titulo: string;
+  readonly aparelho: string;
+  readonly quando: number;
+}
+
 /**
  * Agrupa registros assinados do armazém local (apenas documentos visíveis) e entradas da lista de membros em janelas
  * de 30 minutos por pessoa + documento, do mais recente ao mais antigo.
@@ -548,9 +577,12 @@ export interface FonteDeAlteracoesDoc {
  * De quem é cada registro (RA-2/B1): o aparelho que o assinou, pelos certificados da lista e, para os aparelhos da
  * própria pessoa (`eu`), pelo porteiro da conta, que sabe do aparelho novo antes da lista. Um aparelho que nenhum dos
  * dois conhece fica como `desconhecido` (com `pessoa` vazia), um grupo por aparelho; nunca vira o dono.
+ *
+ * Os envelopes do ciclo de vida (AP-5) não contam como mudança de texto: apagar e restaurar vêm em `ciclo`, uma linha cada.
  */
 export function agruparAlteracoes(o: {
   readonly docs: readonly FonteDeAlteracoesDoc[];
+  readonly ciclo?: readonly EventoDoCiclo[];
   readonly registro: readonly unknown[];
   readonly aparelhos: readonly { readonly certificado: unknown }[];
   readonly nomes: Readonly<Record<string, string>>;
@@ -602,8 +634,25 @@ export function agruparAlteracoes(o: {
   }
 
   const saida: AlteracaoDaHistoria[] = [...eventosMembros];
+  for (const c of o.ciclo ?? []) {
+    const pessoa = pessoaDe(c.aparelho);
+    saida.push({
+      id: c.id,
+      tipo: c.tipo,
+      doc: c.doc,
+      itemId: c.itemId,
+      titulo: c.titulo,
+      pessoa: pessoa ?? '',
+      ...(pessoa === null ? { nome: '', desconhecido: true as const } : comNome(pessoa)),
+      acao: c.acao,
+      inicio: c.quando,
+      fim: c.quando,
+      envelopes: 1,
+      bytes: 0,
+    });
+  }
   for (const d of o.docs) {
-    const ordenados = [...d.registros].sort((a, b) => a.recebido - b.recebido || a.seq - b.seq);
+    const ordenados = d.registros.filter((r) => !ehDoCiclo(r.tipo) && r.bytes.length > 0).sort((a, b) => a.recebido - b.recebido || a.seq - b.seq);
     let atual: {
       /** A pessoa ou, para o aparelho desconhecido, `?<aparelho>` (um grupo por aparelho). */
       chave: string;

@@ -48,7 +48,7 @@ import {
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { concatBytes, hexToBytes, randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
-import { PorteiroSimples, type AparelhoDoPorteiro, type ConflitoDeAparelho, type Papel, type Porteiro } from './porteiro.ts';
+import { PAPEIS_QUE_ESCREVEM, PorteiroSimples, type AparelhoDoPorteiro, type ConflitoDeAparelho, type Papel, type Porteiro } from './porteiro.ts';
 
 export const CONTEXTO_MEMBROS = 'membros-espaco';
 export const VERSAO_DOS_MEMBROS = 1;
@@ -230,6 +230,8 @@ export interface EstadoDosMembros {
   readonly membros: ReadonlyMap<string, MembroDoEspaco>;
   /** Quem saiu: o papel que tinha, os escopos e a época da saída (o que escreveu antes dela continua valendo). */
   readonly saidas: ReadonlyMap<string, { readonly papel: Papel; readonly escopos: readonly string[] | null; readonly epoca: number; readonly publicas: ChavesPublicas }>;
+  /** Quem já foi administrador, coautor ou editor em algum momento, mesmo que o papel tenha mudado ou a pessoa tenha saído. */
+  readonly jaEscreveram: ReadonlySet<string>;
   /** As épocas do espaço, em ordem: a de quando o dono compartilhou e as que nasceram depois. */
   readonly epocas: readonly number[];
   /** As épocas globais (dono, sai, epoca — exclui rotações isoladas de `escopo`). */
@@ -726,6 +728,7 @@ interface EstadoMutavel {
   sal: string;
   membros: Map<string, MembroDoEspaco>;
   saidas: Map<string, { papel: Papel; escopos: readonly string[] | null; epoca: number; publicas: ChavesPublicas }>;
+  jaEscreveram: Set<string>;
   epocas: number[];
   epocasGlobais: number[];
   fechados: Set<string>;
@@ -793,6 +796,7 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       sal: e.sal as string,
       membros: new Map(),
       saidas: new Map(),
+      jaEscreveram: new Set(),
       epocas: [e.epoca as number],
       epocasGlobais: [e.epoca as number],
       fechados: new Set(),
@@ -1003,6 +1007,7 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       break;
     }
   }
+  if ((e.acao === 'aceita' || e.acao === 'papel') && alvoDe && PAPEIS_QUE_ESCREVEM.has(e.papel as Papel)) s.jaEscreveram.add(alvoDe);
   if (comArvore) s.comArvore = true;
   s.ultimo = ultimo;
   return s;
@@ -1043,6 +1048,7 @@ function congelar(s: EstadoMutavel): EstadoDosMembros {
     sal: s.sal,
     membros: new Map(s.membros),
     saidas: new Map(s.saidas),
+    jaEscreveram: new Set(s.jaEscreveram),
     epocas: [...s.epocas],
     epocasGlobais: [...s.epocasGlobais],
     fechados: new Set(s.fechados),
@@ -1067,6 +1073,7 @@ function descongelar(s: EstadoDosMembros): EstadoMutavel {
     sal: s.sal,
     membros: new Map(s.membros),
     saidas: new Map(s.saidas),
+    jaEscreveram: new Set(s.jaEscreveram),
     epocas: [...s.epocas],
     epocasGlobais: [...s.epocasGlobais],
     fechados: new Set(s.fechados),
@@ -1532,6 +1539,15 @@ export class PorteiroDoEspaco implements Porteiro {
   papel(pessoa: string, doc: string, epoca?: number): Papel | null {
     if (!this.#estado) return pessoa === this.#dono ? 'dono' : null;
     return papelNoDoc(this.#estado, pessoa, doc, epoca);
+  }
+
+  jaEscreveu(pessoa: string): boolean {
+    return pessoa === this.#dono || (this.#estado?.jaEscreveram.has(pessoa) ?? false);
+  }
+
+  pessoaDoAparelho(endereco: string): string | null {
+    const p = this.#aparelhos.pessoaDoAparelho(endereco);
+    return p !== null && this.#conhece(p) ? p : null;
   }
 
   papelNoEspaco(pessoa: string, epoca?: number): Papel | null {

@@ -61,6 +61,13 @@ export interface Porteiro {
    * tem (o `PorteiroSimples`) responde pelo `papel`.
    */
   papelNoEspaco?(pessoa: string, epoca?: number): Papel | null;
+  /**
+   * A pessoa já teve no espaço, agora ou antes, um dos `PAPEIS_QUE_ESCREVEM`? Quem já teve guarda a cópia do espaço apagado,
+   * qualquer que seja o papel de agora (Alcy, 25/12/2026). Quem não o sabe responder conta só o papel de agora.
+   */
+  jaEscreveu?(pessoa: string): boolean;
+  /** De que pessoa é (ou era) o aparelho, também o que já saiu da conta dela. Só diz quem foi: para valer, é o `aparelho`. */
+  pessoaDoAparelho?(endereco: string): string | null;
 }
 
 /** O envelope do ciclo que se quer conferir (ou fazer). */
@@ -96,6 +103,8 @@ export class PorteiroSimples implements Porteiro {
   readonly #revogados = new Map<string, Set<string>>();
   /** `doc` → `pessoa` → papel (`*` vale para todo documento). */
   readonly #papeis = new Map<string, Map<string, Papel>>();
+  /** Quem já teve um papel de escrever, mesmo que ele tenha mudado depois. */
+  readonly #jaEscreveram = new Set<string>();
   readonly #conflitos: ConflitoDeAparelho[] = [];
 
   /**
@@ -138,6 +147,15 @@ export class PorteiroSimples implements Porteiro {
     if (papel === null) m.delete(pessoa);
     else m.set(pessoa, papel);
     this.#papeis.set(doc, m);
+    if (papel !== null && PAPEIS_QUE_ESCREVEM.has(papel)) this.#jaEscreveram.add(pessoa);
+  }
+
+  jaEscreveu(pessoa: string): boolean {
+    return this.#jaEscreveram.has(pessoa);
+  }
+
+  pessoaDoAparelho(endereco: string): string | null {
+    return this.#aparelhos.get(endereco)?.pessoa ?? null;
   }
 
   aparelho(endereco: string): AparelhoDoPorteiro {

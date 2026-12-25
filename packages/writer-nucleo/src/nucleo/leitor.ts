@@ -12,15 +12,18 @@
  *
  * Cada leitura é uma fotografia: `lerNucleo` lê a estante na hora, e cada documento é lido uma vez por leitor.
  */
-import { Y } from '@ekfrase/sincronia';
+import { docDoEspaco, finsValendo, lerCiclo, Y, type Armazem } from '@ekfrase/sincronia';
 import { nomeDoEspaco } from '@ekfrase/transporte';
 import type { Arvore, HistoriaCompleta } from '../dominio.ts';
 import type { Capitulo, Cena, Colecao, Entidade, Historia, Ideia, Personagem } from '../modelo.ts';
 import { porOrdem } from '../ordem.ts';
 import { docDaCena, ehDocDeCapitulo, ehDocDePlanejamento, ehDocDoEscondido, entidadeDoItem, lugarDoEscondido, textoDoEstado } from './itens.ts';
 
-/** De onde vêm os pedaços de cada documento (o `Armazem` da sincronia tem `pedacos`). */
-export interface FonteDoLeitor {
+/**
+ * De onde vêm os pedaços de cada documento (o `Armazem` da sincronia tem tudo isto). `info` e `registros` dizem o que foi
+ * apagado (o ciclo de vida, AP-5), que fica de fora.
+ */
+export interface FonteDoLeitor extends Pick<Armazem, 'info' | 'registros'> {
   pedacos(doc: string): Promise<ReadonlyArray<{ readonly bytes: Uint8Array }>>;
   /** Os documentos que há no aparelho: é como se acham os capítulos escondidos (B7). Sem isto, eles ficam de fora. */
   documentos?(): Promise<ReadonlyArray<{ readonly id: string }>>;
@@ -39,6 +42,7 @@ interface Entrada {
   readonly id: string;
   readonly m: Y.Map<unknown>;
   readonly doc: string;
+  readonly espaco: string;
 }
 
 /**
@@ -75,7 +79,7 @@ export async function lerNucleo(o: { readonly fonte: FonteDoLeitor; readonly est
     const dono = typeof d === 'string' && /^[0-9a-f]{32}$/.test(d) ? d : o.pessoa;
     if (!espaco || typeof espaco !== 'object' || typeof espaco.nome !== 'string' || typeof espaco.sal !== 'string') return null;
     if (nomeDoEspaco(dono, espaco.sal) !== espaco.nome || typeof doc !== 'string' || !UUID.test(doc)) return null;
-    return { id, m, doc };
+    return { id, m, doc, espaco: espaco.nome };
   };
   const fontes = [migradas instanceof Y.Map ? migradas : null, estante.getMap<Y.Map<unknown>>('historias')];
   const entradas = new Map<string, Entrada>();
@@ -87,6 +91,18 @@ export async function lerNucleo(o: { readonly fonte: FonteDoLeitor; readonly est
     }
   }
 
+  // Sem as chaves não se lê o motivo do fim, e não precisa: o trocado é sempre um documento de antes, e aqui só se pergunta
+  // pelo de agora de cada item.
+  const lidos = new Map<string, Promise<boolean>>();
+  const acabou = (doc: string): Promise<boolean> => {
+    const ja = lidos.get(doc);
+    if (ja) return ja;
+    const p = lerCiclo(o.fonte, doc, null).then((d) => finsValendo(d).length > 0);
+    lidos.set(doc, p);
+    return p;
+  };
+  const historiaAcabou = (e: Entrada): Promise<boolean> => acabou(docDoEspaco(e.espaco));
+
   const fichaDe = async (e: Entrada): Promise<Y.Map<unknown>> => {
     const ficha = (await abrir(e.doc)).getMap<unknown>('ficha');
     return ficha.size > 0 ? ficha : e.m;
@@ -95,7 +111,7 @@ export async function lerNucleo(o: { readonly fonte: FonteDoLeitor; readonly est
     const e = entradas.get(id);
     if (!e) throw new Error('nao-existe');
     const h = entidadeDoItem('historias', id, await fichaDe(e), o.dono);
-    if (h.apagado && !comApagadas) throw new Error('nao-existe');
+    if (!comApagadas && (h.apagado || (await historiaAcabou(e)))) throw new Error('nao-existe');
     return h;
   };
   const abrirSeExiste = async (id: string): Promise<Y.Doc | null> => {
@@ -145,6 +161,8 @@ export async function lerNucleo(o: { readonly fonte: FonteDoLeitor; readonly est
     if (!v2) {
       for (const [id, m] of yHist.getMap<Y.Map<unknown>>(colecao).entries()) {
         if (!(m instanceof Y.Map) || m.get('apagado') === true) continue;
+        // no `formato: 1`, o documento do capítulo tem o id dele
+        if ((colecao === 'cenas' && (await acabou(docDaCena(id, m)))) || (colecao === 'capitulos' && (await acabou(id)))) continue;
         saida.push(entidadeDoItem(colecao as Colecao, id, m, o.dono, colecao === 'cenas' ? await textoDaCena(id, m) : '') as unknown as Entidade<C>);
       }
       return saida;
@@ -172,7 +190,7 @@ export async function lerNucleo(o: { readonly fonte: FonteDoLeitor; readonly est
       for (const { capId, esq } of await esqueleto(e, yHist)) {
         if (esq.get('apagado') === true) continue;
         const capDocId = esq.get('doc');
-        if (typeof capDocId !== 'string' || !ehDocDeCapitulo(capDocId)) continue;
+        if (typeof capDocId !== 'string' || !ehDocDeCapitulo(capDocId) || (await acabou(capDocId))) continue;
         const yCap = await abrirSeExiste(capDocId);
         if (!yCap) continue;
         const ficha = yCap.getMap<unknown>('ficha');
@@ -187,20 +205,20 @@ export async function lerNucleo(o: { readonly fonte: FonteDoLeitor; readonly est
     // cenas
     if (yPlan) {
       for (const [id, m] of yPlan.getMap<Y.Map<unknown>>('cenas').entries()) {
-        if (!(m instanceof Y.Map) || m.get('apagado') === true) continue;
+        if (!(m instanceof Y.Map) || m.get('apagado') === true || (await acabou(docDaCena(id, m)))) continue;
         saida.push(normalizar(entidadeDoItem('cenas', id, m, o.dono, await textoDaCena(id, m))) as unknown as Entidade<C>);
       }
     }
     for (const { esq } of await esqueleto(e, yHist)) {
       if (esq.get('apagado') === true) continue;
       const capDocId = esq.get('doc');
-      if (typeof capDocId !== 'string' || !ehDocDeCapitulo(capDocId)) continue;
+      if (typeof capDocId !== 'string' || !ehDocDeCapitulo(capDocId) || (await acabou(capDocId))) continue;
       const yCap = await abrirSeExiste(capDocId);
       if (!yCap) continue;
       const ficha = yCap.getMap<unknown>('ficha');
       if (ficha.size === 0 || ficha.get('apagado') === true) continue;
       for (const [id, m] of yCap.getMap<Y.Map<unknown>>('cenas').entries()) {
-        if (!(m instanceof Y.Map) || m.get('apagado') === true) continue;
+        if (!(m instanceof Y.Map) || m.get('apagado') === true || (await acabou(docDaCena(id, m)))) continue;
         saida.push(normalizar(entidadeDoItem('cenas', id, m, o.dono, await textoDaCena(id, m))) as unknown as Entidade<C>);
       }
     }
@@ -227,7 +245,7 @@ export async function lerNucleo(o: { readonly fonte: FonteDoLeitor; readonly est
   return {
     async historias() {
       const saida: Historia[] = [];
-      for (const e of entradas.values()) saida.push(entidadeDoItem('historias', e.id, await fichaDe(e), o.dono));
+      for (const e of entradas.values()) if (!(await historiaAcabou(e))) saida.push(entidadeDoItem('historias', e.id, await fichaDe(e), o.dono));
       return saida.filter((h) => !h.apagado).sort((a, b) => (a.id < b.id ? 1 : -1));
     },
     async completa(id) {

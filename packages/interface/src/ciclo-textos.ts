@@ -52,7 +52,7 @@ export function textoDaPergunta(o: { t: T; idioma: string; pergunta: Pergunta; d
   };
   const aqui = onde(p.aparelho);
   const { apagou } = d;
-  // o aparelho que saiu da conta já não diz de quem era; se está na lista da pessoa, era dela
+  // às vezes não se sabe de quem era o aparelho que saiu da conta; se está na lista da pessoa, era dela
   const fuiEu = apagou !== null && (apagou.pessoa === eu || (apagou.pessoa === null && nomeEm(nomes.aparelhos, apagou.aparelho) !== ''));
   const quem = (apagou?.pessoa && nomeEm(nomes.pessoas, apagou.pessoa)) || t('nucleo.ciclo.alguem');
   const data = dataEHora(idioma, apagou?.quando ?? p.quando);
@@ -78,6 +78,8 @@ export interface LoteNaLixeira {
   readonly nome: string;
   readonly quando: number;
   readonly docs: readonly string[];
+  /** Quantas coisas a pessoa apagou ali (os comentários de uma cena voltam com ela e não contam). */
+  readonly quantos: number;
 }
 
 export function juntarLotes(itens: readonly NaLixeira[]): LoteNaLixeira[] {
@@ -91,7 +93,7 @@ export function juntarLotes(itens: readonly NaLixeira[]): LoteNaLixeira[] {
   return [...grupos.values()]
     .map((g) => {
       const [primeiro] = [...g].sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0) || a.quando - b.quando) as [NaLixeira];
-      return { lote: primeiro.lote, espaco: primeiro.espaco, nome: primeiro.nome, quando: primeiro.quando, docs: g.map((x) => x.doc) };
+      return { lote: primeiro.lote, espaco: primeiro.espaco, nome: primeiro.nome, quando: primeiro.quando, docs: g.map((x) => x.doc), quantos: Math.max(1, g.filter((x) => !x.junto).length) };
     })
     .sort((a, b) => b.quando - a.quando);
 }

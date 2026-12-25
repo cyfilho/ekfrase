@@ -35,6 +35,7 @@ import { useComandos } from './comandos.ts';
 import { GavetaComentarios, type NovoFioInicial } from './Comentarios.tsx';
 import { corDoIndice, nomeNaPresenca, papelTexto } from './Compartilhar.tsx';
 import { GavetaConversa } from './Conversa.tsx';
+import { AvisoDeConflitos } from './Lixeira.tsx';
 import { Nuvem } from './Nuvem.tsx';
 import { SeletorStatus } from './SeletorStatus.tsx';
 import { noOS } from './computador/casca.ts';
@@ -70,6 +71,7 @@ export function Escrever({ id }: { id: string }) {
   if (cena === null) {
     return (
       <main class="conteudo">
+        <AvisoDeConflitos />
         <p class="aviso-caixa">{t('writer.cena.nao-existe')}</p>
         <a class="botao" href={noApp('writer')}>
           {t('writer.estante.ir')}
@@ -143,8 +145,6 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
   const emVoo = useRef<TextoDaFolha | null>(null);
   /** O texto que o armazém tem, até onde esta folha sabe (o que ela carregou ou gravou por último). */
   const base = useRef<TextoDaFolha>(cena.texto);
-  /** Já guardou a versão de saída no histórico (a sessão fechando e a folha saindo fazem isso uma vez só). */
-  const saiu = useRef(false);
   /** O último toque foi de dedo ou caneta (sem teclado físico, o topo volta sozinho). */
   const toque = useRef(false);
   const espera = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -304,14 +304,12 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
   };
   const guardarJaRef = useRef(guardarJa);
   guardarJaRef.current = guardarJa;
-  /** Ao sair da cena: grava o que falta e guarda uma versão no histórico (uma vez só). */
-  const sair = async (): Promise<void> => {
+  /** Ao sair da cena: grava o que falta e guarda uma versão no histórico. `doc`: o documento que esta montagem abriu. */
+  const sair = async (doc: Documento | null): Promise<void> => {
     await gravarRef.current();
-    if (saiu.current) return;
-    saiu.current = true;
     if (somenteLeituraRef.current && !s.nucleo) return;
     // no núcleo, também solta o documento da cena (a versão de "ao sair" vai junto se houve mudança)
-    await (s.nucleo ? s.nucleo.fecharCena(id) : s.escrita.sairDaCena(id)).catch(() => undefined);
+    await (s.nucleo ? s.nucleo.fecharCena(id, doc?.id) : s.escrita.sairDaCena(id)).catch(() => undefined);
   };
   const gravarRef = useRef(gravarAgora);
   gravarRef.current = gravarAgora;
@@ -335,7 +333,6 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
     if (!pai) return;
     let vivo = true;
     let desmontar: (() => void) | null = null;
-    saiu.current = false;
     const nucleo = s.nucleo;
     if (!nucleo) desmontar = montar(pai, null, null);
     else {
@@ -345,7 +342,7 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
           // a cena rica (W3) abre no editor rico, que só carrega aqui
           const formato = vivo ? await nucleo.formatoDaCena(id).catch(() => 1 as const) : 1;
           const mod = vivo && formato === 2 ? await import('./folha-rica.ts') : null;
-          if (!vivo) return void nucleo.fecharCena(id).catch(() => undefined);
+          if (!vivo) return void nucleo.fecharCena(id, doc.id).catch(() => undefined);
           docAberto.current = doc;
           modRico.current = mod;
           setRica(mod !== null);
@@ -424,6 +421,15 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
           queueMicrotask(() => setRecarregar((n) => n + 1));
         })
       : () => undefined;
+
+    // o documento da cena acabou: ela foi convertida, mudou de capítulo ou a história foi compartilhada, e segue noutro documento
+    // (a folha abre o novo, e o núcleo leva o que foi escrito aqui); se foi apagada, a tela diz que a cena não existe mais
+    const abrirDeNovo = () => {
+      if (recarregando) return;
+      recarregando = true;
+      queueMicrotask(() => setRecarregar((n) => n + 1));
+    };
+    const pararFim = doc ? doc.aoFim((fim) => fim !== null && abrirDeNovo()) : () => undefined;
 
     const presenca = doc ? presencaDaFolha(doc) : undefined;
     const abrirFio = (fid: string) => {
@@ -557,14 +563,21 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
     addEventListener('beforeunload', fechando);
     document.addEventListener('visibilitychange', escondida);
     // a sessão vai fechar (saiu da conta, a sessão do servidor acabou): grava antes do armazém fechar
-    const antesDeFechar = () => sair();
+    // a sessão fechando e a folha saindo fazem isso uma vez só
+    let saida: Promise<void> | null = null;
+    const antesDeFechar = () => (saida ??= sair(doc));
     const ja = () => void guardarJaRef.current();
     s.antesDeFechar.add(antesDeFechar);
     s.guardarJa.add(ja);
     // o texto que vem de fora (a nuvem, outra aba) entra na folha se não há nada por gravar aqui (no núcleo, o
     // `y-codemirror.next` já põe na hora, letra por letra)
     const parar = s.aoMudar((m) => {
-      if (doc || m.origem === 'local' || !m.ids.includes(id)) return;
+      if (m.origem === 'local' || !m.ids.includes(id)) return;
+      if (doc) {
+        // o fim pode chegar antes de a história dizer qual é o documento novo, ou nem chegar (um app de antes da AP-5)
+        void s.nucleo?.documentoDaCena(id).then((atual) => atual !== null && atual !== doc.id && abrirDeNovo(), () => undefined);
+        return;
+      }
       void s.escrita.cena(id).then(
         (c) => {
           if (pendente.current === null && emVoo.current === null && editor.current) {
@@ -589,7 +602,7 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       if (contar) clearTimeout(contar);
       if (!s.fechando) {
         guardarJaRef.current();
-        const fim: Promise<void> = sair().finally(() => s.emCurso.delete(fim));
+        const fim: Promise<void> = antesDeFechar().finally(() => s.emCurso.delete(fim));
         s.emCurso.add(fim);
       }
       ed?.destruir();
@@ -600,6 +613,7 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
       desfazer?.destroy();
       pararMistura();
       pararRecusa();
+      pararFim();
     };
   }
 

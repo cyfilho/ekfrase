@@ -28,6 +28,7 @@ import {
   novaPessoa,
   novoAparelho,
   paraBase64url,
+  revogarAparelho,
   type ChaveDeDocumento,
   type Identidade,
 } from '../packages/identidade/src/index.ts';
@@ -408,6 +409,8 @@ class Aparelho {
   readonly armazem: Armazem;
   readonly canal: CanalDeAbas | null;
   readonly porteiro = new PorteiroSimples();
+  /** O porteiro do que é só da pessoa. */
+  readonly soEla = new PorteiroSimples();
   readonly abertos = new Map<string, Documento>();
   readonly #abrindo = new Map<string, Promise<Documento>>();
   readonly temNuvem: boolean;
@@ -422,6 +425,7 @@ class Aparelho {
   readonly falhas: string[] = [];
   /** O gancho com este nome falha (uma queda no meio). */
   quebrado: keyof GanchosDoCiclo | null = null;
+  readonly semPergunta = new Set<string>();
   sinc: Sincronizador | null = null;
 
   constructor(nome: Nome, o: OpcoesDoAparelho = {}) {
@@ -433,15 +437,13 @@ class Aparelho {
     this.canal = o.canal ?? null;
     this.temNuvem = o.temNuvem ?? false;
     this.agrupar = o.agrupar ?? 5;
-    for (const c of Object.values(CERTS)) this.porteiro.apresentar(c);
+    for (const c of Object.values(CERTS)) for (const p of [this.porteiro, this.soEla]) p.apresentar(c);
+    this.soEla.definirPapel(this.pessoa, 'dono');
     for (const [q, papel] of Object.entries(o.papeis ?? PAPEIS)) this.porteiro.definirPapel(PESSOAS[q as Quem].endereco, papel);
   }
 
   async ligar(): Promise<this> {
     const { doc } = indiceDaPessoa(GERACAO[this.quem], 'ciclo');
-    const soEla = new PorteiroSimples();
-    for (const c of Object.values(CERTS)) soEla.apresentar(c);
-    soEla.definirPapel(this.pessoa, 'dono');
     this.indice = new IndiceDoCiclo(
       await Documento.abrir({
         id: doc,
@@ -449,7 +451,7 @@ class Aparelho {
         armazem: this.armazem,
         identidade: this.identidade,
         chaveiro: chaveiroDaPessoa(doc, new Map([[1, GERACAO[this.quem]]])),
-        porteiro: soEla,
+        porteiro: this.soEla,
         canal: this.canal,
         agrupar: 5,
       }),
@@ -479,6 +481,7 @@ class Aparelho {
           for (const d of documentos) copia[d] = (await abrir(d))?.getText('t').toString() ?? '?';
           this.copias.push(copia);
         },
+        semPergunta: (doc) => this.semPergunta.has(doc),
         aoFalhar: (doc, e) => void this.falhas.push(`${doc}: ${String(e)}`),
       },
       temNuvem: () => this.temNuvem || (this.sinc?.temNuvem ?? false),
@@ -506,7 +509,8 @@ class Aparelho {
       armazem: this.armazem,
       identidade: this.identidade,
       chaveiro: this.chaveiro(id),
-      porteiro: this.porteiro,
+      // a cópia é só da pessoa: nela, o papel no espaço não conta
+      porteiro: doEspaco.has(id) ? this.porteiro : this.soEla,
       canal: this.canal,
       agrupar: this.agrupar,
       agora: () => this.hora,
@@ -1234,6 +1238,99 @@ describe('apagar o espaço inteiro (a história, o mundo)', () => {
     const so = await aparelho('tab');
     await passar(pc, so, (e) => e.doc === c1);
     expect(await so.ciclo.escritores()).toEqual([]);
+  });
+
+  it('AP-5: quem já foi coautor guarda a cópia, qualquer que seja o papel de agora; quem só comentou, não', async () => {
+    const { pc, bia, caio, c1, c2 } = await historia();
+    await caio.abrir(c1);
+    for (const papel of ['leitor', 'comentador'] as const) {
+      for (const a of [pc, bia]) a.porteiro.definirPapel(PESSOAS.bia.endereco, papel);
+      expect(await pc.ciclo.escritores(), papel).toEqual([bia.pessoa]);
+    }
+    await pc.ciclo.apagarEspaco('A ponte');
+    await juntar(pc, bia, caio);
+    expect(caio.ciclo.perguntas()).toEqual([]);
+    expect(bia.pergunta().tipo).toBe('perguntar-copia');
+    await bia.ciclo.responder(bia.pergunta(), 'copia');
+    expect(bia.copias).toEqual([{ [c1]: 'Capítulo um.', [c2]: 'Capítulo dois, da Bia.' }]);
+    // hoje ela só comenta e não manda ciente, mas não é perguntada de novo, e o conteúdo sai com as 48 h
+    expect(await bia.cientes(RESERVADO)).toEqual([]);
+    await bia.ciclo.conferir();
+    bia.hora += 49 * HORA;
+    await bia.ciclo.conferir();
+    expect([bia.ciclo.perguntas(), bia.copias.length, await bia.armazem.pedacos(c2)]).toEqual([[], 1, []]);
+  });
+
+  it('AP-5: a coautora que virou leitora, com texto que não subiu: pergunta uma vez, e "Deixar apagar" basta', async () => {
+    const { pc, bia, c2 } = await historia();
+    await bia.escrever(c2, ' No trem.');
+    for (const a of [pc, bia]) a.porteiro.definirPapel(PESSOAS.bia.endereco, 'leitor');
+    await pc.ciclo.apagarEspaco('A ponte');
+    await passar(pc, bia);
+    await bia.ciclo.responder(bia.pergunta(), 'deixar');
+    await bia.ciclo.conferir();
+    expect(bia.ciclo.perguntas()).toEqual([]);
+  });
+
+  it('AP-5: num documento só, ela pergunta, e "Manter" faz um documento novo, porque hoje ela não pode restaurar', async () => {
+    const { pc, bia, c2 } = await historia();
+    await bia.escrever(c2, ' No trem.');
+    for (const a of [pc, bia]) a.porteiro.definirPapel(PESSOAS.bia.endereco, 'leitor');
+    await pc.ciclo.apagar([{ doc: c2, nome: 'Dois' }]);
+    await passar(pc, bia);
+    expect(bia.pergunta()).toMatchObject({ doc: c2, tipo: 'conflito', manter: 'novo' });
+    await bia.ciclo.responder(bia.pergunta(), 'manter');
+    expect(bia.mantidos).toEqual([{ texto: 'Capítulo dois, da Bia. No trem.', de: c2 }]);
+  });
+
+  it('AP-5: conta também o que ela escreveu num aparelho que já saiu da conta', async () => {
+    const { pc, bia, c2 } = await historia();
+    const biaCel = await aparelho('biaCel');
+    await juntar(pc, biaCel);
+    const fora = revogarAparelho(PESSOAS.bia, bia.identidade.endereco);
+    for (const a of [pc, biaCel]) expect(a.porteiro.revogar(fora)).toBe(true);
+    expect(await pc.ciclo.escritores()).toEqual([bia.pessoa]);
+    await pc.ciclo.apagarEspaco('A ponte');
+    await passar(pc, biaCel);
+    expect(biaCel.pergunta().tipo).toBe('perguntar-copia');
+    await biaCel.ciclo.responder(biaCel.pergunta(), 'copia');
+    expect(biaCel.copias[0]?.[c2]).toBe('Capítulo dois, da Bia.');
+  });
+
+  it('AP-5: o aparelho que perdeu a própria cadeia não manda um ciente que repetiria um número', async () => {
+    const { pc, bia, c2 } = await historia();
+    await pc.ciclo.apagar([{ doc: c2, nome: 'Dois' }]);
+    // o documento tinha saído deste aparelho, e só o fim chega
+    await (bia.abertos.get(c2) as Documento).fechar();
+    bia.abertos.delete(c2);
+    await bia.armazem.apagarDocumento(c2);
+    await passar(pc, bia, (e) => e.doc !== c2 || e.tipo === 'fim');
+    expect([bia.ciclo.acabou(c2), bia.ciclo.perguntas(), await bia.cientes(c2)]).toEqual([true, [], []]);
+    await juntar(pc, bia);
+    expect([await bia.cientes(c2), await pc.armazem.provas()]).toEqual([['escondeu'], []]);
+  });
+
+  it('AP-5: os acabados de quem quer que seja, com o lote, e o que só acompanha outro', async () => {
+    const { pc, bia, c1, c2 } = await historia();
+    const fios = novoId();
+    await pc.escrever(fios, 'Comentário.');
+    await juntar(pc, bia);
+    bia.semPergunta.add(fios);
+    await bia.escrever(fios, ' Outro.');
+    await pc.ciclo.apagar([{ doc: c2, nome: 'Dois' }, { doc: fios, nome: 'Dois', junto: true }]);
+    await juntar(pc, bia);
+    // a Bia comentou depois, e mesmo assim não é perguntada
+    expect([bia.ciclo.acabou(fios), bia.ciclo.perguntas()]).toEqual([true, []]);
+    expect(pc.indice.lixeira().map((x) => [x.doc, x.junto]).sort()).toEqual([[c2, undefined], [fios, true]].sort());
+    const dela = bia.ciclo.acabados();
+    expect(dela.map((x) => [x.doc, x.estado, x.motivo, x.nome, x.pessoa]).sort()).toEqual([[c2, 'lixeira', 'apagado', 'Dois', pc.pessoa], [fios, 'lixeira', 'apagado', 'Dois', pc.pessoa]].sort());
+    expect(new Set(dela.map((x) => x.lote)).size).toBe(1);
+    // apagar de vez o que outra pessoa apagou só o tira da vista desta; quem apagou ainda restaura
+    await bia.ciclo.apagarDeVez([c2, fios]);
+    expect([bia.ciclo.acabados(), pc.ciclo.acabados().length]).toEqual([[], 2]);
+    await pc.ciclo.restaurar([c2, fios]);
+    await juntar(pc, bia);
+    expect([bia.ciclo.acabou(c2), await pc.guardado(fios), bia.ciclo.acabou(c1)]).toEqual([false, 'Comentário. Outro.', false]);
   });
 
   it('o aparelho novo só recebe a base: quem escreveu continua contando, e a coautora continua podendo guardar a cópia', async () => {

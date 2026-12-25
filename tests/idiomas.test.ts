@@ -153,6 +153,8 @@ describe('idiomas', () => {
       // X9-4: comentários, sugestões e alterações
       ...['aberto', 'resolvido', 'aceita', 'recusada'].map((e) => `comentarios.estado.${e}`),
       ...['dono', 'convite', 'cancela', 'aceita', 'papel', 'escopo', 'sai', 'sair', 'epoca', 'outro'].map((a) => `alteracoes.acao.${a}`),
+      // AP-5: apagar e restaurar pelo ciclo
+      ...['apagar', 'restaurar'].flatMap((a) => ['capitulo', 'cena'].map((c) => `alteracoes.${a}.${c}`)),
     ];
     for (const k of montadas) if (!tem(k)) faltando.push(k);
     // os atalhos fixos da lista de atalhos (apps/writer/src/Paleta.tsx) são chaves inteiras no código

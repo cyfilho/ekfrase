@@ -316,6 +316,17 @@ export class Documento {
     return this.#fim;
   }
 
+  /**
+   * De que aparelho é o valor de agora de uma chave de um mapa deste documento (`null` = não se sabe). O vínculo de cada
+   * `clientID` com o aparelho é conferido na chegada de cada envelope: ninguém grava em nome de outro. É o que um app usa antes
+   * de obedecer, sozinho, a um campo que qualquer pessoa que escreve no documento pode ter posto.
+   */
+  aparelhoDaChave(mapa: Y.Map<unknown>, chave: string): string | null {
+    const item = mapa.doc === this.y ? mapa._map.get(chave) : undefined;
+    if (!item) return null;
+    return item.id.client === this.y.clientID ? this.#eu : (this.#vinculos.get(item.id.client) ?? null);
+  }
+
   /** Pode fazer base (o dono e o editor; o escritor manda mudanças, R2e A4)? */
   get podeFazerBase(): boolean {
     const p = this.papel;
@@ -512,13 +523,13 @@ export class Documento {
    * e o fim leva o RETRATO do que este aparelho tem de cada um: é por ele que quem escreveu além disso descobre que
    * precisa perguntar. No documento do espaço, `documentos` traz o retrato de cada um.
    */
-  async fazerFim(o: { readonly motivo: MotivoDoFim; readonly nome: string; readonly sucessor?: string; readonly documentos?: ReadonlyMap<string, RetratoComProva> }): Promise<Envelope> {
+  async fazerFim(o: { readonly motivo: MotivoDoFim; readonly nome: string; readonly sucessor?: string; readonly documentos?: ReadonlyMap<string, RetratoComProva>; readonly quando?: number }): Promise<Envelope> {
     if (this.#fechado) throw new ErroDeSincronia('fechado');
     if (ehDocDoEspaco(this.id) !== (o.documentos !== undefined)) throw new RangeError('o retrato por documento é só do fim de um espaço');
     await this.descarregar();
     return this.#naVez(async () => {
       if (this.#fim) throw new ErroDeSincronia('fim');
-      const conteudo = montarConteudoDoFim({ motivo: o.motivo, sucessor: o.sucessor ?? null, quando: this.#agora(), nome: o.nome }, this.id);
+      const conteudo = montarConteudoDoFim({ motivo: o.motivo, sucessor: o.sucessor ?? null, quando: o.quando ?? this.#agora(), nome: o.nome }, this.id);
       const retrato = o.documentos ? null : await retratoDe(this.#o.armazem, this.id, this.#o.porteiro);
       return this.#fazerDoCiclo('fim', retrato ? { tipo: 'fim', retrato, documentos: null } : { tipo: 'fim', retrato: null, documentos: o.documentos ?? new Map() }, conteudo);
     });

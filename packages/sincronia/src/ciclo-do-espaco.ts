@@ -44,6 +44,11 @@ export interface GanchosDoCiclo {
    * terminar quando a cópia estiver gravada.
    */
   aoGuardarCopia(origem: { readonly espaco: string; readonly documentos: readonly string[]; abrir(doc: string): Promise<Y.Doc | null> }): Promise<void>;
+  /**
+   * Um documento que só acompanha outro (os comentários de uma cena) e nunca é perguntado: apagado, ele some com o outro
+   * também no aparelho que escreveu nele depois. O trocado continua sendo resgatado.
+   */
+  semPergunta?(doc: string): boolean;
   /** O tipo das raízes de um documento, para a cópia (`OpcoesDaCopia.raizes`). */
   raizes?(doc: string): OpcoesDaCopia['raizes'];
   /** Uma conferência falhou num documento (ela tenta de novo na próxima vez). Só para o diagnóstico. */
@@ -101,6 +106,23 @@ export interface DetalhesDaPergunta {
   readonly restaurou: string | null;
   /** A última vez que este aparelho escreveu ali; `null` se nunca. */
   readonly editado: number | null;
+}
+
+/** Um documento do espaço que acabou, como a tela do app o mostra a quem cuida do espaço (não só a quem o apagou). */
+export interface AcabadoNoEspaco {
+  readonly doc: string;
+  readonly estado: 'lixeira' | 'definitivo';
+  readonly motivo: 'apagado' | 'trocado';
+  readonly sucessor: string | null;
+  readonly nome: string;
+  /** O fim mais novo dos que valem. */
+  readonly fim: string;
+  readonly aparelho: string;
+  /** De quem é (ou era) o aparelho; `null` se não se sabe. */
+  readonly pessoa: string | null;
+  readonly quando: number;
+  /** Os apagados de uma vez têm o mesmo. */
+  readonly lote: string;
 }
 
 const VIVO: EstadoLido = { estado: 'vivo', retrato: {}, motivo: null };
@@ -178,6 +200,11 @@ export class CicloDoEspaco implements CicloDoDocumento {
   }
 
   /** O documento saiu da vista (na lixeira, trocado ou acabado)? É o que tira um item das listas do app. */
+  /** O estado só do documento, sem contar o fim do espaço inteiro: o que estava vivo numa história apagada segue vivo aqui. */
+  estadoProprio(doc: string): EstadoLido {
+    return this.#estadoLido(doc);
+  }
+
   acabou(doc: string): boolean {
     return this.estado(doc).estado !== 'vivo';
   }
@@ -197,20 +224,47 @@ export class CicloDoEspaco implements CicloDoDocumento {
     return this.#o.indice.lixeira().filter((x) => x.espaco === this.espaco && this.#estadoLido(x.doc).estado === 'lixeira');
   }
 
+  /**
+   * Tudo o que acabou no espaço, de quem quer que o tenha apagado, menos o que a pessoa já apagou de vez (o próprio espaço
+   * não entra). É de onde o app tira a lixeira de quem cuida do espaço e as alterações.
+   */
+  acabados(): AcabadoNoEspaco[] {
+    const naLixeira = new Map(this.#o.indice.lixeira().filter((x) => x.espaco === this.espaco).map((x) => [x.doc, x] as const));
+    const saida: AcabadoNoEspaco[] = [];
+    for (const [doc, d] of this.#lidos) {
+      const f = finsValendo(d).at(-1);
+      const e = this.#estadoLido(doc);
+      if (doc === this.doc || !f || e.estado === 'vivo' || this.#o.indice.apagouDeVez(f.id)) continue;
+      const quando = f.quando ?? f.recebido;
+      saida.push({
+        doc,
+        estado: e.estado,
+        motivo: e.motivo ?? 'apagado',
+        sucessor: e.sucessor ?? null,
+        nome: f.nome,
+        fim: f.id,
+        aparelho: f.aparelho,
+        pessoa: this.#pessoaDe(f.aparelho),
+        quando,
+        lote: naLixeira.get(doc)?.lote ?? `${f.aparelho}.${quando}`,
+      });
+    }
+    return saida.sort((a, b) => b.quando - a.quando || (a.doc < b.doc ? -1 : 1));
+  }
+
   /** O que contar de uma pergunta: quem apagou, em que aparelho e quando, e quando este aparelho escreveu pela última vez. */
   detalhes(p: Pergunta): Promise<DetalhesDaPergunta> {
     return this.#naVez(async () => {
       await this.#reler([p.doc]);
       const d = this.#lidos.get(p.doc) ?? SEM_CICLO;
       const f = d.fins.find((x) => x.id === p.fim);
-      const de = f && this.#o.porteiro.aparelho(f.aparelho);
       let editado: number | null = null;
       for (const doc of p.doc === this.doc ? await this.#docs() : [p.doc]) {
         const minha = (await this.#o.armazem.registros(doc, { aparelho: this.#eu })).filter((r) => r.tipo === 'atualizacao').at(-1);
         if (minha && minha.recebido > (editado ?? 0)) editado = minha.recebido;
       }
       return {
-        apagou: f ? { aparelho: f.aparelho, pessoa: de?.ok ? de.pessoa : null, quando: f.quando ?? f.recebido } : null,
+        apagou: f ? { aparelho: f.aparelho, pessoa: this.#pessoaDe(f.aparelho), quando: f.quando ?? f.recebido } : null,
         restaurou: p.porque === 'restaurado' ? (d.voltas.filter((v) => v.fim === p.fim && v.aparelho !== this.#eu).at(-1)?.aparelho ?? null) : null,
         editado,
       };
@@ -218,7 +272,7 @@ export class CicloDoEspaco implements CicloDoDocumento {
   }
 
   /**
-   * As outras pessoas que escreveram no espaço e têm papel de escrever: quem poderá guardar uma cópia se a dona o apagar.
+   * As outras pessoas que escreveram no espaço e têm, ou já tiveram, papel de escrever: quem poderá guardar uma cópia se a dona o apagar.
    * É o número do aviso do `apagarEspaco`.
    */
   escritores(): Promise<string[]> {
@@ -226,10 +280,9 @@ export class CicloDoEspaco implements CicloDoDocumento {
       const saida = new Set<string>();
       for (const doc of await this.#docs()) {
         for (const a of await this.#autores(doc)) {
-          const x = this.#o.porteiro.aparelho(a);
-          if (!x.ok || x.pessoa === this.#o.pessoa || saida.has(x.pessoa)) continue;
-          const papel = this.#papelNoEspaco(x.pessoa);
-          if (papel !== null && PAPEIS_QUE_ESCREVEM.has(papel)) saida.add(x.pessoa);
+          const pessoa = this.#pessoaDe(a);
+          // quem já saiu do espaço não recebe mais nada dele, nem a pergunta
+          if (pessoa !== null && pessoa !== this.#o.pessoa && this.#jaEscreveu(pessoa) && this.#papelNoEspaco(pessoa) !== null) saida.add(pessoa);
         }
       }
       return [...saida].sort();
@@ -261,17 +314,22 @@ export class CicloDoEspaco implements CicloDoDocumento {
 
   // --- o que a pessoa faz ----------------------------------------------------------------------------------------------
 
-  /** Apaga documentos (vão para a lixeira e podem voltar por 48 h). Os de uma chamada só formam um lote e voltam juntos. */
-  apagar(itens: ReadonlyArray<{ readonly doc: string; readonly nome: string }>): Promise<string> {
+  /**
+   * Apaga documentos (vão para a lixeira e podem voltar por 48 h). Os de uma chamada só formam um lote e voltam juntos.
+   * `junto`: o que só acompanha outro do lote (`NaLixeira.junto`).
+   */
+  apagar(itens: ReadonlyArray<{ readonly doc: string; readonly nome: string; readonly junto?: boolean }>): Promise<string> {
     return this.#naVez(async () => {
       for (const { doc } of itens) this.#exigir('fim', doc);
       await this.#reler(itens.map((x) => x.doc));
       const lote = paraBase64url(randomBytes(12));
-      for (const [ordem, { doc, nome }] of itens.entries()) {
+      // a mesma hora em todos: é por ela que os outros aparelhos sabem que foram apagados juntos
+      const quando = this.#agora();
+      for (const [ordem, { doc, nome, junto }] of itens.entries()) {
         if (this.acabou(doc)) continue;
-        const e = await (await this.#abrirDoc(doc)).fazerFim({ motivo: 'apagado', nome });
+        const e = await (await this.#abrirDoc(doc)).fazerFim({ motivo: 'apagado', nome, quando });
         await this.#reler([doc]);
-        this.#porNaLixeira(doc, nome, e.id, lote, ordem);
+        this.#porNaLixeira(doc, nome, e.id, lote, ordem, junto);
       }
       return lote;
     });
@@ -337,14 +395,17 @@ export class CicloDoEspaco implements CicloDoDocumento {
    * "Apagar de vez" o que está na lixeira: a pessoa abre mão de restaurar. O item sai da lixeira em todos os aparelhos dela e
    * não volta a aparecer. Nenhum envelope novo sai daqui: o conteúdo é tirado quando as 48 h passam, como o de qualquer
    * fim. O documento com uma pergunta aberta neste aparelho fica como está, porque há nele texto que quem apagou não viu.
+   * Vale também para o que outra pessoa apagou: some da lixeira desta (`acabados`), e quem apagou ainda pode restaurar.
    */
   apagarDeVez(docs: readonly string[]): Promise<void> {
     return this.#naVez(async () => {
       const comPergunta = new Set(this.perguntas().map((p) => p.doc));
-      const itens = this.#o.indice.lixeira().filter((x) => x.espaco === this.espaco && docs.includes(x.doc) && !comPergunta.has(x.doc));
-      for (const x of itens) {
-        const fins = new Set([x.fim, ...finsValendo(this.#lidos.get(x.doc) ?? SEM_CICLO).map((f) => f.id)]);
-        this.#o.indice.apagarDeVez(x.doc, [...fins], this.#eu, this.#agora());
+      const naLixeira = new Map(this.#o.indice.lixeira().filter((x) => x.espaco === this.espaco).map((x) => [x.doc, x.fim] as const));
+      for (const doc of new Set(docs)) {
+        if (comPergunta.has(doc)) continue;
+        const guardado = naLixeira.get(doc);
+        const fins = new Set([...(guardado ? [guardado] : []), ...finsValendo(this.#lidos.get(doc) ?? SEM_CICLO).map((f) => f.id)]);
+        if (fins.size > 0) this.#o.indice.apagarDeVez(doc, [...fins], this.#eu, this.#agora());
       }
     });
   }
@@ -550,8 +611,8 @@ export class CicloDoEspaco implements CicloDoDocumento {
     return d;
   }
 
-  #porNaLixeira(doc: string, nome: string, fim: string, lote: string, ordem = 0): void {
-    this.#o.indice.porNaLixeira({ doc, espaco: this.espaco, app: this.#o.app, nome, fim, quando: this.#agora(), lote, ordem });
+  #porNaLixeira(doc: string, nome: string, fim: string, lote: string, ordem = 0, junto = false): void {
+    this.#o.indice.porNaLixeira({ doc, espaco: this.espaco, app: this.#o.app, nome, fim, quando: this.#agora(), lote, ordem, ...(junto ? { junto } : {}) });
   }
 
   async #voltar(doc: string): Promise<void> {
@@ -644,8 +705,12 @@ export class CicloDoEspaco implements CicloDoDocumento {
     const temEnvelope = (await this.#o.armazem.ultimo(doc, this.#eu)) !== null;
     if (!podeNoCiclo(this.#o.porteiro, this.#o.pessoa, { tipo: 'ciente', doc, temEnvelope })) return;
     const meu = doc === this.doc ? 0 : await this.#meu(doc);
+    const ultimo = (await this.#o.armazem.ultimo(doc, this.#eu))?.seq ?? 0;
     const aberto = await this.#abrirDoc(doc);
     for (const f of finsValendo(d)) {
+      // o fim viu mais desta cadeia do que há aqui (o documento já tinha saído deste aparelho): um ciente agora repetiria um
+      // número já usado. Espera a cadeia voltar; se ela não volta mais, não há nada aqui para dizer.
+      if ((f.vistos[this.#eu]?.seq ?? 0) > ultimo) continue;
       const disse = d.cientes.some((c) => c.fim === f.id && c.aparelho === this.#eu && c.resposta === resposta);
       // o que a pessoa escolheu é dito mesmo por cima de um ciente calado de antes
       if (!this.#tratou(d, f, meu) || (resposta !== 'escondeu' && !disse)) await aberto.fazerCiente(f.id, resposta);
@@ -730,6 +795,10 @@ export class CicloDoEspaco implements CicloDoDocumento {
     const d = this.#lidos.get(doc);
     if (!d || !(await this.#soDaqui(doc))) return;
     if (d.ficha?.recusado === 'perguntar' && finsValendo(d).length === 0) {
+      if (this.#o.ganchos.semPergunta?.(doc)) {
+        await this.#o.armazem.anotarCiclo(doc, { recusado: 'tratado' });
+        return this.#reler([doc]);
+      }
       return this.#perguntar(doc, fimSemAssinatura(doc), '', { resultado: 'conflito', manter: 'novo' }, 'editou');
     }
     if (d.ficha?.limpo || this.#estadoLido(doc).estado === 'vivo') return;
@@ -763,11 +832,13 @@ export class CicloDoEspaco implements CicloDoDocumento {
       souDona: this.#o.pessoa === this.#o.dona,
       escreviNoEspaco: false,
       papel: this.#o.porteiro.papel(this.#o.pessoa, doc),
+      jaEscreveu: this.#jaEscreveu(this.#o.pessoa),
       resposta: this.#o.indice.respostaPara(fins.map((f) => f.id)),
       estado: e.estado === 'definitivo' ? 'definitivo' : 'lixeira',
       duvida: duvida !== null,
     });
-    return this.#aplicar(doc, d, decisao, e.sucessor ?? null, duvida);
+    const calado = decisao.resultado === 'conflito' && this.#o.ganchos.semPergunta?.(doc);
+    return this.#aplicar(doc, d, calado ? { resultado: 'esconder' } : decisao, e.sucessor ?? null, duvida);
   }
 
   async #decidirEspaco(d: DadosDoCiclo): Promise<boolean> {
@@ -776,7 +847,8 @@ export class CicloDoEspaco implements CicloDoDocumento {
     const souDona = this.#o.pessoa === this.#o.dona;
     const papel = this.#papelNoEspaco();
     const docs = await this.#docs();
-    const escreviNoEspaco = !souDona && papel !== null && PAPEIS_QUE_ESCREVEM.has(papel) && (await this.#escrevi(docs));
+    const jaEscreveu = this.#jaEscreveu(this.#o.pessoa);
+    const escreviNoEspaco = !souDona && jaEscreveu && (await this.#escrevi(docs));
     const duvida = this.#duvida(this.doc, d, fins);
     const comum = {
       eu: this.#eu,
@@ -785,6 +857,7 @@ export class CicloDoEspaco implements CicloDoDocumento {
       souDona,
       escreviNoEspaco,
       papel,
+      jaEscreveu,
       resposta: this.#o.indice.respostaPara(fins.map((f) => f.id)),
       estado: e.estado === 'definitivo' ? 'definitivo' : 'lixeira',
       duvida: duvida !== null,
@@ -794,8 +867,10 @@ export class CicloDoEspaco implements CicloDoDocumento {
     for (const doc of docs) {
       const meu = await this.#meu(doc);
       const visto = await this.#vistoDeMim(doc, fins);
-      if (meu > Math.max(visto, d.ficha?.tratados?.[doc] ?? 0)) tratado = false;
-      decisoes.push(decidirFim({ ...comum, meu, retrato: { [this.#eu]: visto } }));
+      const jaTratado = d.ficha?.tratados?.[doc] ?? 0;
+      if (meu > Math.max(visto, jaTratado)) tratado = false;
+      // quem hoje só lê não manda ciente no reservado: o que diz que ele já respondeu é a anotação deste aparelho
+      decisoes.push(decidirFim({ ...comum, meu, retrato: { [this.#eu]: souDona ? visto : Math.max(visto, jaTratado) } }));
     }
     if (tratado) return true;
     if (docs.length === 0) decisoes.push(decidirFim({ ...comum, meu: 0, retrato: {} }));
@@ -827,6 +902,17 @@ export class CicloDoEspaco implements CicloDoDocumento {
     return this.#o.porteiro.papelNoEspaco?.(pessoa) ?? this.#o.porteiro.papel(pessoa, this.doc);
   }
 
+  #jaEscreveu(pessoa: string): boolean {
+    const papel = this.#papelNoEspaco(pessoa);
+    return (papel !== null && PAPEIS_QUE_ESCREVEM.has(papel)) || (this.#o.porteiro.jaEscreveu?.(pessoa) ?? false);
+  }
+
+  /** De quem é, ou era, um aparelho (também o que já saiu da conta da pessoa). */
+  #pessoaDe(aparelho: string): string | null {
+    const a = this.#o.porteiro.aparelho(aparelho);
+    return a.ok ? a.pessoa : (this.#o.porteiro.pessoaDoAparelho?.(aparelho) ?? null);
+  }
+
   /**
    * Os aparelhos com alguma mudança num documento. O aparelho que entrou depois só recebe a base, sem os envelopes que ela
    * cobre: aí quem diz é o estado, pelos clientes do Yjs que estão nele.
@@ -846,10 +932,7 @@ export class CicloDoEspaco implements CicloDoDocumento {
   /** Há alguma mudança da pessoa, feita em qualquer aparelho dela, num documento do espaço? */
   async #escrevi(docs: readonly string[]): Promise<boolean> {
     for (const doc of docs) {
-      for (const a of await this.#autores(doc)) {
-        const x = this.#o.porteiro.aparelho(a);
-        if (a === this.#eu || (x.ok && x.pessoa === this.#o.pessoa)) return true;
-      }
+      for (const a of await this.#autores(doc)) if (a === this.#eu || this.#pessoaDe(a) === this.#o.pessoa) return true;
     }
     return false;
   }
