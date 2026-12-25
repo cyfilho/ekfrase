@@ -4,8 +4,8 @@
 **Situação:** a base (§1 a §7) está implementada desde a AP-1 (24/12/2026), em `packages/sincronia` (`ciclo.ts`,
 `ciclo-do-documento.ts`, `ciclo-do-espaco.ts`, `indice-do-ciclo.ts`, `copiar.ts`) e `packages/transporte`. A ponte (§8), desde a
 AP-2 (25/12/2026, ponte 0.25.0), em `ponte/src/Ciclo.php`. As telas, desde a AP-3 (25/12/2026), em
-`packages/interface/src/Ciclo.tsx`. O Notas usa desde a AP-4 e o Writer desde a AP-5 (25/12/2026); o Maker
-entra na AP-6. O porquê e as decisões do Alcy estão na
+`packages/interface/src/Ciclo.tsx`. O Notas usa desde a AP-4, o Writer desde a AP-5 e o
+Maker desde a AP-6 (25/12/2026). O porquê e as decisões do Alcy estão na
 `docs/ARQUITETURA.md` §6.8. Os casos (`casos.json`, §9) são conferidos por `tests/ciclo.test.ts` (`npm run conformidade`).
 
 Convenções as de `envelopes/README.md`. **Aparelho** é o endereço de 16 bytes; nos casos, uma letra (`A`, `B`…) faz as vezes
@@ -68,6 +68,8 @@ dado associado, o conteúdo com `formato ‖ tamanho ‖ dados` de `envelopes/` 
 | volta | quem escreve no documento (quem podia apagar pode restaurar; é também o "Manter" do conflito) | a dona do espaço |
 | ciente | quem escreve no documento ou tem envelope nele | quem escreve em algum documento do espaço ou tem envelope no reservado |
 
+- **Na lista `v: 1`** (o Maker), que não tem escopos, o documento é o espaço todo: o fim e a volta dele também são só da dona do
+  espaço. O ciente continua sendo de quem escreve.
 - **Quem escreve** aqui é quem tem um papel dos `PAPEIS_QUE_ESCREVEM` do porteiro, também nos documentos em que o comentador
   escreve (os comentários e a conversa do Writer): neles, ele comenta, mas não apaga o documento.
 - O app pode restringir mais na tela (o Writer: só o autor apaga a história, B7), nunca menos.
@@ -222,7 +224,7 @@ para os outros aparelhos dela, com o cuidado da §5.3.
 - **O aparelho sumido** (`aparelhoSumido`): sem aparecer há mais de 365 dias, a dona dele vê "O aparelho X não aparece desde
   tal dia. Esquecer?". Esquecer é revogar (P-AP4), e a lápide deixa de esperar por ele.
 
-## 8. A ponte (0.25.0; mudanças nas rotas de `transporte/` §5)
+## 8. A ponte (0.25.1; mudanças nas rotas de `transporte/` §5)
 
 - `POST docs/enviar` aceita os tipos 5, 6 e 7, com as regras da §3 (`sem-permissao` quando não pode). O papel é o **de agora**,
   não o da época do envelope: quem já saiu não apaga mais nada pela nuvem.
@@ -253,7 +255,8 @@ para os outros aparelhos dela, com o cuidado da §5.3.
 - **O `docs/apagar {espaco, doc}` de antes** (dos apps que ainda não passaram): vira um fim feito pelo servidor, sem assinatura. O
   documento some das respostas na hora, e daí em diante tudo dele é recusado com `apagado`, também o que é de antes, porque ninguém
   pode restaurar esse fim. O conteúdo e a cota saem 48 h depois. Sai quando nenhum app no ar o chamar mais (o `antigo` 410).
-- **O `docs/apagar {espaco}`**, o espaço inteiro, continua apagando na hora até a AP-6, quando o Maker passa para o ciclo. O nome do
+- **O `docs/apagar {espaco}`**, o espaço inteiro, continua apagando na hora, para os apps antigos. Desde a AP-6 nenhum app apaga assim um espaço
+  da pessoa: só o Writer o chama, para tirar o que sobrou de uma passagem que caiu no meio. O nome do
   espaço pode nascer de novo, e um fim sem assinatura não caberia nele.
 - **A palavra do servidor, sem um fim assinado, não esconde nem limpa nada no aparelho.** A recusa `apagado` só abre uma
   pergunta, e só quando há uma atualização deste aparelho entre os recusados. "Manter" faz um documento novo. O servidor pode

@@ -76,6 +76,7 @@ import {
   type GanchosDoCiclo,
   type Papel,
   type Pergunta,
+  type Porteiro,
   type Recebido,
   type RetratoComProva,
   type TipoDoCiclo,
@@ -903,6 +904,13 @@ describe('três aparelhos: um apaga, um escreveu sem internet, um só lê', () =
     expect(recusas(await (await pc.abrir(nota)).receber([falso(nota, { tipo: 'fim', retrato: {}, documentos: null }, caio)]))).toEqual(['sem-permissao']);
     expect(recusas(await (pc.ciclo.reservado as Documento).receber([falso(RESERVADO, { tipo: 'fim', retrato: null, documentos: new Map() }, bia)]))).toEqual(['sem-permissao']);
     expect([pc.ciclo.acabou(nota), pc.ciclo.acabou(RESERVADO)]).toEqual([false, false]);
+    // na lista `v: 1` (o Maker) o documento é o espaço todo: nem quem edita o encerra ou restaura
+    const unico: Porteiro = { aparelho: (e) => p.aparelho(e), papel: (x, d) => p.papel(x, d), soADonaApaga: () => true };
+    for (const tipo of ['fim', 'volta'] as const) {
+      expect(podeNoCiclo(unico, PESSOAS.bia.endereco, { tipo, doc: nota, temEnvelope: true })).toBe(false);
+      expect(podeNoCiclo(unico, PESSOAS.ana.endereco, { tipo, doc: nota, temEnvelope: true })).toBe(true);
+    }
+    expect(podeNoCiclo(unico, PESSOAS.bia.endereco, { tipo: 'ciente', doc: nota, temEnvelope: true })).toBe(true);
   });
 });
 
@@ -1402,6 +1410,10 @@ describe('apagar o espaço inteiro (a história, o mundo)', () => {
     await cel.ciclo.responder(cel.pergunta(), 'manter');
     expect(cel.copias).toEqual([{ [c1]: 'Capítulo um. No ônibus.' }]);
     expect([await cel.armazem.pedacos(c1), await cel.cientes(RESERVADO)]).toEqual([[], ['novo']]);
+    // limpo, ele não pede o conteúdo de volta na conferência seguinte: só a volta do espaço o traz (AP-6)
+    await cel.ciclo.conferir();
+    await cel.ciclo.conferir();
+    expect((await cel.armazem.info(c1))?.ciclo?.limpo).toBe(true);
   });
 
   it('a dona não alcança o que é de outro espaço da coautora, nem citando no fim, nem pondo na lista do app', async () => {
