@@ -9,7 +9,7 @@
  * O `tests/sincronia-conformidade.test.ts` roda a bateria com um `BancoSQL` sobre o `better-sqlite3-multiple-ciphers`
  * (o da casca), num arquivo cifrado.
  */
-import { ArmazemComum, type InfoDoDocumento, type MotivoDaVersao, type MotivoSemCobertura, type Prova, type Registro, type Transacao, type VersaoComEstado } from './armazem.ts';
+import { ArmazemComum, type FichaDoCiclo, type InfoDoDocumento, type MotivoDaVersao, type MotivoSemCobertura, type Prova, type Registro, type Transacao, type VersaoComEstado } from './armazem.ts';
 import type { Marco, Vinculo } from './envelope.ts';
 
 export type ValorSQL = null | number | string | Uint8Array;
@@ -28,7 +28,7 @@ export interface BancoSQL {
 
 /** As tabelas (o Motor pode rodar isto na migração dele; o `abrir` roda sozinho). */
 export const ESQUEMA_SQL: readonly string[] = [
-  'CREATE TABLE IF NOT EXISTS sinc_infos (id TEXT PRIMARY KEY, tipo TEXT NOT NULL, esquema INTEGER NOT NULL, criado INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS sinc_infos (id TEXT PRIMARY KEY, tipo TEXT NOT NULL, esquema INTEGER NOT NULL, criado INTEGER NOT NULL, ciclo TEXT)',
   'CREATE TABLE IF NOT EXISTS sinc_pedacos (n INTEGER PRIMARY KEY AUTOINCREMENT, doc TEXT NOT NULL, bytes BLOB NOT NULL)',
   'CREATE INDEX IF NOT EXISTS sinc_pedacos_doc ON sinc_pedacos (doc, n)',
   `CREATE TABLE IF NOT EXISTS sinc_registros (doc TEXT NOT NULL, aparelho TEXT NOT NULL, seq INTEGER NOT NULL, id TEXT NOT NULL,
@@ -49,7 +49,13 @@ const bytes = (v: ValorSQL | undefined): Uint8Array => (v instanceof Uint8Array 
 const texto = (v: ValorSQL | undefined): string => (typeof v === 'string' ? v : String(v ?? ''));
 const numero = (v: ValorSQL | undefined): number => Number(v ?? 0);
 
-const info = (l: LinhaSQL): InfoDoDocumento => ({ id: texto(l['id']), tipo: texto(l['tipo']), esquema: numero(l['esquema']), criado: numero(l['criado']) });
+const info = (l: LinhaSQL): InfoDoDocumento => ({
+  id: texto(l['id']),
+  tipo: texto(l['tipo']),
+  esquema: numero(l['esquema']),
+  criado: numero(l['criado']),
+  ...(l['ciclo'] == null ? {} : { ciclo: JSON.parse(texto(l['ciclo'])) as FichaDoCiclo }),
+});
 const registro = (l: LinhaSQL): Registro => ({
   doc: texto(l['doc']),
   aparelho: texto(l['aparelho']),
@@ -94,10 +100,12 @@ export class ArmazemSQL extends ArmazemComum {
     this.nome = nome;
   }
 
-  /** Cria as tabelas que faltam e abre. */
+  /** Cria as tabelas que faltam (e a coluna `ciclo`, nos bancos de antes da AP-1) e abre. */
   static async abrir(banco: BancoSQL, nome = 'SQL'): Promise<ArmazemSQL> {
     await banco.transacao(async () => {
       for (const sql of ESQUEMA_SQL) await banco.executar(sql);
+      const colunas = await banco.consultar("SELECT name FROM pragma_table_info('sinc_infos')");
+      if (!colunas.some((c) => c['name'] === 'ciclo')) await banco.executar('ALTER TABLE sinc_infos ADD COLUMN ciclo TEXT');
     });
     return new ArmazemSQL(banco, nome);
   }
@@ -115,7 +123,7 @@ export class ArmazemSQL extends ArmazemComum {
         const l = await primeira('SELECT * FROM sinc_infos WHERE id = ?', [doc]);
         return l ? info(l) : undefined;
       },
-      porInfo: (i) => ex('INSERT OR REPLACE INTO sinc_infos (id, tipo, esquema, criado) VALUES (?, ?, ?, ?)', [i.id, i.tipo, i.esquema, i.criado]),
+      porInfo: (i) => ex('INSERT OR REPLACE INTO sinc_infos (id, tipo, esquema, criado, ciclo) VALUES (?, ?, ?, ?, ?)', [i.id, i.tipo, i.esquema, i.criado, i.ciclo ? JSON.stringify(i.ciclo) : null]),
       todasAsInfos: async () => (await q('SELECT * FROM sinc_infos')).map(info),
       pedacos: async (doc) => (await q('SELECT n, bytes FROM sinc_pedacos WHERE doc = ? ORDER BY n', [doc])).map((l) => ({ n: numero(l['n']), bytes: bytes(l['bytes']) })),
       porPedaco: (doc, b2) => ex('INSERT INTO sinc_pedacos (doc, bytes) VALUES (?, ?)', [doc, b2]),
@@ -135,7 +143,7 @@ export class ArmazemSQL extends ArmazemComum {
         ).map(registro),
       aparelhos: async (doc) => (await q('SELECT DISTINCT aparelho FROM sinc_registros WHERE doc = ?', [doc])).map((l) => texto(l['aparelho'])),
       porRegistro: (r) =>
-        ex('INSERT INTO sinc_registros (doc, aparelho, seq, id, anterior, tipo, epoca, bytes, vinculos, cobre, apoios, recebido) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+        ex('INSERT OR REPLACE INTO sinc_registros (doc, aparelho, seq, id, anterior, tipo, epoca, bytes, vinculos, cobre, apoios, recebido) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
           r.doc,
           r.aparelho,
           r.seq,

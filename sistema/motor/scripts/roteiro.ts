@@ -882,7 +882,8 @@ try {
 
   await casteloDif.click('[data-teste="atualizar-desktop"]');
   await casteloDif.waitForSelector('[data-teste="reiniciar-desktop"]', { timeout: 15_000 });
-  ok(bytesExeTransferidos > 0 && bytesExeTransferidos < 150_000, `o Desktop 0.2.0 baixou só a diferença (${Math.round(bytesExeTransferidos / 1024)} KB de ${Math.round(binNovo.length / 1024)} KB)`);
+  // os arquivos são sorteados e a diferença varia de 37 a 158 KB (medido em 24/12/2026): o limite é um décimo do arquivo
+  ok(bytesExeTransferidos > 0 && bytesExeTransferidos < binNovo.length / 10, `o Desktop 0.2.0 baixou só a diferença (${Math.round(bytesExeTransferidos / 1024)} KB de ${Math.round(binNovo.length / 1024)} KB)`);
   ok(existsSync(caminhoAlvo) && createHash('sha256').update(readFileSync(caminhoAlvo)).digest('hex') === shaNovo, 'o binário reconstruído pelos blocos confere o SHA-256 inteiro do manifesto assinado');
 
   // D5: a faixa discreta na tela dos apps (a do menu, por cima, é outra); quem está escrevendo só vê a bolinha

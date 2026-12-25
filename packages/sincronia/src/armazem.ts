@@ -11,7 +11,7 @@
  * - os MARCOS das bases (até onde cada base diz cobrir a cadeia de cada aparelho), conferidos com cada envelope que chega;
  * - as PROVAS (R2e M7): o aparelho que assinou duas histórias, a base que diz outra coisa da cadeia de alguém;
  * - os aparelhos SEM COBERTURA (revogados ou com prova): as bases deles deixam de contar na fronteira;
- * - as VERSÕES (o histórico, §6.5) e a ficha do documento.
+ * - as VERSÕES (o histórico, §6.5) e a ficha do documento, com o que este aparelho anota do ciclo de vida dele (AP-1).
  *
  * A interface `Armazem` só recebe e devolve DADOS (nada de função), para passar pela ponte da casca do computador
  * (preload ↔ processo principal) como o `ArmazemPonte` do Writer. A lógica fica no `ArmazemComum`, que todo adaptador
@@ -20,7 +20,7 @@
  *
  * A bateria que todo armazém passa: `tests/sincronia-conformidade.test.ts` (`npm run conformidade`).
  */
-import type { Marco, TipoDeEnvelope, Vinculo } from './envelope.ts';
+import { ehDoCiclo, type Marco, type TipoDeEnvelope, type Vinculo } from './envelope.ts';
 
 /** A ficha de um documento. */
 export interface InfoDoDocumento {
@@ -30,6 +30,31 @@ export interface InfoDoDocumento {
   /** A versão do esquema do app. */
   readonly esquema: number;
   readonly criado: number;
+  /** Só no documento que já teve um envelope do ciclo de vida (o fim, a volta, o ciente). */
+  readonly ciclo?: FichaDoCiclo;
+}
+
+/** O que ESTE aparelho anota do ciclo de vida de um documento (`docs/protocolo/ciclo/`). O resto está nos envelopes. */
+export interface FichaDoCiclo {
+  /** O espaço do documento: o app pode já tê-lo tirado das listas dele, e o fim ainda tem de andar. */
+  readonly espaco?: string;
+  /** Os fins que a nuvem disse definitivos: nenhuma volta os desfaz mais. */
+  readonly definitivos?: readonly string[];
+  /** O conteúdo já saiu deste aparelho (`limparConteudo`). */
+  readonly limpo?: boolean;
+  /** Só no documento do espaço: de cada documento, a última mudança deste aparelho que já foi tratada. */
+  readonly tratados?: Readonly<Record<string, number>>;
+  /** Uma ponte de antes (sem o fim assinado) recusou o que este aparelho escreveu: falta perguntar, ou já se respondeu. */
+  readonly recusado?: 'perguntar' | 'tratado';
+}
+
+/** O que muda na ficha do ciclo: o que não vem fica como está; `definitivo` entra na lista e `tratados` se juntam. */
+export interface NotaDoCiclo {
+  readonly espaco?: string;
+  readonly definitivo?: string;
+  readonly limpo?: boolean;
+  readonly tratados?: Readonly<Record<string, number>>;
+  readonly recusado?: 'perguntar' | 'tratado';
 }
 
 /** Um envelope guardado (os campos do cabeçalho ficam à parte para consultar sem abrir). */
@@ -42,10 +67,11 @@ export interface Registro {
   readonly anterior: string;
   readonly tipo: Exclude<TipoDeEnvelope, 'presenca'>;
   readonly epoca: number;
+  /** Vazio só no toco (`limparConteudo`), que não sai do armazém. */
   readonly bytes: Uint8Array;
   /** Os clientes do Yjs que este envelope traz e de onde vêm (na atualização, deste aparelho; na base, o mapa dela). */
   readonly vinculos: readonly Vinculo[];
-  /** Até onde a base cobre cada aparelho (só na `base`). */
+  /** Até onde a base cobre cada aparelho; no `fim`, o retrato dele (com os ids vazios). */
   readonly cobre: readonly Marco[];
   /** As bases em que esta base se apoia (só na `base`). */
   readonly apoios: readonly string[];
@@ -149,6 +175,14 @@ export interface Armazem {
   documentos(): Promise<InfoDoDocumento[]>;
   /** Apaga tudo de um documento (os outros ficam). */
   apagarDocumento(doc: string): Promise<void>;
+  /** Junta uma nota à ficha do ciclo do documento, numa transação só. Sem ficha, não faz nada. */
+  anotarCiclo(doc: string, nota: NotaDoCiclo): Promise<void>;
+  /**
+   * Tira o conteúdo de um documento que acabou: os pedaços, as versões, os clientes, as mudanças e as bases. Ficam a
+   * ficha (`limpo`), as provas, o fim, a volta e os cientes, e um TOCO do último envelope de cada aparelho, sem os bytes:
+   * a cadeia deste aparelho continua dali, e a troca sabe o que não pedir. O toco nunca aparece em `registros`.
+   */
+  limparConteudo(doc: string): Promise<void>;
 
   /** Os pedaços do estado, na ordem em que entraram. */
   pedacos(doc: string): Promise<Pedaco[]>;
@@ -169,7 +203,7 @@ export interface Armazem {
   gravar(registro: Registro, pedaco: Uint8Array | null, modo: 'anexar' | 'receber'): Promise<Gravou>;
   /** Guarda de quem são uns clientes (a presença assinada, R2e M3); um cliente de outro aparelho é `cliente-alheio`. */
   vincular(doc: string, vinculos: readonly Vinculo[]): Promise<Gravou>;
-  /** Os envelopes, por aparelho e `seq`. */
+  /** Os envelopes, por aparelho e `seq` (sem os tocos). */
   registros(doc: string, filtro?: FiltroDeRegistros): Promise<Registro[]>;
   /** O último envelope de cada aparelho. */
   ultimos(doc: string): Promise<Marco[]>;
@@ -237,6 +271,7 @@ export interface Transacao {
 }
 
 const marco = (r: Registro): Marco => ({ aparelho: r.aparelho, seq: r.seq, id: r.id });
+const ehToco = (r: Registro): boolean => r.bytes.length === 0;
 
 /**
  * A fronteira e as lacunas de um documento a partir dos envelopes guardados. Para cada aparelho, o ponto de partida é
@@ -246,10 +281,14 @@ const marco = (r: Registro): Marco => ({ aparelho: r.aparelho, seq: r.seq, id: r
  * Uma base não vale (R2e A4) se quem a fez está sem cobertura (revogado, ou assinou duas histórias) ou se ela mentiu (uma
  * prova `base`). E uma base que se apoia (`apoios`) numa base que não vale perde os marcos dos aparelhos que vieram de
  * lá (menos o do próprio autor, que fala da cadeia dele). Os `apoios` que saem são as bases que deram o ponto de partida.
+ *
+ * Num documento `limpo` (AP-1), o que já passou por aqui e o que o retrato do fim diz contam como vistos: nada disso faz
+ * falta, e não se pede. Se ele voltar (`limpo` desligado), o que saiu com a limpeza vira lacuna, até o toco inclusive.
  */
 export function fronteiraDe(
   registros: readonly Registro[],
   excluir: Exclusoes = SEM_EXCLUSOES,
+  limpo = false,
 ): { readonly fronteira: Marco[]; readonly lacunas: Lacuna[]; readonly apoios: string[] } {
   const seqs = new Map<string, Map<number, Registro>>();
   const bases = new Map<string, Registro>();
@@ -257,7 +296,7 @@ export function fronteiraDe(
     const m = seqs.get(r.aparelho) ?? new Map<number, Registro>();
     m.set(r.seq, r);
     seqs.set(r.aparelho, m);
-    if (r.tipo === 'base') bases.set(r.id, r);
+    if (r.tipo === 'base' || (limpo && r.tipo === 'fim')) bases.set(r.id, r);
   }
   const caiu = (b: Registro) => excluir.aparelhos.has(b.aparelho) || excluir.bases.has(b.id);
   const suspeitos = new Map<string, Set<string>>();
@@ -292,12 +331,18 @@ export function fronteiraDe(
     const c = coberto.get(a);
     if (c) apoios.add(c.base);
     let ponto: Marco | null = c?.m ?? null;
-    while (m.has((ponto?.seq ?? 0) + 1)) ponto = marco(m.get((ponto?.seq ?? 0) + 1) as Registro);
-    if (ponto) fronteira.push(ponto);
+    for (let r = m.get((ponto?.seq ?? 0) + 1); r && (limpo || !ehToco(r)); r = m.get(r.seq + 1)) ponto = marco(r);
     const acima = [...m.keys()].filter((s) => s > (ponto?.seq ?? 0)).sort((x, y) => x - y);
+    const ultimo = acima.at(-1);
+    if (limpo && ultimo !== undefined) {
+      fronteira.push(marco(m.get(ultimo) as Registro));
+      continue;
+    }
+    if (ponto) fronteira.push(ponto);
     let de = (ponto?.seq ?? 0) + 1;
     for (const s of acima) {
-      if (s > de) lacunas.push({ aparelho: a, de, ate: s - 1 });
+      const falta = ehToco(m.get(s) as Registro) ? s : s - 1;
+      if (falta >= de) lacunas.push({ aparelho: a, de, ate: falta });
       de = s + 1;
     }
   }
@@ -317,13 +362,48 @@ export abstract class ArmazemComum implements Armazem {
     return (await this.transacao(false, (t) => t.info(doc))) ?? null;
   }
   guardarInfo(info: InfoDoDocumento): Promise<void> {
-    return this.transacao(true, (t) => t.porInfo(info));
+    return this.transacao(true, async (t) => {
+      const ciclo = info.ciclo ?? (await t.info(info.id))?.ciclo;
+      await t.porInfo(ciclo ? { ...info, ciclo } : info);
+    });
   }
   async documentos(): Promise<InfoDoDocumento[]> {
     return (await this.transacao(false, (t) => t.todasAsInfos())).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
   apagarDocumento(doc: string): Promise<void> {
     return this.transacao(true, (t) => t.apagarDocumento(doc));
+  }
+  anotarCiclo(doc: string, { definitivo, tratados, ...resto }: NotaDoCiclo): Promise<void> {
+    return this.transacao(true, async (t) => {
+      const info = await t.info(doc);
+      if (!info) return;
+      const antes = info.ciclo ?? {};
+      await t.porInfo({
+        ...info,
+        ciclo: {
+          ...antes,
+          ...resto,
+          ...(definitivo ? { definitivos: [...new Set([...(antes.definitivos ?? []), definitivo])] } : {}),
+          ...(tratados ? { tratados: { ...antes.tratados, ...tratados } } : {}),
+        },
+      });
+    });
+  }
+  limparConteudo(doc: string): Promise<void> {
+    return this.transacao(true, async (t) => {
+      const info = await t.info(doc);
+      const registros = await t.registros(doc);
+      const provas = await t.provas(doc);
+      await t.apagarDocumento(doc);
+      if (!info) return;
+      await t.porInfo({ ...info, ciclo: { ...info.ciclo, limpo: true } });
+      const ultimos = new Map(registros.map((r) => [r.aparelho, r.seq] as const));
+      for (const r of registros) {
+        if (ehDoCiclo(r.tipo)) await t.porRegistro(r);
+        else if (ultimos.get(r.aparelho) === r.seq) await t.porRegistro({ ...r, bytes: new Uint8Array(0), vinculos: [], cobre: [], apoios: [] });
+      }
+      for (const p of provas) await t.porProva(p);
+    });
   }
 
   pedacos(doc: string): Promise<Pedaco[]> {
@@ -351,12 +431,16 @@ export abstract class ArmazemComum implements Armazem {
         const provar = (p: Omit<Prova, 'doc' | 'quando'>) => t.porProva({ ...p, doc: r.doc, quando: r.recebido });
         // duas histórias assinadas pelo mesmo aparelho: a prova fica, e as bases dele deixam de cobrir (M7)
         const bifurcou = async (a: Registro, b: Registro): Promise<Gravou> => {
+          // um toco não prova nada (os bytes dele já saíram)
+          if (ehToco(a) || ehToco(b)) return { r: 'bifurcacao' };
           await provar({ aparelho: r.aparelho, tipo: 'bifurcacao', a: a.bytes, b: b.bytes, base: '' });
           await t.porSemCobertura(r.aparelho, 'bifurcacao');
           return { r: 'bifurcacao' };
         };
         const ja = await t.registro(r.doc, r.aparelho, r.seq);
-        if (ja) return ja.id === r.id ? { r: 'repetido' } : bifurcou(ja, r);
+        if (ja && ja.id !== r.id) return bifurcou(ja, r);
+        // o envelope de verdade de um toco entra no lugar dele: o documento voltou, e o conteúdo ainda falta aqui
+        if (ja && !ehToco(ja)) return { r: 'repetido' };
         const antes = r.seq > 1 ? await t.registro(r.doc, r.aparelho, r.seq - 1) : undefined;
         if (antes && antes.id !== r.anterior) return bifurcou(antes, r);
         const depois = await t.registro(r.doc, r.aparelho, r.seq + 1);
@@ -393,6 +477,10 @@ export abstract class ArmazemComum implements Armazem {
       await t.porRegistro(r);
       for (const c of r.tipo === 'base' ? r.cobre : []) await t.porMarco({ doc: r.doc, aparelho: c.aparelho, seq: c.seq, id: c.id, base: r.id, autor: r.aparelho, autorSeq: r.seq });
       if (pedaco) await t.porPedaco(r.doc, pedaco);
+      if (ehDoCiclo(r.tipo)) {
+        const info = await t.info(r.doc);
+        if (info && !info.ciclo) await t.porInfo({ ...info, ciclo: {} });
+      }
       return { r: 'novo' };
     });
   }
@@ -437,7 +525,7 @@ export abstract class ArmazemComum implements Armazem {
   registros(doc: string, filtro: FiltroDeRegistros = {}): Promise<Registro[]> {
     return this.transacao(false, async (t) => {
       const lista = await t.registros(doc, filtro.aparelho);
-      return filtro.depoisDe === undefined ? lista : lista.filter((r) => r.seq > (filtro.depoisDe ?? 0));
+      return lista.filter((r) => !ehToco(r) && r.seq > (filtro.depoisDe ?? 0));
     });
   }
 
@@ -461,13 +549,17 @@ export abstract class ArmazemComum implements Armazem {
 
   retrato(doc: string): Promise<{ readonly pedacos: Pedaco[]; readonly fronteira: Marco[]; readonly apoios: string[] }> {
     return this.transacao(false, async (t) => {
-      const { fronteira, apoios } = fronteiraDe(await t.registros(doc), await this.#exclusoes(t, doc));
+      const { fronteira, apoios } = await this.#fronteira(t, doc);
       return { pedacos: await t.pedacos(doc), fronteira, apoios };
     });
   }
 
   lacunas(doc: string): Promise<Lacuna[]> {
-    return this.transacao(false, async (t) => fronteiraDe(await t.registros(doc), await this.#exclusoes(t, doc)).lacunas);
+    return this.transacao(false, async (t) => (await this.#fronteira(t, doc)).lacunas);
+  }
+
+  async #fronteira(t: Transacao, doc: string): Promise<ReturnType<typeof fronteiraDe>> {
+    return fronteiraDe(await t.registros(doc), await this.#exclusoes(t, doc), (await t.info(doc))?.ciclo?.limpo === true);
   }
 
   async clientes(doc: string): Promise<Vinculo[]> {

@@ -1463,6 +1463,22 @@ export function lerLinkV2(texto: string): LinkDoConviteV2 | null {
   return { espaco, n: Number(n), segredo: s, doc, chaves: lista };
 }
 
+// ---------- a chave do documento reservado do ciclo (AP-1) ----------
+
+/**
+ * As chaves do `_espaco.<nome>` num espaço cuja lista é `v: 1` (o mundo do Maker): ali o membro só recebe a chave do
+ * documento único, então a do reservado sai dela, época por época, e quem lê o mundo lê o fim dele:
+ * `HKDF-SHA256(ikm = K_doc(e), sal = "ekfrase/ciclo/v1", info = utf8(<doc reservado> + ":" + e), 32)`.
+ * Põe em `c` as que faltam; chamar de novo quando o chaveiro do documento ganhar uma época. No espaço de uma pessoa só e
+ * na `v: 2` não é preciso: a chave sai do `chaveiroDaPessoa` e do escopo `capa`.
+ */
+export function preencherChaveiroDoCiclo(c: Chaveiro, doDocumento: Chaveiro): void {
+  for (const epoca of doDocumento.epocas()) {
+    const k = doDocumento.daEpoca(epoca);
+    if (k && !c.daEpoca(epoca)) c.guardar(chaveDeDocumento(c.doc, epoca, hkdf(sha256, k.chave, utf8ToBytes('ekfrase/ciclo/v1'), utf8ToBytes(`${c.doc}:${epoca}`), 32)));
+  }
+}
+
 // ---------- o porteiro ----------
 
 /**
@@ -1516,5 +1532,10 @@ export class PorteiroDoEspaco implements Porteiro {
   papel(pessoa: string, doc: string, epoca?: number): Papel | null {
     if (!this.#estado) return pessoa === this.#dono ? 'dono' : null;
     return papelNoDoc(this.#estado, pessoa, doc, epoca);
+  }
+
+  papelNoEspaco(pessoa: string, epoca?: number): Papel | null {
+    if (!this.#estado) return pessoa === this.#dono ? 'dono' : null;
+    return papelNoEspaco(this.#estado, pessoa, epoca);
   }
 }
