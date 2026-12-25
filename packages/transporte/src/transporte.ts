@@ -5,6 +5,7 @@
  * aparelho, pela ponte, pelo pendrive e, depois, pelo servidor da rede, pelo WebRTC e pelo rádio. Cada adaptador diz se
  * existe naquela hora e o porquê (`capacidade()`): o que não existe não aparece nas telas dos apps.
  */
+import type { RecusaDoCiclo } from '@ekfrase/sincronia';
 import type { Resumo } from './troca.ts';
 
 /** Por que um caminho está (ou não) ligado. Cada um tem texto na tela "Rede e aparelhos" (`conta.rede.porque.*`). */
@@ -71,6 +72,15 @@ export interface Chegada {
 }
 
 /**
+ * O outro lado não aceitou envelopes porque o documento acabou (AP-1; `docs/protocolo/ciclo/` §8). Não é um "enviado":
+ * vai ao `CicloDoEspaco`, que decide o que fazer com o que ficou só neste aparelho.
+ */
+export interface Recusa extends RecusaDoCiclo {
+  readonly de: string;
+  readonly espaco: string;
+}
+
+/**
  * O que este aparelho tem, para a troca "o que eu tenho" (§7.1): o caminho pergunta à fonte, compara com o que o outro
  * lado tem e manda só o que falta.
  */
@@ -108,6 +118,13 @@ export interface Transporte {
   /** Manda um aviso de presença (vale 30 s; pode ser descartado). */
   presenca(espaco: string, envelope: Uint8Array): void;
   aoReceber(f: (c: Chegada) => void): () => void;
+  /** O outro lado recusou envelopes por causa do ciclo de vida (só o caminho que recebe uma resposta). */
+  aoRecusar?(f: (r: Recusa) => void): () => void;
+  /**
+   * Faz de novo a troca "o que eu tenho" deste espaço, esquecendo o que foi recusado: um documento voltou, e o que o fim
+   * barrou (daqui para lá e de lá para cá) vale outra vez.
+   */
+  trocarDeNovo?(espaco: string): void;
   fechar(): Promise<void>;
 }
 
@@ -116,6 +133,7 @@ export class Avisos {
   #capacidade: Capacidade;
   readonly #aoMudar = new Set<(c: Capacidade) => void>();
   readonly #aoReceber = new Set<(c: Chegada) => void>();
+  readonly #aoRecusar = new Set<(r: Recusa) => void>();
 
   constructor(inicial: Capacidade) {
     this.#capacidade = inicial;
@@ -141,6 +159,15 @@ export class Avisos {
     return () => void this.#aoReceber.delete(f);
   }
 
+  aoRecusar(f: (r: Recusa) => void): () => void {
+    this.#aoRecusar.add(f);
+    return () => void this.#aoRecusar.delete(f);
+  }
+
+  recusou(r: Recusa): void {
+    for (const f of this.#aoRecusar) f(r);
+  }
+
   chegou(c: Chegada): void {
     if (c.envelopes.length === 0) return;
     for (const f of this.#aoReceber) f(c);
@@ -149,6 +176,7 @@ export class Avisos {
   limpar(): void {
     this.#aoMudar.clear();
     this.#aoReceber.clear();
+    this.#aoRecusar.clear();
   }
 }
 

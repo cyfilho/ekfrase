@@ -380,6 +380,70 @@ for (const ad of ADAPTADORES) {
       expect(await a.provas('d')).toEqual([]);
     });
 
+    // --- AP-1 (docs/protocolo/ciclo/): a ficha do ciclo, a limpeza e o toco ---
+
+    const doCiclo = (doc: string, aparelho: string, seq: number, tipo: 'fim' | 'volta' | 'ciente', extra: Partial<Registro> = {}) => reg(doc, aparelho, seq, { tipo, ...extra });
+
+    it('a ficha do ciclo nasce com o primeiro envelope dele; as notas se juntam; guardar a ficha do app não a apaga', async () => {
+      const { a } = await abrir();
+      const ficha = { id: 'd', tipo: 'nota', esquema: 1, criado: 5 };
+      await a.guardarInfo(ficha);
+      await a.anotarCiclo('nao-existe', { limpo: true });
+      expect(await a.info('nao-existe')).toBeNull();
+      await a.gravar(reg('d', AP_A, 1), b(1), 'anexar');
+      expect(await a.info('d')).toEqual(ficha);
+      await a.gravar(doCiclo('d', AP_A, 2, 'fim', { cobre: [{ aparelho: AP_A, seq: 1, id: '' }] }), null, 'anexar');
+      expect(await a.info('d')).toEqual({ ...ficha, ciclo: {} });
+      await a.anotarCiclo('d', { espaco: 'e', definitivo: 'f1', tratados: { x: 1 } });
+      await a.anotarCiclo('d', { definitivo: 'f2', tratados: { y: 2 }, recusado: 'perguntar' });
+      await a.anotarCiclo('d', { definitivo: 'f1' });
+      await a.guardarInfo({ ...ficha, esquema: 2 });
+      expect(await a.info('d')).toEqual({ ...ficha, esquema: 2, ciclo: { espaco: 'e', definitivos: ['f1', 'f2'], tratados: { x: 1, y: 2 }, recusado: 'perguntar' } });
+      expect((await a.documentos()).map((i) => i.ciclo?.espaco)).toEqual(['e']);
+    });
+
+    it('limpar tira o conteúdo e deixa o ciclo; a cadeia deste aparelho continua do mesmo número', async () => {
+      const { a } = await abrir();
+      await a.guardarInfo({ id: 'd', tipo: 'nota', esquema: 1, criado: 5 });
+      await a.gravar(reg('d', AP_A, 1, { vinculos: vs(AP_A, 9) }), b(1), 'anexar');
+      await a.gravar(reg('d', AP_A, 2), b(2), 'anexar');
+      await a.gravar(reg('d', AP_B, 1), b(3), 'receber');
+      await a.gravar(doCiclo('d', AP_B, 2, 'fim', { cobre: [{ aparelho: AP_A, seq: 2, id: '' }] }), null, 'receber');
+      await a.guardarVersao({ doc: 'd', id: 'v', quando: 1, motivo: 'manual', aparelho: AP_A, tamanho: 1, estado: b(1) }, 50);
+      await a.limparConteudo('d');
+      expect([await a.pedacos('d'), await a.versoes('d'), await a.clientes('d')]).toEqual([[], [], []]);
+      expect((await a.registros('d')).map((r) => [r.aparelho, r.seq, r.tipo])).toEqual([[AP_B, 2, 'fim']]);
+      expect((await a.info('d'))?.ciclo?.limpo).toBe(true);
+      // o que já passou por aqui não é pedido de novo
+      expect(await a.lacunas('d')).toEqual([]);
+      expect((await a.retrato('d')).fronteira.map((m) => [m.aparelho, m.seq])).toEqual([[AP_A, 2], [AP_B, 2]]);
+      expect(await a.ultimo('d', AP_A)).toEqual({ aparelho: AP_A, seq: 2, id: idDe(AP_A, 2) });
+      expect((await a.gravar(reg('d', AP_A, 2, { id: 'x' }), b(0), 'anexar')).r).toBe('fora-de-ordem');
+      expect((await a.gravar(doCiclo('d', AP_A, 3, 'ciente'), null, 'anexar')).r).toBe('novo');
+      // limpar de novo não muda nada
+      await a.limparConteudo('d');
+      expect((await a.registros('d')).map((r) => r.tipo)).toEqual(['ciente', 'fim']);
+    });
+
+    it('o documento que voltou pede tudo o que a limpeza tirou, também o toco, e o verdadeiro entra no lugar dele', async () => {
+      const { a } = await abrir();
+      await a.guardarInfo({ id: 'd', tipo: 'nota', esquema: 1, criado: 5 });
+      for (const n of [1, 2, 3]) await a.gravar(reg('d', AP_A, n), b(n), 'anexar');
+      await a.gravar(reg('d', AP_B, 1), b(9), 'receber');
+      await a.limparConteudo('d');
+      await a.anotarCiclo('d', { limpo: false });
+      expect(await a.lacunas('d')).toEqual([{ aparelho: AP_A, de: 1, ate: 3 }, { aparelho: AP_B, de: 1, ate: 1 }]);
+      expect((await a.retrato('d')).fronteira).toEqual([]);
+      // outra história no lugar do toco não entra (e ele não prova nada: os bytes dele já saíram)
+      expect((await a.gravar(reg('d', AP_A, 3, { id: 'outro' }), b(0), 'receber')).r).toBe('bifurcacao');
+      expect(await a.provas()).toEqual([]);
+      for (const n of [3, 1, 2]) expect((await a.gravar(reg('d', AP_A, n), b(n), 'receber')).r).toBe('novo');
+      expect((await a.gravar(reg('d', AP_A, 3), b(3), 'receber')).r).toBe('repetido');
+      expect((await a.gravar(reg('d', AP_B, 1), b(9), 'receber')).r).toBe('novo');
+      expect([await a.lacunas('d'), seqs(await a.registros('d'))]).toEqual([[], ['a1', 'a2', 'a3', 'b1']]);
+      expect((await a.gravar(reg('d', AP_A, 4), b(4), 'anexar')).r).toBe('novo');
+    });
+
     it('duas abas no mesmo armazém anexando juntas: a cadeia sai inteira, sem número repetido nem buraco', async () => {
       const { a, local } = await abrir();
       const outra = await ad.abrir(local);
@@ -403,6 +467,20 @@ for (const ad of ADAPTADORES) {
     });
   });
 }
+
+describe('ArmazemSQL: o banco de antes da AP-1', () => {
+  it('ganha a coluna do ciclo ao abrir, sem perder a ficha', async () => {
+    const local = localNovo();
+    const b0 = banco(local);
+    await b0.executar('CREATE TABLE sinc_infos (id TEXT PRIMARY KEY, tipo TEXT NOT NULL, esquema INTEGER NOT NULL, criado INTEGER NOT NULL)');
+    await b0.executar("INSERT INTO sinc_infos (id, tipo, esquema, criado) VALUES ('d', 'nota', 1, 7)");
+    const a = await ArmazemSQL.abrir(b0);
+    expect(await a.info('d')).toEqual({ id: 'd', tipo: 'nota', esquema: 1, criado: 7 });
+    await a.anotarCiclo('d', { limpo: true });
+    // abrir de novo não tenta criar a coluna outra vez
+    expect((await (await ArmazemSQL.abrir(b0)).info('d'))?.ciclo).toEqual({ limpo: true });
+  });
+});
 
 // --- 2. os casos congelados do envelope ------------------------------------------------------------------------------
 

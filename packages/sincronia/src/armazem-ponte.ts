@@ -10,7 +10,7 @@
  * resposta num envelope que atravessa a ponte (os erros voltam com o código). Só DADOS passam (o `Armazem` foi feito para
  * isso): textos, números, listas, objetos simples e `Uint8Array` (o IPC do Electron copia pelo "structured clone").
  */
-import type { Armazem, FiltroDeRegistros, Gravou, InfoDoDocumento, Lacuna, MotivoSemCobertura, Pedaco, Prova, Registro, Versao, VersaoComEstado } from './armazem.ts';
+import type { Armazem, FiltroDeRegistros, Gravou, InfoDoDocumento, Lacuna, MotivoSemCobertura, NotaDoCiclo, Pedaco, Prova, Registro, Versao, VersaoComEstado } from './armazem.ts';
 import type { Marco, Vinculo } from './envelope.ts';
 
 /** Os métodos que atravessam a ponte (nada além disto chega ao banco). */
@@ -19,6 +19,8 @@ export const METODOS_DOCS = [
   'guardarInfo',
   'documentos',
   'apagarDocumento',
+  'anotarCiclo',
+  'limparConteudo',
   'pedacos',
   'guardarPedaco',
   'trocarPedacos',
@@ -94,6 +96,12 @@ export class ArmazemPelaPonte implements Armazem {
   }
   apagarDocumento(doc: string): Promise<void> {
     return this.#pedir('apagarDocumento', doc);
+  }
+  anotarCiclo(doc: string, nota: NotaDoCiclo): Promise<void> {
+    return this.#pedir('anotarCiclo', doc, nota);
+  }
+  limparConteudo(doc: string): Promise<void> {
+    return this.#pedir('limparConteudo', doc);
   }
   pedacos(doc: string): Promise<Pedaco[]> {
     return this.#pedir('pedacos', doc);

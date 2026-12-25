@@ -14,19 +14,19 @@ Convenções: `‖` é juntar bytes; números em **big-endian**; **b64u** é bas
 | Campo | Bytes | O quê |
 |---|---|---|
 | `v` | 1 | a versão do envelope: `1` |
-| `tipo` | 1 | `1` atualização, `2` base, `3` membros (reservado: ainda se recusa), `4` presença; outro valor = recusa |
+| `tipo` | 1 | `1` atualização, `2` base, `3` membros (reservado: ainda se recusa), `4` presença, `5` fim, `6` volta, `7` ciente (o ciclo de vida, `../ciclo/README.md`); outro valor = recusa |
 | `n` | 1 | o tamanho do id do documento |
 | `doc` | n | o id do documento em ASCII, `^[A-Za-z0-9._-]{1,128}$` (o UUID v7 do app) |
 | `época` | 4 | a época da chave do documento |
 | `aparelho` | 16 | o endereço do aparelho que fez (as 32 letras hex do endereço, em bytes) |
 | `seq` | 4 | o lugar na cadeia do aparelho neste documento: 1, 2, 3…; `0` na presença |
 | `anterior` | 32 | o SHA-256 do envelope `seq − 1` deste aparelho, inteiro; 32 zeros quando `seq` ≤ 1 |
-| `m` | 4 | o tamanho do cifrado |
-| `cifrado` | m | `nonce (24) ‖ XChaCha20-Poly1305` (no mínimo 40 bytes) |
+| `m` | 4 | o tamanho do corpo |
+| `corpo` | m | nos tipos 1 a 4, só o **cifrado**: `nonce (24) ‖ XChaCha20-Poly1305` (no mínimo 40 bytes); nos tipos 5 a 7, uma parte em claro que o servidor lê (`../ciclo/README.md` §2) seguida do cifrado |
 | `assinatura` | 64 | Ed25519 do aparelho |
 
 - **O cabeçalho** são os campos de `v` a `anterior`. **O assinado** é tudo antes da `assinatura` (o cabeçalho, `m` e o
-  cifrado).
+  corpo).
 - **A assinatura:** a da identidade §2 com o contexto `envelope-doc` sobre o assinado, com a chave de assinar do
   `aparelho` (que quem recebe conhece pelo certificado do aparelho, identidade §4). O servidor confere só isto: ele não
   tem a chave do documento.
@@ -35,7 +35,8 @@ Convenções: `‖` é juntar bytes; números em **big-endian**; **b64u** é bas
 - **O id** de um envelope é `b64u(SHA-256(envelope inteiro))`. O `anterior` são esses mesmos 32 bytes.
 - **Recusa de formato** (antes de qualquer conta): versão ou tipo desconhecidos; `doc` fora do padrão ou não UTF-8;
   presença com `seq` ≠ 0 ou outro tipo com `seq` = 0; `seq` ≤ 1 com `anterior` que não é zero, ou `seq` > 1 com
-  `anterior` zero; `m` < 40; os tamanhos que não fecham exatamente com o fim; mais de 32 MiB + 64 KiB.
+  `anterior` zero; `m` < 40; nos tipos 5 a 7, a parte em claro que não fecha ou que deixa menos de 40 bytes para o cifrado;
+  um tipo de 1 a 4 num documento reservado (`_espaco.<espaço>`, `../ciclo/README.md` §1); os tamanhos que não fecham exatamente com o fim; mais de 32 MiB + 64 KiB.
 
 ## 2. O conteúdo (por dentro do cifrado)
 
@@ -58,6 +59,7 @@ O que são os dados, por tipo (a **sessão** são 8 bytes que o aparelho sorteia
     (§2.1) têm de ser **exatamente** os do estado, sem repetir;
   - o **estado**: o documento inteiro (um update Yjs).
 - **presença:** `sessão (8) ‖ aviso`, em que o aviso é um update do `y-protocols/awareness` só com o cliente da sessão.
+- **fim, volta e ciente:** `../ciclo/README.md` §2.
 
 ### 2.1 O cliente do Yjs (`clienteDe`)
 Cada `clientID` do Yjs é calculado, não sorteado: quem recebe refaz a conta e sabe de que aparelho ele é.
@@ -79,7 +81,8 @@ Na ordem; a primeira que falha dá o motivo.
 4. O papel da pessoa no documento **na época do envelope** (quem saiu de um espaço vale no que escreveu antes de sair;
    `../membros/README.md` §4): a atualização só de quem escreve (dono, escritor, editor; o comentador ainda não);
    **a base só do dono e do editor** (o escritor escreve, mas não diz "este é o documento inteiro"); a presença de
-   qualquer membro. Senão `sem-permissao`.
+   qualquer membro; o fim, a volta e o ciente pela tabela de `../ciclo/README.md` §3. Senão `sem-permissao`. Logo depois, o
+   documento que acabou: a presença, e a atualização ou a base além do retrato do fim, são `fim` (`../ciclo/README.md` §3).
 5. A chave da época; sem ela, `sem-chave` (o envelope pode voltar depois que a chave chegar). Não abre: `decifrar`.
    O conteúdo (§2) que não fecha, ou o update Yjs que não se lê, é `conteudo`.
 6. **Os clientes do Yjs (§2.1).** Na atualização, os clientes que a mudança traz são exatamente os que as sessões
