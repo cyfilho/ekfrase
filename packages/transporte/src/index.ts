@@ -73,6 +73,7 @@ export {
   type Fonte,
   type Limite,
   type PorqueDoTransporte,
+  type Definitivo,
   type Recusa,
   type Transporte,
 } from './transporte.ts';

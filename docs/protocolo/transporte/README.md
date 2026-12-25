@@ -172,7 +172,8 @@ nenhuma; confere a forma do envelope (§1 de `../envelopes/`), a assinatura do a
   de um documento novo: `documentos`). As gravações de uma conta passam uma por vez.
 
 ### 5.2 `GET docs/espacos`
-`{espacos: [{espaco, papel, criado_em}], grava}`: os espaços de que a conta é membro, e `grava` (X6): se esta conta
+`{espacos: [{espaco, papel, criado_em, fim?}], grava, ciclo: 1}`: os espaços de que a conta é membro (`fim: {id, definitivo}` no que
+foi apagado, `../ciclo/README.md` §8), e `grava` (X6): se esta conta
 pode gravar documentos agora (um servidor pode deixar só uma parte das contas gravar; as outras recebem `fechado` 403 em
 `docs/enviar`, `docs/base` e `docs/presenca`). O app só passa a guardar no núcleo quando `grava` é `true`.
 
@@ -181,8 +182,9 @@ A dona apaga o espaço inteiro: os envelopes, as bases, a presença e os membros
 é só membro: `dono` 403; quem não é membro: `espaco` 404. O mesmo nome pode nascer de novo depois (vazio).
 
 ### 5.2.2 `POST docs/apagar {espaco, doc}` (X7-1b, ponte 0.18.0)
-A dona apaga **um documento** do espaço: os envelopes, as bases (e os pedaços delas) e a presença dele saem, e a cota
-volta. `{ok: true}`, também para um documento já apagado ou que o servidor nunca viu. Os erros de quem pede são os do
+A dona apaga **um documento** do espaço. Ele some das respostas na hora, com a presença. Desde a ponte 0.25.0, os envelopes, as
+bases (e os pedaços delas) e a cota saem 48 h depois (`../ciclo/README.md` §8). O reservado do espaço não se apaga por aqui
+(`dados`). `{ok: true}`, também para um documento já apagado ou que o servidor nunca viu. Os erros de quem pede são os do
 §5.2.1; o `doc` que não vale: `dados`. **Fica a marca:** daí em diante `docs/enviar` e `docs/base` recusam qualquer
 envelope desse documento (`recusado`, motivo `apagado`) e `docs/presenca` responde `apagado` 410, para que um aparelho
 atrasado não mande o documento de volta. O nome de um documento apagado nunca volta a valer naquele espaço (o app usa um
@@ -193,18 +195,21 @@ até 100 000 por espaço.
 
 ### 5.3 `POST docs/enviar {espaco, sal?, envelopes: [b64u…]}`
 De 1 a 200 envelopes (`vazio`, `muitos`), até 4 MiB somados (`grande` 413), a cota do espaço (`cota` 413, com
-`cota_mb`). Só **atualizações** (a base vai por `docs/base`, a presença por `docs/presenca`: `tipo`). Cada envelope até
+`cota_mb`). Só **atualizações** e, desde a ponte 0.25.0, o fim, a volta e o ciente (tipos
+5 a 7). A base vai por `docs/base` e a presença por `docs/presenca` (`tipo`). Cada envelope até
 o `pedaco` do servidor (`grande`). Responde `{resultados: […]}`, um por envelope, na ordem:
 `{r: "aceito", id, seq}` (o `seq` do servidor), `{r: "repetido", id, seq}` ou `{r: "recusado", motivo}` com o motivo
 `formato`, `tipo`, `grande`, `desconhecido`, `revogado`, `assinatura`, `sem-permissao`, `bifurcacao`, `seq`, `documentos`,
-`apagado` (o documento que a dona apagou, §5.2.2) ou `cota` (a cota conferida de novo com o espaço travado). Os tipos 5 a 7 e
-os motivos `fim` e `definitivo` chegam com a AP-2 (`../ciclo/README.md` §8); o cliente já os entende. E os limites da conta (§5.1): `espacos`, `cota`, `devagar`;
+`apagado` (o documento que a dona apagou, §5.2.2) ou `cota` (a cota conferida de novo com o espaço travado). Do ciclo de vida
+(`../ciclo/README.md` §8): `fim`, com o id em `fim` (o documento acabou, e isto passa do retrato), e `definitivo` (a volta chegou
+depois das 48 h). O fim repetido depois do prazo vem com `definitivo: true`. E os limites da conta (§5.1): `espacos`, `cota`, `devagar`;
 e o nome que não é da pessoa (§5.1): `espaco-alheio` 403.
 
 ### 5.4 `GET docs/mudancas?espaco=&desde=&limite=`
-Os envelopes depois do cursor, na ordem do servidor: `{envelopes: [{seq, b}], cursor, mais, bases}`. A página fecha em
+Os envelopes depois do cursor, na ordem do servidor: `{envelopes: [{seq, b}], cursor, mais, bases, definitivos}`. A página fecha em
 500 envelopes (ou `limite`) ou 4 MiB. `bases` = as bases novas no trecho (`{doc, id, aparelho, seq, tamanho, partes}`;
-os bytes vêm por `docs/base`). Uma base também anda o cursor. Documentos fora dos escopos da conta (`v: 2`) ficam de
+os bytes vêm por `docs/base`). `definitivos` = os fins que passaram das 48 h no trecho, `[{doc, fim}]`, até 1000 por página
+(`../ciclo/README.md` §8.1). Uma base e um `definitivo` também andam o cursor. Documentos fora dos escopos da conta (`v: 2`) ficam de
 fora, mas o `cursor` continua avançando até o contador atual.
 **A atualização grande** (RA-1/M3, ponte 0.23.0; §5.6) vem em `envelopes`, no lugar dela na ordem, **sem `b`**:
 `{seq, doc, id, aparelho, aseq, tamanho, partes}`. Os bytes vêm por `GET docs/base` (`doc`, `id`, `parte`), e ela não
@@ -214,7 +219,8 @@ entrada sem `b`.
 
 ### 5.5 `GET docs/fronteira?espaco=&depois=`
 O que o servidor tem, para a troca (§2): `{docs: [{doc, aparelhos: [{aparelho, ate, n, seqs?}], bases}], mais, depois,
-cursor, pedaco, envelopes_por_pedido, bytes_por_pedido}`. **Em páginas por documento** (R2e M6): os documentos vêm em
+cursor, pedaco, envelopes_por_pedido, bytes_por_pedido, ciclo: 1}`; o documento com um fim que passou das 48 h traz também
+`definitivo: [ids]`. **Em páginas por documento** (R2e M6): os documentos vêm em
 ordem de bytes do nome, só os depois de `depois` (vazio = desde o começo; um nome que não vale: `dados`), até 200 por
 página ou até a página passar de 20 000 números listados em `seqs` (o primeiro documento vai sempre inteiro; os
 números de outro servidor podem ser outros). `mais: true` = há outra página: o app pede de novo com `depois` = o
@@ -267,7 +273,8 @@ traz de um terceiro mais do que este aparelho já tem espera os envelopes que fa
 ### 5.7 `POST docs/presenca {espaco, envelope}` e `GET docs/presenca?espaco=`
 O aviso de presença (até 16 KiB) vale 30 s: `{vale: 30}`; o GET devolve os que valem, `{presenca: [{doc, aparelho,
 b}]}` (até 500). Cada aparelho fica em até 10 documentos ao mesmo tempo (o 11º: `muitos` 429, até um vencer). Erros:
-`formato`, `tipo` (400), os do aparelho (403) e `apagado` (410: o documento que a dona apagou, §5.2.2).
+`formato`, `tipo` (400), os do aparelho (403) e `apagado` (410: o documento que a dona apagou, §5.2.2) ou `fim` (410, com o id: o documento
+acabou, `../ciclo/README.md` §8).
 
 ### 5.8 Como o app usa (as consultas curtas)
 A aba líder faz a troca ao abrir (e quando a ligação volta); se o servidor tem o que falta aqui num documento que o

@@ -1,7 +1,7 @@
 {
   "name": "ekfrase-motor",
   "productName": "Ekfrase",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "private": true,
   "type": "module",
   "description": "O Motor desktop do Ekfrase: os apps da família instalados de pacotes assinados, sem internet",

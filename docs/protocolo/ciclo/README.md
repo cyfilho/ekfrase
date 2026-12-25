@@ -2,8 +2,8 @@
 # O ciclo de vida de um documento: apagar, restaurar e trocar (versão 1)
 
 **Situação:** a base (§1 a §7) está implementada desde a AP-1 (24/12/2026), em `packages/sincronia` (`ciclo.ts`,
-`ciclo-do-documento.ts`, `ciclo-do-espaco.ts`, `indice-do-ciclo.ts`, `copiar.ts`) e `packages/transporte`. A ponte (§8) é a
-AP-2: até ela, a nuvem não aceita os tipos 5 a 7, e nenhum app usa o ciclo ainda. O porquê e as decisões do Alcy estão na
+`ciclo-do-documento.ts`, `ciclo-do-espaco.ts`, `indice-do-ciclo.ts`, `copiar.ts`) e `packages/transporte`. A ponte (§8), desde a
+AP-2 (25/12/2026, ponte 0.25.0), em `ponte/src/Ciclo.php`. Nenhum app usa o ciclo ainda. O porquê e as decisões do Alcy estão na
 `docs/ARQUITETURA.md` §6.8. Os casos (`casos.json`, §9) são conferidos por `tests/ciclo.test.ts` (`npm run conformidade`).
 
 Convenções as de `envelopes/README.md`. **Aparelho** é o endereço de 16 bytes; nos casos, uma letra (`A`, `B`…) faz as vezes
@@ -134,6 +134,11 @@ A primeira regra que serve decide:
 6. Senão: **`conflito`**, com `manter` = `restaurar` no estado `lixeira` e `novo` no `definitivo`. Quem não pode fazer a volta
    (perdeu o papel no meio do caminho) recebe `novo`.
 
+**O que ainda muda (decidido pelo Alcy em 25/12/2026; entra na AP-5):** quem já teve papel de escrever pode guardar uma cópia,
+qualquer que seja o papel de agora. O coautor que virou leitor com texto que não subiu passa a ser perguntado, e a regra 1 fica só
+para quem nunca pôde escrever. O comentador que nunca foi coautor continua sem cópia. Hoje a base ainda esconde sem perguntar nesse
+caso, e nenhum app usa o ciclo.
+
 O que outros aparelhos escreveram além do retrato não entra: cada um decide por si (decisão 4 do Alcy). No reservado, a
 regra roda em cada documento e o pior resultado vale para o espaço inteiro (`perguntar-copia` > `conflito` > `resgatar` >
 `esconder`).
@@ -182,7 +187,8 @@ para os outros aparelhos dela, com o cuidado da §5.2.
 
 ## 7. A lixeira, o relógio e a lápide
 
-- A nuvem conta 48 h no relógio dela a partir de quando recebeu o fim, e então diz `definitivo`. Sem nuvem, cada aparelho
+- A nuvem conta 48 h no relógio dela a partir de quando recebeu o fim, e então diz `definitivo` (§8.1). O aviso só vale no aparelho
+  que já tem aquele fim. Se chegar antes, espera por ele. Sem nuvem, cada aparelho
   conta 48 h no próprio relógio desde que recebeu o fim. O relógio decide só quando o conteúdo sai, nunca a §5.
 - Quem fez o fim, e os outros aparelhos da mesma pessoa, veem o documento na lixeira e podem restaurar até o `definitivo`.
   Sem nuvem, só o aparelho que apagou tira o item da lixeira da pessoa quando o prazo passa. Com relógios diferentes, um
@@ -198,7 +204,7 @@ para os outros aparelhos dela, com o cuidado da §5.2.
 - **O aparelho sumido** (`aparelhoSumido`): sem aparecer há mais de 365 dias, a dona dele vê "O aparelho X não aparece desde
   tal dia. Esquecer?". Esquecer é revogar (P-AP4), e a lápide deixa de esperar por ele.
 
-## 8. A ponte (AP-2; mudanças nas rotas de `transporte/` §5)
+## 8. A ponte (0.25.0; mudanças nas rotas de `transporte/` §5)
 
 - `POST docs/enviar` aceita os tipos 5, 6 e 7, com as regras da §3 (`sem-permissao` quando não pode). O papel é o **de agora**,
   não o da época do envelope: quem já saiu não apaga mais nada pela nuvem.
@@ -214,19 +220,40 @@ para os outros aparelhos dela, com o cuidado da §5.2.
   ele recusaria a base com `fim` e ficaria preso.
 - `GET docs/mudancas` entrega os fins, as voltas e os cientes como os outros envelopes, também depois do `definitivo`,
   enquanto a lápide não sai.
-- `GET docs/espacos` diz, de cada espaço com um fim valendo no reservado, `fim: {id, definitivo}`.
+- `GET docs/espacos` diz, de cada espaço com um fim valendo no reservado, `fim: {id, definitivo}`. O espaço cuja lápide já saiu não
+  vem mais na lista.
+- O fim de um espaço grande que passa do `pedaco` sobe por `POST docs/base` com `tipo: "fim"`, em pedaços.
+- Com a cota cheia ainda dá para apagar: o pedido que só leva envelopes dos tipos 5 a 7 passa dela em até 2 MiB.
 - **As 48 h** (a faxina): passado o prazo, saem os envelopes e as bases do documento, menos os **órfãos**: os envelopes de um
   aparelho com `seq` além do retrato e sem ciente desse aparelho. Os órfãos saem quando o ciente dele chega ou quando ele é
-  revogado. Entra a marca `doc_apagados` (o id nunca volta a valer no espaço).
+  revogado, tirado ou deixa de ser de um membro. Enquanto há órfão, a lápide não sai. Entra a marca `doc_apagados` (o id nunca volta
+  a valer no espaço).
 - Uma volta antes das 48 h desfaz a faxina marcada. Depois dela, a volta é recusada com `definitivo`, e o aparelho que
   queria manter faz um documento novo (§6).
 - O conteúdo na lixeira continua contando na cota até sair.
 - A ponte anota em `id_aparelhos.visto_em` o dia em que cada aparelho apareceu (uma gravação por dia), para a §7.
-- **O `docs/apagar` de antes** (dos apps que ainda não passaram): vira um fim feito pelo servidor, sem assinatura, com a
-  fronteira dele naquela hora como retrato e as mesmas 48 h. Sai quando nenhum app no ar o chamar mais (o `antigo` 410).
+- **O `docs/apagar {espaco, doc}` de antes** (dos apps que ainda não passaram): vira um fim feito pelo servidor, sem assinatura. O
+  documento some das respostas na hora, e daí em diante tudo dele é recusado com `apagado`, também o que é de antes, porque ninguém
+  pode restaurar esse fim. O conteúdo e a cota saem 48 h depois. Sai quando nenhum app no ar o chamar mais (o `antigo` 410).
+- **O `docs/apagar {espaco}`**, o espaço inteiro, continua apagando na hora até a AP-6, quando o Maker passa para o ciclo. O nome do
+  espaço pode nascer de novo, e um fim sem assinatura não caberia nele.
 - **A palavra do servidor, sem um fim assinado, não esconde nem limpa nada no aparelho.** A recusa `apagado` só abre uma
   pergunta, e só quando há uma atualização deste aparelho entre os recusados. "Manter" faz um documento novo. O servidor pode
   deixar de guardar; quem apaga o texto de alguém é uma pessoa com a chave dela.
+
+### 8.1 Como o aparelho fica sabendo do `definitivo`
+
+O servidor diz de três jeitos, e o aparelho aceita qualquer um:
+1. `docs/mudancas` traz `definitivos: [{doc, fim}]`, os fins que passaram das 48 h naquele trecho do contador. **Vêm também os que já
+   saíram:** quando todos deram o ciente antes das 48 h, a lápide sai na mesma hora em que o prazo vence, e este é o único aviso
+   que chega a quem está ligado;
+2. `docs/fronteira` traz `definitivo: [ids]` em cada documento e `ciclo: 1` na resposta. O `ciclo: 1` diz ao aparelho que esta
+   nuvem conta as 48 h, e daí em diante o relógio dele não decide mais nada ali (§4.3);
+3. `docs/enviar` responde `{r: "repetido", definitivo: true}` a um fim mandado de novo depois do prazo. É assim que aprende o
+   aparelho que ficou fora mais tempo do que a lápide durou.
+
+O ciente que chega depois de a lápide sair é `repetido` e não fica guardado. O envelope do ciclo que o servidor já conhece responde
+`repetido` mesmo que quem o assinou já não possa mais fazê-lo.
 
 ## 9. Os casos (`casos.json`)
 

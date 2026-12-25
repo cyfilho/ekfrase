@@ -851,6 +851,8 @@ final class Chaves
             $pdo->rollBack();
             throw $e;
         }
+        // AP-2: as lápides que esperavam só por este aparelho podem sair
+        Ciclo::reverDaConta($conta);
         Resposta::ok(['chaves' => self::estado($conta)]);
     }
 
@@ -1216,6 +1218,8 @@ final class Chaves
             $pdo->rollBack();
             throw $e;
         }
+        // AP-2: as lápides que esperavam só por este aparelho podem sair
+        Ciclo::reverDaConta($conta);
         Resposta::ok(['tirado' => $alvo]);
     }
 
