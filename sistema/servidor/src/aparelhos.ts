@@ -13,9 +13,10 @@ import {
   type ValorCanonico,
 } from '@ekfrase/identidade';
 import { avisarAConta } from './avisos.ts';
-import type { Banco } from './banco.ts';
+import { DE_BRASILIA, type Banco } from './banco.ts';
 import { deixarNaCaixa, caixaValida } from './caixas.ts';
 import { base64urlCom, ehObjeto, esperaDa, estadoDasChaves, pessoaDa, provaDaSessao, soEstes } from './chaves.ts';
+import { reverDaConta } from './ciclo.ts';
 import { Recusa, type Corpo } from './http.ts';
 import { exigirConta, type Pedido } from './pedido.ts';
 import { esquecerAparelho, esquecerTodos } from './sessao.ts';
@@ -24,9 +25,6 @@ import { esquecerAparelho, esquecerTodos } from './sessao.ts';
 const APARELHOS_MAXIMO = 30;
 
 type Certificado = Extract<AparelhoConferido, { ok: true }>;
-
-/** As datas saem como na ponte, no horário de Brasília: é assim que o app as lê. */
-const DE_BRASILIA = (coluna: string): string => `datetime(${coluna}, '-3 hours') AS ${coluna}`;
 
 /** GET chaves/aparelhos: os aparelhos da conta, com as revogações. */
 export function listar(p: Pedido): Corpo {
@@ -137,6 +135,7 @@ export function revogar(p: Pedido): Corpo {
     b.executar('DELETE FROM id_caixa_chaves WHERE conta_id = ? AND para = ?', conta, revogacao.aparelho);
     for (const e of entregas) deixarNaCaixa(b, conta, e.para, contextoDeGeracao(nova), e.caixa);
     esquecerAparelho(b, conta, revogacao.aparelho);
+    reverDaConta(b, conta);
   });
   return { chaves: estadoDasChaves(b, s, conta) };
 }
@@ -200,6 +199,7 @@ function tirar(b: Banco, conta: number, alvo: string): Corpo {
     b.executar(`UPDATE id_aparelhos SET tirado_em = datetime('now'), guarda = NULL WHERE conta_id = ? AND endereco = ?`, conta, alvo);
     b.executar('DELETE FROM id_caixa_chaves WHERE conta_id = ? AND para = ?', conta, alvo);
     esquecerAparelho(b, conta, alvo);
+    reverDaConta(b, conta);
   });
   return { tirado: alvo };
 }

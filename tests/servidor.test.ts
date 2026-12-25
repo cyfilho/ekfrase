@@ -14,13 +14,16 @@ import {
   derivarDaSenha,
   fecharCofre,
   identidadeDaSemente,
+  novaChaveDeDocumento,
   novaPessoa,
   novosParametros,
   paraBase64url as b64,
   type Cofre,
   type ParametrosDaSenha,
 } from '@ekfrase/identidade';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { montarEnvelope, provaDe } from '@ekfrase/sincronia';
+import { novoEspaco as novoEspacoDaPessoa } from '@ekfrase/transporte';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usarArmazem } from '../packages/interface/src/aparelho.ts';
 import { VERSAO_PROTOCOLO as PROTOCOLO_DO_APP } from '../packages/writer-nucleo/src/transporte.ts';
 import { Banco, BancoMaisNovo } from '../sistema/servidor/src/banco.ts';
@@ -32,6 +35,7 @@ import pacote from '../sistema/servidor/package.json' with { type: 'json' };
 import { Cliente, entrarComSenha, fazerChaves, provaDaSenha } from './apoio-protocolo.ts';
 import { bateriaDasChaves, type AlvoDasChaves } from './bateria-chaves.ts';
 import { bateriaDaConta } from './bateria-conta.ts';
+import { bateriaDosDocumentos, prepararDocumentos } from './bateria-documentos.ts';
 import { bateriaDoPerfil } from './bateria-perfil.ts';
 import { sqlNoServidor } from './sql-do-servidor.ts';
 
@@ -89,6 +93,9 @@ describe('Servidor Ekfrase com e-mail', { timeout: 30_000 }, () => {
   describe('o perfil, o e-mail e a exclusão', () => {
     bateriaDoPerfil(alvo);
   });
+  describe('X4: os documentos (docs/*)', () => {
+    bateriaDosDocumentos(alvo, prepararDocumentos(alvo));
+  });
 
   // na ponte com e-mail, a conta só nasce para quem recebe o link; aqui basta o código do servidor
   it('o endereço de antes de uma troca fica guardado 7 dias: ninguém cria conta nele para travar o "não fui eu"', async () => {
@@ -143,7 +150,7 @@ describe('o que só o Servidor Ekfrase tem', { timeout: 30_000 }, () => {
     expect(VERSAO).toBe(pacote.version);
     const { raiz } = await abrir();
     const r = (await (await fetch(`${raiz}escrita/servidor`)).json()) as unknown;
-    // sem documentos ainda (X13-3): o Writer não pode passar as histórias para cá
+    // sem a lista de membros e o registro ainda (X13-4): o Writer não pode passar as histórias para cá
     expect(r).toEqual({ ok: true, nome: 'Servidor de teste', versaoProtocolo: 1, aceitaCadastro: true, nucleo: false, migracao: 0 });
   });
 
@@ -467,6 +474,129 @@ describe('a senha esquecida num servidor sem e-mail', { timeout: 30_000 }, () =>
   });
 });
 
+describe('os documentos, só no Servidor Ekfrase', { timeout: 30_000 }, () => {
+  const arquivo = novoArquivo();
+  const sql = (q: string) => sqlNoServidor(arquivo, q);
+  let aqui: Awaited<ReturnType<typeof ligar>>;
+  beforeAll(async () => {
+    aqui = await ligar(arquivo);
+  });
+  afterAll(async () => {
+    await aqui.s.desligar();
+    expect(aqui.erros).toEqual([]);
+  });
+  const apoio = prepararDocumentos(() => ({
+    raiz: aqui.raiz,
+    sql,
+    emails: '',
+    criarCom: (c, quem, chaves) => c.pedir('POST', 'conta/criar', { ...quem, idioma: 'pt-BR', codigo: aqui.s.codigo(), chaves }),
+    criarPeloApp: (quem, senha) => app.criarConta({ ...quem, senha, idioma: 'pt-BR' }),
+  }));
+  const { ana, leo, novoEspaco, novoDoc, envelope, cadeia, enviar, resultados, papelDoLeo, passarAsHoras, contaDe } = apoio;
+  const TABELAS = ['doc_espacos', 'doc_membros', 'doc_envelopes', 'doc_bases', 'doc_base_pedacos', 'doc_presenca', 'doc_uso', 'doc_apagados', 'doc_fins', 'doc_respostas'];
+  const linhas = () => Object.fromEntries(TABELAS.map((t) => [t, Number(sql(`SELECT COUNT(*) FROM ${t}`))]));
+
+  /** Um POST com o corpo cru, com o cabeçalho que se quiser. Um número = só anuncia um corpo deste tamanho. */
+  const cru = (rota: string, corpo: string | number, cabecalhos: Record<string, string>) =>
+    new Promise<{ status: number; dados: Record<string, unknown> }>((ok, falhou) => {
+      const r = request(`${aqui.raiz}${rota}`, { method: 'POST', headers: { 'Content-Length': typeof corpo === 'number' ? corpo : Buffer.byteLength(corpo), ...cabecalhos } }, (res) => {
+        let t = '';
+        res.on('data', (p: Buffer) => (t += p.toString()));
+        res.on('end', () => {
+          ok({ status: res.statusCode ?? 0, dados: JSON.parse(t) as Record<string, unknown> });
+          if (typeof corpo === 'number') r.destroy();
+        });
+      });
+      r.on('error', falhou);
+      if (typeof corpo === 'number') r.flushHeaders();
+      else r.end(corpo);
+    });
+
+  it('sem login ou sem o CSRF, o corpo grande não é lido: a resposta é a mesma do pequeno; acima do teto, 413', async () => {
+    const anon = new Cliente(aqui.raiz);
+    await anon.pedir('GET', 'conta/eu');
+    const grande = JSON.stringify({ espaco: novoEspaco(), envelopes: ['A'.repeat(7 * 1024 * 1024)] });
+    const semLogin = await cru('docs/enviar', grande, { Cookie: anon.cookie, 'X-CSRF-Token': anon.csrf });
+    expect([semLogin.status, semLogin.dados]).toEqual([401, { ok: false, erro: 'login' }]);
+    const semCsrf = await cru('docs/enviar', grande, { Cookie: ana.c.cookie });
+    expect([semCsrf.status, semCsrf.dados]).toEqual([403, { ok: false, erro: 'csrf', csrf: ana.c.csrf }]);
+    const eu = { Cookie: ana.c.cookie, 'X-CSRF-Token': ana.c.csrf };
+    const demais = await cru('docs/enviar', 8 * 1024 * 1024 + 1, eu);
+    expect([demais.status, demais.dados]).toEqual([413, { ok: false, erro: 'grande', limite_bytes: 8 * 1024 * 1024 }]);
+    // o mesmo corpo não passa nas outras rotas
+    expect((await cru('docs/presenca', 300 * 1024, eu)).status).toBe(413);
+    // cinco envelopes de 1 MiB cabem no corpo e passam do que um pedido leva
+    const cinco = await cru('docs/enviar', JSON.stringify({ espaco: 'x'.repeat(43), envelopes: new Array(5).fill(b64(new Uint8Array(1024 * 1024))) }), eu);
+    expect(cinco.dados['erro']).toBe('espaco-alheio');
+    const { nome: espaco, sal } = novoEspacoDaPessoa(ana.k.pessoa.endereco);
+    const r = await cru('docs/enviar', JSON.stringify({ espaco, sal, envelopes: new Array(5).fill(b64(new Uint8Array(1024 * 1024))) }), eu);
+    expect([r.status, r.dados]).toEqual([413, { ok: false, erro: 'grande', maximo: 4 * 1024 * 1024 }]);
+  });
+
+  it('o limite por hora conta também o que foi recusado', async () => {
+    const conta = contaDe('ana-x4@exemplo.local');
+    sql(`DELETE FROM doc_uso WHERE conta_id = ${conta}`);
+    const lixo = b64(new Uint8Array(1000));
+    expect(resultados((await ana.c.pedir('POST', 'docs/enviar', { espaco: novoEspaco(), envelopes: [lixo, lixo] })).dados).map((x) => x.motivo)).toEqual(['formato', 'formato']);
+    expect(sql(`SELECT bytes FROM doc_uso WHERE conta_id = ${conta}`)).toBe('2000');
+    sql(`UPDATE doc_uso SET bytes = ${256 * 1024 * 1024} WHERE conta_id = ${conta}`);
+    expect((await ana.c.pedir('POST', 'docs/enviar', { espaco: novoEspaco(), envelopes: [lixo] })).status).toBe(429);
+    expect(sql(`SELECT bytes FROM doc_uso WHERE conta_id = ${conta}`)).toBe(String(256 * 1024 * 1024 + 1000));
+    sql(`DELETE FROM doc_uso WHERE conta_id = ${conta}`);
+  });
+
+  it('o envio que recomeça cortado de outro jeito termina, e não sobra pedaço do primeiro', async () => {
+    const esp = novoEspaco();
+    const doc = novoDoc();
+    const base = envelope({ aparelho: ana.k.aparelho, doc, chave: novaChaveDeDocumento(doc), seq: 1, tipo: 'base', tamanho: 3000 });
+    const mandar = async (tamanho: number, parte: number) =>
+      (await ana.c.pedir('POST', 'docs/base', { espaco: esp, id: base.id, parte, partes: Math.ceil(base.bytes.length / tamanho), b: b64(base.bytes.subarray(parte * tamanho, (parte + 1) * tamanho)) })).dados;
+    expect(await mandar(500, 5)).toEqual({ ok: true, completa: false });
+    expect(await mandar(2000, 0)).toEqual({ ok: true, completa: false });
+    expect(await mandar(2000, 1)).toEqual({ ok: true, completa: true, r: 'aceito', id: base.id });
+    expect(sql(`SELECT parte, partes FROM doc_base_pedacos WHERE id = '${base.id}' ORDER BY parte`)).toBe('0\t2\n1\t2');
+  });
+
+  it('a conta excluída leva os espaços dela; a do coautor sai da lista e solta a lápide que esperava por ele', async () => {
+    const esp = novoEspaco();
+    const doc = novoDoc();
+    const chave = novaChaveDeDocumento(doc);
+    const [a1] = cadeia(ana.k.aparelho, doc, chave, 1);
+    await enviar(ana.c, esp, [a1!]);
+    papelDoLeo(esp, 'escritor');
+    const claro = { tipo: 'fim' as const, retrato: { [a1!.aparelho]: { seq: 1, prova: provaDe(a1!.id) } }, documentos: null };
+    const fim = montarEnvelope({ tipo: 'fim', doc, epoca: chave.epoca, aparelho: ana.k.aparelho.endereco, seq: 2, anterior: a1!.id, chave, identidade: ana.k.aparelho, conteudo: new Uint8Array(20), claro });
+    expect(resultados((await enviar(ana.c, esp, [fim])).dados)[0]?.r).toBe('aceito');
+    const doDoc = async () => {
+      await ana.c.pedir('GET', `docs/mudancas?espaco=${esp}`);
+      return Number(sql(`SELECT COUNT(*) FROM doc_envelopes WHERE doc = '${doc}'`));
+    };
+    passarAsHoras(esp);
+    expect(await doDoc()).toBe(1); // a lápide espera o Leo
+    const excluir = async (email: string) => {
+      sql(`UPDATE contas SET exclusao_pedida_em = NOW() - INTERVAL 8 DAY WHERE email = '${email}'`);
+      await new Cliente(aqui.raiz).pedir('GET', 'conta/eu');
+      await vi.waitFor(() => expect(sql(`SELECT COUNT(*) FROM contas WHERE email = '${email}'`)).toBe('0'));
+    };
+    await excluir('leo-x4@exemplo.local');
+    expect(sql(`SELECT COUNT(*) FROM doc_membros WHERE papel <> 'dono'`)).toBe('0');
+    expect(await doDoc()).toBe(0);
+    expect(leo.c.cookie).not.toBe('');
+
+    // e com a dona vai tudo, até a presença, os pedaços e as marcas
+    const outro = novoDoc();
+    const c2 = novaChaveDeDocumento(outro);
+    const base = envelope({ aparelho: ana.k.aparelho, doc: outro, chave: c2, seq: 1, tipo: 'base' });
+    await ana.c.pedir('POST', 'docs/base', { espaco: esp, id: base.id, parte: 0, partes: 1, b: b64(base.bytes) });
+    await enviar(ana.c, esp, [envelope({ aparelho: ana.k.aparelho, doc: outro, chave: c2, seq: 2, anterior: base.id })]);
+    await ana.c.pedir('POST', 'docs/presenca', { espaco: esp, envelope: b64(envelope({ aparelho: ana.k.aparelho, doc: outro, chave: c2, seq: 0, tipo: 'presenca' }).bytes) });
+    const antes = linhas();
+    for (const t of TABELAS.filter((x) => x !== 'doc_respostas')) expect(antes[t], t).toBeGreaterThan(0);
+    await excluir('ana-x4@exemplo.local');
+    expect(linhas()).toEqual(Object.fromEntries(TABELAS.map((t) => [t, 0])));
+  });
+});
+
 describe('o banco do servidor', () => {
   it('nasce com todos os passos, só o dono lê, e abrir de novo não repete nada', () => {
     const arquivo = novoArquivo();
@@ -497,7 +627,7 @@ describe('o banco do servidor', () => {
     const b = new Banco(arquivo);
     expect(b.valor('PRAGMA user_version')).toBe(MIGRACOES.length);
     expect(b.valor('SELECT nome FROM contas')).toBe('Ana');
-    for (const tabela of ['redefinicoes', 'cadastros', 'id_pedidos']) expect(b.valor(`SELECT COUNT(*) FROM ${tabela}`), tabela).toBe(0);
+    for (const tabela of ['redefinicoes', 'cadastros', 'id_pedidos', 'doc_espacos', 'doc_fins']) expect(b.valor(`SELECT COUNT(*) FROM ${tabela}`), tabela).toBe(0);
     b.fechar();
   });
 
@@ -519,6 +649,25 @@ describe('o banco do servidor', () => {
       }),
     ).toThrow('no meio');
     expect(b.valor(`SELECT COUNT(*) FROM id_servidor`)).toBe(0);
+    b.fechar();
+  });
+
+  it('uma transação dentro de outra: a que falha desfaz só a sua parte', () => {
+    const b = new Banco(novoArquivo());
+    const por = (nome: string) => b.executar(`INSERT INTO id_servidor (nome, valor) VALUES (?, 'y')`, nome);
+    b.transacao(() => {
+      por('antes');
+      expect(() =>
+        b.transacao(() => {
+          por('dentro');
+          throw new Error('no meio');
+        }),
+      ).toThrow('no meio');
+      expect(b.emTransacao).toBe(true);
+      b.transacao(() => por('depois'));
+    });
+    expect(b.emTransacao).toBe(false);
+    expect(b.linhas('SELECT nome FROM id_servidor ORDER BY nome').map((l) => l['nome'])).toEqual(['antes', 'depois']);
     b.fechar();
   });
 });

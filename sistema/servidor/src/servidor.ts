@@ -14,16 +14,22 @@ import * as chaves from './chaves.ts';
 import { codigoDoServidor, trocarCodigo } from './codigo.ts';
 import * as conta from './conta.ts';
 import { Correio, type OpcoesDeEmail } from './correio.ts';
+import * as documentos from './documentos.ts';
 import { lerCookies, lerCorpo, Recusa, type Corpo } from './http.ts';
 import type { Pedido } from './pedido.ts';
 import * as redefinir from './redefinir.ts';
 import { Sessao, Sessoes } from './sessao.ts';
 
-export const VERSAO = '0.2.0';
+export const VERSAO = '0.3.0';
 /** A mesma `VERSAO_PROTOCOLO` do `packages/writer-nucleo` (o teste confere). */
 export const VERSAO_PROTOCOLO = 1;
 const PREFIXO = '/api/v1/';
 const CORPO_MAXIMO = 256 * 1024;
+/** As rotas que recebem documentos. Nelas, a sessão é conferida antes de o corpo ficar na memória. */
+const CORPO_GRANDE: ReadonlyMap<string, number> = new Map([
+  ['POST docs/enviar', 8 * 1024 * 1024],
+  ['POST docs/base', 2 * 1024 * 1024],
+]);
 
 export interface Opcoes {
   /** O arquivo do banco. */
@@ -52,7 +58,7 @@ type RotaComSessao = (p: Pedido) => Corpo;
 /** As que não abrem sessão nem mandam cookie: servem para outro programa conferir o servidor. */
 const ABERTAS: ReadonlyMap<string, RotaAberta> = new Map<string, RotaAberta>([
   ['GET saude', () => ({ versao: VERSAO, sodium: true })],
-  // `nucleo` e `migracao` ficam desligados até ele guardar documentos (X13-3 e X13-4): o Writer não passa para cá antes
+  // `nucleo` e `migracao` ficam desligados até ele guardar a lista de membros e o registro (X13-4): o Writer não passa para cá antes
   ['GET escrita/servidor', (o) => ({ nome: o.nome, versaoProtocolo: VERSAO_PROTOCOLO, aceitaCadastro: true, nucleo: false, migracao: 0 })],
 ]);
 
@@ -87,6 +93,15 @@ const COM_SESSAO: ReadonlyMap<string, RotaComSessao> = new Map<string, RotaComSe
   ['POST chaves/pedidos', caixas.pedir],
   ['POST chaves/pedidos/<id>/recusar', caixas.recusar],
   ['POST chaves/guarda', caixas.guarda],
+  ['GET docs/espacos', documentos.espacos],
+  ['POST docs/apagar', documentos.apagar],
+  ['POST docs/enviar', documentos.enviar],
+  ['GET docs/mudancas', documentos.mudancas],
+  ['GET docs/fronteira', documentos.fronteira],
+  ['GET docs/base', documentos.base],
+  ['POST docs/base', documentos.enviarBase],
+  ['GET docs/presenca', documentos.presenca],
+  ['POST docs/presenca', documentos.avisarPresenca],
 ]);
 
 function lerEndereco(req: IncomingMessage): { readonly rota: string; readonly id: number; readonly busca: URLSearchParams } {
@@ -113,6 +128,17 @@ function responder(res: ServerResponse, status: number, corpo: Corpo, cookies: r
   res.end(JSON.stringify(corpo));
 }
 
+/** O que barra o pedido antes de ler o corpo: o CSRF errado ou a falta de conta. */
+function recusaSemLogin(sessao: Sessao, req: IncomingMessage): Recusa | null {
+  try {
+    sessao.exigirCsrf(req.headers['x-csrf-token']);
+    return sessao.contaId() === null ? new Recusa('login', 401) : null;
+  } catch (e) {
+    if (e instanceof Recusa) return e;
+    throw e;
+  }
+}
+
 export function criarServidor(o: Opcoes): Servidor {
   const b = new Banco(o.arquivo);
   const sessoes = o.sessoes ?? new Sessoes();
@@ -128,11 +154,29 @@ export function criarServidor(o: Opcoes): Servidor {
       if (aberta) return responder(res, 200, { ok: true, ...aberta(o) });
       const comSessao = COM_SESSAO.get(rota);
       if (!comSessao) throw new Recusa('rota', 404);
-      const corpo = req.method === 'POST' ? await lerCorpo(req, CORPO_MAXIMO) : {};
+      const abrir = (): Sessao => new Sessao(b, sessoes, lerCookies(req.headers.cookie));
+      const grande = CORPO_GRANDE.get(rota);
+      let antes: Recusa | null = null;
+      if (grande !== undefined) {
+        sessao = abrir();
+        antes = recusaSemLogin(sessao, req);
+      }
+      const corpo = req.method === 'POST' ? await lerCorpo(req, grande ?? CORPO_MAXIMO, antes === null) : {};
+      if (antes) throw antes;
       // daqui até a resposta nada espera: a rota inteira roda sem outro pedido no meio
-      sessao = new Sessao(b, sessoes, lerCookies(req.headers.cookie));
+      sessao = abrir();
       if (req.method === 'POST') sessao.exigirCsrf(req.headers['x-csrf-token']);
-      const dados = comSessao({ b, s: sessao, corpo, busca, id, ip: req.socket.remoteAddress ?? '', correio, depois: (f) => void paraDepois.push(f) });
+      const dados = comSessao({
+        b,
+        s: sessao,
+        corpo,
+        busca,
+        id,
+        ip: req.socket.remoteAddress ?? '',
+        correio,
+        depois: (f) => void paraDepois.push(f),
+        registrar: (e) => aoErrar(e, rota),
+      });
       responder(res, 200, { ok: true, ...dados }, sessao.cabecalhos());
       // no mesmo passo, sem outro pedido no meio; uma tarefa pode pedir outra
       for (const fazer of paraDepois) {

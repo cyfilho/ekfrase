@@ -1,6 +1,6 @@
 {
   "name": "ekfrase-servidor",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "O Servidor Ekfrase: o mesmo protocolo da ponte, em Node e TypeScript, com um banco SQLite num arquivo só",

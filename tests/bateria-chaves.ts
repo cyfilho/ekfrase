@@ -356,9 +356,15 @@ export function bateriaDasChaves(alvo: () => AlvoDasChaves): void {
     expect((await c.pedir('POST', 'chaves/pessoa', { entrar: b64(errada.entrar), chaves: nova.chaves })).dados['erro']).toBe('senha_atual');
     const outroKdf = await fazerChaves(c.desafio, 'senha nova da Cida');
     expect((await c.pedir('POST', 'chaves/pessoa', { entrar: nova.chaves.entrar, chaves: outroKdf.chaves })).dados['erro']).toBe('chaves');
+    // o aparelho de antes estava com um documento aberto: o aviso dele sai junto
+    sql(`INSERT INTO doc_espacos (nome, dono_conta) SELECT 'presenca-da-cida', id FROM contas WHERE email = 'cida-x2@exemplo.local'`);
+    sql(`INSERT INTO doc_presenca (espaco_id, doc, aparelho, expira_em, bytes) SELECT id, 'um-doc', '${k.aparelho.endereco}', NOW() + INTERVAL 30 SECOND, X'00' FROM doc_espacos WHERE nome = 'presenca-da-cida'`);
+    const avisos = () => sql(`SELECT COUNT(*) FROM doc_presenca WHERE aparelho = '${k.aparelho.endereco}'`);
+    expect(avisos()).toBe('1');
     const r = await c.pedir('POST', 'chaves/pessoa', { entrar: nova.chaves.entrar, chaves: nova.chaves });
     expect(estado(r.dados)).toMatchObject({ trancado: false, pessoa: { endereco: nova.pessoa.endereco }, aparelho: nova.aparelho.endereco });
     expect(nova.pessoa.endereco).not.toBe(k.pessoa.endereco);
+    expect(avisos()).toBe('0');
     const lista = (await c.pedir('GET', 'chaves/aparelhos')).dados['aparelhos'] as { endereco: string }[];
     expect(lista.map((a) => a.endereco)).toEqual([nova.aparelho.endereco]);
     expect((await antigo.pedir('GET', 'conta/eu')).dados['conta']).toBeNull();

@@ -24,6 +24,7 @@ import {
 } from '@ekfrase/identidade';
 import type { Banco } from './banco.ts';
 import { avisarAConta } from './avisos.ts';
+import { reverDaConta } from './ciclo.ts';
 import { Recusa, texto, type Corpo } from './http.ts';
 import { exigirConta, exigirSenhaAtual, type Pedido } from './pedido.ts';
 import { guardarEntrar, salFalso } from './segredo.ts';
@@ -237,6 +238,10 @@ export function pessoaNova(p: Pedido): Corpo {
   const k = lerPacote(b, s, pacoteDoPedido(corpo));
   if (canonico(k.cofre.kdf) !== pessoaDa(b, conta).kdf || k.entrar !== texto(corpo, 'entrar', 64)) throw new Recusa('chaves');
   b.transacao(() => {
+    reverDaConta(b, conta);
+    // a lista de cada espaço é da pessoa, não da conta: ela sai dos espaços dos outros e só volta por um convite
+    b.executar(`DELETE FROM doc_membros WHERE conta_id = ? AND papel <> 'dono'`, conta);
+    b.executar('DELETE FROM doc_presenca WHERE aparelho IN (SELECT endereco FROM id_aparelhos WHERE conta_id = ?)', conta);
     for (const tabela of ['id_aparelhos', 'id_caixa_chaves', 'id_pedidos', 'id_cofres', 'id_declaracoes', 'id_pessoas'] as const) b.executar(`DELETE FROM ${tabela} WHERE conta_id = ?`, conta);
     gravarPacoteNovo(b, conta, k);
   });
