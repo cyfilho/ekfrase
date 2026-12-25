@@ -100,12 +100,16 @@ import {
 export { DIAS_DO_CONVITE, type GuardaDeTextos as Guardado, type PonteDosMembros } from '@ekfrase/sincronia';
 import {
   baixouTudo,
+  ficarEmDia,
+  foiRevogado,
   nomeDoEspaco,
   novoEspaco,
   resumoDoArmazem,
   Sincronizador,
   subiuTudo,
   TransporteAparelho,
+  Visitas,
+  type EmDia,
   type EstadoDaRede,
   type Espaco,
   type ResumoDaNuvem,
@@ -119,8 +123,6 @@ export const TIPO_INDICE = 'maker-mundos';
 const DIA = 86_400_000;
 /** As raízes do Y.Doc de um mundo (`packages/maker-doc`), para a cópia: todas são mapas. */
 const RAIZES_DO_MUNDO: Readonly<Record<string, TipoDeRaiz>> = { meta: 'mapa', world: 'mapa', edits: 'mapa', entities: 'mapa', features: 'mapa', annotations: 'mapa', plugins: 'mapa' };
-/** O índice da pessoa chega antes do fim ou da volta que ele anuncia: quanto esperar entre uma visita e outra. */
-const ESPERAS_DO_INDICE = [3_000, 10_000, 30_000];
 /** O primeiro passeio espera a tela abrir o mundo dela. */
 const ANTES_DO_PASSEIO = 5_000;
 
@@ -284,11 +286,6 @@ export function uuid4(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-const ehRevogado = (porteiro: Porteiro) => (aparelho: string): boolean => {
-  const x = porteiro.aparelho(aparelho);
-  return !x.ok && x.erro === 'revogado';
-};
-
 const ehEspaco = (x: unknown): x is Espaco =>
   !!x && typeof x === 'object' && typeof (x as Espaco).nome === 'string' && typeof (x as Espaco).sal === 'string';
 
@@ -314,10 +311,7 @@ export class MakerNoNucleo {
   readonly #acabados = new Set<string>();
   /** Os reservados que estavam na lixeira da pessoa da última vez que o índice mudou. */
   #naLixeira = new Set<string>();
-  #visitando: { readonly id: string; parar: boolean; readonly fim: Promise<unknown> } | null = null;
-  #filaDeVisitas: Promise<unknown> = Promise.resolve();
-  #passeando: Promise<void> | null = null;
-  readonly #relogios = new Set<ReturnType<typeof setTimeout>>();
+  readonly #visitas = new Visitas({ visitar: (id, _sentidos, sinal) => this.#visitar(id, sinal), passeio: () => this.#umPasseio() });
   #fechado = false;
   readonly #ouvintesDoIndice = new Set<() => void>();
   readonly #ouvintesDaRede = new Set<(e: EstadoDaRede) => void>();
@@ -357,7 +351,7 @@ export class MakerNoNucleo {
     m.indiceDoCiclo.aoMudar(() => m.#mudouOIndiceDoCiclo());
     m.#ligacaoDoIndice = await m.#sincronizar('indice', [indice, ciclo], () => d.porteiro);
     const cada = d.passeio ?? 600_000;
-    if (cada > 0) m.#daquiA(Math.min(cada, ANTES_DO_PASSEIO), () => m.#passearSempre(cada));
+    m.#visitas.passearACada(cada, Math.min(cada, ANTES_DO_PASSEIO));
     return m;
   }
 
@@ -490,11 +484,7 @@ export class MakerNoNucleo {
     await this.fecharMundo();
     this.#abrindo = id;
     try {
-      const visita = this.#visitando;
-      if (visita?.id === id) {
-        visita.parar = true;
-        await visita.fim;
-      }
+      await this.#visitas.parar(id);
       const m = await this.#montar(id);
       this.#renovarChaves(m);
       await this.#carregarLista(m);
@@ -549,13 +539,13 @@ export class MakerNoNucleo {
     if (!w) return;
     if (w.dono !== this.pessoa) return this.#sairDoMundo(id);
     // o fim diz o que este aparelho já viu: o que os outros escreveram e já está na nuvem entra na conta
-    if (this.#mundo?.id !== id) await this.#visitar(id);
+    if (this.#mundo?.id !== id) await this.#visitas.visitar(id);
     const m = await this.#montar(id);
     await m.ciclo.apagarEspaco(w.nome);
     // o que não estava na tela já ganhou a visita dele no `#mudouOCiclo`
     if (this.#mundo !== m) return;
     await this.fecharMundo();
-    void this.#visitar(id);
+    void this.#visitas.visitar(id);
   }
 
   /** O que a pergunta antes de apagar (`ApagarEspaco`) precisa: quem mais escreveu no mundo, e apagar. */
@@ -563,7 +553,7 @@ export class MakerNoNucleo {
     return {
       escritores: async () => {
         const m = await this.#montar(id);
-        const emDia = this.#mundo === m ? (await this.#emDia(m)) === 'sim' : await this.#visitar(id);
+        const emDia = this.#mundo === m ? (await this.#emDia(m)) === 'sim' : await this.#visitas.visitar(id);
         // sem a nuvem, num mundo compartilhado, não se sabe se alguém escreveu: a tela diz isso
         if (!emDia && m.estado) throw new ErroDoMaker('sem-rede');
         return m.ciclo.escritores();
@@ -590,7 +580,7 @@ export class MakerNoNucleo {
       detalhes: (p: Pergunta) => ciclo.detalhes(p),
       responder: async (p: Pergunta, r: RespostaDaPessoa) => {
         await ciclo.responder(p, r);
-        void this.#visitar(id);
+        void this.#visitas.visitar(id);
       },
       restaurar: (docs: readonly string[]) => ciclo.restaurar(docs),
       apagarDeVez: (docs: readonly string[]) => ciclo.apagarDeVez(docs),
@@ -611,16 +601,7 @@ export class MakerNoNucleo {
 
   /** Visita agora todos os mundos que não estão na tela, um de cada vez. */
   passear(): Promise<void> {
-    this.#passeando ??= (async () => {
-      for (const w of this.#entradas()) {
-        if (this.#fechado) return;
-        // o mundo de outra pessoa que saiu da lista antes da AP-6 fica como está
-        if (w.apagado && (w.dono !== this.pessoa || w.saiu)) continue;
-        if (w.apagado) await this.#acabarAntigo(w).catch(() => undefined);
-        else if (!w.saiu || (await this.#temConteudo(w.id))) await this.#visitar(w.id);
-      }
-    })().finally(() => (this.#passeando = null));
-    return this.#passeando;
+    return this.#visitas.passear();
   }
 
   // ---------- compartilhar (X6b) ----------
@@ -864,11 +845,8 @@ export class MakerNoNucleo {
   async fechar(): Promise<void> {
     if (this.#fechado) return;
     this.#fechado = true;
-    for (const r of this.#relogios) clearTimeout(r);
-    this.#relogios.clear();
     await this.fecharMundo();
-    if (this.#visitando) this.#visitando.parar = true;
-    await this.#filaDeVisitas;
+    await this.#visitas.fechar();
     await Promise.all([...this.#montando.values()].map((p) => p.then((m) => m.ciclo.fechar()).catch(() => undefined)));
     await this.indiceDoCiclo.documento.fechar().catch(() => undefined);
     await this.indice.fechar().catch(() => undefined);
@@ -1240,7 +1218,7 @@ export class MakerNoNucleo {
       else this.#acabados.add(nome);
       const x = this.#mundos.get(m.id);
       if (vivo && x instanceof Y.Map && x.get('saiu') === true && this.indice.podeEscrever) this.indice.mudar(() => x.delete('saiu'));
-      if (!m.ligacao) void this.#visitar(m.id);
+      if (!m.ligacao) void this.#visitas.visitar(m.id);
       this.#avisarIndice();
     }
     this.#fazerToco(m);
@@ -1265,63 +1243,35 @@ export class MakerNoNucleo {
     for (const w of this.#entradas()) {
       const doc = docDoEspaco(w.espaco.nome);
       const acabou = this.#naLixeira.has(doc);
-      if (acabou !== antes.has(doc) && acabou !== this.#acabados.has(w.espaco.nome)) this.#esperarOFim(w, acabou, 0);
+      if (acabou !== antes.has(doc) && acabou !== this.#acabados.has(w.espaco.nome)) {
+        this.#visitas.esperarOAnunciado(w.id, () => this.#naLixeira.has(doc) === acabou && this.#acabados.has(w.espaco.nome) !== acabou);
+      }
     }
     this.#avisarIndice();
   }
 
-  /** Visita até o fim (ou a volta) anunciado chegar, com esperas que crescem; depois, fica para o passeio. */
-  #esperarOFim(w: MundoNoIndice, acabou: boolean, vez: number): void {
-    void this.#visitar(w.id).then(() => {
-      const espera = ESPERAS_DO_INDICE[vez];
-      if (this.#fechado || espera === undefined || this.#acabados.has(w.espaco.nome) === acabou || this.#naLixeira.has(docDoEspaco(w.espaco.nome)) !== acabou) return;
-      this.#daquiA(espera, () => this.#esperarOFim(w, acabou, vez + 1));
-    });
+  /** Uma volta pelos mundos que não estão na tela. */
+  async #umPasseio(): Promise<void> {
+    for (const w of this.#entradas()) {
+      if (this.#fechado) return;
+      // o mundo de outra pessoa que saiu da lista antes da AP-6 fica como está
+      if (w.apagado && (w.dono !== this.pessoa || w.saiu)) continue;
+      if (w.apagado) await this.#acabarAntigo(w).catch(() => undefined);
+      else if (!w.saiu || (await this.#temConteudo(w.id))) await this.#visitas.visitar(w.id);
+    }
   }
 
-  #daquiA(ms: number, f: () => void): void {
-    if (this.#fechado) return;
-    const r = setTimeout(() => {
-      this.#relogios.delete(r);
-      f();
-    }, ms);
-    this.#relogios.add(r);
-  }
-
-  #passearSempre(cada: number): void {
-    void this.passear().then(() => this.#daquiA(cada, () => this.#passearSempre(cada)));
-  }
-
-  /**
-   * Visita um mundo: liga, espera ficar em dia com a nuvem nos dois sentidos e desliga. Uma visita por vez. O da tela já está
-   * ligado: só troca de novo. Devolve se ficou em dia.
-   */
-  #visitar(id: string): Promise<boolean> {
-    const vez = this.#filaDeVisitas.then(async () => {
-      if (this.#fechado || this.#abrindo === id) return false;
-      if (this.#mundo?.id === id) {
-        await this.#trocar(this.#mundo);
-        return true;
-      }
-      const visita = { id, parar: false, fim: null as unknown as Promise<unknown> };
-      const fim = this.#fazerVisita(id, () => visita.parar || this.#fechado);
-      visita.fim = fim.catch(() => undefined);
-      this.#visitando = visita;
-      try {
-        return await fim;
-      } finally {
-        this.#visitando = null;
-      }
-    });
-    this.#filaDeVisitas = vez.catch(() => undefined);
-    return vez.catch(() => false);
-  }
-
-  async #fazerVisita(id: string, parar: () => boolean): Promise<boolean> {
+  /** A visita de um mundo (quem a chama é o `Visitas`, uma por vez). O da tela já está ligado: só troca de novo. */
+  async #visitar(id: string, sinal: AbortSignal): Promise<boolean> {
+    if (this.#fechado || this.#abrindo === id) return false;
+    if (this.#mundo?.id === id) {
+      await this.#trocar(this.#mundo);
+      return true;
+    }
     const m = await this.#montar(id);
     this.#renovarChaves(m);
     await this.#carregarLista(m);
-    if (parar()) return false;
+    if (sinal.aborted) return false;
     // quem foi tirado do mundo não recebe nem manda mais nada
     if (m.fora) return true;
     const antes = await this.#emDia(m);
@@ -1331,20 +1281,21 @@ export class MakerNoNucleo {
     try {
       const doc = await this.#abrirDoc(m);
       await this.#ligar(m, doc);
-      const fim = Date.now() + (this.#d.esperaDaNuvem ?? 10_000);
-      for (;;) {
-        // a líder decide o que chegou (outra aba pode ter a vez); o que ela escrever ainda tem de subir
-        if (!m.ligacao?.lider || m.ligacao.lider.ehLider) await m.ciclo.conferir().catch(() => undefined);
-        await Promise.all([doc.descarregar(), this.indiceDoCiclo.documento.descarregar()].map((p) => p.catch(() => undefined)));
-        const agora = await this.#emDia(m);
-        if (agora === 'sim') {
-          this.#nomear(m, doc);
-          this.#fazerToco(m);
-          return true;
-        }
-        if (agora === 'sem-resposta' || parar() || Date.now() >= fim) return false;
-        await dormir(this.#d.perguntarACada ?? 500);
-      }
+      const emDia = await ficarEmDia({
+        antes: async () => {
+          // a líder decide o que chegou (outra aba pode ter a vez); o que ela escrever ainda tem de subir
+          if (!m.ligacao?.lider || m.ligacao.lider.ehLider) await m.ciclo.conferir().catch(() => undefined);
+          await Promise.all([doc.descarregar(), this.indiceDoCiclo.documento.descarregar()].map((p) => p.catch(() => undefined)));
+        },
+        conferir: () => this.#emDia(m),
+        espera: this.#d.esperaDaNuvem ?? 10_000,
+        cada: this.#d.perguntarACada,
+        sinal,
+      });
+      if (!emDia) return false;
+      this.#nomear(m, doc);
+      this.#fazerToco(m);
+      return true;
     } finally {
       await this.#desligarMundo(m);
     }
@@ -1358,7 +1309,7 @@ export class MakerNoNucleo {
   }
 
   /** Este aparelho e a nuvem têm o mesmo do mundo? Do que acabou, só conta o reservado: o conteúdo não anda mais. */
-  async #emDia(m: MundoMontado): Promise<'sim' | 'nao' | 'sem-resposta'> {
+  async #emDia(m: MundoMontado): Promise<EmDia> {
     const perguntar = this.#d.nuvem;
     if (!perguntar) return 'sim';
     const nuvem = await perguntar(m.espaco).catch(() => null);
@@ -1368,7 +1319,7 @@ export class MakerNoNucleo {
     if (estado === 'definitivo' && !nuvem.docs[m.ciclo.doc]) return 'sim';
     const docs = estado === 'vivo' ? [m.id, m.ciclo.doc] : [m.ciclo.doc];
     const meu = await resumoDoArmazem(this.#d.armazem, docs);
-    return baixouTudo(meu, nuvem, docs, ehRevogado(m.porteiro)) && subiuTudo(meu, nuvem, docs) ? 'sim' : 'nao';
+    return baixouTudo(meu, nuvem, docs, foiRevogado(m.porteiro)) && subiuTudo(meu, nuvem, docs) ? 'sim' : 'nao';
   }
 
   async #temConteudo(id: string): Promise<boolean> {
@@ -1380,11 +1331,7 @@ export class MakerNoNucleo {
   async #sairDoMundo(id: string): Promise<void> {
     const m = await this.#montar(id);
     if (this.#mundo === m) await this.fecharMundo();
-    const visita = this.#visitando;
-    if (visita?.id === id) {
-      visita.parar = true;
-      await visita.fim;
-    }
+    await this.#visitas.parar(id);
     this.indice.mudar(() => this.#mundos.delete(id));
     await this.indice.descarregar().catch(() => undefined);
     this.#d.guardado?.gravar(LISTA + m.espaco.nome, null);
@@ -1420,11 +1367,11 @@ export class MakerNoNucleo {
     if (!nuvem) return;
     if (nuvem.docs[w.id]) {
       const m = await this.#montar(w.id);
-      await this.#visitar(w.id);
+      await this.#visitas.visitar(w.id);
       if (m.ciclo.estadoDoEspaco().estado !== 'vivo') return;
       await m.ciclo.apagarEspaco(w.nome);
       await m.ciclo.apagarDeVez([m.ciclo.doc]);
-      await this.#visitar(w.id);
+      await this.#visitas.visitar(w.id);
       return;
     }
     const x = this.#mundos.get(w.id);
@@ -1483,6 +1430,6 @@ export class MakerNoNucleo {
     await doc.fechar();
     this.#porNoIndice(id, espaco, typeof nome === 'string' && nome !== '' ? nome : (this.#entrada(m.id)?.nome ?? ''), null);
     await this.indice.descarregar();
-    void this.#visitar(id);
+    void this.#visitas.visitar(id);
   }
 }

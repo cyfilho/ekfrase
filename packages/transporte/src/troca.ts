@@ -8,8 +8,9 @@
  * SEMPRE POR INTERVALOS (R2e A3): o que um lado tem de um aparelho vira uma lista de intervalos `[de, ate]`, e toda conta
  * (ter, faltar, juntar) é feita nos intervalos, nunca número por número. Um `seq` de 2³² − 1 custa o mesmo que um de 5.
  */
-import type { Armazem, Lacuna, Marco, Registro } from '@ekfrase/sincronia';
+import type { Armazem, Lacuna, Marco, Porteiro, Registro } from '@ekfrase/sincronia';
 import { cabe, type Limite } from './transporte.ts';
+import { ficarEmDia } from './visitas.ts';
 
 /** O que um lado tem de um documento. */
 export interface ResumoDoDoc {
@@ -177,6 +178,14 @@ export function faltaAqui(meu: ResumoDoDoc | undefined, doOutro: ResumoDoDoc): b
   return false;
 }
 
+/** O porteiro diz que o aparelho foi revogado? (O `desconhecido` não conta: a lista ainda pode apresentá-lo.) */
+export const foiRevogado =
+  (porteiro: Porteiro) =>
+  (aparelho: string): boolean => {
+    const x = porteiro.aparelho(aparelho);
+    return !x.ok && x.erro === 'revogado';
+  };
+
 /**
  * Este lado já baixou o que a nuvem tem destes documentos (RA-5/S1)? Só contam os aparelhos que valem: o que é de um
  * aparelho `revogado` é recusado aqui e nunca vai chegar, então não prende.
@@ -224,14 +233,15 @@ export interface OpcoesDoBaixar {
 
 /** Espera este lado baixar o que a nuvem tem (`baixouTudo`), perguntando de tanto em tanto; `false` = não ficou em dia. */
 export async function esperarBaixar(o: OpcoesDoBaixar): Promise<boolean> {
-  const fim = Date.now() + (o.espera ?? 10_000);
-  for (;;) {
-    if (o.parar?.()) return false;
-    const nuvem = await o.nuvem().catch(() => null);
-    if (nuvem && baixouTudo(await resumoDoArmazem(o.armazem, o.docs), nuvem, o.docs, o.revogado)) return true;
-    if (o.parar?.() || Date.now() >= fim) return false;
-    await new Promise<void>((r) => setTimeout(r, o.intervalo ?? 500));
-  }
+  return ficarEmDia({
+    espera: o.espera ?? 10_000,
+    cada: o.intervalo,
+    parar: o.parar,
+    conferir: async () => {
+      const nuvem = await o.nuvem().catch(() => null);
+      return nuvem && baixouTudo(await resumoDoArmazem(o.armazem, o.docs), nuvem, o.docs, o.revogado) ? 'sim' : 'nao';
+    },
+  });
 }
 
 // ---------- ler um resumo de fora (nunca lança) ----------
