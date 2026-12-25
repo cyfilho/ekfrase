@@ -1550,6 +1550,10 @@ export class PorteiroDoEspaco implements Porteiro {
     return p !== null && this.#conhece(p) ? p : null;
   }
 
+  soADonaApaga(): boolean {
+    return this.#estado?.versao === 1;
+  }
+
   papelNoEspaco(pessoa: string, epoca?: number): Papel | null {
     if (!this.#estado) return pessoa === this.#dono ? 'dono' : null;
     return papelNoEspaco(this.#estado, pessoa, epoca);

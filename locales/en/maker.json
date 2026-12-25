@@ -210,7 +210,6 @@
   "cloud.core.arriving": "Bringing the world from the cloud…",
   "cloud.core.notArrived": "This world has not reached this device yet. Try again with internet.",
   "cloud.core.empty": "No worlds yet. The open world saves by itself and shows up here.",
-  "cloud.core.confirmDelete": "Delete \"{name}\" from this device, your other devices and the cloud? This cannot be undone.",
   "cloud.core.changed": "Changed on {date}",
   "cloud.core.open": "Open",
   "cloud.network": "Network and devices",
@@ -270,5 +269,7 @@
   "share.error.refused": "The server did not accept it. Try again.",
   "celular.nome": "Ekfrase Maker",
   "celular.curto": "Maker",
-  "celular.descricao": "Draw whole worlds: continents, mountain ranges, forests and seas, from the whole globe down to a city street."
+  "celular.descricao": "Draw whole worlds: continents, mountain ranges, forests and seas, from the whole globe down to a city street.",
+  "cloud.core.gone": "The world \"{name}\" was deleted or left your list. Another one was opened in its place.",
+  "cloud.core.back": "Back to My worlds"
 }

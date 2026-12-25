@@ -210,7 +210,6 @@
   "cloud.core.arriving": "Trazendo o mundo da nuvem…",
   "cloud.core.notArrived": "Este mundo ainda não chegou a este aparelho. Tente de novo com internet.",
   "cloud.core.empty": "Nenhum mundo ainda. O mundo aberto se guarda sozinho e aparece aqui.",
-  "cloud.core.confirmDelete": "Apagar \"{name}\" deste aparelho, dos seus outros aparelhos e da nuvem? Não tem volta.",
   "cloud.core.changed": "Mudou em {date}",
   "cloud.core.open": "Aberto",
   "cloud.network": "Rede e aparelhos",
@@ -270,5 +269,7 @@
   "share.error.refused": "O servidor não aceitou. Tente de novo.",
   "celular.nome": "Ekfrase Maker",
   "celular.curto": "Maker",
-  "celular.descricao": "Desenhe mundos inteiros: continentes, cordilheiras, matas e mares, do globo inteiro até a rua de uma cidade."
+  "celular.descricao": "Desenhe mundos inteiros: continentes, cordilheiras, matas e mares, do globo inteiro até a rua de uma cidade.",
+  "cloud.core.gone": "O mundo \"{name}\" foi apagado ou saiu da sua lista. Outro foi aberto no lugar.",
+  "cloud.core.back": "Voltar a Meus mundos"
 }

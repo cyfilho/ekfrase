@@ -68,6 +68,11 @@ export interface Porteiro {
   jaEscreveu?(pessoa: string): boolean;
   /** De que pessoa é (ou era) o aparelho, também o que já saiu da conta dela. Só diz quem foi: para valer, é o `aparelho`. */
   pessoaDoAparelho?(endereco: string): string | null;
+  /**
+   * Só a dona encerra e restaura também cada documento, e não só o espaço (`docs/protocolo/ciclo/` §3)? É assim na lista
+   * `v: 1` (o Maker), em que o documento é o espaço todo: um editor que o encerrasse levaria o mundo da dona sem ela saber.
+   */
+  soADonaApaga?(): boolean;
 }
 
 /** O envelope do ciclo que se quer conferir (ou fazer). */
@@ -83,7 +88,7 @@ export interface PedidoDoCiclo {
  * A pessoa pode fazer este envelope do ciclo (`docs/protocolo/ciclo/` §3)?
  * - o fim e a volta de um documento: quem escreve nele. O comentador não apaga nem os comentários dele: `papeis` são os
  *   do documento, mas o papel tem de ser também um dos `PAPEIS_QUE_ESCREVEM`;
- * - o fim e a volta do espaço inteiro: só a pessoa dona;
+ * - o fim e a volta do espaço inteiro, e os do documento único de uma lista `v: 1` (`soADonaApaga`): só a pessoa dona;
  * - o ciente: quem escreve (no documento ou, no do espaço, em algum lugar dele) ou já tem envelope ali.
  */
 export function podeNoCiclo(porteiro: Porteiro, pessoa: string, e: PedidoDoCiclo, papeis: ReadonlySet<Papel> = PAPEIS_QUE_ESCREVEM): boolean {
@@ -94,7 +99,7 @@ export function podeNoCiclo(porteiro: Porteiro, pessoa: string, e: PedidoDoCiclo
     const p = doEspaco ? (porteiro.papelNoEspaco?.(pessoa, e.epoca) ?? papel) : papel;
     return e.temEnvelope || (PAPEIS_QUE_ESCREVEM.has(p) && (doEspaco || papeis.has(p)));
   }
-  return doEspaco ? papel === 'dono' : PAPEIS_QUE_ESCREVEM.has(papel) && papeis.has(papel);
+  return doEspaco || porteiro.soADonaApaga?.() ? papel === 'dono' : PAPEIS_QUE_ESCREVEM.has(papel) && papeis.has(papel);
 }
 
 export class PorteiroSimples implements Porteiro {

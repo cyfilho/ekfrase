@@ -3,16 +3,17 @@
 /**
  * O Maker no núcleo (X6): dois aparelhos da mesma pessoa com o mundo como documento do `@ekfrase/sincronia`, por uma
  * "nuvem" na memória (um caminho que guarda e repassa os envelopes por espaço, como a ponte); a migração dos mundos de
- * antes; os arquivos de referência abrindo iguais. X6b: duas e três CONTAS no mesmo mundo, com a lista de membros numa
+ * antes; os arquivos de referência abrindo iguais. AP-6: apagar, restaurar, as 48 h, os conflitos e as cópias, pela base. X6b: duas e três CONTAS no mesmo mundo, com a lista de membros numa
  * "ponte" na memória que confere como a de verdade (o editor escreve, o leitor não, tirar abre a época nova).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { apresentarAparelho, chaveDeCaixa, declararCaixa, doBase64url, identidadeDaSemente, novoAparelho, novoKit, publicasParaJson, revogarAparelho, type Identidade } from '@ekfrase/identidade';
+import { apresentarAparelho, chaveDeCaixa, Chaveiro, declararCaixa, doBase64url, identidadeDaSemente, novoAparelho, novoKit, publicasParaJson, revogarAparelho, type Identidade } from '@ekfrase/identidade';
 import { catalogPlugin, DocStore, loadFile, missingPlugins, pluginNeeds, saveFile } from '@ekfrase/maker-doc';
-import { ArmazemMemoria, cabeNoRegistro, codigoDoSegredo, lerEntrada, lerEnvelope, lerRegistro, Memoria, papelNoEspaco, PorteiroSimples } from '@ekfrase/sincronia';
-import { Avisos, ligado, RESUMO_VAZIO, SEM_LIMITE, type Chegada, type Fonte, type Transporte } from '@ekfrase/transporte';
+import { ArmazemMemoria, cabeNoRegistro, codigoDoSegredo, Documento, escreverLink, lerEntrada, lerEnvelope, lerLink, lerRegistro, Memoria, montarEnvelope, papelNoEspaco, PorteiroSimples } from '@ekfrase/sincronia';
+import { Avisos, ligado, RESUMO_VAZIO, SEM_LIMITE, type Chegada, type Fonte, type ResumoDaNuvem, type Transporte } from '@ekfrase/transporte';
 import { describe, expect, it } from 'vitest';
+import { resumoDeIntervalos } from '../../../packages/transporte/src/troca';
 import { cursoresDoMapa, nomeAnunciado, type ComoNomear } from '../src/cursores';
 import { migrar, type FonteAntiga } from '../src/migracao';
 import { MakerNoNucleo, type Guardado, type PonteDosMembros } from '../src/nucleo';
@@ -26,6 +27,23 @@ const FIXTURE_DOC = join(AQUI, '..', '..', '..', 'packages', 'maker-doc', 'test'
 class Nuvem {
   readonly espacos = new Map<string, Uint8Array[]>();
   readonly ligacoes = new Set<LigacaoDaNuvem>();
+  /** O que a `docs/fronteira` diria de um espaço. */
+  resumo(espaco: string): ResumoDaNuvem {
+    const docs = new Map<string, Map<string, Set<number>>>();
+    for (const b of this.espacos.get(espaco) ?? []) {
+      const e = lerEnvelope(b)!;
+      const doDoc = docs.get(e.doc) ?? new Map<string, Set<number>>();
+      docs.set(e.doc, doDoc.set(e.aparelho, (doDoc.get(e.aparelho) ?? new Set<number>()).add(e.seq)));
+    }
+    const saida: Record<string, ReturnType<typeof resumoDeIntervalos>> = {};
+    for (const [doc, porAparelho] of docs) {
+      saida[doc] = resumoDeIntervalos(
+        new Map([...porAparelho].map(([a, seqs]) => [a, [...seqs].sort((x, y) => x - y).map((n) => [n, n] as const)])),
+        new Map([...porAparelho].map(([a, seqs]) => [a, Math.max(...seqs)])),
+      );
+    }
+    return { v: 1, docs: saida };
+  }
   guardar(espaco: string, envs: readonly Uint8Array[], de: LigacaoDaNuvem): void {
     const lista = this.espacos.get(espaco) ?? [];
     const novos = envs.filter((b) => !lista.some((x) => x.length === b.length && x.every((v, i) => v === b[i])));
@@ -87,6 +105,8 @@ function cena(caminho: (n: Nuvem) => Transporte = (n) => new LigacaoDaNuvem(n)) 
   const pessoa = identidadeDaSemente(kit.semente);
   const geracoes = new Map([[1, chaveDeCaixa(kit.semente, 1).segredo]]);
   const nuvem = new Nuvem();
+  /** `ligada: false` = os aparelhos que ligarem agora estão sem internet; `adiantado` = o relógio deles (ms). */
+  const rede = { ligada: true, adiantado: 0 };
   const a = novoAparelho().identidade;
   const b = novoAparelho().identidade;
   const certificados = [apresentarAparelho(pessoa, a, 'A'), apresentarAparelho(pessoa, b, 'B')];
@@ -95,9 +115,9 @@ function cena(caminho: (n: Nuvem) => Transporte = (n) => new LigacaoDaNuvem(n)) 
     const porteiro = new PorteiroSimples();
     for (const c of certificados) porteiro.apresentar(c);
     porteiro.definirPapel(pessoa.endereco, 'dono');
-    const apagados: string[] = [];
+    const armazem = new ArmazemMemoria(new Memoria());
     return {
-      apagados,
+      armazem,
       ligar: () =>
         MakerNoNucleo.ligar({
           pessoa: pessoa.endereco,
@@ -105,17 +125,21 @@ function cena(caminho: (n: Nuvem) => Transporte = (n) => new LigacaoDaNuvem(n)) 
           identidade: id,
           certificado,
           geracoes: () => geracoes,
-          armazem: new ArmazemMemoria(new Memoria()),
+          armazem,
           porteiro,
           canal: null,
-          caminhos: () => [caminho(nuvem)],
+          caminhos: () => (rede.ligada ? [caminho(nuvem)] : []),
           lider: () => null,
-          apagarEspaco: async (e) => (apagados.push(e), nuvem.espacos.delete(e)),
+          nuvem: async (e) => (rede.ligada ? nuvem.resumo(e.nome) : null),
+          agora: () => Date.now() + rede.adiantado,
+          esperaDaNuvem: 1500,
+          perguntarACada: 20,
+          passeio: 0,
           espera: 2000,
         }),
     };
   };
-  return { kit, pessoa, geracoes, nuvem, a: aparelho(a), b: aparelho(b), enderecoDeB: b.endereco };
+  return { kit, pessoa, geracoes, nuvem, rede, a: aparelho(a), b: aparelho(b), enderecoDeB: b.endereco };
 }
 
 const NOVO = { name: 'Sem título', createdWith: 'teste', seed: 'abcd', extentKm: { ns: 100, ew: 100 } };
@@ -172,25 +196,6 @@ describe('X6: o Maker no núcleo', () => {
     expect(sb.getEntity('lugar-1')).toBeDefined();
     await mb.descarregar();
     await ate(() => sa.editCount() === 0);
-    await ma.fechar();
-    await mb.fechar();
-  });
-
-  it('apagar um mundo: sai da lista dos dois aparelhos, da nuvem e do armazém', async () => {
-    const { a, b } = cena();
-    const ma = await a.ligar();
-    const d = await ma.criarMundo();
-    DocStore.create(NOVO, { doc: d.y });
-    ma.tocar(d.id, 'Para apagar');
-    await ma.descarregar();
-    const mb = await b.ligar();
-    await ate(() => mb.mundos().length === 1);
-    const espaco = ma.mundo(d.id)!.espaco.nome;
-    await ma.apagarMundo(d.id);
-    expect(ma.mundos()).toEqual([]);
-    expect(a.apagados).toEqual([espaco]);
-    await ate(() => mb.mundos().length === 0);
-    await expect(mb.abrirMundo(d.id)).rejects.toThrow('nao-existe');
     await ma.fechar();
     await mb.fechar();
   });
@@ -317,12 +322,19 @@ function conta(nome: string, nuvem: Nuvem, ponte: PonteDeMembros) {
   const porteiro = new PorteiroSimples();
   porteiro.apresentar(certificado);
   porteiro.definirPapel(pessoa.endereco, 'dono');
+  const armazem = new ArmazemMemoria(new Memoria());
+  const rede = { ligada: true, adiantado: 0 };
   const coisas = new Map<string, string>();
   const guardado: Guardado = { ler: (c) => coisas.get(c) ?? null, gravar: (c, v) => (v === null ? coisas.delete(c) : coisas.set(c, v)) };
+  const daPonte = ponte.para(pessoa.endereco);
   return {
     endereco: pessoa.endereco,
     aparelho: ap.endereco,
+    identidade: ap,
+    certificado,
     guardado: coisas,
+    armazem,
+    rede,
     ligar: () =>
       MakerNoNucleo.ligar({
         pessoa: pessoa.endereco,
@@ -330,13 +342,22 @@ function conta(nome: string, nuvem: Nuvem, ponte: PonteDeMembros) {
         identidade: ap,
         certificado,
         geracoes: () => geracoes,
-        armazem: new ArmazemMemoria(new Memoria()),
+        armazem,
         porteiro,
         canal: null,
-        caminhos: () => [new LigacaoDaNuvem(nuvem)],
+        caminhos: () => (rede.ligada ? [new LigacaoDaNuvem(nuvem)] : []),
         lider: () => null,
-        membros: ponte.para(pessoa.endereco),
+        membros: {
+          listar: async (e) => (rede.ligada ? daPonte.listar(e) : null),
+          escrever: (e, x) => daPonte.escrever(e, x),
+          convite: (e, n, x) => daPonte.convite(e, n, x),
+        },
         guardado,
+        nuvem: async (e) => (rede.ligada ? nuvem.resumo(e.nome) : null),
+        agora: () => Date.now() + rede.adiantado,
+        esperaDaNuvem: 1500,
+        perguntarACada: 20,
+        passeio: 0,
         espera: 2000,
         intervaloDaLista: 0,
         vigiarLista: 40,
@@ -503,6 +524,7 @@ describe('RA-5/S1: depois de revogar um aparelho, o aparelho novo lê tudo', () 
             canal: null,
             caminhos: () => [new LigacaoDaNuvem(nuvem)],
             lider: () => null,
+            passeio: 0,
             espera: 2000,
             ...extra,
           }),
@@ -618,4 +640,380 @@ describe('os cursores do Maker (a nota do RA-4/B1; decisão do Alcy, 13/12)', ()
     expect(l.modoDosCursores()).toBe('local');
     await l.fechar();
   }, 15_000);
+});
+
+const HORA = 3_600_000;
+const BASE_DO_MUNDO = { name: 'Terra', createdWith: 'teste', seed: 'abcd', extentKm: { ns: 100, ew: 100 } };
+
+/** Cria um mundo com nome e o deixa fechado, já na nuvem. */
+async function mundoFechado(m: MakerNoNucleo, nome: string): Promise<string> {
+  const d = await m.criarMundo();
+  DocStore.create({ ...BASE_DO_MUNDO, name: nome }, { doc: d.y });
+  m.tocar(d.id, nome);
+  await m.descarregar();
+  await m.sincronizarAgora();
+  await m.fecharMundo();
+  return d.id;
+}
+async function renomear(m: MakerNoNucleo, id: string, nome: string): Promise<void> {
+  const s = DocStore.attach((await m.abrirMundo(id)).y);
+  s.apply({ type: 'meta.rename', name: nome });
+  await m.descarregar();
+  await m.fecharMundo();
+}
+async function nomeDe(m: MakerNoNucleo, id: string): Promise<string> {
+  const nome = DocStore.attach((await m.abrirMundo(id)).y).getMeta().name;
+  await m.fecharMundo();
+  return nome;
+}
+const perguntas = (m: MakerNoNucleo) => m.ciclosParaAsTelas().flatMap((c) => c.perguntas().map((p) => ({ c, p })));
+const lixeira = (m: MakerNoNucleo) => m.ciclosParaAsTelas().flatMap((c) => c.lixeira().map((x) => ({ c, x })));
+const conteudo = async (arm: ArmazemMemoria, id: string) => (await arm.pedacos(id)).length;
+
+describe('AP-6: apagar e restaurar um mundo pela base, em dois aparelhos', () => {
+  it('apagar tira da lista dos dois e vai à lixeira comum; restaurar de qualquer um traz de volta, com tudo', async () => {
+    const { a, b } = cena();
+    const [ma, mb] = [await a.ligar(), await b.ligar()];
+    const id = await mundoFechado(ma, 'Ilha');
+    await ate(() => mb.mundos().length === 1);
+    await mb.passear();
+    expect(await conteudo(b.armazem, id)).toBeGreaterThan(0);
+
+    await ma.apagarMundo(id);
+    expect(ma.mundos()).toEqual([]);
+    expect(ma.mundo(id)).toBeNull();
+    // a marca de antes não existe mais: quem diz é a base
+    expect((ma.indice.y.getMap('mundos').get(id) as { has(k: string): boolean }).has('apagado')).toBe(false);
+    await ate(() => mb.mundos().length === 0);
+    await expect(mb.abrirMundo(id)).rejects.toThrow('nao-existe');
+    // na lixeira do outro aparelho, com o fim já aqui; nada a perguntar
+    await mb.montarPendentes();
+    await ate(() => lixeira(mb).length === 1);
+    expect(lixeira(mb)[0]!.x).toMatchObject({ app: 'maker', nome: 'Ilha' });
+    expect([perguntas(ma), perguntas(mb)]).toEqual([[], []]);
+
+    const { c, x } = lixeira(mb)[0]!;
+    await c.restaurar([x.doc]);
+    expect(mb.mundos().map((w) => w.nome)).toEqual(['Ilha']);
+    await ate(() => ma.mundos().length === 1, 8000);
+    expect(await nomeDe(ma, id)).toBe('Ilha');
+    await renomear(ma, id, 'Ilha de novo');
+    await ma.passear();
+    await mb.passear();
+    expect(await nomeDe(mb, id)).toBe('Ilha de novo');
+    await Promise.all([ma.fechar(), mb.fechar()]);
+  }, 30_000);
+
+  it('o mundo aberto na tela também é apagado, e o outro aparelho que o tem aberto fica sabendo', async () => {
+    const { a, b } = cena();
+    const [ma, mb] = [await a.ligar(), await b.ligar()];
+    const id = await mundoFechado(ma, 'Aberto');
+    await ate(() => mb.mundos().length === 1);
+    const db = await mb.abrirMundo(id);
+    await ma.abrirMundo(id);
+    await ma.apagarMundo(id);
+    expect(ma.aberto).toBeNull();
+    await ate(() => mb.mundo(id) === null && db.fim !== null, 5000);
+    expect(db.podeEscrever).toBe(false);
+    await Promise.all([ma.fechar(), mb.fechar()]);
+  }, 30_000);
+
+  it('quem escreveu sem internet é perguntado só no aparelho dele; manter traz o mundo de volta para os dois', async () => {
+    const { a, b, rede } = cena();
+    const ma = await a.ligar();
+    let mb = await b.ligar();
+    const id = await mundoFechado(ma, 'Ilha');
+    await ate(() => mb.mundos().length === 1);
+    await mb.passear();
+    await mb.fechar();
+    rede.ligada = false;
+    mb = await b.ligar();
+    await renomear(mb, id, 'Escrito no trem');
+    await mb.fechar();
+    rede.ligada = true;
+    await ma.apagarMundo(id);
+    mb = await b.ligar();
+    await ate(() => mb.mundos().length === 0);
+    await mb.passear();
+    await mb.montarPendentes();
+    expect(perguntas(ma)).toEqual([]);
+    const [q] = perguntas(mb);
+    expect(q!.p).toMatchObject({ app: 'maker', tipo: 'conflito', porque: 'editou', manter: 'restaurar' });
+    await q!.c.responder(q!.p, 'manter');
+    expect(perguntas(mb)).toEqual([]);
+    expect(mb.mundo(id)).not.toBeNull();
+    await ate(() => ma.mundo(id) !== null, 8000);
+    await mb.passear();
+    await ma.passear();
+    expect(await nomeDe(ma, id)).toBe('Escrito no trem');
+    await Promise.all([ma.fechar(), mb.fechar()]);
+  }, 30_000);
+
+  it('depois das 48 h: o conteúdo sai dos dois, no índice fica só o toco, e quem ainda tinha texto é perguntado e fica com um mundo novo', async () => {
+    const { a, b, rede } = cena();
+    let ma = await a.ligar();
+    let mb = await b.ligar();
+    const id = await mundoFechado(ma, 'Ilha');
+    await ate(() => mb.mundos().length === 1);
+    await mb.passear();
+    await mb.fechar();
+    rede.ligada = false;
+    mb = await b.ligar();
+    await renomear(mb, id, 'Só neste aparelho');
+    await mb.fechar();
+    rede.ligada = true;
+    await ma.apagarMundo(id);
+    await ma.fechar();
+    // B recebe o fim e fica com a pergunta aberta
+    mb = await b.ligar();
+    await mb.passear();
+    await mb.montarPendentes();
+    expect(perguntas(mb)).toHaveLength(1);
+    await mb.fechar();
+
+    rede.adiantado = 49 * HORA;
+    ma = await a.ligar();
+    await ma.passear();
+    expect(await conteudo(a.armazem, id)).toBe(0);
+    const toco = ma.indice.y.getMap('mundos').get(id) as unknown as { toJSON(): Record<string, unknown> };
+    expect(Object.keys(toco.toJSON()).sort()).toEqual(['espaco', 'nuvem', 'saiu']);
+    await ma.montarPendentes();
+    expect(lixeira(ma)).toEqual([]);
+
+    mb = await b.ligar();
+    await ate(() => mb.mundos().length === 0);
+    await mb.passear();
+    await mb.montarPendentes();
+    const [q] = perguntas(mb);
+    expect(q!.p).toMatchObject({ tipo: 'conflito', manter: 'novo' });
+    expect(await conteudo(b.armazem, id)).toBeGreaterThan(0);
+    await q!.c.responder(q!.p, 'manter');
+    expect(mb.mundos().map((w) => w.nome)).toEqual(['Só neste aparelho']);
+    const novo = mb.mundos()[0]!.id;
+    expect(novo).not.toBe(id);
+    await mb.passear();
+    expect(await conteudo(b.armazem, id)).toBe(0);
+    await ate(() => ma.mundo(novo) !== null);
+    expect(await nomeDe(ma, novo)).toBe('Só neste aparelho');
+    await Promise.all([ma.fechar(), mb.fechar()]);
+  }, 30_000);
+
+  it('apagar sem internet: some daqui na hora, e o fim sobe quando a rede volta', async () => {
+    const { a, b, rede } = cena();
+    let ma = await a.ligar();
+    const mb = await b.ligar();
+    const id = await mundoFechado(ma, 'Ilha');
+    await ate(() => mb.mundos().length === 1);
+    await ma.fechar();
+    rede.ligada = false;
+    ma = await a.ligar();
+    await ma.apagarMundo(id);
+    expect(ma.mundos()).toEqual([]);
+    await ma.fechar();
+    ma = await a.ligar();
+    // ao abrir de novo, ainda sem rede, continua fora da lista
+    expect(ma.mundos()).toEqual([]);
+    await ma.fechar();
+    expect(mb.mundos()).toHaveLength(1);
+    rede.ligada = true;
+    ma = await a.ligar();
+    await ma.passear();
+    await ate(() => mb.mundos().length === 0);
+    await Promise.all([ma.fechar(), mb.fechar()]);
+  }, 30_000);
+
+  it('apagar de vez: sai da lixeira dos dois aparelhos e não volta', async () => {
+    const { a, b } = cena();
+    const [ma, mb] = [await a.ligar(), await b.ligar()];
+    const id = await mundoFechado(ma, 'Ilha');
+    await ate(() => mb.mundos().length === 1);
+    await ma.apagarMundo(id);
+    await ma.montarPendentes();
+    const { c, x } = lixeira(ma)[0]!;
+    await c.apagarDeVez([x.doc]);
+    expect(lixeira(ma)).toEqual([]);
+    await mb.passear();
+    await mb.montarPendentes();
+    expect(lixeira(mb)).toEqual([]);
+    expect([ma.mundos(), mb.mundos()]).toEqual([[], []]);
+    await Promise.all([ma.fechar(), mb.fechar()]);
+  }, 30_000);
+
+  it('a marca de antes da AP-6 continua valendo: o que a nuvem ainda tem acaba pela base; o que ela não tem vira toco', async () => {
+    const { a, b, nuvem } = cena();
+    const [ma, mb] = [await a.ligar(), await b.ligar()];
+    const [ficou, saiu] = [await mundoFechado(ma, 'O docs/apagar falhou'), await mundoFechado(ma, 'Apagado')];
+    const espacos = Object.fromEntries(ma.mundos().map((w) => [w.id, w.espaco.nome]));
+    ma.indice.mudar((y) => {
+      for (const id of [ficou, saiu]) (y.getMap('mundos').get(id) as unknown as { set(k: string, v: unknown): void }).set('apagado', 1);
+    });
+    nuvem.espacos.delete(espacos[saiu]!);
+    await ma.descarregar();
+    expect(ma.mundos()).toEqual([]);
+    await ma.passear();
+    await ma.montarPendentes();
+    expect(lixeira(ma)).toEqual([]);
+    const cru = (id: string) => (ma.indice.y.getMap('mundos').get(id) as unknown as { toJSON(): Record<string, unknown> }).toJSON();
+    expect(cru(saiu)['saiu']).toBe(true);
+    expect(nuvem.espacos.get(espacos[ficou]!)!.map((e) => lerEnvelope(e)!.tipo)).toContain('fim');
+    expect(nuvem.espacos.has(espacos[saiu]!)).toBe(false);
+    await mb.passear();
+    expect(mb.mundos()).toEqual([]);
+    expect(perguntas(mb)).toEqual([]);
+    await Promise.all([ma.fechar(), mb.fechar()]);
+  }, 30_000);
+});
+
+describe('AP-6: apagar um mundo compartilhado, com três contas', () => {
+  /** A Ana é a dona; a Bia edita; o Caio só lê. Todos já têm o mundo. */
+  async function tres() {
+    const nuvem = new Nuvem();
+    const ponte = new PonteDeMembros();
+    const [ana, bia, caio] = [conta('Ana', nuvem, ponte), conta('Bia', nuvem, ponte), conta('Caio', nuvem, ponte)];
+    const [ma, mb, mc] = [await ana.ligar(), await bia.ligar(), await caio.ligar()];
+    const da = await ma.criarMundo();
+    DocStore.create({ ...BASE_DO_MUNDO, name: 'De todos' }, { doc: da.y });
+    ma.tocar(da.id, 'De todos');
+    await ma.descarregar();
+    const id = da.id;
+    const linkDaBia = await ma.convidar('editor', 7);
+    await mb.aceitarConvite(linkDaBia);
+    await mc.aceitarConvite(await ma.convidar('leitor', 7));
+    const sb = DocStore.attach((await mb.abrirMundo(id)).y);
+    sb.apply(PINTAR);
+    await mb.descarregar();
+    await ate(() => DocStore.attach(da.y).editCount() === 1, 5000);
+    await mb.fecharMundo();
+    const sc = DocStore.attach((await mc.abrirMundo(id)).y);
+    await ate(() => sc.editCount() === 1, 5000);
+    await mc.fecharMundo();
+    return { nuvem, ponte, ana, bia, caio, ma, mb, mc, id, linkDaBia, espaco: ma.mundo(id)!.espaco.nome, fechar: () => Promise.all([ma.fechar(), mb.fechar(), mc.fechar()]) };
+  }
+
+  it('o aviso conta quem escreveu; quem editou guarda uma cópia que é só dele; quem só lê não é perguntado', async () => {
+    const { bia, ma, mb, mc, id, fechar } = await tres();
+    const apagar = ma.paraApagar(id);
+    expect(await apagar.escritores()).toEqual([bia.endereco]);
+    await apagar.apagarEspaco('De todos');
+    expect(ma.mundos()).toEqual([]);
+    for (const m of [mb, mc]) {
+      await m.passear();
+      await m.montarPendentes();
+      expect(m.mundo(id)).toBeNull();
+    }
+    expect(perguntas(mc)).toEqual([]);
+    const [q] = perguntas(mb);
+    expect(q!.p).toMatchObject({ tipo: 'perguntar-copia', app: 'maker' });
+    expect(Object.values(mb.nomesDasPessoas())).toContain('Ana');
+    await q!.c.responder(q!.p, 'copia');
+    expect(perguntas(mb)).toEqual([]);
+    const [copia] = mb.mundos();
+    expect(copia).toMatchObject({ nome: 'De todos', dono: mb.pessoa, donoNome: null });
+    expect(copia!.id).not.toBe(id);
+    const s = DocStore.attach((await mb.abrirMundo(copia!.id)).y);
+    expect(s.editCount()).toBe(1);
+    s.apply({ type: 'meta.rename', name: 'Agora é meu' });
+    expect(mb.membrosDoAberto()).toMatchObject({ souDono: true, compartilhado: false });
+    await fechar();
+  }, 40_000);
+
+  it('quem já foi editor e hoje só lê também pode guardar a cópia', async () => {
+    const { bia, ma, mb, id, fechar } = await tres();
+    await ma.abrirMundo(id);
+    await ma.mudarPapel(bia.endereco, 'leitor');
+    await mb.passear();
+    expect(await ma.paraApagar(id).escritores()).toEqual([bia.endereco]);
+    await ma.apagarMundo(id);
+    await mb.passear();
+    await mb.montarPendentes();
+    const [q] = perguntas(mb);
+    expect(q!.p.tipo).toBe('perguntar-copia');
+    await q!.c.responder(q!.p, 'copia');
+    expect(mb.mundos().map((w) => w.nome)).toEqual(['De todos']);
+    // respondida, a pergunta não volta
+    await mb.passear();
+    expect(perguntas(mb)).toEqual([]);
+    await fechar();
+  }, 40_000);
+
+  it('a dona restaura: o mundo volta para todos, e a pergunta some', async () => {
+    const { ma, mb, mc, id, fechar } = await tres();
+    await ma.fecharMundo();
+    await ma.apagarMundo(id);
+    await ma.passear();
+    await mb.passear();
+    await mb.montarPendentes();
+    expect(perguntas(mb)).toHaveLength(1);
+    await ma.montarPendentes();
+    const { c, x } = lixeira(ma)[0]!;
+    await c.restaurar([x.doc]);
+    await ma.passear();
+    for (const m of [mb, mc]) {
+      await m.passear();
+      expect(perguntas(m)).toEqual([]);
+      expect(m.mundo(id)).not.toBeNull();
+    }
+    await fechar();
+  }, 40_000);
+
+  it('sem a nuvem, o aviso não inventa que ninguém escreveu', async () => {
+    const { ana, ma, id, fechar } = await tres();
+    await ma.fecharMundo();
+    ana.rede.ligada = false;
+    await expect(ma.paraApagar(id).escritores()).rejects.toThrow('sem-rede');
+    await fechar();
+  }, 40_000);
+
+  it('um editor com um app mexido não encerra o mundo da dona, nem o documento nem o espaço', async () => {
+    const { nuvem, bia, ma, mb, id, espaco, linkDaBia, fechar } = await tres();
+    // pelo app, a base recusa
+    await expect((await mb.abrirMundo(id)).fazerFim({ motivo: 'apagado', nome: 'x' })).rejects.toThrow('sem-permissao');
+    await mb.fecharMundo();
+    // à mão, com a chave e a assinatura certas, quem recebe recusa
+    const ultimo = (await bia.armazem.ultimo(id, bia.aparelho))!;
+    const chave = lerLink(linkDaBia)!.chaves[0]!;
+    const e = montarEnvelope({ tipo: 'fim', doc: id, epoca: chave.epoca, aparelho: bia.aparelho, seq: ultimo.seq + 1, anterior: ultimo.id, chave, identidade: bia.identidade, conteudo: new Uint8Array(20), claro: { tipo: 'fim', retrato: {}, documentos: null } });
+    nuvem.espacos.get(espaco)!.push(e.bytes);
+    await ma.trocarDeNovo();
+    await dormir(100);
+    expect(ma.mundo(id)).not.toBeNull();
+    expect(ma.aberto!.podeEscrever).toBe(true);
+    await fechar();
+  }, 40_000);
+
+  it('um convite com o id de outro documento da pessoa é recusado, e o documento fica como estava', async () => {
+    const { bia, ma, mb, id, fechar } = await tres();
+    const meu = await mundoFechado(mb, 'Só da Bia');
+    await ma.abrirMundo(id);
+    const link = lerLink(await ma.convidar('editor', 7))!;
+    for (const doc of [meu, mb.indice.id]) await expect(mb.aceitarConvite(escreverLink({ ...link, doc }))).rejects.toThrow('convite');
+    expect(mb.mundo(meu)).toMatchObject({ dono: mb.pessoa, nome: 'Só da Bia' });
+    expect(await conteudo(bia.armazem, meu)).toBeGreaterThan(0);
+    expect(await nomeDe(mb, meu)).toBe('Só da Bia');
+    await fechar();
+  }, 40_000);
+
+  it('num aparelho em que o id do mundo é o de um documento de outro app, o mundo não abre e o documento fica como estava', async () => {
+    const { bia, ma, mb, id, fechar } = await tres();
+    await mb.fechar();
+    // o outro aparelho da Bia: o mesmo índice, e com o id do mundo um documento do Writer
+    await bia.armazem.apagarDocumento(id);
+    const chaveiro = new Chaveiro(id);
+    chaveiro.novaEpoca();
+    const dela = new PorteiroSimples();
+    dela.apresentar(bia.certificado);
+    dela.definirPapel(bia.endereco, 'dono');
+    const historia = await Documento.abrir({ id, tipo: 'historia', armazem: bia.armazem, identidade: bia.identidade, chaveiro, porteiro: dela, canal: null });
+    historia.mudar((y) => y.getMap('ficha').set('titulo', 'Segredo'));
+    await historia.fechar();
+    const antes = [(await bia.armazem.registros(id)).length, await conteudo(bia.armazem, id)];
+    const outro = await bia.ligar();
+    await outro.passear();
+    await expect(outro.abrirMundo(id)).rejects.toThrow('convite');
+    await ma.apagarMundo(id);
+    await outro.passear();
+    expect([(await bia.armazem.registros(id)).length, await conteudo(bia.armazem, id)]).toEqual(antes);
+    await outro.fechar();
+    await fechar();
+  }, 40_000);
 });

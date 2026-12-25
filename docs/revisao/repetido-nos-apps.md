@@ -17,12 +17,12 @@ Três jeitos diferentes, e nenhum protege o que outro aparelho escreveu sem inte
 |---|---|---|
 | Notas (**na base desde a AP-4**, 25/12/2026; antes era assim) | lixeira de 30 dias (`DIAS_NA_LIXEIRA`), as marcas `apagada` e `removida` no caderno, `removerDeVez` e `#apagarRemovidas`, que apaga de cada aparelho ao ver a marca, e o `docs/apagar` da nota | `packages/notas/src/caderno.ts` |
 | Writer (**na base desde a AP-5**, 25/12/2026; antes era assim) | `apagarHistoria`, `apagarCapitulo` e `apagarCena` marcam `apagado: true` nos itens, com a versão pelo relógio (HLC), e a história volta se um item for editado depois (`reviverDonas`). O espaço da história nunca sai da nuvem e a entrada fica na estante: o passeio a visita e conta ("Histórias verificadas: 3 de 7") | `packages/writer-nucleo/src/nucleo/escrita-nucleo.ts` (`apagarHistoria`, `sincronizarTudo`) |
-| Maker | `apagarMundo` marca o índice e, se for o dono, apaga o espaço inteiro da nuvem na hora (`docs/apagar`), sem lixeira e sem avisar quem editava o mundo junto | `apps/maker/src/nucleo.ts` |
+| Maker (**na base desde a AP-6**, 25/12/2026; antes era assim) | `apagarMundo` marcava o índice e, se fosse o dono, apagava o espaço inteiro da nuvem na hora (`docs/apagar`), sem lixeira e sem avisar quem editava o mundo junto | `apps/maker/src/nucleo.ts` |
 | Transporte (todos) | a recusa `apagado` da ponte conta como enviada e não avisa ninguém: o envelope escrito sem internet some calado | `packages/transporte/src/ponte.ts` (`#mandar` e `#subirEmPedacos`) |
 | Ponte (todos) | `docs/apagar` apaga o documento ou o espaço na hora; só fica a marca `doc_apagados` | `ponte/src/Sincronia.php` (`Docs::apagar`) |
 
 **Vai para:** a base (`ciclo.ts` no `packages/sincronia`, AP-1), a ponte (AP-2) e as telas comuns (AP-3). Cada app passa a só
-chamar: o Notas na AP-4, o Writer na AP-5 e o Maker na AP-6.
+chamar: o Notas na AP-4, o Writer na AP-5 e o Maker na AP-6 (as três feitas em 25/12/2026).
 
 ## 2. Trocar um documento por outro, com o vetor e a cópia de resgate
 

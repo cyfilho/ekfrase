@@ -250,8 +250,9 @@ final class Ciclo
         $doEspaco = $env['doc'] === $r;
         $escreve = $doEspaco ? in_array($a['papel'], self::ESCREVEM, true) : Docs::podeEscreverDoc($env['doc'], $a['papel'], $a['escopos'], $esp['fechados']);
         if ($env['tipo'] !== 'ciente') {
+            // na lista v: 1 (o Maker) o documento é o espaço todo: um editor não o encerra (AP-6)
             // o comentador escreve nos comentários, mas não os apaga
-            return $doEspaco ? $a['papel'] === 'dono' : $escreve && $a['papel'] !== 'comentador';
+            return $doEspaco || ($esp['lista_v'] ?? null) === 1 ? $a['papel'] === 'dono' : $escreve && $a['papel'] !== 'comentador';
         }
         if ($escreve || self::lapideSaiu($esp['id'], $env)) {
             return true;

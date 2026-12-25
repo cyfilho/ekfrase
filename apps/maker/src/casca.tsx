@@ -20,19 +20,19 @@ import '@fontsource/atkinson-hyperlegible-next/latin-400.css';
 import '@fontsource/atkinson-hyperlegible-next/latin-700.css';
 import '@ekfrase/nucleo/estilo/tokens.css';
 import { aplicarTema, criarTradutor, iniciarIdioma, montarCatalogo, temaAtual } from '@ekfrase/nucleo';
-import { AcoesTopo, EntradaApp, Janela, RedeEAparelhos, RodapeEkfrase, jogo, entradaPedida, limparEntradaPedida, noApp, pluginsInstalados, ponte, site, telaNoApp, type Documento } from '@ekfrase/interface';
+import { AcoesTopo, ApagarEspaco, EntradaApp, FaixaDeConflitos, Janela, Lixeira, RedeEAparelhos, RodapeEkfrase, jogo, entradaPedida, limparEntradaPedida, noApp, pluginsInstalados, ponte, site, telaNoApp, type Documento } from '@ekfrase/interface';
 import { DocStore, loadFile, missingPlugins } from '@ekfrase/maker-doc';
 import type { Documento as DocDoNucleo, Papel } from '@ekfrase/sincronia';
 import type { EstadoDaRede } from '@ekfrase/transporte';
 import { render } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import logoMaker from './img/logo-maker.png';
 import { correioDoMaker } from './correio';
 import { cursoresDoMapa, nomeAnunciado } from './cursores';
 import { blankWorld } from './document';
 import { formatNumber, getLocale, isLocale, onLocaleChange, setLocale, t } from './i18n';
 import { migrar } from './migracao';
-import { DIAS_DO_CONVITE, ErroDoMaker, type MembrosDoMundo, type MundoNoIndice } from './nucleo';
+import { DIAS_DO_CONVITE, ErroDoMaker, type MakerNoNucleo, type MembrosDoMundo, type MundoNoIndice } from './nucleo';
 import { lembrarUltimoMundo, ligarNoNavegador, marcarRascunhoMigrado, rascunhoMigrado, ultimoMundo, type NucleoNoNavegador } from './nucleo-navegador';
 import { gravarRascunho, lerRascunho } from './rascunho';
 
@@ -106,6 +106,11 @@ const ESPERA_ERRO = 30000;
 let nucleo: NucleoNoNavegador | null = null;
 /** O mundo do núcleo aberto agora. */
 let mundoAberto: string | null = null;
+/** Quantos mundos estão abrindo agora: ninguém troca o da tela no meio. */
+let abrindo = 0;
+/** Este aparelho está apagando um mundo: o aviso de que ele foi apagado é só para os outros. */
+let apagandoAqui = false;
+let trocando: Promise<void> | null = null;
 let tempoIndice = 0;
 const ESPERA_INDICE = 5000;
 
@@ -297,6 +302,9 @@ async function restaurarNoNucleo(conta: number): Promise<void> {
   ligado = true;
   if (!alvo || !(await abrirNoEditor(alvo, false))) await novoNoNucleo(false);
   n.aoMudarRede(() => mostrarEstado());
+  n.aoMudarIndice(() => void trocarSeAcabou());
+  void trocarSeAcabou();
+  render(<AvisoDeConflitos />, document.getElementById('faixa-ciclo')!);
   mostrarEstado();
   // a página voltou a ficar à vista: a lista de membros do mundo aberto de novo (um papel, uma época)
   document.addEventListener('visibilitychange', () => {
@@ -323,27 +331,63 @@ function avisarPlugins(store: DocStore): void {
   editor?.aviso(t('plugin.missing', { plugins: nomes }));
 }
 
+/** Põe um mundo do índice no editor. */
+async function porNoEditor(id: string, avisar: boolean): Promise<void> {
+  const n = nucleo!.nucleo;
+  const doc = await n.abrirMundo(id);
+  const store = DocStore.attach(doc.y);
+  editor!.usar(store, avisar);
+  mundoAberto = id;
+  ligarAoEditor(doc);
+  lembrarUltimoMundo(n.pessoa, id);
+  avisarPlugins(store);
+}
+
 /** Abre um mundo do índice no editor. `false` = não deu (ainda não chegou a este aparelho, ou estragado). */
 async function abrirNoEditor(id: string, avisar = true): Promise<boolean> {
   const n = nucleo!.nucleo;
   const e = editor!;
+  const antes = mundoAberto;
   e.estadoNuvem(t('cloud.core.arriving'));
+  abrindo++;
   try {
-    const doc = await n.abrirMundo(id);
-    const store = DocStore.attach(doc.y);
-    e.usar(store, avisar);
-    mundoAberto = id;
-    ligarAoEditor(doc);
-    lembrarUltimoMundo(n.pessoa, id);
-    avisarPlugins(store);
+    await porNoEditor(id, avisar);
     return true;
   } catch (x) {
     if (x instanceof ErroDoMaker && x.codigo === 'nao-chegou') e.aviso(t('cloud.core.notArrived'));
     else e.erro(x);
+    // o núcleo fechou o mundo da tela para abrir este: sem abri-lo de novo, o que se mexesse nele não seria guardado
+    if (antes && antes !== id && n.mundo(antes)) await porNoEditor(antes, false).catch((y) => e.erro(y));
     return false;
   } finally {
+    abrindo--;
     mostrarEstado();
+    void trocarSeAcabou();
   }
+}
+
+/**
+ * O mundo da tela foi apagado (aqui, em outro aparelho ou por quem é dono dele) ou saiu da lista: abre o que mudou por
+ * último ou, sem nenhum, um novo. O que esta pessoa tinha feito nele e ninguém viu vira uma pergunta na faixa.
+ */
+function trocarSeAcabou(avisar = true): Promise<void> {
+  const n = nucleo?.nucleo;
+  const e = editor;
+  if (trocando) return trocando;
+  if (!n || !e || abrindo > 0 || apagandoAqui || !mundoAberto || n.mundo(mundoAberto)) return Promise.resolve();
+  trocando = (async () => {
+    const nome = e.nome();
+    mundoAberto = null;
+    const outro = n.mundos()[0];
+    if (!outro || !(await abrirNoEditor(outro.id, false))) await novoNoNucleo(false);
+    if (avisar) e.aviso(t('cloud.core.gone', { name: nome }));
+  })()
+    .catch((x) => e.erro(x))
+    .finally(() => {
+      trocando = null;
+      void trocarSeAcabou();
+    });
+  return trocando;
 }
 
 /** Um mundo novo no núcleo (em branco ou o retrato de um arquivo). */
@@ -513,7 +557,9 @@ function ligarAoEditor(doc: DocDoNucleo): void {
   const e = editor!;
   const ver = () => {
     const m = n.membrosDoAberto();
-    e.somenteLeitura(!doc.podeEscrever || !!m?.fora);
+    // fechado para abrir outro (ou este de novo): a tela fica como está até o que vem
+    if (m?.id !== doc.id) return;
+    e.somenteLeitura(!doc.podeEscrever || m.fora);
     mostrarPapel(m);
   };
   ver();
@@ -522,6 +568,8 @@ function ligarAoEditor(doc: DocDoNucleo): void {
     n.aoMudarMembros(ver),
     doc.aoRecusarLocal(() => {
       if (reabrindo) return;
+      // o mundo acabou: não há o que reabrir
+      if (!n.mundo(doc.id)) return void trocarSeAcabou();
       reabrindo = true;
       queueMicrotask(() => {
         void abrirNoEditor(doc.id, false).finally(() => (reabrindo = false));
@@ -848,10 +896,87 @@ export function abrirMeusMundos(): void {
   render(nucleo ? <MundosDoNucleo fechar={fechar} /> : <MeusMundos fechar={fechar} />, lugar);
 }
 
-/** Meus mundos, no núcleo: a lista do índice (a mesma em todos os aparelhos da pessoa), para abrir ou apagar. */
+// ---------- AP-6: apagar, a lixeira e os conflitos (as telas são as comuns, `Ciclo.tsx` do `@ekfrase/interface`) ----------
+
+/** Os mundos na lixeira ou com uma pergunta, montados: de novo cada vez que a lixeira da pessoa muda. */
+function useCiclosDosMundos(n: MakerNoNucleo) {
+  const [vez, setVez] = useState(0);
+  useEffect(() => {
+    let vivo = true;
+    let montando = false;
+    let deNovo = false;
+    const montar = async () => {
+      deNovo = true;
+      if (montando) return;
+      montando = true;
+      while (deNovo && vivo) {
+        deNovo = false;
+        await n.montarPendentes().catch(() => undefined);
+      }
+      montando = false;
+      if (vivo) setVez((x) => x + 1);
+    };
+    void montar();
+    const parar = n.indiceDoCiclo.aoMudar(() => void montar());
+    return () => {
+      vivo = false;
+      parar();
+    };
+  }, [n]);
+  return useMemo(() => n.ciclosParaAsTelas(), [n, vez]);
+}
+
+/** O aviso no alto do editor quando um mundo apagado espera uma resposta desta pessoa. */
+function AvisoDeConflitos() {
+  const n = nucleo!.nucleo;
+  const ciclos = useCiclosDosMundos(n);
+  const [, setV] = useState(0);
+  useEffect(() => tr.aoTrocar(() => setV((x) => x + 1)), []);
+  return <FaixaDeConflitos t={tn} idioma={tr.idioma()} ciclos={ciclos} indice={n.indiceDoCiclo} eu={n.pessoa} nomes={{ pessoas: n.nomesDasPessoas() }} />;
+}
+
+/** A lixeira, dentro de "Meus mundos". */
+function LixeiraDosMundos({ voltar, fechar }: { voltar: () => void; fechar: () => void }) {
+  const n = nucleo!.nucleo;
+  const ciclos = useCiclosDosMundos(n);
+  return (
+    <Janela titulo={tn('nucleo.ciclo.lixeira.titulo')} t={tn} fechar={fechar}>
+      <Lixeira t={tn} idioma={tr.idioma()} ciclos={ciclos} indice={n.indiceDoCiclo} />
+      <div class="ekf-linha">
+        <button type="button" class="ekf-botao" onClick={voltar}>
+          {t('cloud.core.back')}
+        </button>
+      </div>
+    </Janela>
+  );
+}
+
+/** Tira um mundo da lista (o próprio vai para a lixeira) e, se era o da tela, abre outro. */
+async function apagarDaqui(f: () => Promise<void>): Promise<void> {
+  apagandoAqui = true;
+  try {
+    await f();
+  } finally {
+    apagandoAqui = false;
+    await trocarSeAcabou(false);
+  }
+}
+
+/** A pergunta antes de apagar um mundo da própria pessoa. */
+function ApagarMundo({ mundo, fechar }: { mundo: MundoNoIndice; fechar: () => void }) {
+  const ciclo = useMemo(() => {
+    const c = nucleo!.nucleo.paraApagar(mundo.id);
+    return { escritores: () => c.escritores(), apagarEspaco: (nome: string) => apagarDaqui(() => c.apagarEspaco(nome)) };
+  }, [mundo.id]);
+  return <ApagarEspaco t={tn} ciclo={ciclo} app="maker" nome={mundo.nome || t('doc.untitled')} fechar={fechar} />;
+}
+
+/** Meus mundos, no núcleo: a lista do índice (a mesma em todos os aparelhos da pessoa), para abrir ou apagar, e a lixeira. */
 function MundosDoNucleo({ fechar }: { fechar: () => void }) {
   const n = nucleo!.nucleo;
   const [lista, setLista] = useState<MundoNoIndice[]>(n.mundos());
+  const [naLixeira, setNaLixeira] = useState(false);
+  const [apagando, setApagando] = useState<MundoNoIndice | null>(null);
   const [, setV] = useState(0);
   useEffect(() => onLocaleChange(() => setV((x) => x + 1)), []);
   useEffect(() => n.aoMudarIndice(() => setLista(n.mundos())), []);
@@ -861,19 +986,15 @@ function MundosDoNucleo({ fechar }: { fechar: () => void }) {
     if (await abrirNoEditor(w.id)) fechar();
   };
   const apagar = async (w: MundoNoIndice) => {
-    const nome = w.nome || t('doc.untitled');
-    if (!confirm(w.dono === n.pessoa ? t('cloud.core.confirmDelete', { name: nome }) : t('share.confirmLeave', { name: nome }))) return;
-    const eraOAberto = w.id === mundoAberto;
-    await n.apagarMundo(w.id);
+    if (w.dono === n.pessoa) return setApagando(w);
+    if (!confirm(t('share.confirmLeave', { name: w.nome || t('doc.untitled') }))) return;
+    await apagarDaqui(() => n.apagarMundo(w.id)).catch((x) => editor?.erro(x));
     setLista(n.mundos());
-    if (eraOAberto) {
-      mundoAberto = null;
-      const outro = n.mundos()[0];
-      if (!outro || !(await abrirNoEditor(outro.id, false))) await novoNoNucleo(false);
-    }
   };
+  if (apagando) return <ApagarMundo key="apagar" mundo={apagando} fechar={() => (setApagando(null), setLista(n.mundos()))} />;
+  if (naLixeira) return <LixeiraDosMundos key="lixeira" voltar={() => setNaLixeira(false)} fechar={fechar} />;
   return (
-    <Janela titulo={t('cloud.title')} t={tn} fechar={fechar}>
+    <Janela key="lista" titulo={t('cloud.title')} t={tn} fechar={fechar}>
       {lista.length === 0 && <p>{t('cloud.core.empty')}</p>}
       {lista.length > 0 && (
         <ul class="mundos">
@@ -896,6 +1017,11 @@ function MundosDoNucleo({ fechar }: { fechar: () => void }) {
           ))}
         </ul>
       )}
+      <div class="ekf-linha">
+        <button type="button" class="ekf-botao" data-lixeira onClick={() => setNaLixeira(true)}>
+          {tn('nucleo.ciclo.lixeira.titulo')}
+        </button>
+      </div>
     </Janela>
   );
 }

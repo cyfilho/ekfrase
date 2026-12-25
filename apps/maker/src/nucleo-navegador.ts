@@ -131,6 +131,7 @@ export async function ligarNoNavegador(): Promise<NucleoNoNavegador | null> {
         return r;
       },
       papel: (p, d) => simples.papel(p, d),
+      pessoaDoAparelho: (e) => simples.pessoaDoAparelho(e),
     };
     const daPessoa = (a: string) => {
       const x = porteiro.aparelho(a);
@@ -159,7 +160,6 @@ export async function ligarNoNavegador(): Promise<NucleoNoNavegador | null> {
         }),
       ],
       lider: (nome) => new Lider(nome),
-      apagarEspaco: ponte.apagarEspacoDoNucleo,
       nuvem: (e) => nuvemDoEspaco(ponte.pedir as PedirAPonte, e.nome),
       conflitos: () => simples.conflitos(),
       membros,

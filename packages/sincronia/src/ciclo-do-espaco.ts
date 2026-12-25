@@ -625,6 +625,8 @@ export class CicloDoEspaco implements CicloDoDocumento {
 
   /** O documento (ou o espaço) voltou: se o conteúdo já tinha saído daqui, ele volta a ser pedido aos outros. */
   async #desfazerLimpeza(doc: string): Promise<void> {
+    // num espaço que acabou, o que estava vivo continua limpo: só a volta do espaço o traz de novo
+    if (this.estadoDoEspaco().estado !== 'vivo') return;
     if (doc === this.doc && this.#lidos.get(doc)?.ficha?.limpo) {
       for (const d of await this.#docs()) if (this.#estadoLido(d).estado === 'vivo') await this.#o.armazem.anotarCiclo(d, { limpo: false });
     }

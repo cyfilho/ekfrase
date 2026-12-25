@@ -1,6 +1,6 @@
 {
   "name": "@ekfrase/notas-app",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "private": true,
   "description": "Ekfrase Notas: notas rápidas com listas, caixinhas e tabelas, pastas, lixeira e notas trancadas com senha; no núcleo (Yjs), com ou sem conta",
   "license": "MPL-2.0",
