@@ -924,6 +924,58 @@ servidor só, escolhido uma vez (o ekfrase.com por padrão), e o processo princi
 app, porque cada app guarda as chaves na página dele e é um aparelho da conta. A volta atrás da X12-4 mudou em dois pontos: o tempo
 só conta quando uma página carrega de verdade, e a versão que falhou é tentada uma vez de novo na versão seguinte do Motor.
 
+### 11.9 As partes da X13, o Servidor Ekfrase (plano de 25/12/2026; DEC-P101; um chat e um PR cada, nesta ordem)
+
+**As respostas do Alcy (25/12/2026).**
+1. **O ekfrase.com e o servidor da rede ao mesmo tempo.** A conta continua a do ekfrase.com, e o servidor da rede é um caminho a
+   mais, que reconhece o aparelho pela chave, sem outro login (completa a DEC-P099, que trata da conta). Quem não tem conta no
+   ekfrase.com cria uma só no servidor da rede, e depois a leva ao ekfrase.com ou a um servidor da comunidade.
+2. **Só cria conta quem tem o código do servidor**, que quem monta recebe, passa a quem quiser e pode trocar.
+3. **Celulares pelo navegador: desligado.** Quem cuida do servidor liga num botão que explica o risco (sem HTTPS, alguém no mesmo
+   Wi-Fi pode adulterar a página).
+4. **O feedback não aparece** num servidor que não é o ekfrase.com.
+
+**O desenho.**
+- `sistema/servidor`, Node 24 e TypeScript, AGPL, sem Electron e sem módulo nativo. O banco é o SQLite do próprio Node
+  (`node:sqlite`; conferido em 25/12 também dentro do Electron 45.5.0 do Motor), num arquivo só.
+- **As mesmas tabelas e colunas da ponte**, no que ele oferece. Assim os mesmos testes rodam contra os dois: cada parte leva o bloco dela
+  do `tests/ponte.test.ts` para um arquivo comum (`tests/bateria-*.ts`; o primeiro é o da conta), e o que o teste faz direto no banco
+  passa por um tradutor pequeno do SQL do MariaDB (`tests/sql-do-servidor.ts`).
+- **O que ele oferece:** `saude`, `conta/*`, `chaves/*`, `docs/*`, `escrita/servidor`, `escrita/migracao`, `avatar` e `inventario`.
+  **O que fica só na ponte:** as escolas, os textos da escola, os arquivos, a nuvem antiga do Maker (`documentos`), o formato antigo do
+  Writer, a equipe, as visitas e o feedback. O servidor diz o que oferece (`servicos`, em `saude` e em `escrita/servidor`), e o app
+  esconde o resto. A ponte de antes, sem esse campo, vale como a que oferece tudo.
+- **Não há conta de antes das chaves:** toda conta nasce com chaves, e a senha nunca chega ao servidor.
+- **O que é conferido** (assinatura, certificado, lista de membros) usa o `packages/identidade` e o `packages/sincronia`, os mesmos do
+  app. Os casos de `docs/protocolo/` valem para os três: o app, a ponte e o servidor.
+- **No Motor, ele roda num processo à parte** (`utilityProcess`): se cair, não leva os apps junto, e o código AGPL fica separado.
+- **Nunca abre porta para a internet sozinho.** Escuta só no próprio computador até a pessoa ligar a rede local. Num VPS, fica atrás
+  de um HTTPS.
+
+**As partes.** O "pronto" de cada uma inclui o `npm run conferir` verde e, no que toca conta, chaves, rede ou sincronia, o
+`/security-review` antes do PR.
+
+| Parte | O quê | Pronto quando | Modelo |
+|---|---|---|---|
+| **X13-1** (feita em 25/12/2026) | o alicerce: o HTTP, o banco com migrações, a sessão, o "lembrar", os limites, o código do servidor; `saude`, `escrita/servidor`, `conta/parametros`, `criar`, `entrar`, `sair` e `eu`; a bateria que roda contra os dois | criar conta com o código, entrar noutro aparelho e sair passam na ponte e nele, com os mesmos testes | Opus, alto |
+| **X13-2** | a conta e as chaves inteiras: aparelhos, revogar, a caixa, a guarda, "confirme no outro aparelho", trocar a senha, o e-mail (opcional), excluir a conta | o bloco X2 do `ponte.test.ts` passa nos dois | Opus, Extra High |
+| **X13-3** | os documentos: `docs/*` (enviar, mudanças, fronteira, bases, presença, apagar), as cotas e o ciclo de vida | os blocos X4 e AP-2 passam nos dois | Opus, alto |
+| **X13-4** | os membros, os convites e os capítulos escondidos; `escrita/migracao`, `avatar`, `inventario`; o app esconde o que o servidor não oferece | os blocos X6b, X9-1 e B7 passam nos dois; o Writer, o Notas e o Maker funcionam num navegador contra ele | Opus, alto |
+| **X13-5** | ao vivo: o WebSocket cifrado com as chaves dos aparelhos (Noise) e o caminho `servidor` no `packages/transporte` | duas pessoas no mesmo texto se veem sem as consultas curtas; aparelho desconhecido não passa do aperto de mão | Opus, Extra High |
+| **X13-6** | o marco da saída (até onde vai a cadeia de cada aparelho de quem sai ou perde um capítulo), a lista de membros por qualquer caminho e a regra dos dois ramos | quem foi tirado no ekfrase.com não escreve mais por um servidor da rede que ficou sem internet, depois que a lista chega; casos em `docs/protocolo/membros/` | Opus, Extra High |
+| **X13-7** | o descritor de nó (`docs/protocolo/nos/`), o papel `guarda` na lista e a poda (o servidor apaga o que uma base cobre) | casos em JSON; um aparelho novo monta tudo depois da poda | Opus, alto |
+| **X13-8** | os dois caminhos ao mesmo tempo: o servidor da rede ao lado do ekfrase.com, com a entrada pela chave do aparelho e o código | sem internet, dois computadores seguem juntos pela rede; ela volta, e tudo chega ao ekfrase.com | Opus, alto |
+| **X13-9** | a conta que muda de servidor: nasce na rede e vai ao ekfrase.com ou à comunidade com a mesma pessoa (as mesmas 12 palavras), os documentos e as histórias compartilhadas | a conta só da rede entra no ekfrase.com com tudo, sem documento repetido nem coautor perdido | Opus, Extra High |
+| **X13-10** | dentro do Desktop: "Este computador é o servidor", o endereço, o código, quem está ligado, desligar | o roteiro no Electron liga o servidor e outro Desktop entra por ele | Opus, alto |
+| **X13-11** | celulares e tablets: o servidor entrega os apps ao navegador, com o botão e o aviso; o que falta aos apps numa página sem HTTPS (`crypto.randomUUID`, a área de transferência) | um celular escreve no Writer pelo endereço da rede; desligado, a porta não entrega página nenhuma | Opus, alto |
+| **X13-12** | o servidor sozinho: o executável (Windows e Linux), o Docker e o Raspberry Pi, a cópia de segurança, o CORS das origens configuradas, o `docs/SERVIDOR.md` do público e a revisão de segurança do conjunto | instala seguindo só o guia, num Linux limpo do CI do público | Opus, alto |
+
+**O que fica para a X14:** achar o servidor sozinho na rede (mDNS), parear por QR e código curto e entrar sem e-mail, só com o nome e o
+personagem (§5.4). Na X13, a pessoa digita o endereço e o código. **Para a X22:** os nós da comunidade usando o papel `guarda`.
+
+**A ordem.** O marco da saída (X13-6) vem antes dos dois caminhos (X13-8). Com um servidor só, ele é o árbitro da lista. Com dois, o que
+ficou sem internet ainda aceitaria quem o outro já tirou. Até a X13-9, nada aparece para quem usa o Desktop.
+
 ---
 
 ## 12. Como cada app migra, sem perder nada
@@ -1159,7 +1211,7 @@ A ordem do Alcy: (1) o núcleo e cada app em Yjs e plugins; (2) o núcleo offlin
 | **AP** (desenhada em 23/12; a AP-1 feita em 24/12, a AP-2 a AP-7b em 25/12: a AP acabou) | apagar e trocar um documento na base (§6.8, `docs/protocolo/ciclo/`): os envelopes fim, volta e ciente, a lixeira de 48 h, o conflito pelo retrato, a cópia do coautor, a ponte com os órfãos; o Notas, o Writer e o Maker passam a usar; o que se repete nos apps vai para a base (`docs/revisao/repetido-nos-apps.md`) | os casos de `ciclo/casos.json`; três aparelhos na memória (um apaga, um escreveu sem internet, um só lê): nada some e só o que escreveu pergunta; a história apagada sai da estante e do passeio | Opus, Extra High (AP-1 e AP-5); Opus, alto (as outras) |
 | **Parte 2: o núcleo offline (Fase 1 da Rede Ekfrase: X12 → X13 → X14, com Writer, Notas e Maker na rede local)** | | | |
 | **X12** (em cinco partes, §11.8) | o Motor desktop v0 (`sistema/motor`, da casca do Writer): os pacotes dos apps, o castelo offline, o gerenciador, as atualizações dos pacotes; o Writer dentro; os instaladores pelo público | instala sem internet a partir de uma pasta; o castelo mostra só os instalados; a atualização de um app chega e volta se falhar | Opus, alto |
-| **X13** | o Servidor Ekfrase (`sistema/servidor`): o contrato da ponte que os apps usam + `docs/*` + WebSocket + os apps; dentro do Motor e sozinho; **+ descritor de nó (`docs/protocolo/nos/`) e papel `guarda` no protocolo (§20.2)** | `tests/ponte.test.ts` passa contra a ponte e contra ele | Opus, alto |
+| **X13** (em doze partes, §11.9) | o Servidor Ekfrase (`sistema/servidor`): o contrato da ponte que os apps usam + `docs/*` + WebSocket + os apps; dentro do Motor e sozinho; **+ descritor de nó (`docs/protocolo/nos/`) e papel `guarda` no protocolo (§20.2)** | `tests/ponte.test.ts` passa contra a ponte e, no que ele oferece (§11.9), contra ele | Opus, alto |
 | **X14** | o Assistente de Rede (§9) + `packages/regras` | os caminhos 1, 2 e 3 em duas máquinas virtuais (CI do público) e no notebook do Alcy; o 4 com prints | Opus, alto |
 | **X15** | o WebRTC | dois navegadores se falam, com a apresentação pela ponte e, na rede local, pelo servidor | Opus, alto |
 | **Parte 3: tudo para baixar** | | | |

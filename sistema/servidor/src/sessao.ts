@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+/**
+ * A sessão, o token CSRF, o desafio que o aparelho assina e o "lembrar" (o mesmo desenho do `Sessao` da ponte,
+ * `ponte/src/Conta.php`). As sessões ficam na memória: quando o servidor liga de novo, o cookie do "lembrar" põe a pessoa
+ * de volta na conta. O banco guarda só o SHA-256 do validador desse cookie.
+ */
+import type { Banco } from './banco.ts';
+import { aparelhoForaDaConta } from './chaves.ts';
+import { escreverCookie, Recusa } from './http.ts';
+import { mesmoTexto, sha256, sortear } from './segredo.ts';
+
+export const COOKIE = 'ekfrase';
+export const COOKIE_LEMBRAR = 'ekfrase_lembrar';
+/** O máximo que o Chrome aceita para um cookie. Renovado a cada volta. */
+export const LEMBRAR_DIAS = 400;
+/** A sessão parada por este tempo acaba. */
+const PARADA_MS = 4 * 60 * 60 * 1000;
+/** Quantas sessões cabem: acima disso sai a mais parada, primeiro as sem conta. */
+export const SESSOES_MAXIMO = 5000;
+
+interface Dados {
+  conta: number | null;
+  versao: number;
+  aparelho: string | null;
+  csrf: string;
+  desafio: string;
+  usada: number;
+}
+
+const vazia = (agora: number): Dados => ({ conta: null, versao: 0, aparelho: null, csrf: sortear(32), desafio: sortear(32), usada: agora });
+
+/** As sessões abertas, da mais parada para a mais recente (a ordem do `Map`). */
+export class Sessoes {
+  private readonly abertas = new Map<string, Dados>();
+  private readonly maximo: number;
+  private readonly relogio: () => number;
+  constructor(maximo = SESSOES_MAXIMO, relogio: () => number = Date.now) {
+    this.maximo = maximo;
+    this.relogio = relogio;
+  }
+
+  get quantas(): number {
+    return this.abertas.size;
+  }
+
+  /** Só o id que este servidor deu vale: um id inventado (ou plantado por outra página) não abre nada. */
+  achar(id: string | undefined): Dados | null {
+    const d = id === undefined ? undefined : this.abertas.get(id);
+    if (!d) return null;
+    this.abertas.delete(id!);
+    const agora = this.relogio();
+    if (agora - d.usada > PARADA_MS) return null;
+    d.usada = agora;
+    this.abertas.set(id!, d);
+    return d;
+  }
+
+  guardar(d: Dados): string {
+    const id = sortear(32);
+    this.abertas.set(id, d);
+    if (this.abertas.size > this.maximo) this.tirarUma(id);
+    return id;
+  }
+
+  apagar(id: string): void {
+    this.abertas.delete(id);
+  }
+
+  nova(): Dados {
+    return vazia(this.relogio());
+  }
+
+  private tirarUma(menos: string): void {
+    for (const [id, d] of this.abertas) {
+      if (d.conta === null && id !== menos) return void this.abertas.delete(id);
+    }
+    const primeira = this.abertas.keys().next().value;
+    if (primeira !== undefined) this.abertas.delete(primeira);
+  }
+}
+
+/** A sessão de um pedido. */
+export class Sessao {
+  private readonly b: Banco;
+  private readonly todas: Sessoes;
+  private readonly cookies: ReadonlyMap<string, string>;
+  /** Os cookies a mandar na resposta, um por nome (o último vale). */
+  private readonly mandar = new Map<string, string>();
+  private id: string;
+  private d: Dados;
+
+  constructor(b: Banco, todas: Sessoes, cookies: ReadonlyMap<string, string>) {
+    this.b = b;
+    this.todas = todas;
+    this.cookies = cookies;
+    const id = cookies.get(COOKIE);
+    const achada = todas.achar(id);
+    if (achada) {
+      this.id = id!;
+      this.d = achada;
+    } else {
+      this.d = todas.nova();
+      this.id = '';
+      this.trocarId();
+    }
+    if (this.contaId() === null && cookies.has(COOKIE_LEMBRAR)) this.restaurar();
+  }
+
+  cabecalhos(): string[] {
+    return [...this.mandar.values()];
+  }
+
+  get csrf(): string {
+    return this.d.csrf;
+  }
+
+  /** O desafio desta sessão, que o aparelho assina para provar que é ele (`sessao-aparelho`). */
+  get desafio(): string {
+    return this.d.desafio;
+  }
+
+  get aparelho(): string | null {
+    return this.d.aparelho;
+  }
+
+  exigirCsrf(enviado: string | string[] | undefined): void {
+    if (typeof enviado !== 'string' || enviado === '' || !mesmoTexto(enviado, this.d.csrf)) throw new Recusa('csrf', 403, { csrf: this.d.csrf });
+  }
+
+  /**
+   * De quem é a sessão. Ela cai quando a conta sumiu ou pediu exclusão, quando a senha (ou a pessoa) mudou depois que ela
+   * abriu, e quando o aparelho dela saiu da conta.
+   */
+  contaId(): number | null {
+    const id = this.d.conta;
+    if (id === null) return null;
+    const c = this.b.linha('SELECT sessao_versao, exclusao_pedida_em FROM contas WHERE id = ?', id);
+    const vale =
+      c !== null && c['exclusao_pedida_em'] === null && Number(c['sessao_versao']) === this.d.versao && (this.d.aparelho === null || !aparelhoForaDaConta(this.b, id, this.d.aparelho));
+    if (vale) return id;
+    this.d.conta = null;
+    this.d.aparelho = null;
+    return null;
+  }
+
+  /** Entra numa conta: outro id, outro CSRF e outro desafio (uma prova de antes não vale nesta conta). */
+  comecarConta(id: number, aparelho: string | null): void {
+    this.recomecar();
+    this.d.conta = id;
+    this.d.versao = this.versaoDa(id);
+    this.d.aparelho = aparelho;
+  }
+
+  /** Sai: a sessão recomeça sem conta. */
+  recomecar(): void {
+    this.d = this.todas.nova();
+    this.trocarId();
+  }
+
+  /** Cria o "lembrar" deste aparelho. */
+  lembrar(conta: number): void {
+    const seletor = sortear(12);
+    const validador = sortear(32);
+    this.limparVencidas();
+    this.apagarLembranca();
+    this.b.executar('INSERT INTO lembrancas (conta_id, seletor, validador_hash, aparelho) VALUES (?, ?, ?, ?)', conta, seletor, sha256(validador), this.d.aparelho);
+    this.mandarLembrar(`${seletor}:${validador}`);
+  }
+
+  /** Esquece este aparelho. */
+  esquecer(): void {
+    this.apagarLembranca();
+    if (this.cookies.has(COOKIE_LEMBRAR)) this.mandarLembrar('');
+  }
+
+  private versaoDa(id: number): number {
+    return Number(this.b.valor('SELECT sessao_versao FROM contas WHERE id = ?', id));
+  }
+
+  private trocarId(): void {
+    if (this.id !== '') this.todas.apagar(this.id);
+    this.id = this.todas.guardar(this.d);
+    this.mandar.set(COOKIE, escreverCookie(COOKIE, this.id, null));
+  }
+
+  private lerLembrar(): { readonly seletor: string; readonly validador: string } | null {
+    const m = /^([0-9a-f]{24}):([0-9a-f]{64})$/.exec(this.cookies.get(COOKIE_LEMBRAR) ?? '');
+    return m ? { seletor: m[1]!, validador: m[2]! } : null;
+  }
+
+  private mandarLembrar(valor: string): void {
+    this.mandar.set(COOKIE_LEMBRAR, escreverCookie(COOKIE_LEMBRAR, valor, valor === '' ? 0 : LEMBRAR_DIAS * 86400));
+  }
+
+  private limparVencidas(): void {
+    this.b.executar(`DELETE FROM lembrancas WHERE usado_em <= datetime('now', ?)`, `-${LEMBRAR_DIAS} days`);
+  }
+
+  /** Apaga a linha do cookie que veio, só se o validador dele também confere. */
+  private apagarLembranca(): void {
+    const c = this.lerLembrar();
+    if (c) this.b.executar('DELETE FROM lembrancas WHERE seletor = ? AND validador_hash = ?', c.seletor, sha256(c.validador));
+  }
+
+  /** A sessão venceu, mas o aparelho foi lembrado: entra de novo sozinho. */
+  private restaurar(): void {
+    this.limparVencidas();
+    const c = this.lerLembrar();
+    const l = c && this.b.linha('SELECT conta_id, validador_hash, aparelho FROM lembrancas WHERE seletor = ?', c.seletor);
+    if (!c || !l || !mesmoTexto(String(l['validador_hash']), sha256(c.validador))) {
+      // seletor certo e validador errado: cookie forjado ou roubado; a linha não vale mais
+      if (c && l) this.b.executar('DELETE FROM lembrancas WHERE seletor = ?', c.seletor);
+      this.mandarLembrar('');
+      return;
+    }
+    const id = Number(l['conta_id']);
+    this.b.executar(`UPDATE lembrancas SET usado_em = datetime('now') WHERE seletor = ?`, c.seletor);
+    this.b.executar(`UPDATE contas SET ultimo_acesso = datetime('now') WHERE id = ?`, id);
+    this.comecarConta(id, typeof l['aparelho'] === 'string' ? l['aparelho'] : null);
+    // o mesmo valor, com o prazo renovado: trocar o validador derrubaria os pedidos que chegam juntos com o de antes
+    this.mandarLembrar(`${c.seletor}:${c.validador}`);
+  }
+}
