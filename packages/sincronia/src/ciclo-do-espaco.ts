@@ -93,6 +93,16 @@ export interface RecusaDoCiclo {
   readonly envelopes: readonly Uint8Array[];
 }
 
+/** O que a tela conta de uma pergunta (as horas são as que cada aparelho anotou, e só informam). */
+export interface DetalhesDaPergunta {
+  /** Quem apagou; `null` quando uma ponte de antes apagou sem um fim assinado. `pessoa` é `null` se já não se sabe de quem é o aparelho. */
+  readonly apagou: { readonly aparelho: string; readonly pessoa: string | null; readonly quando: number } | null;
+  /** Só no `porque` `restaurado`: o aparelho que tinha restaurado. */
+  readonly restaurou: string | null;
+  /** A última vez que este aparelho escreveu ali; `null` se nunca. */
+  readonly editado: number | null;
+}
+
 const VIVO: EstadoLido = { estado: 'vivo', retrato: {}, motivo: null };
 const fimSemAssinatura = (doc: string): string => `apagado.${doc}`;
 
@@ -187,6 +197,45 @@ export class CicloDoEspaco implements CicloDoDocumento {
     return this.#o.indice.lixeira().filter((x) => x.espaco === this.espaco && this.#estadoLido(x.doc).estado === 'lixeira');
   }
 
+  /** O que contar de uma pergunta: quem apagou, em que aparelho e quando, e quando este aparelho escreveu pela última vez. */
+  detalhes(p: Pergunta): Promise<DetalhesDaPergunta> {
+    return this.#naVez(async () => {
+      await this.#reler([p.doc]);
+      const d = this.#lidos.get(p.doc) ?? SEM_CICLO;
+      const f = d.fins.find((x) => x.id === p.fim);
+      const de = f && this.#o.porteiro.aparelho(f.aparelho);
+      let editado: number | null = null;
+      for (const doc of p.doc === this.doc ? await this.#docs() : [p.doc]) {
+        const minha = (await this.#o.armazem.registros(doc, { aparelho: this.#eu })).filter((r) => r.tipo === 'atualizacao').at(-1);
+        if (minha && minha.recebido > (editado ?? 0)) editado = minha.recebido;
+      }
+      return {
+        apagou: f ? { aparelho: f.aparelho, pessoa: de?.ok ? de.pessoa : null, quando: f.quando ?? f.recebido } : null,
+        restaurou: p.porque === 'restaurado' ? (d.voltas.filter((v) => v.fim === p.fim && v.aparelho !== this.#eu).at(-1)?.aparelho ?? null) : null,
+        editado,
+      };
+    });
+  }
+
+  /**
+   * As outras pessoas que escreveram no espaço e têm papel de escrever: quem poderá guardar uma cópia se a dona o apagar.
+   * É o número do aviso do `apagarEspaco`.
+   */
+  escritores(): Promise<string[]> {
+    return this.#naVez(async () => {
+      const saida = new Set<string>();
+      for (const doc of await this.#docs()) {
+        for (const a of await this.#autores(doc)) {
+          const x = this.#o.porteiro.aparelho(a);
+          if (!x.ok || x.pessoa === this.#o.pessoa || saida.has(x.pessoa)) continue;
+          const papel = this.#papelNoEspaco(x.pessoa);
+          if (papel !== null && PAPEIS_QUE_ESCREVEM.has(papel)) saida.add(x.pessoa);
+        }
+      }
+      return [...saida].sort();
+    });
+  }
+
   /** O estado de algum documento mudou. (As perguntas e a lixeira avisam também pelo índice.) */
   aoMudar(f: () => void): () => void {
     this.#aoMudar.add(f);
@@ -218,11 +267,11 @@ export class CicloDoEspaco implements CicloDoDocumento {
       for (const { doc } of itens) this.#exigir('fim', doc);
       await this.#reler(itens.map((x) => x.doc));
       const lote = paraBase64url(randomBytes(12));
-      for (const { doc, nome } of itens) {
+      for (const [ordem, { doc, nome }] of itens.entries()) {
         if (this.acabou(doc)) continue;
         const e = await (await this.#abrirDoc(doc)).fazerFim({ motivo: 'apagado', nome });
         await this.#reler([doc]);
-        this.#porNaLixeira(doc, nome, e.id, lote);
+        this.#porNaLixeira(doc, nome, e.id, lote, ordem);
       }
       return lote;
     });
@@ -282,6 +331,22 @@ export class CicloDoEspaco implements CicloDoDocumento {
 
   restaurarEspaco(): Promise<void> {
     return this.restaurar([this.doc]);
+  }
+
+  /**
+   * "Apagar de vez" o que está na lixeira: a pessoa abre mão de restaurar. O item sai da lixeira em todos os aparelhos dela e
+   * não volta a aparecer. Nenhum envelope novo sai daqui: o conteúdo é tirado quando as 48 h passam, como o de qualquer
+   * fim. O documento com uma pergunta aberta neste aparelho fica como está, porque há nele texto que quem apagou não viu.
+   */
+  apagarDeVez(docs: readonly string[]): Promise<void> {
+    return this.#naVez(async () => {
+      const comPergunta = new Set(this.perguntas().map((p) => p.doc));
+      const itens = this.#o.indice.lixeira().filter((x) => x.espaco === this.espaco && docs.includes(x.doc) && !comPergunta.has(x.doc));
+      for (const x of itens) {
+        const fins = new Set([x.fim, ...finsValendo(this.#lidos.get(x.doc) ?? SEM_CICLO).map((f) => f.id)]);
+        this.#o.indice.apagarDeVez(x.doc, [...fins], this.#eu, this.#agora());
+      }
+    });
   }
 
   /**
@@ -485,8 +550,8 @@ export class CicloDoEspaco implements CicloDoDocumento {
     return d;
   }
 
-  #porNaLixeira(doc: string, nome: string, fim: string, lote: string): void {
-    this.#o.indice.porNaLixeira({ doc, espaco: this.espaco, app: this.#o.app, nome, fim, quando: this.#agora(), lote });
+  #porNaLixeira(doc: string, nome: string, fim: string, lote: string, ordem = 0): void {
+    this.#o.indice.porNaLixeira({ doc, espaco: this.espaco, app: this.#o.app, nome, fim, quando: this.#agora(), lote, ordem });
   }
 
   async #voltar(doc: string): Promise<void> {
@@ -758,17 +823,32 @@ export class CicloDoEspaco implements CicloDoDocumento {
     return true;
   }
 
-  #papelNoEspaco(): Papel | null {
-    return this.#o.porteiro.papelNoEspaco?.(this.#o.pessoa) ?? this.#o.porteiro.papel(this.#o.pessoa, this.doc);
+  #papelNoEspaco(pessoa: string = this.#o.pessoa): Papel | null {
+    return this.#o.porteiro.papelNoEspaco?.(pessoa) ?? this.#o.porteiro.papel(pessoa, this.doc);
+  }
+
+  /**
+   * Os aparelhos com alguma mudança num documento. O aparelho que entrou depois só recebe a base, sem os envelopes que ela
+   * cobre: aí quem diz é o estado, pelos clientes do Yjs que estão nele.
+   */
+  async #autores(doc: string): Promise<Set<string>> {
+    const registros = await this.#o.armazem.registros(doc);
+    const saida = new Set(registros.filter((r) => r.tipo === 'atualizacao').map((r) => r.aparelho));
+    if (registros.some((r) => r.tipo === 'base')) {
+      const y = await this.#conteudo(doc);
+      const noEstado = Y.decodeStateVector(Y.encodeStateVector(y));
+      y.destroy();
+      for (const v of await this.#o.armazem.clientes(doc)) if (noEstado.has(v.cliente)) saida.add(v.aparelho);
+    }
+    return saida;
   }
 
   /** Há alguma mudança da pessoa, feita em qualquer aparelho dela, num documento do espaço? */
   async #escrevi(docs: readonly string[]): Promise<boolean> {
     for (const doc of docs) {
-      for (const a of await this.#o.armazem.aparelhos(doc)) {
+      for (const a of await this.#autores(doc)) {
         const x = this.#o.porteiro.aparelho(a);
-        const daPessoa = a === this.#eu || (x.ok && x.pessoa === this.#o.pessoa);
-        if (daPessoa && (await this.#o.armazem.registros(doc, { aparelho: a })).some((r) => r.tipo === 'atualizacao')) return true;
+        if (a === this.#eu || (x.ok && x.pessoa === this.#o.pessoa)) return true;
       }
     }
     return false;
@@ -797,7 +877,8 @@ export class CicloDoEspaco implements CicloDoDocumento {
     for (const [doc, d] of this.#lidos) {
       const e = this.#estadoLido(doc);
       const meu = finsValendo(d).find((f) => f.aparelho === this.#eu && f.motivo === 'apagado');
-      if (meu && e.estado === 'lixeira' && !naLixeira.has(doc)) this.#porNaLixeira(doc, meu.nome, meu.id, meu.id);
+      // o que a pessoa apagou de vez não volta à lixeira
+      if (meu && e.estado === 'lixeira' && !naLixeira.has(doc) && !indice.apagouDeVez(meu.id)) this.#porNaLixeira(doc, meu.nome, meu.id, meu.id);
     }
   }
 }

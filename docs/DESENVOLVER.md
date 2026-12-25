@@ -46,6 +46,7 @@ O servidor do ekfrase.com (contas e nuvem) está em `ponte/` (PHP, AGPL), mas pr
 **Conta e arquivos**
 - [ ] A conta é a do ekfrase.com: `useConta()`, `FormConta` e o cliente `ponte` de `@ekfrase/interface`. Não crie login próprio. Sem servidor, o app funciona em modo local o quanto der.
 - [ ] Se o app grava arquivos, eles são `.ekfr`: uma linha no `REGISTRO` (`packages/arquivo/src/registro.ts`) e `gravarEkfr`/`identificar`/`podeAbrir`.
+- [ ] **Apagar é da base.** Se os documentos do app são os do núcleo (`packages/sincronia`), quem apaga, restaura, guarda a lixeira de 48 horas e troca um documento por outro é o `CicloDoEspaco` de lá. O app não guarda marca de apagado nem prazo de lixeira, e não chama `docs/apagar`: ele diz à base o nome que a tela mostra e o que fazer quando um documento some, volta ou vira outro. As telas vêm de `@ekfrase/interface` (`FaixaDeConflitos`, `Lixeira` e `ApagarEspaco`). O porquê está na [`ARQUITETURA.md`](ARQUITETURA.md) §6.8, e o formato em `docs/protocolo/ciclo/`. Um item de dentro de um documento (um personagem, uma pasta) é edição comum, e dela o app cuida.
 
 **Fechamento**
 - [ ] O app entra nos scripts `build` e `typecheck` do `package.json` da raiz.

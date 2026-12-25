@@ -75,7 +75,7 @@ export {
   type FimValendo,
   type VoltaGuardada,
 } from './ciclo-do-documento.ts';
-export { CicloDoEspaco, TIPO_DO_DOC_DO_ESPACO, type GanchosDoCiclo, type OpcoesDoCiclo, type RecusaDoCiclo } from './ciclo-do-espaco.ts';
+export { CicloDoEspaco, TIPO_DO_DOC_DO_ESPACO, type DetalhesDaPergunta, type GanchosDoCiclo, type OpcoesDoCiclo, type RecusaDoCiclo } from './ciclo-do-espaco.ts';
 export { copiarDocumento, type OpcoesDaCopia, type TipoDeRaiz } from './copiar.ts';
 export { Documento, ErroDeSincronia, Y, type CicloDoDocumento, type MotivoDaRecusa, type OpcoesDoDocumento, type Recebido } from './documento.ts';
 export {

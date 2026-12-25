@@ -3,7 +3,8 @@
 
 **Situação:** a base (§1 a §7) está implementada desde a AP-1 (24/12/2026), em `packages/sincronia` (`ciclo.ts`,
 `ciclo-do-documento.ts`, `ciclo-do-espaco.ts`, `indice-do-ciclo.ts`, `copiar.ts`) e `packages/transporte`. A ponte (§8), desde a
-AP-2 (25/12/2026, ponte 0.25.0), em `ponte/src/Ciclo.php`. Nenhum app usa o ciclo ainda. O porquê e as decisões do Alcy estão na
+AP-2 (25/12/2026, ponte 0.25.0), em `ponte/src/Ciclo.php`. As telas, desde a AP-3 (25/12/2026), em
+`packages/interface/src/Ciclo.tsx`. Nenhum app usa o ciclo ainda. O porquê e as decisões do Alcy estão na
 `docs/ARQUITETURA.md` §6.8. Os casos (`casos.json`, §9) são conferidos por `tests/ciclo.test.ts` (`npm run conformidade`).
 
 Convenções as de `envelopes/README.md`. **Aparelho** é o endereço de 16 bytes; nos casos, uma letra (`A`, `B`…) faz as vezes
@@ -105,6 +106,8 @@ documento, a resposta dela já gravada no índice `ciclo` (§6), o estado (§4) 
 
 - **`meu`** é o último `seq` com uma **atualização** deste aparelho no documento, contando o que ainda não subiu; `0` se
   nunca escreveu. As bases, as voltas e os cientes não contam: não há neles texto que alguém possa perder.
+- **`escreviNoEspaco` num aparelho que só recebeu a base** (ele entrou depois, e a nuvem já não tem os envelopes que ela cobre): quem
+  diz é o estado, pelos clientes do Yjs que estão nele e o aparelho de cada um (os `vinculos` da base).
 - **Papel de escrever** é o dos `PAPEIS_QUE_ESCREVEM` do porteiro: o dono, o administrador, o escritor (o coautor) e o editor
   de antes.
 - **O retrato que mente:** antes de comparar, o aparelho confere a prova do que o retrato diz dele: o envelope com aquele `seq`
@@ -160,7 +163,12 @@ para os outros aparelhos dela, com o cuidado da §5.2.
   apagou não viu), `restaurado` ou `saiu` (os dois casos da `duvida`). Na `perguntar-copia` ele é `null`.
 - Cada aparelho tem no máximo uma pergunta por documento, mesmo com vários fins valendo. A que já está aberta continua a
   mesma quando chega outro fim, e uma resposta vale para todos eles.
-- Os documentos apagados de uma vez levam o mesmo `lote` e voltam juntos.
+- Os documentos apagados de uma vez levam o mesmo `lote` e voltam juntos. O `ordem` (opcional, a partir de 0) é o lugar de cada um
+  no lote: o primeiro dá o nome ao grupo na tela.
+- **Apagar de vez** (AP-3): a pessoa abre mão de restaurar. O item sai de `lixeira` e entra em `respostas`, com `apagar`, para cada
+  fim valendo dele. Assim nenhum aparelho dela o põe de volta na lixeira. Não há envelope novo: o conteúdo sai quando as 48 h
+  passam, como em qualquer fim, e o aparelho com texto que ela não viu continua perguntando (§5.2). O documento com pergunta aberta
+  no próprio aparelho não se apaga de vez pela lixeira, só pela pergunta.
 - O documento `trocado` não vai para a lixeira: o conteúdo dele continua no sucessor.
 
 | resultado | o que a pessoa escolhe | o que o aparelho manda | o que fica no aparelho |

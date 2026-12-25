@@ -35,7 +35,7 @@ import {
   type Confianca,
   type Papel,
 } from '@ekfrase/atualizacoes';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash, createPrivateKey, createPublicKey, randomBytes, sign } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -211,13 +211,24 @@ describe('o aviso de chave nova: os casos congelados (docs/protocolo/chaves/caso
   const bash = process.platform === 'win32' ? ['C:\\Program Files\\Git\\bin\\bash.exe', 'bash'].find((b) => b === 'bash' || existsSync(b))! : 'bash';
   const tem = spawnSync(bash, ['-c', 'command -v jq && command -v minisign && command -v sha256sum && command -v base64 && command -v od'], { encoding: 'utf8' }).status === 0;
   const barra = (p: string) => p.replace(/\\/g, '/');
+  const rodarBash = (args: string[]) =>
+    new Promise<{ stdout: string; stderr: string }>((ok, falhou) => {
+      const p = spawn(bash, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+      let stdout = '';
+      let stderr = '';
+      p.stdout.setEncoding('utf8').on('data', (x: string) => (stdout += x));
+      p.stderr.setEncoding('utf8').on('data', (x: string) => (stderr += x));
+      p.on('error', falhou);
+      p.on('close', () => ok({ stdout, stderr }));
+    });
 
   it.skipIf(!tem)(
     'a regra em bash do Writer OS (ekfrase-chaves.sh) dá o mesmo resultado em cada caso',
-    () => {
+    async () => {
       const trab = mkdtempSync(join(tmpdir(), 'ekfrase-chaves-bash-'));
       try {
-        casos().forEach((c, i) => {
+        // cada caso abre dezenas de programas, e no Windows abrir um é lento: quatro casos de cada vez
+        const conferir = async (c: Caso, i: number) => {
           const dir = join(trab, String(i));
           const pastas = c.pastas.map((p, j) => {
             const d = join(dir, `p${j}`);
@@ -229,15 +240,26 @@ describe('o aviso de chave nova: os casos congelados (docs/protocolo/chaves/caso
             return barra(d);
           });
           writeFileSync(join(dir, 'genese.json'), JSON.stringify(c.genese));
-          const r = spawnSync(
-            bash,
+          const r = await rodarBash(
             ['-c', '. "$1"; shift; cadeia_de_chaves "$@"; r=$?; printf "%s\\n%s\\n%s\\n" "$r" "$CADEIA_ERRO" "$CADEIA_N"', '_', barra(BIBLIOTECA), barra(join(dir, 'genese.json')), barra(join(dir, 'saida.json')), barra(join(dir, 'trab')), ...pastas],
-            { encoding: 'utf8' },
           );
           const [cod, erro, n] = r.stdout.replace(/\r/g, '').trim().split('\n');
           const deu = cod === '0' ? { estado: JSON.parse(readFileSync(join(dir, 'saida.json'), 'utf8')) as Confianca } : { erro, n: Number(n) };
           expect([c.nome, deu], r.stderr).toEqual([c.nome, c.resultado]);
-        });
+        };
+        const todos = casos();
+        const fila = todos.entries();
+        let feitos = 0;
+        const fim = await Promise.allSettled(
+          Array.from({ length: 4 }, async () => {
+            for (const [i, c] of fila) {
+              await conferir(c, i);
+              feitos++;
+            }
+          }),
+        );
+        for (const x of fim) if (x.status === 'rejected') throw x.reason;
+        expect(feitos).toBe(todos.length);
       } finally {
         rmSync(trab, { recursive: true, force: true });
       }
