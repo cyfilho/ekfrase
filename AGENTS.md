@@ -18,6 +18,7 @@ O servidor precisa de um banco MariaDB e de segredos que **nunca** entram no Git
 | `apps/writer/`, `packages/writer-nucleo/` | o Writer (web); no computador, `sistema/writer-os/casca` (Electron), o pendrive em `sistema/writer-os/imagem` e o Gravador em `sistema/writer-os/gravador` |
 | `apps/notas/`, `packages/notas/` | o Ekfrase Notas (web, no Writer e no castelo) |
 | `apps/castelo/` | a raiz de ekfrase.com: a página inicial, o castelo em pixel art (modo jogo), Minha conta, as páginas do rodapé, `/conferir` e `/futuro` |
+| `sistema/servidor/` | o Servidor Ekfrase (Node e TypeScript, AGPL), em construção: o protocolo da ponte para rodar em casa ou na escola |
 | `ponte/` | o servidor (PHP, AGPL): `ekfrase.com/api/v1/…`; o esquema do banco em `ponte/sql/` |
 | `publicar/`, `scripts/montar-publicacao.ts` | a raiz do site (o `.htaccess` com a CSP) e a montagem (`npm run publicar` → `publicacao/`) |
 | `scripts/manifesto-site.ts`, `scripts/conferir-site.ts` | o manifesto do site e a conferência do ekfrase.com no ar (`npm run conferir-site`) |
@@ -63,7 +64,7 @@ Node 24 (o `.nvmrc`; os `scripts/*.ts` rodam direto, sem compilar). Stack: TypeS
 7. **TypeScript estrito**, sem `any`; dado de fora (arquivo, rede) é conferido antes de usar.
 8. Commits com `git commit -s` (DCO); PR contra o `main`.
 9. **Nenhum segredo no Git**: nada de senha, token ou chave privada em código, teste ou exemplo. O workflow "Site" roda o gitleaks em todo o histórico.
-10. **Licença do servidor**: em `ponte/`, o cabeçalho é `SPDX-License-Identifier: AGPL-3.0-or-later`.
+10. **Licença do servidor**: em `ponte/` e em `sistema/servidor/`, o cabeçalho é `SPDX-License-Identifier: AGPL-3.0-or-later`.
 11. **O site roda sem relaxar a CSP** (`publicar/.htaccess`): nada de script inline, `eval`, fonte ou imagem de outro domínio.
 
 ## Criar um app novo

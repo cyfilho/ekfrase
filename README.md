@@ -65,7 +65,7 @@ O que o servidor guarda dos seus documentos está cifrado no seu aparelho. O que
 ## Licença
 
 - Código: **MPL-2.0** ([`LICENSE`](LICENSE)), inclusive o código que desenha o castelo.
-- O servidor (`ponte/`): **AGPL-3.0-or-later** ([`ponte/LICENSE`](ponte/LICENSE)).
+- Os servidores (`ponte/` e `sistema/servidor/`): **AGPL-3.0-or-later** ([`ponte/LICENSE`](ponte/LICENSE)).
 - Textos traduzidos da Biblioteca (`biblioteca/`): **CC BY-SA 4.0**.
 - O nome Ekfrase, a logo e o visual do castelo não são cedidos pela licença do código: veja a **[política de marca](TRADEMARK.md)** (o que pode, o que pede permissão, o que fazer num fork ou num portal próprio).
 - Contribuições com DCO (`git commit -s`).
