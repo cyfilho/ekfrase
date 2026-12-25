@@ -58,7 +58,7 @@ export function diagnosticoDasNotas(l: NotasLigadas | null): string {
     `geracao: conta=${e?.geracao ?? '?'} aqui=${aqui.length ? Math.max(...aqui) : 0} sessao-no-aparelho=${e?.aparelho ? (e.aparelho === chaves.aparelhoParaDocumentos()?.identidade.endereco ? 'sim' : 'outro') : 'nao'}`,
     `recusados: ${recusas || 'nenhum'}`,
     `rede: lider=${rede ? (rede.lider ? 'sim' : 'nao') : '?'} caminhos=${rede ? rede.caminhos.map((c) => `${c.id}:${c.capacidade.disponivel ? 'ligado' : c.capacidade.porque}`).join(',') || 'nenhum' : '?'} avisos=${rede?.avisos.length ?? 0}`,
-    `caderno: notas=${l ? l.notas.notas().length : '?'} lixeira=${l ? l.notas.notas({ lixeira: true }).length : '?'}`,
+    `caderno: notas=${l ? l.notas.notas().length : '?'} lixeira=${l ? l.notas.quantasNaLixeira() : '?'} conflitos=${l ? l.notas.ciclo.perguntas().length : '?'}`,
   ].join('\n');
 }
 
@@ -190,7 +190,6 @@ export async function ligarDaConta(o: OpcoesDoNavegador = {}): Promise<NotasLiga
             ]
           : [],
       lider: (nome) => new Lider(nome),
-      apagarDoc: ponte.apagarDocDoNucleo,
       conflitos: () => simples.conflitos(),
       rico: true,
       aoRecusar: (m) => {

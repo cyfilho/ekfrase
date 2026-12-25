@@ -15,7 +15,7 @@ Três jeitos diferentes, e nenhum protege o que outro aparelho escreveu sem inte
 
 | App | Como apaga hoje | Onde |
 |---|---|---|
-| Notas | lixeira de 30 dias (`DIAS_NA_LIXEIRA`), as marcas `apagada` e `removida` no caderno, `removerDeVez` e `#apagarRemovidas`, que apaga de cada aparelho ao ver a marca, e o `docs/apagar` da nota | `packages/notas/src/caderno.ts` |
+| Notas (**na base desde a AP-4**, 25/12/2026; antes era assim) | lixeira de 30 dias (`DIAS_NA_LIXEIRA`), as marcas `apagada` e `removida` no caderno, `removerDeVez` e `#apagarRemovidas`, que apaga de cada aparelho ao ver a marca, e o `docs/apagar` da nota | `packages/notas/src/caderno.ts` |
 | Writer | `apagarHistoria`, `apagarCapitulo` e `apagarCena` marcam `apagado: true` nos itens, com a versão pelo relógio (HLC), e a história volta se um item for editado depois (`reviverDonas`). O espaço da história nunca sai da nuvem e a entrada fica na estante: o passeio a visita e conta ("Histórias verificadas: 3 de 7") | `packages/writer-nucleo/src/nucleo/escrita-nucleo.ts` (`apagarHistoria`, `sincronizarTudo`) |
 | Maker | `apagarMundo` marca o índice e, se for o dono, apaga o espaço inteiro da nuvem na hora (`docs/apagar`), sem lixeira e sem avisar quem editava o mundo junto | `apps/maker/src/nucleo.ts` |
 | Transporte (todos) | a recusa `apagado` da ponte conta como enviada e não avisa ninguém: o envelope escrito sem internet some calado | `packages/transporte/src/ponte.ts` (`#mandar` e `#subirEmPedacos`) |
@@ -42,7 +42,10 @@ comentários). A parte do documento ficou em cada app.
 
 **Vai para:** o fim `trocado` da base (AP-1). O resgate vira o gancho `aoResgatar` (o Notas faz a nota `copia`, o Writer a cena
 de conflito), e as limpezas de 30 e 90 dias saem, porque a lápide sai quando os cientes fecham (`ciclo/` §7). Na AP-4 (Notas)
-e na AP-5 (Writer).
+(feita em 25/12/2026) e na AP-5 (Writer).
+
+**Ficou no app:** juntar as duas notas quando dois aparelhos converteram a mesma sem se ver (`juntarConvertidas`). O Writer tem o
+mesmo caso nas cenas (`#resolverTentativa`): na AP-5, ver se vale subir para a base.
 
 ## 3. Copiar documentos para outro dono ou outro espaço
 

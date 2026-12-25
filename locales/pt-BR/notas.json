@@ -79,8 +79,6 @@
   "tabela.linha-nova": "Linha nova",
   "tabela.coluna-nova": "Coluna nova",
   "lixeira.titulo": "Lixeira",
-  "lixeira.dica": "As notas ficam aqui {dias} dias e depois saem de vez, de todos os seus aparelhos.",
-  "lixeira.nada": "A lixeira está vazia.",
   "lixeira.restam.zero": "sai de vez hoje",
   "lixeira.restam.one": "sai de vez em {count} dia",
   "lixeira.restam.other": "sai de vez em {count} dias",
@@ -88,9 +86,6 @@
   "lixeira.restaurada": "A nota voltou para a lista.",
   "lixeira.de-vez": "Apagar de vez",
   "lixeira.de-vez.texto": "Apagar \"{titulo}\" de vez? Ela sai de todos os seus aparelhos e não volta.",
-  "lixeira.esvaziar": "Esvaziar a lixeira",
-  "lixeira.esvaziar.texto.one": "Apagar de vez a nota da lixeira? Ela sai de todos os seus aparelhos e não volta.",
-  "lixeira.esvaziar.texto.other": "Apagar de vez as {count} notas da lixeira? Elas saem de todos os seus aparelhos e não voltam.",
   "lixeira.mandar": "Mandar para a lixeira",
   "lixeira.foi": "A nota foi para a lixeira.",
   "exportar.todas": "Exportar todas (.ekfr)",
@@ -163,5 +158,6 @@
   "pastas.recolher": "Recolher as pastas",
   "pastas.mostrar": "Mostrar as pastas",
   "lista.recolher": "Recolher a lista de notas",
-  "lista.mostrar": "Mostrar a lista de notas"
+  "lista.mostrar": "Mostrar a lista de notas",
+  "lixeira.antes": "Estas notas já estavam na lixeira antes de o prazo mudar para 48 horas e ficam até completar os 30 dias."
 }

@@ -227,7 +227,7 @@ export function Pastas({ t, notas, atual, abrir, novaNota, recolher, tirar, reca
           </li>
         )}
         {comSoltas && <li {...soltar('sem', null)}>{linha('sem', t('notas.pasta.sem'), soltas, <IconePasta />)}</li>}
-        <li>{linha('lixeira', t('notas.lixeira.titulo'), notas.notas({ lixeira: true }).length, <IconeLixeira />)}</li>
+        <li>{linha('lixeira', t('notas.lixeira.titulo'), notas.quantasNaLixeira(), <IconeLixeira />)}</li>
       </ul>
       <button type="button" class="nt-pasta-nova" onClick={() => setEditando('nova')} data-teste="pasta-nova">
         <IconeSomar /> {t('notas.pasta.nova')}

@@ -508,7 +508,7 @@
   "obj.notas.escrivaninha.texto": "Um bloco aberto, um lápis bem apontado e um pote de clipes. Tudo o que você anotou está aqui.",
   "obj.notas.escrivaninha.abrir": "Abrir as notas",
   "obj.notas.bau.nome": "Baú das folhas soltas",
-  "obj.notas.bau.texto": "As notas jogadas fora esperam aqui 30 dias antes de sumir de vez. Dá para tirar uma de volta.",
+  "obj.notas.bau.texto": "As notas jogadas fora esperam aqui 48 horas antes de sumir de vez. Dá para tirar uma de volta.",
   "obj.notas.bau.abrir": "Abrir a lixeira",
   "notas.titulo": "Notas",
   "notas.levantar": "Levantar",

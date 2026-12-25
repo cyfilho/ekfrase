@@ -1,0 +1,456 @@
+{
+ "quando": 1798181817165,
+ "espaco": "3WZoWRQI_6q7-AuM1X_q3IxKthJzrUoQKK1gP4i1WfE",
+ "caderno": "f1105546-4508-4131-86b6-2837b41a48df",
+ "ids": {
+  "casa": "5cc5bc03-7f90-4e72-9750-ddc3134b262a",
+  "viva": "868cacc8-0da3-4931-b4d7-d12401721c70",
+  "convertida": "77b6e3cd-76d2-45c6-bb05-5894671a6eda",
+  "rica": "a4d41bdc-f690-4718-bdbc-5b4918fbe710",
+  "aTrancar": "fcaad866-0f10-4ff1-a115-740ca3113c27",
+  "trancada": "997ffd43-1dd8-4cd4-9d97-9f3b7c6121b5",
+  "deVez": "e67aff1b-64d0-4be0-a4e2-0be176275dc7",
+  "deVezB": "8bb58176-cc8f-411d-ad07-8def02ea8fde",
+  "lixo10": "9b62ac7d-508f-49a3-9155-c925cec5d0f3",
+  "lixo29": "d7765008-ff16-432b-b080-d45b636be8d3"
+ },
+ "nuvem": [
+  "AQEkODY4Y2FjYzgtMGRhMy00OTMxLWI0ZDctZDEyNDAxNzIxYzcwAAAAAA8B0PXb4zIq1VU4DaYPtvcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABcuYFFcnMFjxZMntBTqDlZwsjahV9zds1z38wXyGV9DKzmAreMeJURrTUyDZXyboz4A4Y7zuDXwbK49ZV4MLs78zI3MO-L-6kStO6F-JrRNLNzE8lUBHZ9J2aQTt0bYiZbI1tHVM9UzwIS-iLJwMoq6NHz51ex1GkFB1jPEF-LNEu2WR42LQXMpqxH13RfmRJxX5ZfVbBfHu956PcH",
+  "AQEkOWI2MmFjN2QtNTA4Zi00OWEzLTkxNTUtYzkyNWNlYzVkMGYzAAAAAA8B0PXb4zIq1VU4DaYPtvcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABkiid2sU1QtTUP47RXHhTMCzypaEkigJBISP8ex2jhEsh3rEJdjavYZ09sN-3w6qg7mEfLWfi8TT97TBvY0oMgkepRYB8DVs0s_J9vfpCFT1BvypSFd1LXI6mH8L2rcEbV9j6_gsL3VSaJJgTzxv5yDXnUa4cuewIhh1rCEmisY3--SlfVwt_ZQxE24KQKUsx-vtLQuV87Q9qflgajpvuvDYOWrwE",
+  "AQEkZDc3NjUwMDgtZmYxNi00MzJiLWIwODAtZDQ1YjYzNmJlOGQzAAAAAA8B0PXb4zIq1VU4DaYPtvcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABkl4k0NXjrKS19B3W-HHBn3gHmHFC2YF719M8CEovHmSLcwF27zJN99M_a_XFKotTTapIE5iOh-hwytx4MvKDT6TygJwztfJgC1LHCWvw7IyEU8bPAg-MGXPl4ZYoKDOtCDPtRXDVM2VPYMf7zGeqBqx-KDDoBkBsr_TDHpVSilxw7Z6QhlkiGSYqWI6E4cNnH5REULa1xxai9F7ULTR-EZhsvqQc",
+  "AQEkZjExMDU1NDYtNDUwOC00MTMxLTg2YjYtMjgzN2I0MWE0OGRmAAAAAA8B0PXb4zIq1VU4DaYPtvcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAK_1b6rRKxJuI0P0HDujqI9aRUSF8GiZrLDA8LwLh0B20nd1MqFWusyWj58LGsnXINmrHAXrFGdWHPZhsOQRMg_cwRL3yEZ4SGsYiV5RDZ9svyXovD5N5YIFQ9iRLSEZpGSVn5JZc4PTTjxIWlgYQUeMVaEqEHJXVNEIANJil101a0_zvn79uu0tcK5a1q4phCZkSVzt0U4C7NDuMWvTz0PNgmO-1mqeJ8BVsml5l7osXVj3CoZ0tHF1hxUq62opFxS8cPN8I041B1sxi0ZwuKuqNoL1apLpTzZrLhPfAOuxICzcBMZ7f1STl4vC9NSGvSx-VZo55aBirOD2ErMtBnDi2u3ZP1SjfVDKFdx0JRuCbxWq69Fwf7RRJGeXun0qfued5Iz-sJvrBIjMl6U6Y68SaRDZqw9EOzZjki7Xb8czKeXNM-CjXxE8UDGiWEPuSliut3H2Zlk5Xp68ZcVY7DvdRdXTj0TMUlutrdx0A7rD_ijD4SZTAbD5Fk5eO615Lplp0Pml4V7ATCwJ5hph7-bRjm2HvW_TFXotf7vXROz68bAxbQfmCHr7W6v_qv_ECNr0IMpLruloqKpr5BpUqvVHF2t7nN_yyDiYuHk15UHhWxfcNkhNideFiJmBIqaYWLSYSbxkKpC3L5Q3_jxFgmg-nQlv2a9B8JaP_Qu7BcxEaLPSEbP3JB91yP-4oQpwFII2gO1ASAEbw3GiXropEMHwyAK3gD0T08gEDnAY_X7p4CJk9du3W8CM8tDD9gPH3Fa6zdI5Vg6mfBo-xSGtUJsF_zyswAiD7bDbSe8BWFBgk07kRVoJO9Zg2Spxsufh7MOaYx5yndOqxIozUvsDAIYwfAuV_6xt1FArURQWOmSPOPpsARa5_MpPa9CDhIAYBcscz-jKm_1I4fFwT3RJAtZ4aQvtc1CdoPuZw1nn5rPmZl8EXw6V764eVKcBsjtr-PAUe_EEEMq4l1gihl8Wfjcx8n3dmRdP7kjH3aFvz86eEY9KJVhxqnWzNYGy3TBfw8",
+  "AQEkZjExMDU1NDYtNDUwOC00MTMxLTg2YjYtMjgzN2I0MWE0OGRmAAAAAA8B0PXb4zIq1VU4DaYPtvcAAAAC3_srZXI11lE8M2vCNmhC7Pr5kcJhefwy6YzxuIs8trIAAAE92BSuelEUyUnl9Ne4n1z4aW8KLhEGZJszIgoykhZvArSy20mOyU9Tx-_te1t62VR5O-YOe9byRUoYhgX-Dsh2pBV1BRpPCaEZqLkG-0F-TZBmf1gMpdiA2SUgvP5a3fCU2krCOKKJFzZF8VlxEse70TC6PAJknEcnykAkYVvVGx-vkDfmswHOo4LMrBk7JZoCzOrMztvKr13K1FS6Lw0Btvvg63K2rqXeODcb_cZitY9JusS2VJ0_VsUH7RYvt2FlBKxTffQv_IOSs5ciPxklDr91G8cnzc0xKhGLlitalp3bGWQaxCeLf1wOlpVh_KyC-Zron5k8OXuj_K1tfql77vWrKx6aBF8BzEvmFTKnhqQmeStC6pW_-6kfQd6SXwF9hynNlOCVgxorw1NDNwy6GlFmdtZmMOgpyaaqIrA4Vj52Eq04-pR99dSBUCvkpMWOrQjRzuM9FNtYugUq_h13hLRSAWkJlkjppSVaMoQeYeM2eEEKTgDpAqqowA8H",
+  "AQEkZjExMDU1NDYtNDUwOC00MTMxLTg2YjYtMjgzN2I0MWE0OGRmAAAAAA8B0PXb4zIq1VU4DaYPtvcAAAAD6F1nOyI93tguZHk6lQVeAL9c_Fw_GhBy8ypaTHGiwEgAAAGhtH8066_0SvhNakZNvT-pAMeLTHaQzcLHJgZGe0fbXhOBwlDNDOlG5389gJUicCUkz8eL_ITBSU-s00mksnWyOkyZ0KWc0zXB7mhNcxbHviYr2LnatId1vvYcRJtPWsBccFCOHoDlvFmUDI04N2jWzbx_vhhjvSNcAze4F2SIiyKK32FUZGx3GpkeHcFPGRkygC8sKfJkd8c4kndgdZFsBkyp_0LJsexHEYxt4XHGfoUp2rDhSHhaV9SlAxfpJk_YSAAFeMI83V3x63Dd2GiyPA9VcOcbT4hhf59R45OwDFEoMjxUYgCr7vZHaclheDfXj1qLklikd3EGD5bqskLPr2OCjLeMpxk0ef2QDx7HbYejJpCKm-_JMErSpQ8qsyHeJ86rmKe6GEVIGspXiqxTq32OdvgeDPIWwu7dtyAcE-6lRq6URWQRv4C_xv7ITGD3hO50z9ezVRbs_87E8TuNC7jjg8LsvU-tShCq8Yt-_eQoU1I6tiHlpxF1AuS84CumQmLINH3CxtdD1k5gOlvzc9591zqXXCAI3VIZdjDGq1GPjOsQ4OpqRKq9CC4cW7QSWQ9OazppUDdcSeKsx-Tyx8lquNuUt6eFfGaFWUiHyM1ocvxkq0l710qCfa9DAldCAQ",
+  "AQEkYTRkNDFiZGMtZjY5MC00NzE4LWJkYmMtNWI0OTE4ZmJlNzEwAAAAAA8B0PXb4zIq1VU4DaYPtvcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADSh9UfRWA3-M7hWN4AQzYWLV7gQ7awky-fxZXjjZz3cLBDkYFNIV8OOAL5C1LPypG3v-ohc9FtS9Nqud8RU4q8knrpufirWUVrTF3SzYhcOfawYqZK7nbGAViNAGscTi44AKyEBgVYZUI0OCRCtFQWOdLH4Em_ZiJ38s0oLmtnyBde_WQoQPwwv8VALfI1yPEZtcgctO8MqauAqF8fv4E0FGvp2pgBAjiVAEqquU0ghRuDCnTn1MFHrCA5l6vQfGbx0YIEz06ZmBqt9T2VTbr6bykCjSfYzHZjczR-HSJoYdQDtW12oH4TUqd_dsJQA9a_NMVgOAJF8GwvhcEwmWVPM_iWYNEMC8FwhgOjsHUp5sTsDg",
+  "AQEkZjExMDU1NDYtNDUwOC00MTMxLTg2YjYtMjgzN2I0MWE0OGRmAAAAAA8B0PXb4zIq1VU4DaYPtvcAAAAEwXitXiF9-AHG9V6dDK2lmCcvsh6dFGgW7m_c0G0p-HAAAAEyx6rxN0kdYVEW3eNNHH4tyWB5DlccN2bIhHNyEZvLy3rkd4w3LTVaJwMPbx3RViBPsvCNkWNbd8MylKa57NRWHjnxaLpJWuulc6-1aTwGLmsR8kwTjzXLXUmymOXD-z41diz9R_saZWCmmFv9gOLSHDpitY43-BleJUvv62-WwQ2uZ5v5Iusug4O9hji9LLA829oFUZmcNOFa1O7QZTh_UCV0d8XSHeJHWnzUQVL8UO0iYBsBM0qFXLeuF7gpDfqiNlBqZgg9P33iPwNwPBDHCwxSw9eescXAO5sntEPggW9rwaiQkhsJ4TkK-_R2G6nikRi71l1yt8pplSso86w2OR6MXtwCeIWGCWOFSuZfVXUDXsXF59JR0HVy5VFCdfYPkqLObFNT_PoUHgC45-T6agKBgbIcT-HddnPJCj_HXexU_OgtFHME2QSqmBXM7OKwdu170ACTeR-SBoueuMPnDv56m9yRcE3SPqxKiQiHDcx3AQ",
+  "AQEkZjExMDU1NDYtNDUwOC00MTMxLTg2YjYtMjgzN2I0MWE0OGRmAAAAAA8B0PXb4zIq1VU4DaYPtvcAAAAF6qwfHPGIMNRzmhvLbdSMvmJi2C8UlDwDNJ3thyWpHBAAAABhSPwtA5zHnVatFy9OrvegNMGa54TqTf8BNMGCw-GRsU5c-nJ7yF8HKQvEYah7WYE5wr2U9LO-nRG0GUGy4Bl-q9KsMvKEE3dY5jS_wp-9z3NsMbdDsYbLuPdw89BOMcHspvkJepFdi6DbMpqaix3YFz1ezocgf_Xhvqy_ECkmSvXcTvsM9nVv2Ujdq7YjKdY-lDqOfKGPKUiJGhIN-GNQZAU",
+  "AQEkOTk3ZmZkNDMtMWRkOC00Y2Q0LTlkOTctOWYzYjdjNjEyMWI1AAAAAA8B0PXb4zIq1VU4DaYPtvcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFchtyx11i_FYKTqJaHTmwzZlxBHQnuxq5fkIIEnumkfZrZSDPg1HHCEBIroVOdsVxwuLPQ7dyHonSMps-gjAls7idk4a1Wyc2gisIRD3751irZUDjkWajrJbZJchY4KEO9_yMZpfS_zatd7a8846TCEAc1fyObLEos4j8cONab1XByGOUvFOSoMJJDmFdSa7k4sp6-tpgckb2UVuZbEHuTm5-YodYKbeqZnBDY8bfThrLElmiMADPzb7tHLsjVGcMP60SPTZv_axQtitYRAGZmI22YGYiUZqhyYODrRFqFvk9jhAP_69zXyF0Y3rvqkn2lxuJw-od9WupcSxTiPsLnVP84QuvWCUzbdjHbh1blLIVrd7mpvsE-yTPskFuYZt2O75nG9wXuct_taIOW634zK3zHm0BXUwznSUet4wAhkLuCfrju01SClEHpJndfuE2XKhPTWWof3R_0JOrT46YjV5e416L_BCF1I8OsI8fdOsKmFwAf83YQa_hegWIc4Gb50jsfqkdw88WMYdUnPmcdYjhUN64sw5fffMbgBg"
+ ],
+ "apagados": [
+  "77b6e3cd-76d2-45c6-bb05-5894671a6eda",
+  "fcaad866-0f10-4ff1-a115-740ca3113c27",
+  "e67aff1b-64d0-4be0-a4e2-0be176275dc7",
+  "8bb58176-cc8f-411d-ad07-8def02ea8fde"
+ ],
+ "aparelhoB": [
+  {
+   "info": {
+    "id": "77b6e3cd-76d2-45c6-bb05-5894671a6eda",
+    "tipo": "nota",
+    "esquema": 1,
+    "criado": 1798181818333
+   },
+   "registros": [
+    {
+     "doc": "77b6e3cd-76d2-45c6-bb05-5894671a6eda",
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "seq": 1,
+     "id": "2qbERVBt92HdDWcMgEvVHA1sTHQLOY1zKBcT6zFBWEA",
+     "anterior": "",
+     "tipo": "atualizacao",
+     "epoca": 0,
+     "bytes": "AQEkNzdiNmUzY2QtNzZkMi00NWM2LWJiMDUtNTg5NDY3MWE2ZWRhAAAAAA8B0PXb4zIq1VU4DaYPtvcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABc-mY08-hIzGMQ9bcazGbYVhLd8um-XWkGjE6z_9MxbmdciB9lU4fHbzF7_wF7S6CxuX2w8qGuPg2NzS4dY01YIDx0rD1AkGYeykGcqZA-J8PIsOyzT50LpD9js7kJV4-kh8Vic_ndW213FTjS_I31tS6rvAeOAiNDt2F3Vag_znT7KJgJGIUiBqPQ9Qbn46fxIGz-S8LQ05Oc0WIF",
+     "vinculos": [
+      {
+       "cliente": 2280357516,
+       "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+       "sessao": "415ed604d384ab94"
+      }
+     ],
+     "cobre": [],
+     "apoios": [],
+     "recebido": 1798181818341
+    },
+    {
+     "doc": "77b6e3cd-76d2-45c6-bb05-5894671a6eda",
+     "aparelho": "48e6594f96525a2e88b7e78117e8c337",
+     "seq": 1,
+     "id": "lPMFuPRJEr5UdYZXo_FKnxGdvPrJlYr2yVpK3oGqonI",
+     "anterior": "",
+     "tipo": "atualizacao",
+     "epoca": 0,
+     "bytes": "AQEkNzdiNmUzY2QtNzZkMi00NWM2LWJiMDUtNTg5NDY3MWE2ZWRhAAAAAEjmWU-WUlouiLfngRfowzcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABT3D7kr_R3qLtIgvU92uHu-NYN6yKIhuWpPab33ntI0iI8aijnWKsAhnqWKirGVhPbdSkeJb8CmrYRxTpUkC8vwluWU5h5NCgvNHyEgz_cObBMUUKDIrdjO1J2ruf6Z-CHVHTuCOZ_BwqaKZJOgkrcokXxo87fsh_KPpin2XmhJnbiCIXZr2Tf-n9dXTaoueMbsRMI",
+     "vinculos": [
+      {
+       "cliente": 3830581952,
+       "aparelho": "48e6594f96525a2e88b7e78117e8c337",
+       "sessao": "722d0c68eac22093"
+      }
+     ],
+     "cobre": [],
+     "apoios": [],
+     "recebido": 1798181819636
+    }
+   ],
+   "pedacos": [
+    "AQGM_a2_CAAEAQV0ZXh0bxQjIENvbXByYXMKLSBbIF0gcMOjbwA",
+    "AQHAlciiDgCEjP2tvwgSDAotIFsgXSBjYWbDqQA"
+   ],
+   "clientes": [
+    {
+     "cliente": 2280357516,
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "sessao": "415ed604d384ab94"
+    },
+    {
+     "cliente": 3830581952,
+     "aparelho": "48e6594f96525a2e88b7e78117e8c337",
+     "sessao": "722d0c68eac22093"
+    }
+   ]
+  },
+  {
+   "info": {
+    "id": "868cacc8-0da3-4931-b4d7-d12401721c70",
+    "tipo": "nota",
+    "esquema": 1,
+    "criado": 1798181818326
+   },
+   "registros": [
+    {
+     "doc": "868cacc8-0da3-4931-b4d7-d12401721c70",
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "seq": 1,
+     "id": "z-CBrxnw9g1RIohVWDdS1tuBqAS23XRAAVh3p6ygjUw",
+     "anterior": "",
+     "tipo": "atualizacao",
+     "epoca": 0,
+     "bytes": "AQEkODY4Y2FjYzgtMGRhMy00OTMxLWI0ZDctZDEyNDAxNzIxYzcwAAAAAA8B0PXb4zIq1VU4DaYPtvcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABcuYFFcnMFjxZMntBTqDlZwsjahV9zds1z38wXyGV9DKzmAreMeJURrTUyDZXyboz4A4Y7zuDXwbK49ZV4MLs78zI3MO-L-6kStO6F-JrRNLNzE8lUBHZ9J2aQTt0bYiZbI1tHVM9UzwIS-iLJwMoq6NHz51ex1GkFB1jPEF-LNEu2WR42LQXMpqxH13RfmRJxX5ZfVbBfHu956PcH",
+     "vinculos": [
+      {
+       "cliente": 2742578978,
+       "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+       "sessao": "3524a9cd4c5a9a05"
+      }
+     ],
+     "cobre": [],
+     "apoios": [],
+     "recebido": 1798181818332
+    }
+   ],
+   "pedacos": [
+    "AQGi3uGbCgAEAQV0ZXh0bxRWaXZhCmZpY2EgY29tbyBlc3TDoQA"
+   ],
+   "clientes": [
+    {
+     "cliente": 2742578978,
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "sessao": "3524a9cd4c5a9a05"
+    }
+   ]
+  },
+  {
+   "info": {
+    "id": "8bb58176-cc8f-411d-ad07-8def02ea8fde",
+    "tipo": "nota",
+    "esquema": 1,
+    "criado": 1798181818355
+   },
+   "registros": [
+    {
+     "doc": "8bb58176-cc8f-411d-ad07-8def02ea8fde",
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "seq": 1,
+     "id": "M5ryebdA-IrVLEfdJcyWAfAtRZVz-Vz4Hg8HDwMoCOU",
+     "anterior": "",
+     "tipo": "atualizacao",
+     "epoca": 0,
+     "bytes": "AQEkOGJiNTgxNzYtY2M4Zi00MTFkLWFkMDctOGRlZjAyZWE4ZmRlAAAAAA8B0PXb4zIq1VU4DaYPtvcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABvgpMNojWG-1EUh2VsLfS1NhVISQzwhkNM1PI-zvNPfU32etR9ZrhE0cKNJOQSZtPMjFAEN1v3fdsWy_2dBUsC8C_TONPhIIZq95nLUx57UXyHqRFCHc0mYUmH8W5J8vKpH_Pft4RVVilY39jQcTSGmrHG_w8RMiPudyGj6ygUqUjjJB1yVsPfECIV4HyyPiRyGOUSInBtsQNIFBSu45q_Ml1URfrAEuANeUDdbhGQBA",
+     "vinculos": [
+      {
+       "cliente": 280558117,
+       "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+       "sessao": "dcf1057e8de371f3"
+      }
+     ],
+     "cobre": [],
+     "apoios": [],
+     "recebido": 1798181818360
+    },
+    {
+     "doc": "8bb58176-cc8f-411d-ad07-8def02ea8fde",
+     "aparelho": "48e6594f96525a2e88b7e78117e8c337",
+     "seq": 1,
+     "id": "JSycy0FfUUS3hWJmIyJYtU3EgpAuvagb01seib_LW-s",
+     "anterior": "",
+     "tipo": "atualizacao",
+     "epoca": 0,
+     "bytes": "AQEkOGJiNTgxNzYtY2M4Zi00MTFkLWFkMDctOGRlZjAyZWE4ZmRlAAAAAEjmWU-WUlouiLfngRfowzcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABUI44Awn7NmdHDfYozB3k0eECm3w0w1Zjig-v6W35QwuHoaM1G7FcUUpmduFR3h7lEm4j4jyulP4xXw90yUo4VAFci8UmVy6pit_o0NKPYIBlOlA5Pu9l7S5WTo6dq3nzpeF6z2Ou-Kr9OjWhTIdG14Bkd1oe9tSbgu8svZf1zlwExnzxSKPmKwCnr59bffpm4vSuiAA",
+     "vinculos": [
+      {
+       "cliente": 3259483643,
+       "aparelho": "48e6594f96525a2e88b7e78117e8c337",
+       "sessao": "7a9a8531f6cc5771"
+      }
+     ],
+     "cobre": [],
+     "apoios": [],
+     "recebido": 1798181819641
+    }
+   ],
+   "pedacos": [
+    "AQGl9OOFAQAEAQV0ZXh0bydBcGFnYWRhIGRlIHZleiwgY29tIG1haXMKbmEgb3V0cmEgcG9udGEA",
+    "AQH7i5-SDACEpfTjhQEmDQplc2NyaXRvIGVtIEIA"
+   ],
+   "clientes": [
+    {
+     "cliente": 280558117,
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "sessao": "dcf1057e8de371f3"
+    },
+    {
+     "cliente": 3259483643,
+     "aparelho": "48e6594f96525a2e88b7e78117e8c337",
+     "sessao": "7a9a8531f6cc5771"
+    }
+   ]
+  },
+  {
+   "info": {
+    "id": "9b62ac7d-508f-49a3-9155-c925cec5d0f3",
+    "tipo": "nota",
+    "esquema": 1,
+    "criado": 1798181818361
+   },
+   "registros": [
+    {
+     "doc": "9b62ac7d-508f-49a3-9155-c925cec5d0f3",
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "seq": 1,
+     "id": "jF_KseTc2qJJm9do2Dct78dHaXAUzXFjxlrS5a6PyXc",
+     "anterior": "",
+     "tipo": "atualizacao",
+     "epoca": 0,
+     "bytes": "AQEkOWI2MmFjN2QtNTA4Zi00OWEzLTkxNTUtYzkyNWNlYzVkMGYzAAAAAA8B0PXb4zIq1VU4DaYPtvcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABkiid2sU1QtTUP47RXHhTMCzypaEkigJBISP8ex2jhEsh3rEJdjavYZ09sN-3w6qg7mEfLWfi8TT97TBvY0oMgkepRYB8DVs0s_J9vfpCFT1BvypSFd1LXI6mH8L2rcEbV9j6_gsL3VSaJJgTzxv5yDXnUa4cuewIhh1rCEmisY3--SlfVwt_ZQxE24KQKUsx-vtLQuV87Q9qflgajpvuvDYOWrwE",
+     "vinculos": [
+      {
+       "cliente": 458901304,
+       "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+       "sessao": "9f7002cb2ecd0305"
+      }
+     ],
+     "cobre": [],
+     "apoios": [],
+     "recebido": 1798181818366
+    }
+   ],
+   "pedacos": [
+    "AQG4junaAQAEAQV0ZXh0bxxOYSBsaXhlaXJhIGjDoSAxMCBkaWFzCnRleHRvAA"
+   ],
+   "clientes": [
+    {
+     "cliente": 458901304,
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "sessao": "9f7002cb2ecd0305"
+    }
+   ]
+  },
+  {
+   "info": {
+    "id": "d7765008-ff16-432b-b080-d45b636be8d3",
+    "tipo": "nota",
+    "esquema": 1,
+    "criado": 1798181818367
+   },
+   "registros": [
+    {
+     "doc": "d7765008-ff16-432b-b080-d45b636be8d3",
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "seq": 1,
+     "id": "zK5OfoOwMlicAVfPhOQCkYer9JnVURDC3gnEQJgtlqk",
+     "anterior": "",
+     "tipo": "atualizacao",
+     "epoca": 0,
+     "bytes": "AQEkZDc3NjUwMDgtZmYxNi00MzJiLWIwODAtZDQ1YjYzNmJlOGQzAAAAAA8B0PXb4zIq1VU4DaYPtvcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABkl4k0NXjrKS19B3W-HHBn3gHmHFC2YF719M8CEovHmSLcwF27zJN99M_a_XFKotTTapIE5iOh-hwytx4MvKDT6TygJwztfJgC1LHCWvw7IyEU8bPAg-MGXPl4ZYoKDOtCDPtRXDVM2VPYMf7zGeqBqx-KDDoBkBsr_TDHpVSilxw7Z6QhlkiGSYqWI6E4cNnH5REULa1xxai9F7ULTR-EZhsvqQc",
+     "vinculos": [
+      {
+       "cliente": 614836184,
+       "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+       "sessao": "e8686e1d29343743"
+      }
+     ],
+     "cobre": [],
+     "apoios": [],
+     "recebido": 1798181818372
+    }
+   ],
+   "pedacos": [
+    "AQHYz5alAgAEAQV0ZXh0bxxOYSBsaXhlaXJhIGjDoSAyOSBkaWFzCnRleHRvAA"
+   ],
+   "clientes": [
+    {
+     "cliente": 614836184,
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "sessao": "e8686e1d29343743"
+    }
+   ]
+  },
+  {
+   "info": {
+    "id": "e67aff1b-64d0-4be0-a4e2-0be176275dc7",
+    "tipo": "nota",
+    "esquema": 1,
+    "criado": 1798181818348
+   },
+   "registros": [
+    {
+     "doc": "e67aff1b-64d0-4be0-a4e2-0be176275dc7",
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "seq": 1,
+     "id": "Axdj1A91Dims6f1kXUsxhAKcRwzvrwmlYYE2x_R-nro",
+     "anterior": "",
+     "tipo": "atualizacao",
+     "epoca": 0,
+     "bytes": "AQEkZTY3YWZmMWItNjRkMC00YmUwLWE0ZTItMGJlMTc2Mjc1ZGM3AAAAAA8B0PXb4zIq1VU4DaYPtvcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgNYVM6v6Gop_FyjqIwyTgA4hH-W2KEh86CyjtTN4M30_x5VIVgdlRJPgJd4Dyuy9Bu3Cv5ek0W8zbRTVHCTNxW0_xyxjasDjcjJqCX87PtUjeU0M8xmrLljv2d9fxwnb9rMzspD7IgcgF09vCOKDTihhhPFR-3uT-m4DC-O9TYcM7fk1CwuvD1aM1MCl9Jeb6A1oo-zQ-Pv_ScpJ0OYnhCw",
+     "vinculos": [
+      {
+       "cliente": 2261867894,
+       "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+       "sessao": "6a0611586ce76db0"
+      }
+     ],
+     "cobre": [],
+     "apoios": [],
+     "recebido": 1798181818354
+    }
+   ],
+   "pedacos": [
+    "AQH2usW2CAAEAQV0ZXh0bxhBcGFnYWRhIGRlIHZlegpuYWRhIGFxdWkA"
+   ],
+   "clientes": [
+    {
+     "cliente": 2261867894,
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "sessao": "6a0611586ce76db0"
+    }
+   ]
+  },
+  {
+   "info": {
+    "id": "f1105546-4508-4131-86b6-2837b41a48df",
+    "tipo": "notas-caderno",
+    "esquema": 1,
+    "criado": 1798181818323
+   },
+   "registros": [
+    {
+     "doc": "f1105546-4508-4131-86b6-2837b41a48df",
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "seq": 1,
+     "id": "3_srZXI11lE8M2vCNmhC7Pr5kcJhefwy6YzxuIs8trI",
+     "anterior": "",
+     "tipo": "atualizacao",
+     "epoca": 0,
+     "bytes": "AQEkZjExMDU1NDYtNDUwOC00MTMxLTg2YjYtMjgzN2I0MWE0OGRmAAAAAA8B0PXb4zIq1VU4DaYPtvcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAK_1b6rRKxJuI0P0HDujqI9aRUSF8GiZrLDA8LwLh0B20nd1MqFWusyWj58LGsnXINmrHAXrFGdWHPZhsOQRMg_cwRL3yEZ4SGsYiV5RDZ9svyXovD5N5YIFQ9iRLSEZpGSVn5JZc4PTTjxIWlgYQUeMVaEqEHJXVNEIANJil101a0_zvn79uu0tcK5a1q4phCZkSVzt0U4C7NDuMWvTz0PNgmO-1mqeJ8BVsml5l7osXVj3CoZ0tHF1hxUq62opFxS8cPN8I041B1sxi0ZwuKuqNoL1apLpTzZrLhPfAOuxICzcBMZ7f1STl4vC9NSGvSx-VZo55aBirOD2ErMtBnDi2u3ZP1SjfVDKFdx0JRuCbxWq69Fwf7RRJGeXun0qfued5Iz-sJvrBIjMl6U6Y68SaRDZqw9EOzZjki7Xb8czKeXNM-CjXxE8UDGiWEPuSliut3H2Zlk5Xp68ZcVY7DvdRdXTj0TMUlutrdx0A7rD_ijD4SZTAbD5Fk5eO615Lplp0Pml4V7ATCwJ5hph7-bRjm2HvW_TFXotf7vXROz68bAxbQfmCHr7W6v_qv_ECNr0IMpLruloqKpr5BpUqvVHF2t7nN_yyDiYuHk15UHhWxfcNkhNideFiJmBIqaYWLSYSbxkKpC3L5Q3_jxFgmg-nQlv2a9B8JaP_Qu7BcxEaLPSEbP3JB91yP-4oQpwFII2gO1ASAEbw3GiXropEMHwyAK3gD0T08gEDnAY_X7p4CJk9du3W8CM8tDD9gPH3Fa6zdI5Vg6mfBo-xSGtUJsF_zyswAiD7bDbSe8BWFBgk07kRVoJO9Zg2Spxsufh7MOaYx5yndOqxIozUvsDAIYwfAuV_6xt1FArURQWOmSPOPpsARa5_MpPa9CDhIAYBcscz-jKm_1I4fFwT3RJAtZ4aQvtc1CdoPuZw1nn5rPmZl8EXw6V764eVKcBsjtr-PAUe_EEEMq4l1gihl8Wfjcx8n3dmRdP7kjH3aFvz86eEY9KJVhxqnWzNYGy3TBfw8",
+     "vinculos": [
+      {
+       "cliente": 3363895120,
+       "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+       "sessao": "b99270e24b9ea9cb"
+      }
+     ],
+     "cobre": [],
+     "apoios": [],
+     "recebido": 1798181818379
+    },
+    {
+     "doc": "f1105546-4508-4131-86b6-2837b41a48df",
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "seq": 2,
+     "id": "6F1nOyI93tguZHk6lQVeAL9c_Fw_GhBy8ypaTHGiwEg",
+     "anterior": "3_srZXI11lE8M2vCNmhC7Pr5kcJhefwy6YzxuIs8trI",
+     "tipo": "atualizacao",
+     "epoca": 0,
+     "bytes": "AQEkZjExMDU1NDYtNDUwOC00MTMxLTg2YjYtMjgzN2I0MWE0OGRmAAAAAA8B0PXb4zIq1VU4DaYPtvcAAAAC3_srZXI11lE8M2vCNmhC7Pr5kcJhefwy6YzxuIs8trIAAAE92BSuelEUyUnl9Ne4n1z4aW8KLhEGZJszIgoykhZvArSy20mOyU9Tx-_te1t62VR5O-YOe9byRUoYhgX-Dsh2pBV1BRpPCaEZqLkG-0F-TZBmf1gMpdiA2SUgvP5a3fCU2krCOKKJFzZF8VlxEse70TC6PAJknEcnykAkYVvVGx-vkDfmswHOo4LMrBk7JZoCzOrMztvKr13K1FS6Lw0Btvvg63K2rqXeODcb_cZitY9JusS2VJ0_VsUH7RYvt2FlBKxTffQv_IOSs5ciPxklDr91G8cnzc0xKhGLlitalp3bGWQaxCeLf1wOlpVh_KyC-Zron5k8OXuj_K1tfql77vWrKx6aBF8BzEvmFTKnhqQmeStC6pW_-6kfQd6SXwF9hynNlOCVgxorw1NDNwy6GlFmdtZmMOgpyaaqIrA4Vj52Eq04-pR99dSBUCvkpMWOrQjRzuM9FNtYugUq_h13hLRSAWkJlkjppSVaMoQeYeM2eEEKTgDpAqqowA8H",
+     "vinculos": [
+      {
+       "cliente": 3363895120,
+       "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+       "sessao": "b99270e24b9ea9cb"
+      }
+     ],
+     "cobre": [],
+     "apoios": [],
+     "recebido": 1798181818387
+    },
+    {
+     "doc": "f1105546-4508-4131-86b6-2837b41a48df",
+     "aparelho": "48e6594f96525a2e88b7e78117e8c337",
+     "seq": 1,
+     "id": "jPs94BBr9PR5HMQyQJ4lCO68aAPT3x6z-TV-vCQcuoM",
+     "anterior": "",
+     "tipo": "atualizacao",
+     "epoca": 0,
+     "bytes": "AQEkZjExMDU1NDYtNDUwOC00MTMxLTg2YjYtMjgzN2I0MWE0OGRmAAAAAEjmWU-WUlouiLfngRfowzcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC-ZECuBa1YvY7Tv1KYnuMELkQcUIXaSFKRIrtea5ivefar8PDOLTvLeSumpQcIwErglShKyqaMyJDTSetxvHbAwZMvEdW3DNgMO5ymdqGHIs8Qovfbmpr_SO9xt0zhkvjd5X0wLVzR882I1PtjUALx9_u_rUFj2LfFLzxkpiKROgmgUeLp-bnj4RMmwFqxxdS3WcX9I2Fd0cFc80DPTPVTjxYVQZu78_zLS_5I6Q3oibojxH6O25Sf7YjrsYsorxS9S54a2e_r3bMGIip29T5hjDm6R72qmP0ljnC10kCvjkWdO__XMQTqqgcfWzb_eANPlWu4e5txECY-VYlAowM",
+     "vinculos": [
+      {
+       "cliente": 2882554769,
+       "aparelho": "48e6594f96525a2e88b7e78117e8c337",
+       "sessao": "e207e29dafe0deb0"
+      }
+     ],
+     "cobre": [],
+     "apoios": [],
+     "recebido": 1798181819650
+    }
+   ],
+   "pedacos": [
+    "ATjQ7oPEDAAnAQZwYXN0YXMkNWNjNWJjMDMtN2Y5MC00ZTcyLTk3NTAtZGRjMzEzNGIyNjJhASgA0O6DxAwABG5vbWUBdwRDYXNhKADQ7oPEDAAFb3JkZW0BfQEnAQVub3RhcyQ4NjhjYWNjOC0wZGEzLTQ5MzEtYjRkNy1kMTI0MDE3MjFjNzABKADQ7oPEDAMGdGl0dWxvAXcEVml2YSgA0O6DxAwDBnByZXZpYQF3D2ZpY2EgY29tbyBlc3TDoSgA0O6DxAwDBXBhc3RhAXckNWNjNWJjMDMtN2Y5MC00ZTcyLTk3NTAtZGRjMzEzNGIyNjJhKADQ7oPEDAMGZml4YWRhAXkoANDug8QMAwZjcmlhZGEBe0J6Hd_qtNAAKADQ7oPEDAMFbXVkb3UBe0J6Hd_qtNAAJwEFbm90YXMkNzdiNmUzY2QtNzZkMi00NWM2LWJiMDUtNTg5NDY3MWE2ZWRhASgA0O6DxAwKBnRpdHVsbwF3B0NvbXByYXMoANDug8QMCgZwcmV2aWEBdwRww6NvKADQ7oPEDAoFcGFzdGEBdyQ1Y2M1YmMwMy03ZjkwLTRlNzItOTc1MC1kZGMzMTM0YjI2MmEoANDug8QMCgZmaXhhZGEBeSgA0O6DxAwKBmNyaWFkYQF7Qnod3-q00AAoANDug8QMCgVtdWRvdQF7Qnod3-q00ACI0O6DxAwOAXgoANDug8QMCgNjb3IBdwRhenVsJwEFbm90YXMkZmNhYWQ4NjYtMGYxMC00ZmYxLWExMTUtNzQwY2EzMTEzYzI3ASgA0O6DxAwTBnRpdHVsbwF3B0Rpw6FyaW8oANDug8QMEwZwcmV2aWEBdwtob2plIGNob3ZldSgA0O6DxAwTBXBhc3RhAX4oANDug8QMEwZmaXhhZGEBeSgA0O6DxAwTBmNyaWFkYQF7Qnod3-q00AAoANDug8QMEwVtdWRvdQF7Qnod3-q00AAnAQVub3RhcyRlNjdhZmYxYi02NGQwLTRiZTAtYTRlMi0wYmUxNzYyNzVkYzcBKADQ7oPEDBoGdGl0dWxvAXcOQXBhZ2FkYSBkZSB2ZXooANDug8QMGgZwcmV2aWEBdwluYWRhIGFxdWkoANDug8QMGgVwYXN0YQF-KADQ7oPEDBoGZml4YWRhAXkoANDug8QMGgZjcmlhZGEBe0J6Hd_qtNAAKADQ7oPEDBoFbXVkb3UBe0J6Hd_qtNAAJwEFbm90YXMkOGJiNTgxNzYtY2M4Zi00MTFkLWFkMDctOGRlZjAyZWE4ZmRlASgA0O6DxAwhBnRpdHVsbwF3GEFwYWdhZGEgZGUgdmV6LCBjb20gbWFpcygA0O6DxAwhBnByZXZpYQF3Dm5hIG91dHJhIHBvbnRhKADQ7oPEDCEFcGFzdGEBfigA0O6DxAwhBmZpeGFkYQF5KADQ7oPEDCEGY3JpYWRhAXtCeh3f6rTQACgA0O6DxAwhBW11ZG91AXtCeh3f6rTQACcBBW5vdGFzJDliNjJhYzdkLTUwOGYtNDlhMy05MTU1LWM5MjVjZWM1ZDBmMwEoANDug8QMKAZ0aXR1bG8BdxZOYSBsaXhlaXJhIGjDoSAxMCBkaWFzKADQ7oPEDCgGcHJldmlhAXcFdGV4dG8oANDug8QMKAVwYXN0YQF3JDVjYzViYzAzLTdmOTAtNGU3Mi05NzUwLWRkYzMxMzRiMjYyYSgA0O6DxAwoBmZpeGFkYQF5KADQ7oPEDCgGY3JpYWRhAXtCeh3f6rTQACgA0O6DxAwoBW11ZG91AXtCeh3f6rTQACcBBW5vdGFzJGQ3NzY1MDA4LWZmMTYtNDMyYi1iMDgwLWQ0NWI2MzZiZThkMwEoANDug8QMLwZ0aXR1bG8BdxZOYSBsaXhlaXJhIGjDoSAyOSBkaWFzKADQ7oPEDC8GcHJldmlhAXcFdGV4dG8oANDug8QMLwVwYXN0YQF-KADQ7oPEDC8GZml4YWRhAXkoANDug8QMLwZjcmlhZGEBe0J6Hd_qtNAAKADQ7oPEDC8FbXVkb3UBe0J6Hd_qtNAAKADQ7oPEDC8HYXBhZ2FkYQF7Qnohakn00AAoANDug8QMKAdhcGFnYWRhAXtCeieH1zTQAAHQ7oPEDAEOAQ",
+    "AQHQ7oPEDDgoAQd0cmFuY2FzJGRjYmMyOWYyLTdkYTMtNDhiMS1iODRhLTA0ZjU5MmU1OGQ2YQF2AgVjb2ZyZXYEAXZ9AQNrZGZ2BQNhbGd3CGFyZ29uMmlkAW19gLACAXR9AgFwfQEDc2FsdxZfMm5OUjNQSkdBV0lCaGNSbHVQbm9BBW5vbmNldyBZeThicmdlRGptNHBSYU9oMDQwYlpqdXRIeXpsN3hIcgdjaWZyYWRvd0A3anYyanFIako4U0dlSmxnUTRFdGxlVVBSSEJERkRfUzRhcXBhRWg1ZW9WSHUzamZBXzlhTVJEcER0XzNjcGZvBmNyaWFkYXtCeiq_0LTQAAA",
+    "AQaRl8HeCgCI0O6DxAwLAXcHQ29tcHJhc4jQ7oPEDAwBdwpww6NvIGNhZsOpiNDug8QMEAF7Qnoqv9FMYACI0O6DxAwiAXcYQXBhZ2FkYSBkZSB2ZXosIGNvbSBtYWlziNDug8QMIwF3G25hIG91dHJhIHBvbnRhIGVzY3JpdG8gZW0gQojQ7oPEDCcBe0J6Kr_RTGAAAdDug8QMBAsCEAEiAicB"
+   ],
+   "clientes": [
+    {
+     "cliente": 2882554769,
+     "aparelho": "48e6594f96525a2e88b7e78117e8c337",
+     "sessao": "e207e29dafe0deb0"
+    },
+    {
+     "cliente": 3363895120,
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "sessao": "b99270e24b9ea9cb"
+    }
+   ]
+  },
+  {
+   "info": {
+    "id": "fcaad866-0f10-4ff1-a115-740ca3113c27",
+    "tipo": "nota",
+    "esquema": 1,
+    "criado": 1798181818342
+   },
+   "registros": [
+    {
+     "doc": "fcaad866-0f10-4ff1-a115-740ca3113c27",
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "seq": 1,
+     "id": "qbIIhU85nxbtzpbucvekqe68beqYuXax7ckyukKsuUw",
+     "anterior": "",
+     "tipo": "atualizacao",
+     "epoca": 0,
+     "bytes": "AQEkZmNhYWQ4NjYtMGYxMC00ZmYxLWExMTUtNzQwY2EzMTEzYzI3AAAAAA8B0PXb4zIq1VU4DaYPtvcAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABb_Zu9Do-jb1yVAi9gBl8O94jG5cGTypi6bDXxfk3_iwDNRiJjYz2RAU-_Pmx6Z__LkDs0d2dSRh8MaY6l8rdZYuqEaaaFsW5opNUag30-3AyOJOswDc78NBIlqCBJV0SO4qYXN0472ZaWQnYleInmd-olaX23XRJVHs2nTGv47EAbvG7q-VZLCN84jx134tQwq-h5oeoPvm-7_wA",
+     "vinculos": [
+      {
+       "cliente": 1542311392,
+       "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+       "sessao": "3cbe13e6eaa0408d"
+      }
+     ],
+     "cobre": [],
+     "apoios": [],
+     "recebido": 1798181818347
+    }
+   ],
+   "pedacos": [
+    "AQHgm7ffBQAEAQV0ZXh0bxNEacOhcmlvCmhvamUgY2hvdmV1AA"
+   ],
+   "clientes": [
+    {
+     "cliente": 1542311392,
+     "aparelho": "0f01d0f5dbe3322ad555380da60fb6f7",
+     "sessao": "3cbe13e6eaa0408d"
+    }
+   ]
+  }
+ ]
+}

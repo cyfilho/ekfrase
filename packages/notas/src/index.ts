@@ -2,8 +2,6 @@
 
 export {
   CORES,
-  DIAS_DO_VETOR,
-  DIAS_NA_LIXEIRA,
   ErroDasNotas,
   formatoDe,
   mudarRico,

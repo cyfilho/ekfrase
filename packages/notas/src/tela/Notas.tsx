@@ -15,19 +15,22 @@
  *   pasta, trancar e destrancar, exportar (`.ekfr` e `.md`; a trancada só com aviso) e a lixeira. A nota nova que ficou
  *   vazia some ao sair dela (P2). A nota de antes (Markdown) que vira rica ao abrir (§11.4) troca de id: a tela segue a
  *   nova (`migradaPara`), também quando outro aparelho a converte; a `copia` (§11.7b) mostra o aviso.
- * - **A lixeira:** 30 dias; restaurar, apagar de vez e esvaziar (sempre perguntando antes).
+ * - **A lixeira e os conflitos** são as telas comuns (`Ciclo.tsx` do `packages/interface`, AP-4): as 48 h, restaurar, apagar
+ *   de vez e esvaziar; a faixa no alto quando uma nota apagada espera resposta. Embaixo da lixeira, as notas que já
+ *   estavam nela antes (os 30 dias).
  * - **No Writer (X7-3):** o app passa `virarIdeia` (o botão da lâmpada na nota: a nota inteira, ou só o trecho
  *   selecionado, vira uma ideia do Writer; a nota fica, com "virou ideia" e o link, P3), `linkDaIdeia`, `nova` (a cada
  *   número novo, uma nota nova: o Alt+N do Writer, o sentar do castelo na X7-4) e `aoNota` (as ações da nota aberta, para
  *   a paleta do Writer).
  */
+import { FaixaDeConflitos, Lixeira as LixeiraDoCiclo } from '@ekfrase/interface/Ciclo.tsx';
 import { Janela } from '@ekfrase/interface/Janela.tsx';
 import { Menu } from '@ekfrase/interface/Menu.tsx';
 import { IconeBaixar, IconeTroca } from '@ekfrase/interface/icones.tsx';
 import type { T } from '@ekfrase/interface/tipos.ts';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { CORES, DIAS_NA_LIXEIRA, type Cor, type NotaNoCaderno, type NotasNoNucleo } from '../caderno.ts';
+import { CORES, type Cor, type NotaNoCaderno, type NotasNoNucleo } from '../caderno.ts';
 import { markdownParaRico, ricoParaMarkdown, type No } from '@ekfrase/rico';
 import type { Documento } from '@ekfrase/sincronia';
 import { BotaoIcone, MenuDaTabela, PainelAa } from './Aa.tsx';
@@ -276,9 +279,15 @@ export function TelaDasNotas(p: PropsDasNotas) {
     return () => removeEventListener('keydown', tecla);
   });
 
+  const ciclos = [notas.ciclo];
+  const comFaixa = Boolean(p.aviso) || notas.ciclo.perguntas().length > 0;
+
   return (
-    <div ref={raiz} class={`nt-notas${p.estreita ? ' nt-estreita' : ''}${p.aviso ? ' nt-com-aviso' : ''}${colunas.pastas ? ' nt-sem-pastas' : ''}${colunas.lista && p.vista.tela === 'nota' ? ' nt-sem-lista' : ''}`} data-vista={p.vista.tela} data-lado={lado}>
-      {p.aviso && <div class="nt-faixa">{p.aviso}</div>}
+    <div ref={raiz} class={`nt-notas${p.estreita ? ' nt-estreita' : ''}${comFaixa ? ' nt-com-aviso' : ''}${colunas.pastas ? ' nt-sem-pastas' : ''}${colunas.lista && p.vista.tela === 'nota' ? ' nt-sem-lista' : ''}`} data-vista={p.vista.tela} data-lado={lado}>
+      <div class="nt-faixa">
+        {p.aviso}
+        <FaixaDeConflitos t={t} idioma={p.idioma} ciclos={ciclos} indice={notas.indiceDoCiclo} eu={notas.pessoa} />
+      </div>
       <div class="nt-col-pastas">
         <Pastas
           t={t}
@@ -480,65 +489,57 @@ function Lista({ c, novaNota, pastaDaNova }: { c: Ctx; novaNota: () => Promise<v
 
 function Lixeira({ c }: { c: Ctx }) {
   const { t, notas } = c;
-  const lista = notas.notas({ lixeira: true });
-  const dias = (n: NotaNoCaderno) => Math.max(0, Math.ceil(DIAS_NA_LIXEIRA - (Date.now() - (n.apagada ?? 0)) / 86_400_000));
+  const deAntes = notas.lixeiraDeAntes();
   return (
-    <section class="nt-lista" aria-label={t('notas.lixeira.titulo')}>
+    <div class="nt-lista nt-lixeira">
       <div class="nt-lista-topo">
         <VoltaAsPastas c={c} />
-        <h1>{t('notas.lixeira.titulo')}</h1>
-        {lista.length > 0 && (
-          <button
-            type="button"
-            class="ekf-botao"
-            onClick={() =>
-              c.pedir({
-                tipo: 'confirmar',
-                titulo: t('notas.lixeira.esvaziar'),
-                texto: t('notas.lixeira.esvaziar.texto', { count: lista.length }),
-                botao: t('notas.lixeira.esvaziar'),
-                f: () => notas.esvaziarLixeira(),
-              })
-            }
-          >
-            {t('notas.lixeira.esvaziar')}
-          </button>
-        )}
       </div>
-      <p class="nt-dica">{t('notas.lixeira.dica', { dias: DIAS_NA_LIXEIRA })}</p>
-      {lista.length === 0 ? (
-        <p class="nt-nada">{t('notas.lixeira.nada')}</p>
-      ) : (
-        <ul class="nt-itens">
-          {lista.map((n) => (
-            <li key={n.id} class="nt-item nt-item-lixo">
-              <span class="nt-item-titulo">{n.titulo || t('notas.sem-titulo')}</span>
-              <span class="nt-item-linha">{t('notas.lixeira.restam', { count: dias(n) })}</span>
-              <span class="ekf-linha">
-                <button type="button" class="ekf-botao" onClick={() => (notas.restaurarNota(n.id), c.recado(t('notas.lixeira.restaurada')))}>
-                  {t('notas.lixeira.restaurar')}
-                </button>
-                <button
-                  type="button"
-                  class="ekf-botao"
-                  onClick={() =>
-                    c.pedir({
-                      tipo: 'confirmar',
-                      titulo: t('notas.lixeira.de-vez'),
-                      texto: t('notas.lixeira.de-vez.texto', { titulo: n.titulo || t('notas.sem-titulo') }),
-                      botao: t('notas.lixeira.de-vez'),
-                      f: () => notas.removerDeVez(n.id),
-                    })
-                  }
-                >
-                  {t('notas.lixeira.de-vez')}
-                </button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+      <LixeiraDoCiclo t={t} idioma={c.idioma} ciclos={[notas.ciclo]} indice={notas.indiceDoCiclo} classe="nt-lixeira-comum">
+        {deAntes.length > 0 && (
+          <>
+            <p class="ekf-dica">{t('notas.lixeira.antes')}</p>
+            <ul class="ekf-lista-chaves" data-teste="lixeira-de-antes">
+              {deAntes.map(({ nota: n, dias }) => (
+                <li key={n.id} class="ekf-aparelho">
+                  <strong>{n.titulo || t('notas.sem-titulo')}</strong>
+                  <small>{t('notas.lixeira.restam', { count: dias })}</small>
+                  <span class="ekf-linha">
+                    <button
+                      type="button"
+                      class="ekf-botao"
+                      onClick={() =>
+                        void notas
+                          .restaurarNota(n.id)
+                          .then(() => c.recado(t('notas.lixeira.restaurada')))
+                          .catch(() => c.recado(t('notas.erro.geral')))
+                      }
+                    >
+                      {t('notas.lixeira.restaurar')}
+                    </button>
+                    <button
+                      type="button"
+                      class="ekf-botao"
+                      onClick={() =>
+                        c.pedir({
+                          tipo: 'confirmar',
+                          titulo: t('notas.lixeira.de-vez'),
+                          texto: t('notas.lixeira.de-vez.texto', { titulo: n.titulo || t('notas.sem-titulo') }),
+                          botao: t('notas.lixeira.de-vez'),
+                          f: () => notas.removerDeVez(n.id).catch(() => c.recado(t('notas.erro.geral'))),
+                        })
+                      }
+                    >
+                      {t('notas.lixeira.de-vez')}
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </LixeiraDoCiclo>
+    </div>
   );
 }
 
@@ -617,6 +618,8 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
   const modoAgora = useRef(modo);
   modoAgora.current = modo;
   const remontar = useRef<((focar: boolean) => void) | null>(null);
+  /** Grava já o que falta da trancada (ela espera uma pausa): antes de destrancar e de apagar. */
+  const gravarPendente = useRef<(() => Promise<void>) | null>(null);
   const trancada = n?.trancada ?? false;
   useTeclado();
   const trocarModo = () => {
@@ -669,17 +672,22 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
       /** O documento de agora (o que os dois editores mostram) e o que falta gravar (cifrado inteiro, a cada pausa). */
       let atual: No | null = null;
       let pendente: No | null = null;
-      const gravarTrancada = async () => {
-        if (pendente === null) return;
+      let gravacao: Promise<void> = Promise.resolve();
+      const gravarTrancada = () => {
+        if (pendente === null) return gravacao;
         const conteudo = pendente;
         pendente = null;
-        await notas.gravarTrancadaRica(id, conteudo).catch(() => {
-          if (vivo) {
-            fecharVista();
-            setEstado('fechada');
-          }
-        });
+        gravacao = gravacao
+          .then(() => notas.gravarTrancadaRica(id, conteudo))
+          .catch(() => {
+            if (vivo) {
+              fecharVista();
+              setEstado('fechada');
+            }
+          });
+        return gravacao;
       };
+      gravarPendente.current = gravarTrancada;
       const montar = (focar: boolean) => {
         fecharVista();
         if (!vivo || !pai.current || !atual) return;
@@ -731,6 +739,7 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
       return () => {
         vivo = false;
         remontar.current = null;
+        gravarPendente.current = null;
         if (pausa) clearTimeout(pausa);
         if (vigia) clearInterval(vigia);
         fecharVista();
@@ -866,6 +875,8 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
       botao: t('notas.tranca.destrancar'),
       f: async () => {
         try {
+          gravarAgora();
+          await gravarPendente.current?.();
           const novo = await notas.destrancarNota(id);
           c.ir({ tela: 'nota', id: novo }, true);
         } catch {
@@ -919,11 +930,18 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
         }
       : null;
   acaoDeVirar.current = virarIdeia ? () => void virarIdeia() : null;
-  const paraLixeira = () => {
-    notas.apagarNota(id);
-    recemCriadas.delete(id);
-    c.ir({ tela: 'lista', pasta: c.pasta }, true);
-    c.recado(t('notas.lixeira.foi'));
+  const paraLixeira = async () => {
+    try {
+      // o que foi digitado por último vai junto: depois do fim, a nota não muda mais
+      gravarAgora();
+      await gravarPendente.current?.();
+      recemCriadas.delete(id);
+      c.ir({ tela: 'lista', pasta: c.pasta }, true);
+      await notas.apagarNota(id);
+      c.recado(t('notas.lixeira.foi'));
+    } catch {
+      c.recado(t('notas.erro.geral'));
+    }
   };
 
   return (
@@ -1015,7 +1033,7 @@ function Nota({ c, id }: { c: Ctx; id: string }) {
                 <button type="button" role="menuitem" onClick={() => (fechar(), exportar('md'))}>
                   <IconeArquivo /> {t('notas.exportar.md')}
                 </button>
-                <button type="button" role="menuitem" onClick={() => (fechar(), paraLixeira())}>
+                <button type="button" role="menuitem" onClick={() => (fechar(), void paraLixeira())}>
                   <IconeLixeira /> {t('notas.lixeira.mandar')}
                 </button>
               </>
