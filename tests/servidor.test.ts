@@ -3,20 +3,36 @@
  * O Servidor Ekfrase (`sistema/servidor`, X13): a bateria comum com a ponte e o que só ele tem (o código do servidor, o
  * banco num arquivo, as sessões na memória). Não precisa de PHP nem de MariaDB.
  */
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import {
+  abrirCofre,
+  assinarSenhaPeloKit,
+  derivarDaSenha,
+  fecharCofre,
+  identidadeDaSemente,
+  novaPessoa,
+  novosParametros,
+  paraBase64url as b64,
+  type Cofre,
+  type ParametrosDaSenha,
+} from '@ekfrase/identidade';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { usarArmazem } from '../packages/interface/src/aparelho.ts';
 import { VERSAO_PROTOCOLO as PROTOCOLO_DO_APP } from '../packages/writer-nucleo/src/transporte.ts';
 import { Banco, BancoMaisNovo } from '../sistema/servidor/src/banco.ts';
-import { criarServidor, VERSAO, VERSAO_PROTOCOLO, type Servidor } from '../sistema/servidor/src/index.ts';
+import * as app from '../packages/interface/src/chaves.ts';
+import { criarServidor, VERSAO, VERSAO_PROTOCOLO, type Opcoes, type Servidor } from '../sistema/servidor/src/index.ts';
 import { MIGRACOES } from '../sistema/servidor/src/migracoes.ts';
 import { Sessoes } from '../sistema/servidor/src/sessao.ts';
 import pacote from '../sistema/servidor/package.json' with { type: 'json' };
-import { Cliente, fazerChaves } from './apoio-protocolo.ts';
+import { Cliente, entrarComSenha, fazerChaves, provaDaSenha } from './apoio-protocolo.ts';
+import { bateriaDasChaves, type AlvoDasChaves } from './bateria-chaves.ts';
 import { bateriaDaConta } from './bateria-conta.ts';
+import { bateriaDoPerfil } from './bateria-perfil.ts';
 import { sqlNoServidor } from './sql-do-servidor.ts';
 
 const pasta = mkdtempSync(join(tmpdir(), 'ekfrase-servidor-'));
@@ -25,9 +41,9 @@ afterAll(() => rmSync(pasta, { recursive: true, force: true }));
 let contador = 0;
 const novoArquivo = () => join(pasta, `banco-${++contador}`, 'ekfrase.db');
 
-async function ligar(arquivo: string, sessoes?: Sessoes): Promise<{ s: Servidor; raiz: string; erros: unknown[] }> {
+async function ligar(arquivo: string, mais: Pick<Opcoes, 'sessoes' | 'email'> = {}): Promise<{ s: Servidor; raiz: string; erros: unknown[] }> {
   const erros: unknown[] = [];
-  const s = criarServidor({ arquivo, nome: 'Servidor de teste', aoErrar: (e) => erros.push(e), ...(sessoes ? { sessoes } : {}) });
+  const s = criarServidor({ arquivo, nome: 'Servidor de teste', aoErrar: (e) => erros.push(e), ...mais });
   const { endereco, porta } = await s.ligar(0);
   return { s, raiz: `http://${endereco}:${porta}/api/v1/`, erros };
 }
@@ -45,10 +61,69 @@ describe('Servidor Ekfrase (protocolo v1)', { timeout: 30_000 }, () => {
   bateriaDaConta(() => ({ raiz: aqui.raiz, criar: { codigo: aqui.s.codigo() }, sql: (q) => sqlNoServidor(arquivo, q) }));
 });
 
+/** Com o e-mail ligado: no teste, cada um vira um arquivo nesta pasta. */
+const comEmail = (emails: string) => ({ email: { site: 'https://site.teste', envio: { pasta: emails } } });
+
+describe('Servidor Ekfrase com e-mail', { timeout: 30_000 }, () => {
+  const arquivo = novoArquivo();
+  const emails = join(pasta, 'emails');
+  let aqui: Awaited<ReturnType<typeof ligar>>;
+  beforeAll(async () => {
+    aqui = await ligar(arquivo, comEmail(emails));
+  });
+  afterAll(async () => {
+    await aqui.s.desligar();
+    expect(aqui.erros).toEqual([]);
+  });
+  const alvo = (): AlvoDasChaves => ({
+    raiz: aqui.raiz,
+    criar: { codigo: aqui.s.codigo() },
+    sql: (q) => sqlNoServidor(arquivo, q),
+    emails,
+    criarCom: (c, quem, chaves) => c.pedir('POST', 'conta/criar', { ...quem, idioma: 'pt-BR', codigo: aqui.s.codigo(), chaves }),
+    criarPeloApp: (quem, senha) => app.criarConta({ ...quem, senha, idioma: 'pt-BR' }),
+  });
+  describe('X2: a conta e as chaves', () => {
+    bateriaDasChaves(alvo);
+  });
+  describe('o perfil, o e-mail e a exclusão', () => {
+    bateriaDoPerfil(alvo);
+  });
+
+  // na ponte com e-mail, a conta só nasce para quem recebe o link; aqui basta o código do servidor
+  it('o endereço de antes de uma troca fica guardado 7 dias: ninguém cria conta nele para travar o "não fui eu"', async () => {
+    const senha = 'a senha dela';
+    const ultimoCodigo = () => /cadastro\/([0-9a-f]{64})"/.exec(readFileSync(join(emails, readdirSync(emails).filter((n) => n.endsWith('.html')).sort().at(-1)!), 'utf8'))![1]!;
+    const novo = async () => {
+      const c = new Cliente(aqui.raiz);
+      await c.pedir('GET', 'conta/eu');
+      return c;
+    };
+    const criar = async (email: string) => {
+      const c = await novo();
+      const { chaves } = await fazerChaves(c.desafio, senha);
+      return { c, r: (await c.pedir('POST', 'conta/criar', { nome: 'Alguém', email, codigo: aqui.s.codigo(), chaves })).dados };
+    };
+    const { c } = await criar('guardado@exemplo.local');
+    await c.pedir('POST', 'conta/perfil', { nome: 'Alguém', email: 'levado@exemplo.local', entrar_atual: await provaDaSenha(c, senha) });
+    expect((await c.pedir('POST', 'conta/cadastro', { codigo: ultimoCodigo() })).dados['ok']).toBe(true);
+    const desfazer = ultimoCodigo();
+    expect((await criar('guardado@exemplo.local')).r).toEqual({ ok: false, erro: 'email_usado' });
+    // uma conta que chegue lá por outro caminho não gasta o link
+    const { c: outra } = await criar('outra@exemplo.local');
+    const mudar = (de: string, para: string) => sqlNoServidor(arquivo, `UPDATE contas SET email = '${para}' WHERE email = '${de}'`);
+    mudar('outra@exemplo.local', 'guardado@exemplo.local');
+    expect((await outra.pedir('POST', 'conta/cadastro', { codigo: desfazer })).dados).toEqual({ ok: false, erro: 'email_usado' });
+    mudar('guardado@exemplo.local', 'outra@exemplo.local');
+    expect((await outra.pedir('POST', 'conta/cadastro', { codigo: desfazer })).dados).toMatchObject({ ok: true, cadastro: { tipo: 'desfazer', email: 'guardado@exemplo.local' } });
+    expect((await criar('levado@exemplo.local')).r['ok']).toBe(true);
+  });
+});
+
 describe('o que só o Servidor Ekfrase tem', { timeout: 30_000 }, () => {
   const abertos: Servidor[] = [];
-  const abrir = async (arquivo = novoArquivo(), sessoes?: Sessoes) => {
-    const r = await ligar(arquivo, sessoes);
+  const abrir = async (arquivo = novoArquivo(), mais: Parameters<typeof ligar>[1] = {}) => {
+    const r = await ligar(arquivo, mais);
     abertos.push(r.s);
     return { ...r, arquivo };
   };
@@ -193,6 +268,205 @@ describe('o que só o Servidor Ekfrase tem', { timeout: 30_000 }, () => {
   });
 });
 
+describe('a senha esquecida num servidor sem e-mail', { timeout: 30_000 }, () => {
+  const arquivo = novoArquivo();
+  const sql = (q: string) => sqlNoServidor(arquivo, q);
+  let aqui: Awaited<ReturnType<typeof ligar>>;
+  beforeAll(async () => {
+    aqui = await ligar(arquivo);
+  });
+  afterAll(async () => {
+    await aqui.s.desligar();
+    expect(aqui.erros).toEqual([]);
+  });
+  beforeEach(() => void sql('DELETE FROM tentativas_entrada'));
+
+  const novo = async () => {
+    const c = new Cliente(aqui.raiz);
+    await c.pedir('GET', 'conta/eu');
+    return c;
+  };
+  const criar = async (nome: string) => {
+    const c = await novo();
+    const k = await fazerChaves(c.desafio, 'a senha de antes');
+    const email = `${nome}@exemplo.local`;
+    expect((await c.pedir('POST', 'conta/criar', { nome, email, codigo: aqui.s.codigo(), chaves: k.chaves })).dados['ok']).toBe(true);
+    return { c, k, email };
+  };
+  const contaDe = async (c: Cliente) => (await c.pedir('GET', 'conta/eu')).dados['conta'];
+  /** O pedido como o app o faz: a senha nova, o cofre refeito e a assinatura da pessoa das 12 palavras. */
+  const pedido = async (c: Cliente, semente: Uint8Array, senha = 'a senha nova') => {
+    const kdf = novosParametros();
+    const s = await derivarDaSenha(senha, kdf);
+    const { dados } = await c.pedir('POST', 'chaves/desafio', {});
+    return assinarSenhaPeloKit(identidadeDaSemente(semente), { entrar: b64(s.entrar), cofre: fecharCofre(semente, s.cofre, kdf), desafio: String(dados['desafio']) });
+  };
+  const recuperar = async (c: Cliente, p: unknown) => {
+    const r = await c.pedir('POST', 'conta/recuperar', { pedido: p });
+    return r.dados['ok'] === true ? 'ok' : `${r.status} ${String(r.dados['erro'])}`;
+  };
+
+  it('"esqueci a senha" diz que é pelo kit, e não há o que confirmar por e-mail', async () => {
+    const { c, email } = await criar('sem-email');
+    const r = await c.pedir('POST', 'conta/esqueci', { email, app: 'writer' });
+    expect([r.status, r.dados]).toEqual([503, { ok: false, erro: 'email_desligado', kit: true }]);
+    expect((await c.pedir('POST', 'conta/confirmar-email', {})).dados).toEqual({ ok: false, erro: 'email_desligado' });
+    expect((await c.pedir('POST', 'conta/redefinir', { codigo: 'a'.repeat(64), entrar: b64(new Uint8Array(32)), kdf: novosParametros() })).dados['erro']).toBe('codigo_invalido');
+  });
+
+  it('o e-mail da conta muda na hora, com a senha; o de outra conta não', async () => {
+    const { c } = await criar('muda');
+    const { email: dela } = await criar('vizinha');
+    const entrar_atual = await provaDaSenha(c, 'a senha de antes');
+    const trocar = (email: string, mais = {}) => c.pedir('POST', 'conta/perfil', { nome: 'Muda', email, ...mais });
+    expect((await trocar('mudou@exemplo.local')).dados['erro']).toBe('senha_atual');
+    const usado = await trocar(dela, { entrar_atual });
+    expect([usado.status, usado.dados['erro']]).toEqual([409, 'email_em_uso']);
+    const r = await trocar('mudou@exemplo.local', { entrar_atual });
+    expect(r.dados).toEqual({ ok: true, conta: expect.objectContaining({ nome: 'Muda', email: 'mudou@exemplo.local', email_confirmado: false }) });
+    expect((await entrarComSenha(await novo(), 'mudou@exemplo.local', 'a senha de antes')).dados['ok']).toBe(true);
+  });
+
+  it('o kit cria a senha nova sem perguntar o e-mail: o cofre abre com ela, e todos os outros saem', async () => {
+    const { c: antes, k, email } = await criar('kit');
+    const c = await novo();
+    const r = await c.pedir('POST', 'conta/recuperar', { pedido: await pedido(c, k.semente) });
+    expect(r.dados).toMatchObject({ ok: true, conta: { email }, chaves: { trancado: false, redefinida_em: null, espera_ate: null, aparelho: null, geracao: 1 } });
+    expect(r.dados).not.toHaveProperty('reativada');
+    expect(await contaDe(c)).toMatchObject({ email });
+    expect(c.lembrar).toMatch(/^ekfrase_lembrar=/);
+    expect(await contaDe(antes)).toBeNull(); // nem pela sessão, nem pelo "lembrar"
+    expect((await entrarComSenha(await novo(), email, 'a senha de antes')).dados['erro']).toBe('dados');
+    const e = (await entrarComSenha(await novo(), email, 'a senha nova')).dados['chaves'] as { cofre: Cofre; kdf: ParametrosDaSenha };
+    expect(identidadeDaSemente(abrirCofre(e.cofre, (await derivarDaSenha('a senha nova', e.kdf)).cofre)!).endereco).toBe(k.pessoa.endereco);
+  });
+
+  it('recusa com a mesma resposta o kit sem conta, o pedido mexido e o desafio de outra sessão, usado ou vencido', async () => {
+    const { k, email } = await criar('recusas');
+    const c = await novo();
+    const p = await pedido(c, k.semente);
+    const outroCofre = fecharCofre(k.semente, new Uint8Array(32), p.cofre.kdf);
+    const casos: Record<string, unknown> = {
+      'o kit de ninguém': await pedido(c, novaPessoa().kit.semente),
+      'a chave de entrar trocada': { ...(await pedido(c, k.semente)), entrar: b64(new Uint8Array(32)) },
+      'o cofre trocado': { ...(await pedido(c, k.semente)), cofre: outroCofre },
+      'um campo a mais': { ...(await pedido(c, k.semente)), mais: 1 },
+      'assinado por outra pessoa': { ...(await pedido(c, novaPessoa().kit.semente)), pessoa: k.pessoa.endereco },
+      'nada': undefined,
+      'uma lista': [p],
+      'a pessoa que não é um endereço': { ...p, pessoa: "' OR 1=1 --" },
+    };
+    for (const [nome, x] of Object.entries(casos)) {
+      sql('DELETE FROM tentativas_entrada');
+      // cada um com um desafio novo na sessão: o que barra é o caso, não a falta do desafio
+      if (x !== undefined && !Array.isArray(x)) expect((x as { v: number }).v).toBe(1);
+      expect(await recuperar(c, x), nome).toBe('403 kit_conta');
+    }
+    sql('DELETE FROM tentativas_entrada');
+    const outra = await novo();
+    const deOutra = await pedido(outra, k.semente);
+    await c.pedir('POST', 'chaves/desafio', {});
+    expect(await recuperar(c, deOutra)).toBe('403 kit_conta');
+    expect(await recuperar(outra, deOutra)).toBe('ok');
+    expect(await recuperar(outra, deOutra)).toBe('403 kit_conta'); // o desafio vale uma vez
+    expect((await entrarComSenha(await novo(), email, 'a senha nova')).dados['ok']).toBe(true);
+  });
+
+  it('o desafio vence em 5 minutos', async () => {
+    let agora = Date.now();
+    const arquivoDele = novoArquivo();
+    const r = await ligar(arquivoDele, { sessoes: new Sessoes(10, () => agora) });
+    try {
+      const c = new Cliente(r.raiz);
+      await c.pedir('GET', 'conta/eu');
+      const k = await fazerChaves(c.desafio, 'a senha de antes');
+      await c.pedir('POST', 'conta/criar', { nome: 'Vence', email: 'vence@exemplo.local', codigo: r.s.codigo(), chaves: k.chaves });
+      const tarde = await pedido(c, k.semente);
+      agora += 5 * 60 * 1000 + 1;
+      expect(await recuperar(c, tarde)).toBe('403 kit_conta');
+      const cedo = await pedido(c, k.semente);
+      agora += 5 * 60 * 1000 - 1;
+      expect(await recuperar(c, cedo)).toBe('ok');
+    } finally {
+      await r.s.desligar();
+    }
+  });
+
+  it('desfaz o pedido de excluir a conta dentro do prazo; passado ele, a conta não volta', async () => {
+    const { c, k, email } = await criar('saindo');
+    expect((await c.pedir('POST', 'conta/excluir', { entrar_atual: await provaDaSenha(c, 'a senha de antes'), confirmacao: 'EXCLUIR' })).dados['ok']).toBe(true);
+    const d = await novo();
+    expect((await d.pedir('POST', 'conta/recuperar', { pedido: await pedido(d, k.semente) })).dados).toMatchObject({ ok: true, reativada: true, conta: { email } });
+    const e = await novo();
+    const tarde = await pedido(e, k.semente);
+    sql(`UPDATE contas SET exclusao_pedida_em = NOW() - INTERVAL 8 DAY WHERE email = '${email}'`);
+    expect(await recuperar(e, tarde)).toBe('403 kit_conta');
+  });
+
+  it('dez kits errados do mesmo lugar bloqueiam por 15 minutos', async () => {
+    const { k } = await criar('teimosa');
+    const c = await novo();
+    for (let i = 0; i < 10; i++) expect(await recuperar(c, {})).toBe('403 kit_conta');
+    const r = await c.pedir('POST', 'conta/recuperar', { pedido: await pedido(c, k.semente) });
+    expect([r.status, r.dados]).toEqual([429, { ok: false, erro: 'bloqueado', minutos: 15 }]);
+  });
+
+  it('com o e-mail ligado, o kit sozinho não abre a conta: a rota não existe', async () => {
+    const emails = join(pasta, 'emails-do-kit');
+    const r = await ligar(novoArquivo(), comEmail(emails));
+    try {
+      const c = new Cliente(r.raiz);
+      await c.pedir('GET', 'conta/eu');
+      const k = await fazerChaves(c.desafio, 'a senha de antes');
+      await c.pedir('POST', 'conta/criar', { nome: 'Com e-mail', email: 'com@exemplo.local', codigo: r.s.codigo(), chaves: k.chaves });
+      expect(await recuperar(c, await pedido(c, k.semente))).toBe('404 rota');
+      expect((await entrarComSenha(c, 'com@exemplo.local', 'a senha de antes')).dados['ok']).toBe(true);
+    } finally {
+      await r.s.desligar();
+    }
+  });
+
+  it('pelo app: as 12 palavras e a senha nova abrem a conta, com este aparelho dentro', async () => {
+    const c = await novo();
+    const guardado = new Map<string, string>();
+    usarArmazem({ getItem: (x) => guardado.get(x) ?? null, setItem: (x, v) => void guardado.set(x, v), removeItem: (x) => void guardado.delete(x) });
+    const mandados: string[] = [];
+    app.usarPonte((async (metodo: 'GET' | 'POST', rota: string, corpo?: unknown) => {
+      mandados.push(JSON.stringify(corpo ?? {}));
+      return (await c.pedir(metodo, rota, rota === 'conta/criar' ? { ...(corpo as object), codigo: aqui.s.codigo() } : corpo)).dados;
+    }) as app.Pedir);
+    try {
+      const nasceu = await app.criarConta({ nome: 'Pelo App', email: 'pelo-app@exemplo.local', senha: 'a senha de antes', idioma: 'pt-BR' });
+      if (!nasceu.ok || nasceu.situacao.tipo !== 'aberto') throw new Error('não abriu');
+      const palavras = nasceu.situacao.kit!.palavras.join(' ');
+      await c.pedir('POST', 'conta/sair', {});
+      guardado.clear();
+
+      expect(await esqueciSenhaPor('pelo-app@exemplo.local')).toMatchObject({ ok: false, erro: 'email_desligado', kit: true });
+      expect(await app.redefinirComKit(palavras, 'curta')).toMatchObject({ ok: false, erro: 'senha_curta' });
+      expect(await app.redefinirComKit('', 'a senha nova')).toMatchObject({ ok: false, erro: 'vazio' });
+      expect(await app.redefinirComKit('uma duas tres', 'a senha nova')).toMatchObject({ ok: false, erro: 'kit_quantidade' });
+      expect(await app.redefinirComKit(novaPessoa().kit.palavras.join(' '), 'a senha nova')).toMatchObject({ ok: false, erro: 'kit_conta' });
+      mandados.length = 0;
+      const r = await app.redefinirComKit(`  ${palavras.toUpperCase()} `, 'a senha nova');
+      expect(r).toMatchObject({ ok: true, conta: { email: 'pelo-app@exemplo.local' }, situacao: { tipo: 'aberto' } });
+      expect(r.ok && r.situacao).not.toHaveProperty('aviso');
+      expect(app.chavesAqui()).toBe('aberto');
+      expect([...guardado.keys()].filter((x) => /^ekfrase\.aparelho\.[0-9a-f]{32}$/.test(x))).toHaveLength(1);
+      // nem as palavras nem a senha saem deste aparelho
+      for (const segredo of [...palavras.split(' ').slice(0, 2), 'a senha nova']) expect(mandados.some((m) => m.includes(`"${segredo}`))).toBe(false);
+      await c.pedir('POST', 'conta/sair', {});
+      expect((await app.entrar('pelo-app@exemplo.local', 'a senha nova')).ok).toBe(true);
+    } finally {
+      app.usarPonte(null);
+      usarArmazem(null);
+    }
+    async function esqueciSenhaPor(email: string) {
+      return (await c.pedir('POST', 'conta/esqueci', { email, app: 'writer', idioma: 'pt-BR' })).dados;
+    }
+  });
+});
+
 describe('o banco do servidor', () => {
   it('nasce com todos os passos, só o dono lê, e abrir de novo não repete nada', () => {
     const arquivo = novoArquivo();
@@ -212,6 +486,18 @@ describe('o banco do servidor', () => {
     const bom = [ruim[0]!, 'CREATE TABLE b (x INTEGER) STRICT;'];
     const b = new Banco(arquivo, bom); // a tabela `b` do passo que falhou não ficou
     expect(b.valor('PRAGMA user_version')).toBe(2);
+    b.fechar();
+  });
+
+  it('o banco da X13-1 ganha as tabelas novas sem perder as contas', () => {
+    const arquivo = novoArquivo();
+    const antes = new Banco(arquivo, MIGRACOES.slice(0, 1));
+    antes.executar(`INSERT INTO contas (nome, email) VALUES ('Ana', 'ana@exemplo.local')`);
+    antes.fechar();
+    const b = new Banco(arquivo);
+    expect(b.valor('PRAGMA user_version')).toBe(MIGRACOES.length);
+    expect(b.valor('SELECT nome FROM contas')).toBe('Ana');
+    for (const tabela of ['redefinicoes', 'cadastros', 'id_pedidos']) expect(b.valor(`SELECT COUNT(*) FROM ${tabela}`), tabela).toBe(0);
     b.fechar();
   });
 

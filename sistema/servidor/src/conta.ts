@@ -2,37 +2,34 @@
 
 /**
  * As rotas `conta/*` (o mesmo contrato do `Conta` da ponte). A senha nunca chega aqui: o app manda a chave de entrar, que o
- * aparelho tira dela. Não existe conta de antes das chaves.
+ * aparelho tira dela. Não existe conta de antes das chaves. Quem esqueceu a senha: `redefinir.ts`; o e-mail: `cadastro.ts`.
  */
-import { estadoDasChaves, gravarPacoteNovo, lerPacote, pacoteDoPedido, parametrosDe, sairDoAparelho } from './chaves.ts';
-import { conferirCodigo } from './codigo.ts';
+import { canonico, parametrosValidos } from '@ekfrase/identidade';
+import { avisarAConta } from './avisos.ts';
 import type { Banco } from './banco.ts';
+import { emailOcupado, fecharTrocas, pedirTroca } from './cadastro.ts';
+import {
+  base64urlCom,
+  estadoDasChaves,
+  gravarPacoteNovo,
+  guardarCofreAberto,
+  lerCofreAssinado,
+  lerPacote,
+  pacoteDoPedido,
+  parametrosDe,
+  pessoaDa,
+  sairDoAparelho,
+} from './chaves.ts';
+import { conferirCodigo } from './codigo.ts';
+import { dataEscrita } from './correio.ts';
 import { Recusa, texto, type Corpo } from './http.ts';
 import { anotar, esquecerTentativas, exigirLimite, limiteDaConta, limiteDeCriar, limiteDeEntrar, limiteDoCodigo } from './limites.ts';
-import { conferirEntrar, ENTRAR_DE_NINGUEM } from './segredo.ts';
-import type { Sessao } from './sessao.ts';
-
-/** O que uma rota recebe. */
-export interface Pedido {
-  readonly b: Banco;
-  readonly s: Sessao;
-  readonly corpo: Corpo;
-  readonly ip: string;
-}
+import { emailDo, emailValido, exigirConta, exigirSenhaAtual, idiomaDo, type Pedido } from './pedido.ts';
+import { conferirEntrar, ENTRAR_DE_NINGUEM, guardarEntrar } from './segredo.ts';
+import { derrubarTodas, esquecerTodos } from './sessao.ts';
 
 /** Dias para se arrepender de ter pedido a exclusão da conta. */
 export const EXCLUIR_DIAS = 7;
-
-const emailDo = (corpo: Corpo): string => texto(corpo, 'email', 190).toLowerCase();
-
-/** Um e-mail com cara de e-mail: uma arroba, sem espaço, e um domínio com ponto. */
-const emailValido = (e: string): boolean =>
-  /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(e) && !/^\.|\.\.|\.@/.test(e);
-
-const idiomaDo = (corpo: Corpo): string | null => {
-  const i = texto(corpo, 'idioma', 16);
-  return /^[a-z]{2,3}(-[A-Z]{2})?$/.test(i) ? i : null;
-};
 
 /** "Não lembrar" é qualquer falso que um cliente mande; sem o campo, ou com o que não é sim nem não, lembra. */
 function querLembrar(corpo: Corpo): boolean {
@@ -47,11 +44,12 @@ export function contaPublica(b: Banco, id: number): Corpo | null {
   return c && { id: c['id'], nome: c['nome'], email: c['email'], email_confirmado: c['email_confirmado_em'] !== null, papeis: [], organizacoes: [], equipe: false };
 }
 
-const daConta = ({ b, s }: Pedido, id: number): Corpo => ({ conta: contaPublica(b, id), csrf: s.csrf, chaves: estadoDasChaves(b, s, id) });
+export const daConta = ({ b, s }: Pedido, id: number): Corpo => ({ conta: contaPublica(b, id), csrf: s.csrf, chaves: estadoDasChaves(b, s, id) });
 
 /** GET conta/eu: quem sou eu, e como este servidor cria conta (`codigo`: na hora, com o código do servidor). */
-export function eu({ b, s }: Pedido): Corpo {
+export function eu({ b, s, depois }: Pedido): Corpo {
   const id = s.contaId();
+  depois(() => apagarVencidas(b));
   return { conta: id === null ? null : contaPublica(b, id), csrf: s.csrf, desafio: s.desafio, cadastro: 'codigo' };
 }
 
@@ -81,7 +79,7 @@ export function criar(p: Pedido): Corpo {
   const chaves = lerPacote(b, s, pacoteDoPedido(corpo));
   const deCriar = limiteDeCriar(ip);
   exigirLimite(b, deCriar);
-  if (b.linha('SELECT 1 FROM contas WHERE email = ?', email) !== null) throw new Recusa('email_usado', 409);
+  if (emailOcupado(b, email)) throw new Recusa('email_usado', 409);
 
   const id = b.transacao(() => {
     const conta = b.executar('INSERT INTO contas (nome, email, idioma) VALUES (?, ?, ?)', nome, email, idiomaDo(corpo)).id;
@@ -133,4 +131,75 @@ export function sair({ b, s }: Pedido): Corpo {
   s.esquecer();
   s.recomecar();
   return { csrf: s.csrf };
+}
+
+/** POST conta/perfil {nome, email, app?, idioma?}: o nome muda na hora; o e-mail pede a senha e, havendo e-mail aqui, o link que chega no novo. */
+export function perfil(p: Pedido): Corpo {
+  const { b, corpo } = p;
+  const id = exigirConta(p);
+  const nome = texto(corpo, 'nome', 150);
+  const email = emailDo(corpo);
+  if (nome === '' || email === '') throw new Recusa('vazio');
+  if (!emailValido(email)) throw new Recusa('email');
+  const muda = email !== b.valor('SELECT email FROM contas WHERE id = ?', id);
+  // a senha foi refeita pelo e-mail e o cofre ainda não abriu: quem só tem o e-mail não leva a conta para outro endereço, e um
+  // aparelho da pessoa ainda pode cancelar
+  if (muda && pessoaDa(b, id).trancado) throw new Recusa('trancado', 409);
+  if (muda) exigirSenhaAtual(p, id);
+  if (muda && !p.correio) {
+    if (emailOcupado(b, email, id)) throw new Recusa('email_em_uso', 409);
+    b.executar('UPDATE contas SET email = ?, email_confirmado_em = NULL WHERE id = ?', email, id);
+  }
+  b.executar('UPDATE contas SET nome = ? WHERE id = ?', nome, id);
+  if (!muda || !p.correio) return { conta: contaPublica(b, id) };
+  p.depois(() => pedirTroca(p, id, email));
+  return { conta: contaPublica(b, id), email_pendente: email };
+}
+
+/**
+ * POST conta/senha {entrar_atual, entrar, cofre, assinatura}: a senha nova, com o cofre refeito e assinado pela pessoa. Com o
+ * cofre trancado, {entrar_atual, entrar, kdf}, e ele segue como está.
+ */
+export function senha(p: Pedido): Corpo {
+  const { b, s, corpo } = p;
+  const id = exigirConta(p);
+  const entrar = texto(corpo, 'entrar', 64);
+  if (!base64urlCom(entrar, 32)) throw new Recusa(corpo['nova'] != null ? 'versao' : 'chaves');
+  const pessoa = pessoaDa(b, id);
+  const { kdf } = corpo;
+  if (pessoa.trancado && !parametrosValidos(kdf)) throw new Recusa('chaves');
+  const cofre = pessoa.trancado ? null : lerCofreAssinado(pessoa.assinar, corpo['cofre'], corpo['assinatura']);
+  exigirSenhaAtual(p, id);
+  b.transacao(() => {
+    if (cofre) guardarCofreAberto(b, id, cofre);
+    else b.executar('UPDATE id_cofres SET kdf = ? WHERE conta_id = ?', canonico(kdf as Parameters<typeof canonico>[0]), id);
+    b.executar('UPDATE contas SET senha_hash = ? WHERE id = ?', guardarEntrar(entrar), id);
+    fecharTrocas(b, id);
+  });
+  // os outros aparelhos saem e deixam de ser lembrados; este continua
+  s.derrubarAsOutras(id);
+  s.trocarCookie();
+  esquecerTodos(b, id);
+  s.lembrar(id);
+  return { chaves: estadoDasChaves(b, s, id) };
+}
+
+/** POST conta/excluir {entrar_atual, confirmacao: "EXCLUIR"}: a conta sai do ar já, e em 7 dias é apagada de vez. Entrar antes desfaz. */
+export function excluir(p: Pedido): Corpo {
+  const { b, s, corpo } = p;
+  const id = exigirConta(p);
+  if (texto(corpo, 'confirmacao', 20).toUpperCase() !== 'EXCLUIR') throw new Recusa('confirmacao');
+  exigirSenhaAtual(p, id);
+  b.executar(`UPDATE contas SET exclusao_pedida_em = datetime('now') WHERE id = ?`, id);
+  fecharTrocas(b, id);
+  derrubarTodas(b, id);
+  s.recomecar();
+  const ate = dataEscrita(new Date(Date.now() + EXCLUIR_DIAS * 24 * 60 * 60 * 1000));
+  avisarAConta(p, id, { tipo: 'excluir', paragrafos: ['ola', 'texto', 'volta', 'nao_fui'], p: { quando: ate }, caminho: () => '/' });
+  return { csrf: s.csrf, ate };
+}
+
+/** Passados os 7 dias, a conta e tudo o que é dela saem (as outras tabelas vão junto, em cascata). Poucas por vez. */
+export function apagarVencidas(b: Banco): void {
+  b.executar(`DELETE FROM contas WHERE id IN (SELECT id FROM contas WHERE exclusao_pedida_em <= datetime('now', ?) ORDER BY id LIMIT 5)`, `-${EXCLUIR_DIAS} days`);
 }

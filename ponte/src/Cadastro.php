@@ -87,12 +87,21 @@ final class Cadastro
         Banco::executar('INSERT INTO tentativas_entrada (chave, em) VALUES (:c, NOW())', ['c' => hash('sha256', 'email-cadastro|' . $email)]);
     }
 
-    /** Um cadastro novo; os abertos do mesmo tipo e da mesma pessoa deixam de valer. Devolve [código do link, curto]. */
+    /** A senha mudou, ou a conta vai sair: a troca de e-mail que alguém pediu antes disso não vale mais. */
+    public static function fecharTrocas(int $conta): void
+    {
+        Banco::executar("UPDATE cadastros SET expira_em = NOW() WHERE conta_id = :c AND tipo = 'email' AND usado_em IS NULL", ['c' => $conta]);
+    }
+
+    /**
+     * Um cadastro novo; os abertos do mesmo tipo e da mesma pessoa deixam de valer. O "não fui eu" não fecha o de antes:
+     * quem trocou o e-mail sem ser o dono trocaria de novo só para isso. Devolve [código do link, curto].
+     */
     private static function novo(string $tipo, ?int $conta, string $email, ?string $antigo, string $nome, ?string $idioma, string $app, int $horas, bool $comCurto): array
     {
         if ($conta === null) {
             Banco::executar('UPDATE cadastros SET expira_em = NOW() WHERE tipo = :t AND email = :e AND conta_id IS NULL AND usado_em IS NULL AND expira_em > NOW()', ['t' => $tipo, 'e' => $email]);
-        } else {
+        } elseif ($tipo !== 'desfazer') {
             Banco::executar('UPDATE cadastros SET expira_em = NOW() WHERE tipo = :t AND conta_id = :c AND usado_em IS NULL AND expira_em > NOW()', ['t' => $tipo, 'c' => $conta]);
         }
         $codigo = bin2hex(random_bytes(32));
@@ -405,12 +414,15 @@ final class Cadastro
         $volta = (string) $cad['email'];
         $outra = Banco::valor('SELECT id FROM contas WHERE email = :e AND id <> :c', ['e' => $volta, 'c' => $id]);
         if ($outra !== null) {
-            self::usar($cad);
+            // o link fica aberto, para quando o endereço ficar livre
             Resposta::erro('email_usado', 409);
         }
         Banco::executar('UPDATE contas SET email = :e, email_confirmado_em = NOW() WHERE id = :c', ['e' => $volta, 'c' => $id]);
-        Banco::executar("UPDATE cadastros SET expira_em = NOW() WHERE conta_id = :c AND tipo = 'email' AND usado_em IS NULL", ['c' => $id]);
         self::usar($cad);
+        // os links que quem trocou ainda tenha caem: os de trocar, os de senha nova e o "não fui eu" das trocas seguintes
+        self::fecharTrocas($id);
+        Banco::executar("UPDATE cadastros SET expira_em = NOW() WHERE conta_id = :c AND tipo = 'desfazer' AND id > :id AND usado_em IS NULL", ['c' => $id, 'id' => (int) $cad['id']]);
+        Banco::executar('UPDATE redefinicoes SET usada_em = NOW() WHERE conta_id = :c AND usada_em IS NULL', ['c' => $id]);
         Sessao::subirVersao($id);
         Sessao::esquecerTodos($id);
         if (($_SESSION['conta_id'] ?? null) === $id) {

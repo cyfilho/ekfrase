@@ -1,5 +1,5 @@
 {
-  "descricao": "a chave de caixa por gerações (HKDF da semente da pessoa, sal \"ekfrase/caixa/v1\", info \"geracao:<g>\"), a declaração assinada (contexto caixa-da-pessoa), o cofre assinado (cofre-da-pessoa, sobre o cofre de cofre.json), a guarda dividida, o código do aparelho, a prova da sessão (sessao-aparelho) e o pedido assinado pelo aparelho (pedido-aparelho)",
+  "descricao": "a chave de caixa por gerações (HKDF da semente da pessoa, sal \"ekfrase/caixa/v1\", info \"geracao:<g>\"), a declaração assinada (contexto caixa-da-pessoa), o cofre assinado (cofre-da-pessoa, sobre o cofre de cofre.json), a guarda dividida, o código do aparelho, a prova da sessão (sessao-aparelho), o pedido assinado pelo aparelho (pedido-aparelho) e a senha nova pelo kit (senha-pelo-kit)",
   "semente_da_pessoa": "000102030405060708090a0b0c0d0e0f",
   "pessoa": {
     "publicas": {
@@ -94,5 +94,24 @@
       "desafio": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
       "assinatura": "XmTGMhSQXWuJAOKI9QhTvzDFeyYjrDGqKZSPyxDgiXFhOTPvqihuDhxhwWuJckAA3j5ygmKOxHxfXKHcc1ZnCw"
     }
+  },
+  "senha_pelo_kit": {
+    "v": 1,
+    "pessoa": "3b98041e2b6b0799c6db09d32d30a928",
+    "entrar": "wfhfvBxJzfIvUhr0Hn2glOmDJbfWK_Q6v1syNPTNKYM",
+    "cofre": {
+      "v": 1,
+      "kdf": {
+        "alg": "argon2id",
+        "m": 19456,
+        "t": 2,
+        "p": 1,
+        "sal": "AgICAgICAgICAgICAgICAg"
+      },
+      "nonce": "rxN8vPq5E5IWQcTQFzCok9NTeqcj2ein",
+      "cifrado": "3ePQCxN4wMLstEar6LxLgz8buuzBUc91stFWXgj7UNA"
+    },
+    "desafio": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "assinatura": "KPqHrfU2zkDA8ZNg6q4J3fzuWut6IzRSjTERHr3GSpUahfj_R5fBSFqSz7GrbvfRgk3i7p5YU2IzsQ_GRJDBCg"
   }
 }

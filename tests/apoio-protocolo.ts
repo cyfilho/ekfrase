@@ -90,3 +90,19 @@ export async function fazerChaves(desafio: string, senha: string, o: { kdf?: Par
   };
 }
 export type Chaves = Awaited<ReturnType<typeof fazerChaves>>;
+export type Resposta = Awaited<ReturnType<Cliente['pedir']>>;
+
+/** Entra como o app numa conta com chaves: os parâmetros, o Argon2id, a chave de entrar. */
+export async function entrarComSenha(c: Cliente, email: string, senha: string) {
+  if (!c.csrf) await c.pedir('GET', 'conta/eu');
+  const p = await c.pedir('POST', 'conta/parametros', { email });
+  const ch = await derivarDaSenha(senha, p.dados['kdf'] as ParametrosDaSenha);
+  return c.pedir('POST', 'conta/entrar', { email, entrar: b64(ch.entrar) });
+}
+
+/** A prova da senha de agora (`entrar_atual`) numa conta com chaves. */
+export async function provaDaSenha(c: Cliente, senha: string) {
+  const e = await c.pedir('GET', 'chaves/eu');
+  const kdf = (e.dados['chaves'] as { kdf: ParametrosDaSenha }).kdf;
+  return b64((await derivarDaSenha(senha, kdf)).entrar);
+}

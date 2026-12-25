@@ -6,13 +6,20 @@
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import * as aparelhos from './aparelhos.ts';
 import { Banco } from './banco.ts';
+import * as cadastro from './cadastro.ts';
+import * as caixas from './caixas.ts';
+import * as chaves from './chaves.ts';
 import { codigoDoServidor, trocarCodigo } from './codigo.ts';
 import * as conta from './conta.ts';
+import { Correio, type OpcoesDeEmail } from './correio.ts';
 import { lerCookies, lerCorpo, Recusa, type Corpo } from './http.ts';
+import type { Pedido } from './pedido.ts';
+import * as redefinir from './redefinir.ts';
 import { Sessao, Sessoes } from './sessao.ts';
 
-export const VERSAO = '0.1.0';
+export const VERSAO = '0.2.0';
 /** A mesma `VERSAO_PROTOCOLO` do `packages/writer-nucleo` (o teste confere). */
 export const VERSAO_PROTOCOLO = 1;
 const PREFIXO = '/api/v1/';
@@ -24,6 +31,8 @@ export interface Opcoes {
   /** O nome que os apps mostram. */
   readonly nome: string;
   readonly sessoes?: Sessoes;
+  /** Sem isto, o servidor não manda e-mail, e a senha esquecida se resolve pelo kit de recuperação. */
+  readonly email?: OpcoesDeEmail;
   /** Um erro inesperado (o cliente só vê `servidor`). */
   readonly aoErrar?: (e: unknown, rota: string) => void;
 }
@@ -38,7 +47,7 @@ export interface Servidor {
 }
 
 type RotaAberta = (o: Opcoes) => Corpo;
-type RotaComSessao = (p: conta.Pedido) => Corpo;
+type RotaComSessao = (p: Pedido) => Corpo;
 
 /** As que não abrem sessão nem mandam cookie: servem para outro programa conferir o servidor. */
 const ABERTAS: ReadonlyMap<string, RotaAberta> = new Map<string, RotaAberta>([
@@ -47,18 +56,49 @@ const ABERTAS: ReadonlyMap<string, RotaAberta> = new Map<string, RotaAberta>([
   ['GET escrita/servidor', (o) => ({ nome: o.nome, versaoProtocolo: VERSAO_PROTOCOLO, aceitaCadastro: true, nucleo: false, migracao: 0 })],
 ]);
 
-/** Todo POST daqui exige o token CSRF. */
+/** Todo POST daqui exige o token CSRF. Um número no meio do endereço vira `<id>`. */
 const COM_SESSAO: ReadonlyMap<string, RotaComSessao> = new Map<string, RotaComSessao>([
   ['GET conta/eu', conta.eu],
   ['POST conta/parametros', conta.parametros],
   ['POST conta/criar', conta.criar],
   ['POST conta/entrar', conta.entrar],
   ['POST conta/sair', conta.sair],
+  ['POST conta/perfil', conta.perfil],
+  ['POST conta/senha', conta.senha],
+  ['POST conta/excluir', conta.excluir],
+  ['POST conta/esqueci', redefinir.esqueci],
+  ['POST conta/redefinir', redefinir.redefinir],
+  ['POST conta/recuperar', redefinir.recuperar],
+  ['POST conta/confirmar-email', cadastro.confirmarEmail],
+  ['POST conta/cadastro', cadastro.terminar],
+  ['GET chaves/eu', chaves.eu],
+  ['POST chaves/cofre', chaves.cofre],
+  ['POST chaves/pessoa', chaves.pessoaNova],
+  ['POST chaves/kit', chaves.kitConferido],
+  ['GET chaves/aparelhos', aparelhos.listar],
+  ['POST chaves/aparelhos', aparelhos.apresentar],
+  ['POST chaves/aparelhos/revogar', aparelhos.revogar],
+  ['POST chaves/desafio', aparelhos.desafio],
+  ['POST chaves/assinado', aparelhos.assinado],
+  ['GET chaves/caixa', caixas.esperando],
+  ['POST chaves/caixa', caixas.deixar],
+  ['POST chaves/caixa/apagar', caixas.apagar],
+  ['GET chaves/pedidos', caixas.pedidos],
+  ['POST chaves/pedidos', caixas.pedir],
+  ['POST chaves/pedidos/<id>/recusar', caixas.recusar],
+  ['POST chaves/guarda', caixas.guarda],
 ]);
 
-function rotaDo(req: IncomingMessage): string {
-  const caminho = (req.url ?? '').split('?', 1)[0]!;
-  return caminho.startsWith(PREFIXO) ? `${req.method} ${caminho.slice(PREFIXO.length).replace(/\/$/, '')}` : '';
+function lerEndereco(req: IncomingMessage): { readonly rota: string; readonly id: number; readonly busca: URLSearchParams } {
+  const [caminho = '', busca = ''] = (req.url ?? '').split(/\?(.*)/s, 2);
+  let id = 0;
+  const rota = caminho.startsWith(PREFIXO)
+    ? `${req.method} ${caminho
+        .slice(PREFIXO.length)
+        .replace(/\/$/, '')
+        .replace(/\/([1-9][0-9]{0,14})(?=\/|$)/, (_, n: string) => ((id = Number(n)), '/<id>'))}`
+    : '';
+  return { rota, id, busca: new URLSearchParams(busca) };
 }
 
 function responder(res: ServerResponse, status: number, corpo: Corpo, cookies: readonly string[] = [], fechar = false): void {
@@ -77,10 +117,12 @@ export function criarServidor(o: Opcoes): Servidor {
   const b = new Banco(o.arquivo);
   const sessoes = o.sessoes ?? new Sessoes();
   const aoErrar = o.aoErrar ?? ((e, rota) => console.error(`[ekfrase-servidor] ${rota}:`, e));
+  const correio = o.email ? new Correio(o.email, o.nome, (e) => aoErrar(e, 'e-mail')) : null;
 
   async function atender(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const rota = rotaDo(req);
+    const { rota, id, busca } = lerEndereco(req);
     let sessao: Sessao | null = null;
+    const paraDepois: (() => void)[] = [];
     try {
       const aberta = ABERTAS.get(rota);
       if (aberta) return responder(res, 200, { ok: true, ...aberta(o) });
@@ -90,8 +132,16 @@ export function criarServidor(o: Opcoes): Servidor {
       // daqui até a resposta nada espera: a rota inteira roda sem outro pedido no meio
       sessao = new Sessao(b, sessoes, lerCookies(req.headers.cookie));
       if (req.method === 'POST') sessao.exigirCsrf(req.headers['x-csrf-token']);
-      const dados = comSessao({ b, s: sessao, corpo, ip: req.socket.remoteAddress ?? '' });
+      const dados = comSessao({ b, s: sessao, corpo, busca, id, ip: req.socket.remoteAddress ?? '', correio, depois: (f) => void paraDepois.push(f) });
       responder(res, 200, { ok: true, ...dados }, sessao.cabecalhos());
+      // no mesmo passo, sem outro pedido no meio; uma tarefa pode pedir outra
+      for (const fazer of paraDepois) {
+        try {
+          fazer();
+        } catch (e) {
+          aoErrar(e, `${rota} (depois da resposta)`);
+        }
+      }
     } catch (e) {
       const cookies = sessao?.cabecalhos() ?? [];
       if (e instanceof Recusa) return responder(res, e.status, { ok: false, erro: e.erro, ...e.extra }, cookies, e.status === 413);
@@ -121,6 +171,7 @@ export function criarServidor(o: Opcoes): Servidor {
           setTimeout(() => http.closeAllConnections(), 2000).unref();
         });
       }
+      await correio?.terminar();
       b.fechar();
     },
     codigo: () => codigoDoServidor(b),

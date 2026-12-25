@@ -106,4 +106,45 @@ export const MIGRACOES: readonly string[] = [
     valor TEXT NOT NULL
   ) STRICT;
   `,
+  // 2 (X13-2): os links que chegam por e-mail e o "confirme no outro aparelho"
+  `
+  CREATE TABLE redefinicoes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conta_id INTEGER NOT NULL REFERENCES contas (id) ON DELETE CASCADE,
+    codigo_hash TEXT NOT NULL UNIQUE,
+    app TEXT NOT NULL,
+    criada_em TEXT NOT NULL DEFAULT (datetime('now')),
+    expira_em TEXT NOT NULL,
+    usada_em TEXT NULL
+  ) STRICT;
+  CREATE INDEX ix_redefinicoes_conta ON redefinicoes (conta_id, criada_em);
+
+  CREATE TABLE cadastros (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tipo TEXT NOT NULL,
+    conta_id INTEGER NOT NULL REFERENCES contas (id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    email_antigo TEXT NULL,
+    idioma TEXT NULL,
+    app TEXT NOT NULL,
+    codigo_hash TEXT NOT NULL UNIQUE,
+    criado_em TEXT NOT NULL DEFAULT (datetime('now')),
+    expira_em TEXT NOT NULL,
+    usado_em TEXT NULL
+  ) STRICT;
+  CREATE INDEX ix_cadastros_conta ON cadastros (conta_id, tipo);
+
+  CREATE TABLE id_pedidos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conta_id INTEGER NOT NULL REFERENCES contas (id) ON DELETE CASCADE,
+    aparelho TEXT NOT NULL,
+    publicas TEXT NOT NULL,
+    nome TEXT NOT NULL,
+    criado_em TEXT NOT NULL DEFAULT (datetime('now')),
+    atendido_em TEXT NULL,
+    atendido_por TEXT NULL,
+    recusado INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE INDEX ix_id_pedidos_conta ON id_pedidos (conta_id, atendido_em);
+  `,
 ];

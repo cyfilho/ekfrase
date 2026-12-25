@@ -110,6 +110,9 @@ export function bateriaDaConta(alvo: () => Alvo): void {
       expect(await pedir('')).toEqual({ ok: false, erro: 'vazio' });
       expect(await pedir(` ${email('parametros').toUpperCase()} `)).toEqual({ ok: true, kdf: k.kdf, antigo: false });
       const falso = await pedir(email('ninguem'));
+      // a ordem dos campos também diria
+      const campos = (r: Dados) => Object.keys(r['kdf'] as Dados);
+      expect(campos(falso)).toEqual(campos(await pedir(email('parametros'))));
       expect(falso).toEqual({ ok: true, kdf: { alg: 'argon2id', m: 19456, t: 2, p: 1, sal: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/) }, antigo: false });
       expect(Object.keys(falso['kdf'] as Dados).sort()).toEqual(Object.keys(k.kdf).sort());
       expect(await pedir(email('ninguem'))).toEqual(falso);

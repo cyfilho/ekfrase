@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+/** O que uma rota recebe, e o que várias delas leem ou conferem do mesmo jeito. */
+import type { Banco } from './banco.ts';
+import type { Correio } from './correio.ts';
+import { Recusa, texto, type Corpo } from './http.ts';
+import { anotar, esquecerTentativas, exigirLimite, limiteDaSenhaAtual } from './limites.ts';
+import { conferirEntrar } from './segredo.ts';
+import type { Sessao } from './sessao.ts';
+
+export interface Pedido {
+  readonly b: Banco;
+  readonly s: Sessao;
+  readonly corpo: Corpo;
+  /** O que veio depois do `?`. */
+  readonly busca: URLSearchParams;
+  /** O número do endereço (`chaves/pedidos/<id>/recusar`), ou 0. */
+  readonly id: number;
+  readonly ip: string;
+  /** O e-mail deste servidor, ou `null` quando ninguém o ligou. */
+  readonly correio: Correio | null;
+  /** Fica para depois da resposta: um e-mail não faz ninguém esperar, nem conta no tempo que ela diz se há conta. */
+  depois(fazer: () => void): void;
+}
+
+export const emailDo = (corpo: Corpo, campo = 'email'): string => texto(corpo, campo, 190).toLowerCase();
+
+/** Um e-mail com cara de e-mail: uma arroba, sem espaço, e um domínio com ponto. */
+export const emailValido = (e: string): boolean =>
+  /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(e) && !/^\.|\.\.|\.@/.test(e);
+
+export const idiomaDo = (corpo: Corpo): string | null => {
+  const i = texto(corpo, 'idioma', 16);
+  return /^[a-z]{2,3}(-[A-Z]{2})?$/.test(i) ? i : null;
+};
+
+/** A conta desta sessão, ou `login`. */
+export function exigirConta({ s }: Pedido): number {
+  const id = s.contaId();
+  if (id === null) throw new Recusa('login', 401);
+  return id;
+}
+
+/** O que muda a conta pede de novo a senha (a chave de entrar que o aparelho tira dela). */
+export function exigirSenhaAtual({ b, corpo }: Pedido, conta: number, campo = 'entrar_atual'): void {
+  const limite = limiteDaSenhaAtual(conta);
+  exigirLimite(b, limite);
+  if (!conferirEntrar(texto(corpo, campo, 64), String(b.valor('SELECT senha_hash FROM contas WHERE id = ?', conta)))) {
+    anotar(b, limite);
+    throw new Recusa('senha_atual', 403);
+  }
+  esquecerTentativas(b, limite);
+}

@@ -110,3 +110,4 @@ export {
   type Guardado,
   type PedidoDoAparelho,
 } from './guarda.ts';
+export { assinarSenhaPeloKit, conferirSenhaPeloKit, CONTEXTO_SENHA_PELO_KIT, type SenhaPeloKit } from './senha-pelo-kit.ts';

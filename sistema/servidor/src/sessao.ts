@@ -18,6 +18,10 @@ export const LEMBRAR_DIAS = 400;
 const PARADA_MS = 4 * 60 * 60 * 1000;
 /** Quantas sessões cabem: acima disso sai a mais parada, primeiro as sem conta. */
 export const SESSOES_MAXIMO = 5000;
+/** Quanto vale o desafio do pedido que um aparelho assina sem sessão na conta. */
+const DESAFIO_DO_PEDIDO_MS = 5 * 60 * 1000;
+/** Quantos pedidos de "confirme no outro aparelho" esta sessão lembra como dela. */
+const PEDIDOS_LEMBRADOS = 5;
 
 interface Dados {
   conta: number | null;
@@ -26,9 +30,22 @@ interface Dados {
   csrf: string;
   desafio: string;
   usada: number;
+  /** Os pedidos (`id_pedidos`) que esta sessão abriu: só ela lê a resposta deles. */
+  pedidos: readonly number[];
+  /** O desafio do `chaves/assinado`: vale uma vez. */
+  doPedido: { readonly valor: string; readonly vence: number } | null;
 }
 
-const vazia = (agora: number): Dados => ({ conta: null, versao: 0, aparelho: null, csrf: sortear(32), desafio: sortear(32), usada: agora });
+const vazia = (agora: number): Dados => ({
+  conta: null,
+  versao: 0,
+  aparelho: null,
+  csrf: sortear(32),
+  desafio: sortear(32),
+  usada: agora,
+  pedidos: [],
+  doPedido: null,
+});
 
 /** As sessões abertas, da mais parada para a mais recente (a ordem do `Map`). */
 export class Sessoes {
@@ -68,7 +85,11 @@ export class Sessoes {
   }
 
   nova(): Dados {
-    return vazia(this.relogio());
+    return vazia(this.agora());
+  }
+
+  agora(): number {
+    return this.relogio();
   }
 
   private tirarUma(menos: string): void {
@@ -79,6 +100,21 @@ export class Sessoes {
     if (primeira !== undefined) this.abertas.delete(primeira);
   }
 }
+
+/** Nenhum aparelho volta sozinho a esta conta. */
+export const esquecerTodos = (b: Banco, conta: number): void => void b.executar('DELETE FROM lembrancas WHERE conta_id = ?', conta);
+
+const subirVersao = (b: Banco, conta: number): void => void b.executar('UPDATE contas SET sessao_versao = sessao_versao + 1 WHERE id = ?', conta);
+
+/** Todas as sessões da conta caem, esta também, e nenhum aparelho volta sozinho. */
+export function derrubarTodas(b: Banco, conta: number): void {
+  subirVersao(b, conta);
+  esquecerTodos(b, conta);
+}
+
+/** O aparelho foi revogado ou tirado: ele não volta sozinho. */
+export const esquecerAparelho = (b: Banco, conta: number, aparelho: string): void =>
+  void b.executar('DELETE FROM lembrancas WHERE conta_id = ? AND aparelho = ?', conta, aparelho);
 
 /** A sessão de um pedido. */
 export class Sessao {
@@ -124,6 +160,28 @@ export class Sessao {
     return this.d.aparelho;
   }
 
+  get pedidos(): readonly number[] {
+    return this.d.pedidos;
+  }
+
+  guardarPedido(id: number): void {
+    this.d.pedidos = [...this.d.pedidos, id].slice(-PEDIDOS_LEMBRADOS);
+  }
+
+  /** Um desafio para um pedido assinado (o de antes deixa de valer). */
+  novoDesafioDoPedido(): string {
+    const valor = sortear(32);
+    this.d.doPedido = { valor, vence: this.todas.agora() + DESAFIO_DO_PEDIDO_MS };
+    return valor;
+  }
+
+  /** Tira o desafio guardado, dê certo ou não o que vem depois. */
+  gastarDesafioDoPedido(): string | null {
+    const d = this.d.doPedido;
+    this.d.doPedido = null;
+    return d && d.vence >= this.todas.agora() ? d.valor : null;
+  }
+
   exigirCsrf(enviado: string | string[] | undefined): void {
     if (typeof enviado !== 'string' || enviado === '' || !mesmoTexto(enviado, this.d.csrf)) throw new Recusa('csrf', 403, { csrf: this.d.csrf });
   }
@@ -155,6 +213,25 @@ export class Sessao {
   /** Sai: a sessão recomeça sem conta. */
   recomecar(): void {
     this.d = this.todas.nova();
+    this.trocarId();
+  }
+
+  /** Esta sessão é deste aparelho (ele provou), e o "lembrar" dela também. */
+  ligarAparelho(aparelho: string): void {
+    this.d.aparelho = aparelho;
+    const c = this.lerLembrar();
+    if (c) this.b.executar('UPDATE lembrancas SET aparelho = ? WHERE seletor = ? AND validador_hash = ?', aparelho, c.seletor, sha256(c.validador));
+  }
+
+  /** Todas as sessões abertas da conta caem, em qualquer aparelho, menos esta (se for dela). */
+  derrubarAsOutras(conta: number): void {
+    const era = this.contaId() === conta;
+    subirVersao(this.b, conta);
+    if (era) this.d.versao = this.versaoDa(conta);
+  }
+
+  /** A mesma sessão com outro id: um cookie copiado antes deixa de valer. */
+  trocarCookie(): void {
     this.trocarId();
   }
 

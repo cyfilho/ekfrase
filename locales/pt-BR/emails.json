@@ -99,5 +99,14 @@
   "redefinicao_cancelada.ola": "Olá, {nome}.",
   "redefinicao_cancelada.texto": "Em {quando}, o aparelho “{aparelho}” cancelou a redefinição da senha feita pelo e-mail. A senha de antes voltou a valer, e quem redefiniu saiu da conta.",
   "redefinicao_cancelada.nao_fui": "Alguém pode estar com seu e-mail. Troque a senha do seu e-mail agora e depois, em “Seus aparelhos”, tire os aparelhos que você não reconhece.",
-  "redefinicao_cancelada.botao": "Ver sua conta"
+  "redefinicao_cancelada.botao": "Ver sua conta",
+  "rodape.servidor": "Enviada por {servidor}, um servidor Ekfrase independente do ekfrase.com.",
+  "pessoa_nova.nao_fui_servidor": "Não foi você? Alguém pode estar com seu e-mail. Troque a senha do seu e-mail, depois redefina a senha da conta pelo “Esqueci minha senha” e fale com quem cuida deste servidor.",
+  "confirmar_email.texto_servidor": "Para confirmar que este e-mail é seu, use o botão abaixo. Ele vale por {horas} horas.",
+  "email_ja_usado.assunto": "{app}: este e-mail já é da sua conta",
+  "email_ja_usado.titulo": "Este e-mail já é da sua conta",
+  "email_ja_usado.ola": "Olá, {nome}.",
+  "email_ja_usado.texto": "Alguém (provavelmente você) tentou passar outra conta Ekfrase para este e-mail, mas ele já é o da sua. Nada mudou. Para usar o mesmo e-mail na outra conta, troque antes o desta.",
+  "email_ja_usado.nao_fui": "Não foi você? Pode apagar esta mensagem.",
+  "email_ja_usado.botao": "Abrir o {app}"
 }

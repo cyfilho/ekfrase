@@ -406,6 +406,7 @@ final class Conta
         }
         $c = Banco::linha('SELECT nome, email, idioma FROM contas WHERE id = :id', ['id' => $id]);
         Banco::executar('UPDATE contas SET exclusao_pedida_em = NOW() WHERE id = :id', ['id' => $id]);
+        Cadastro::fecharTrocas($id);
         Sessao::subirVersao($id);
         Sessao::esquecerTodos($id);
         $_SESSION = [];
@@ -859,6 +860,11 @@ final class Conta
         $atual = (string) Banco::valor('SELECT email FROM contas WHERE id = :id', ['id' => $id]);
         $depois = null;
         if ($email !== $atual) {
+            // a senha foi refeita pelo e-mail e o cofre ainda não abriu: quem só tem o e-mail não leva a conta para outro
+            // endereço, e um aparelho da pessoa ainda pode cancelar
+            if (Banco::valor('SELECT 1 FROM id_cofres WHERE conta_id = :c AND trancado = 1', ['c' => $id]) !== null) {
+                Resposta::erro('trancado', 409);
+            }
             self::exigirSenhaAtual($id);
             if (Cadastro::modo() === 'email') {
                 $depois = Cadastro::pedirTroca($id, $email, Mensagem::tema(Entrada::texto('app', 40)), Entrada::texto('idioma', 16));
@@ -925,6 +931,7 @@ final class Conta
             }
             Banco::executar('UPDATE contas SET senha_hash = :h WHERE id = :id', ['h' => password_hash($entrar, PASSWORD_DEFAULT), 'id' => $id]);
         }
+        Cadastro::fecharTrocas($id);
         // senha nova: as sessões abertas nos outros aparelhos caem e eles deixam de ser lembrados; este continua
         Sessao::subirVersao($id);
         session_regenerate_id(true);
@@ -1054,6 +1061,7 @@ final class Conta
             }
             Banco::executar('UPDATE contas SET ultimo_acesso = NOW() WHERE id = :id', ['id' => $id]);
             Banco::executar('UPDATE redefinicoes SET usada_em = NOW() WHERE conta_id = :c AND usada_em IS NULL', ['c' => $id]);
+            Cadastro::fecharTrocas($id);
             $pdo->commit();
         } catch (\Throwable $e) {
             $pdo->rollBack();

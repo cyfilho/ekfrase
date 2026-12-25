@@ -20,6 +20,12 @@ export const limiteDaConta = (email: string): Limite => ({ chave: sha256(`entrar
 /** Na ponte são 5 contas por hora. Aqui quem cria já tem o código, e uma turma inteira pode usar o mesmo computador. */
 export const limiteDeCriar = (ip: string): Limite => ({ chave: sha256(`criar|${ip}`), maximo: 40, minutos: 60 });
 export const limiteDoCodigo = (ip: string): Limite => ({ chave: sha256(`codigo|${ip}`), maximo: 10, minutos: 60 });
+export const limiteDaSenhaAtual = (conta: number): Limite => ({ chave: sha256(`conta|${conta}`), maximo: 6, minutos: 15 });
+/** Conta cada pedido, certo ou errado: ninguém usa o servidor para encher caixas de e-mail. */
+export const limiteDeEsqueci = (ip: string): Limite => ({ chave: sha256(`esqueci|${ip}`), maximo: 6, minutos: 15 });
+export const limiteDosLinks = (ip: string): Limite => ({ chave: sha256(`cadastro|${ip}`), maximo: 20, minutos: 15 });
+/** O kit tem 128 bits e ninguém o adivinha; o limite é para não fazer do servidor um lugar de testar e-mails. */
+export const limiteDoKit = (ip: string): Limite => ({ chave: sha256(`kit|${ip}`), maximo: 10, minutos: 15 });
 
 export function exigirLimite(b: Banco, l: Limite): void {
   const n = Number(b.valor(`SELECT COUNT(*) FROM tentativas_entrada WHERE chave = ? AND em > datetime('now', ?)`, l.chave, `-${l.minutos} minutes`));
