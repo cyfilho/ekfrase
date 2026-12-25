@@ -135,7 +135,7 @@ manda o "tenho", os envelopes nem a presença daquele espaço a quem não é, e 
 
 ## 5. As rotas da ponte (`ekfrase.com/api/v1/docs/*`)
 
-O mesmo contrato serve ao Servidor Ekfrase (X13). Todas pedem a sessão da conta; os POST pedem o `X-CSRF-Token`.
+O mesmo contrato serve ao Servidor Ekfrase (X13), que não tem o interruptor do §5.2 e responde a todos com `grava: true`. Todas pedem a sessão da conta; os POST pedem o `X-CSRF-Token`.
 Respostas `{ok: true, …}` ou `{ok: false, erro}`. **A ponte é uma caixa postal cega:** não tem a chave de documento
 nenhuma; confere a forma do envelope (§1 de `../envelopes/`), a assinatura do aparelho (com o `sodium`) e o papel.
 

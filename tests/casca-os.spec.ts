@@ -348,6 +348,8 @@ export async function percorrerCascaOS(abrir: Abrir, falar: (linha: string) => v
         await r.tecla('Enter');
         // o pendrive monta e a pasta lista antes de o botão existir (num computador lento leva um tempo)
         await r.esperar('os-pendrive-salvar', 10000);
+        // e logo depois a tela leva o foco à lista da pasta: o Tab de antes disso chegava ao botão e o Enter caía na lista
+        await p.waitForFunction(() => !!document.activeElement?.closest('.lista-pendrive'), null, { timeout: 5000 }).catch(() => undefined);
         if (await r.tabAte('os-pendrive-salvar')) {
           await foto(p, '14-salvar-pendrive');
           await r.tecla('Enter');

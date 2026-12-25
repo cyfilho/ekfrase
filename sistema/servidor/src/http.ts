@@ -19,8 +19,11 @@ export class Recusa extends Error {
   }
 }
 
-/** O corpo do pedido. JSON que não é objeto vira vazio, como na ponte; acima do limite, `grande`. */
-export function lerCorpo(req: IncomingMessage, limite: number): Promise<Corpo> {
+/**
+ * O corpo do pedido. JSON que não é objeto vira vazio, como na ponte; acima do limite, `grande`. Sem `guardar`, ele é lido e
+ * jogado fora: responder antes de quem pede acabar de mandar cortaria a conexão, e a resposta se perderia.
+ */
+export function lerCorpo(req: IncomingMessage, limite: number, guardar = true): Promise<Corpo> {
   return new Promise((ok, falhou) => {
     const partes: Buffer[] = [];
     let tamanho = 0;
@@ -33,7 +36,7 @@ export function lerCorpo(req: IncomingMessage, limite: number): Promise<Corpo> {
     req.on('data', (p: Buffer) => {
       tamanho += p.length;
       if (tamanho > limite) passou();
-      else partes.push(p);
+      else if (guardar) partes.push(p);
     });
     req.on('error', falhou);
     req.on('end', () => {

@@ -20,6 +20,7 @@ import {
   pessoaDa,
   sairDoAparelho,
 } from './chaves.ts';
+import { reverDaConta } from './ciclo.ts';
 import { conferirCodigo } from './codigo.ts';
 import { dataEscrita } from './correio.ts';
 import { Recusa, texto, type Corpo } from './http.ts';
@@ -199,7 +200,15 @@ export function excluir(p: Pedido): Corpo {
   return { csrf: s.csrf, ate };
 }
 
-/** Passados os 7 dias, a conta e tudo o que é dela saem (as outras tabelas vão junto, em cascata). Poucas por vez. */
+/**
+ * Passados os 7 dias, a conta e tudo o que é dela saem em cascata, com os espaços de que é dona e os documentos deles. O que
+ * ela escreveu nos espaços dos outros fica com eles. Uma conta por vez: os documentos podem ser muitos.
+ */
 export function apagarVencidas(b: Banco): void {
-  b.executar(`DELETE FROM contas WHERE id IN (SELECT id FROM contas WHERE exclusao_pedida_em <= datetime('now', ?) ORDER BY id LIMIT 5)`, `-${EXCLUIR_DIAS} days`);
+  const id = b.valor(`SELECT id FROM contas WHERE exclusao_pedida_em <= datetime('now', ?) ORDER BY id LIMIT 1`, `-${EXCLUIR_DIAS} days`);
+  if (id === null) return;
+  b.transacao(() => {
+    reverDaConta(b, Number(id));
+    b.executar('DELETE FROM contas WHERE id = ?', id);
+  });
 }

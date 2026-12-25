@@ -21,6 +21,8 @@ export interface Pedido {
   readonly correio: Correio | null;
   /** Fica para depois da resposta: um e-mail não faz ninguém esperar, nem conta no tempo que ela diz se há conta. */
   depois(fazer: () => void): void;
+  /** Um erro que não derruba o pedido de ninguém, mas que quem cuida do servidor precisa ver. */
+  registrar(e: unknown): void;
 }
 
 export const emailDo = (corpo: Corpo, campo = 'email'): string => texto(corpo, campo, 190).toLowerCase();

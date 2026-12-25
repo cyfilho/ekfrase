@@ -12,6 +12,9 @@ import { MIGRACOES } from './migracoes.ts';
 
 export type Linha = Readonly<Record<string, SQLOutputValue>>;
 
+/** As datas saem como na ponte, no horário de Brasília: é assim que o app as lê. */
+export const DE_BRASILIA = (coluna: string): string => `datetime(${coluna}, '-3 hours') AS ${coluna}`;
+
 /** O arquivo foi gravado por um servidor mais novo: abrir com este poderia estragar os dados. */
 export class BancoMaisNovo extends Error {
   constructor(doArquivo: number, conhecida: number) {
@@ -72,14 +75,21 @@ export class Banco {
     return l ? (Object.values(l)[0] ?? null) : null;
   }
 
+  get emTransacao(): boolean {
+    return this.db.isTransaction;
+  }
+
+  /** Tudo ou nada. Dentro de outra, desfaz só a sua parte (um `SAVEPOINT`). */
   transacao<T>(fazer: () => T): T {
-    this.db.exec('BEGIN IMMEDIATE');
+    const dentro = this.db.isTransaction;
+    this.db.exec(dentro ? 'SAVEPOINT parte' : 'BEGIN IMMEDIATE');
     try {
       const r = fazer();
-      this.db.exec('COMMIT');
+      this.db.exec(dentro ? 'RELEASE parte' : 'COMMIT');
       return r;
     } catch (e) {
-      if (this.db.isTransaction) this.db.exec('ROLLBACK');
+      // (um erro grave, como o disco cheio, já desfez a transação inteira)
+      if (this.db.isTransaction) this.db.exec(dentro ? 'ROLLBACK TO parte; RELEASE parte' : 'ROLLBACK');
       throw e;
     }
   }
