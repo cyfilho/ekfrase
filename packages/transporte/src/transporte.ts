@@ -5,6 +5,7 @@
  * aparelho, pela ponte, pelo pendrive e, depois, pelo servidor da rede, pelo WebRTC e pelo rádio. Cada adaptador diz se
  * existe naquela hora e o porquê (`capacidade()`): o que não existe não aparece nas telas dos apps.
  */
+import type { ListaDoEspaco } from './lista.ts';
 import type { RecusaDoCiclo } from '@ekfrase/sincronia';
 import type { Resumo } from './troca.ts';
 
@@ -115,6 +116,10 @@ export interface Fonte {
   fazerBase(espaco: string, doc: string): Promise<Uint8Array | null>;
   /** O fim `fim`, que barrou um envelope do documento, está guardado aqui (no próprio documento ou no reservado do espaço)? */
   temFim?(espaco: string, doc: string, fim: string): Promise<boolean>;
+  /** A lista de membros que vale aqui (X13-6), para o caminho que não passa por um servidor; `null` = o espaço não tem uma. */
+  lista?(espaco: string): Promise<ListaDoEspaco | null>;
+  /** Chegou uma lista por este caminho: o app a confere e fica com a que vale. Vem antes dos envelopes. */
+  chegouLista?(espaco: string, lista: ListaDoEspaco): Promise<void>;
 }
 
 export interface Transporte {
@@ -145,6 +150,8 @@ export interface Transporte {
    * barrou (daqui para lá e de lá para cá) vale outra vez.
    */
   trocarDeNovo?(espaco: string): void;
+  /** A lista de membros do espaço mudou aqui: o caminho entre aparelhos conta ao outro lado. */
+  listaMudou?(espaco: string): void;
   fechar(): Promise<void>;
 }
 

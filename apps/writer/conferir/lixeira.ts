@@ -12,143 +12,24 @@
  *   node scripts/abrir.ts writer --sem-abrir
  *   node apps/writer/conferir/lixeira.ts <pasta-dos-prints>
  */
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
-import { chromium, type Page } from 'playwright';
-import { SENHA_DE_EXEMPLO, trocarContasDeExemplo } from '../../../scripts/contas-exemplo.ts';
+import type { Page } from 'playwright';
+import { abrirCena, BASE, cenasNaTela, comecar, contem, convidar, EDITOR, historiaNova, T, texto, vira, voltarAHistoria } from './apoio.ts';
 
-const BASE = 'http://127.0.0.1:5350/writer/';
-const saida = process.argv[2] ?? 'prints-ap5';
-mkdirSync(saida, { recursive: true });
+const { conferir, entrar, prints, rodar } = await comecar('ap5', { lia: 'Lia Autora', rui: 'Rui Coautor' }, process.argv[2] ?? 'prints-ap5');
 
-// ---------- as contas ----------
-
-const PESSOAS = { lia: 'Lia Autora', rui: 'Rui Coautor' } as const;
-type Quem = keyof typeof PESSOAS;
-const QUEM = Object.keys(PESSOAS) as Quem[];
-const emailDe = (q: Quem) => `ap5-${q}@exemplo.local`;
-const MYSQL = existsSync('C:/xampp/mysql/bin/mysql.exe') ? 'C:/xampp/mysql/bin/mysql.exe' : 'mysql';
-const PHP = existsSync('C:/xampp/php/php.exe') ? 'C:/xampp/php/php.exe' : 'php';
-function rodar(cmd: string, args: string[], input = ''): string {
-  const r = spawnSync(cmd, args, { input, encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(`${cmd}: ${r.stderr}`);
-  return r.stdout.trim();
-}
-const sql = (comandos: string) =>
-  rodar(MYSQL, ['-u' + (process.env['EKFRASE_DB_USUARIO'] ?? 'root'), ...(process.env['EKFRASE_DB_SENHA'] ? ['-p' + process.env['EKFRASE_DB_SENHA']] : []), '--default-character-set=utf8mb4', '-N', '-B', 'ekfrase_dev'], comandos);
-
-const hash = rodar(PHP, ['-r', `echo password_hash('${SENHA_DE_EXEMPLO}', PASSWORD_DEFAULT);`]);
-for (const q of QUEM) sql(`INSERT IGNORE INTO contas (nome, email, senha_hash, email_confirmado_em) VALUES ('${PESSOAS[q]}', '${emailDe(q)}', '${hash}', NOW());`);
-await trocarContasDeExemplo(8090, QUEM.map(emailDe));
-const minhas = `(SELECT id FROM contas WHERE email IN (${QUEM.map((q) => `'${emailDe(q)}'`).join(', ')}))`;
-for (const [tabela, coluna] of [['wri_registros', 'conta_id'], ['wri_contas', 'conta_id'], ['wri_migracao', 'conta_id'], ['doc_membros', 'conta_id'], ['doc_espacos', 'dono_conta'], ['doc_uso', 'conta_id'], ['id_aparelhos', 'conta_id']]) {
-  sql(`DELETE FROM ${tabela} WHERE ${coluna} IN ${minhas};`);
-}
-
-// ---------- os navegadores ----------
-
-const nav = await chromium.launch();
-const erros: string[] = [];
-let ok = true;
-function conferir(certo: boolean, frase: string): void {
-  console.log(`${certo ? '✓' : '✗'} ${frase}`);
-  ok &&= certo;
-}
-const T = (nome: string) => `[data-teste="${nome}"]`;
-const EDITOR = `${T('tela-escrever')} ${T('editor')}`;
-const texto = async (p: Page, sel: string) => ((await p.textContent(sel)) ?? '').replace(/\s+/g, ' ').trim();
-const vira = (p: Page, f: string, ms = 45_000) =>
-  p.waitForFunction(f, undefined, { timeout: ms, polling: 200 }).then(
-    () => true,
-    () => false,
-  );
-const contem = (sel: string, trecho: string) => `(document.querySelector(${JSON.stringify(sel)})?.textContent ?? '').includes(${JSON.stringify(trecho)})`;
-const cenasNaTela = (n: number) => `document.querySelectorAll('[data-teste="linha-cena"]').length === ${n}`;
-
-async function entrar(q: Quem, nome: string): Promise<Page> {
-  const ctx = await nav.newContext({ viewport: { width: 1280, height: 860 }, locale: 'pt-BR' });
-  const p = await ctx.newPage();
-  p.on('pageerror', (e) => erros.push(`${nome}: ${e.message}`));
-  p.on('console', (m) => m.type() === 'error' && !/favicon|40[1349]|410|Failed to load resource/.test(m.text()) && erros.push(`${nome}: ${m.text()}`));
-  await p.goto(BASE, { waitUntil: 'load', timeout: 120_000 });
-  await p.getByRole('button', { name: 'Entrar', exact: true }).first().click({ timeout: 60_000 });
-  await p.fill('form input[name="email"]', emailDe(q));
-  await p.fill('form input[type="password"]', SENHA_DE_EXEMPLO);
-  await p.press('form input[type="password"]', 'Enter');
-  await p.waitForFunction(() => !document.querySelector('form input[name="email"]'), undefined, { timeout: 60_000 });
-  await p.goto(`${BASE}app`, { waitUntil: 'load' });
-  await p.waitForSelector(T('nova-historia'), { timeout: 60_000 });
-  return p;
-}
-
-async function prints(p: Page, nome: string): Promise<void> {
-  for (const [rotulo, w, h] of [['celular', 360, 780], ['pc', 1280, 860]] as const) {
-    for (const tema of ['light', 'dark'] as const) {
-      await p.setViewportSize({ width: w, height: h });
-      await p.emulateMedia({ colorScheme: tema });
-      await p.waitForTimeout(250);
-      const lateral = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      if (lateral > 0) erros.push(`${nome} ${rotulo} ${tema}: rolagem lateral de ${lateral}px`);
-      await p.screenshot({ path: `${saida}/${nome}-${rotulo}-${tema === 'light' ? 'claro' : 'escuro'}.png` });
-    }
-  }
-  await p.setViewportSize({ width: 1280, height: 860 });
-  await p.emulateMedia({ colorScheme: 'light' });
-}
-
-/** As cenas novas têm todas o mesmo título: vai pela posição na árvore. */
-const abrirCena = async (p: Page, qual: number) => {
-  await p.locator(`${T('linha-cena')} a.linha-titulo`).nth(qual).click();
-  await p.waitForSelector(EDITOR, { timeout: 30_000 });
-};
-const voltarAHistoria = async (p: Page, url: string) => {
-  await p.goto(url, { waitUntil: 'load' });
-  await p.waitForSelector(T('tela-historia'), { timeout: 45_000 });
-};
 /** Uma opção do menu "Mais ações" da história. */
 const menuDaHistoria = async (p: Page, nome: string) => {
   await p.click(T('acoes-historia'));
   await p.getByRole('menuitem', { name: nome }).click();
 };
 
-try {
+await rodar(async () => {
   // o segundo aparelho da Lia entra depois do primeiro (os dois criariam a conta com chaves ao mesmo tempo)
   const [lia, rui] = await Promise.all([entrar('lia', 'Lia'), entrar('rui', 'Rui')]);
 
   // ---------- a história: dois capítulos, três cenas ----------
-  await lia.click(T('nova-historia'));
-  await lia.waitForSelector(T('novo-capitulo'), { timeout: 30_000 });
-  const urlDaLia = lia.url();
-  for (let i = 1; i <= 2; i++) {
-    await lia.click(T('novo-capitulo'));
-    await lia.waitForFunction((n) => document.querySelectorAll('[data-teste="linha-capitulo"]').length === n, i);
-  }
-  // cada cena nasce pelo Ctrl+Enter na linha do primeiro capítulo
-  for (let i = 1; i <= 2; i++) {
-    await lia.locator(T('linha-capitulo')).first().focus();
-    await lia.keyboard.press('Control+Enter');
-    await lia.waitForFunction((n) => document.querySelectorAll('[data-teste="linha-cena"]').length === n, i);
-  }
-  for (const [i, frase] of ['Primeira cena da Lia.', 'Segunda cena da Lia.'].entries()) {
-    await abrirCena(lia, i);
-    await lia.click(EDITOR);
-    await lia.keyboard.type(frase);
-    await lia.waitForTimeout(700);
-    await voltarAHistoria(lia, urlDaLia);
-    await lia.waitForFunction(() => document.querySelectorAll('[data-teste="linha-cena"]').length === 2, undefined, { timeout: 30_000 });
-  }
-  await lia.click(T('abrir-compartilhar'));
-  await lia.waitForSelector(T('convite-papel'), { timeout: 30_000 });
-  await lia.selectOption(T('convite-papel'), 'escritor');
-  await lia.click(T('convite-criar'));
-  await lia.waitForFunction(() => ((document.querySelector('[data-teste="convite-link"]') as HTMLInputElement | null)?.value ?? '') !== '', undefined, { timeout: 60_000 });
-  const link = await lia.inputValue(T('convite-link'));
-  await lia.click(`${T('compartilhar')} ${T('fechar')}`);
-  await rui.goto('about:blank');
-  await rui.goto(link, { waitUntil: 'load' });
-  await rui.click(T('convite-aceitar'), { timeout: 45_000 });
-  await rui.waitForSelector(T('tela-historia'), { timeout: 60_000 });
-  const urlDoRui = rui.url();
+  const urlDaLia = await historiaNova(lia, 2, ['Primeira cena da Lia.', 'Segunda cena da Lia.']);
+  const urlDoRui = await convidar(lia, rui);
   conferir(await vira(rui, cenasNaTela(2)), 'o Rui entra como coautor e vê as duas cenas');
 
   // ---------- 1. apagar uma cena ----------
@@ -246,15 +127,4 @@ try {
   await lia2.keyboard.press('Escape');
   conferir(await vira(lia2, `document.querySelectorAll('[data-teste="livro"]').length === 1`, 30_000), 'ela volta à estante');
   conferir(await vira(lia, `document.querySelectorAll('[data-teste="livro"]').length === 1`, 60_000), 'e à estante do primeiro aparelho');
-} catch (e) {
-  ok = false;
-  console.log(`✗ parou: ${(e as Error).message}`);
-  for (const [i, c] of nav.contexts().entries()) for (const p of c.pages()) await p.screenshot({ path: `${saida}/parou-${i}.png` }).catch(() => undefined);
-}
-await nav.close();
-if (erros.length) {
-  ok = false;
-  console.log(`✗ erros no navegador:\n  ${[...new Set(erros)].join('\n  ')}`);
-}
-console.log(ok ? '✓ tudo certo' : '✗ algo falhou');
-process.exit(ok ? 0 : 1);
+});

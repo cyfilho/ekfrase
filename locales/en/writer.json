@@ -1109,5 +1109,10 @@
   "alteracoes.apagar.capitulo": "Deleted the chapter {titulo}",
   "alteracoes.apagar.cena": "Deleted the scene {titulo}",
   "alteracoes.restaurar.capitulo": "Restored the chapter {titulo}",
-  "alteracoes.restaurar.cena": "Restored the scene {titulo}"
+  "alteracoes.restaurar.cena": "Restored the scene {titulo}",
+  "copia-capitulo.titulo.one": "A chapter was closed while you were writing offline",
+  "copia-capitulo.titulo.other": "{n} chapters were closed while you were writing offline",
+  "copia-capitulo.explica": "What you wrote did not reach the story, and the other people do not see it. The scenes you wrote in are now in a new story that is only yours, just as they were on this device.",
+  "copia-capitulo.item": "{capitulo}, from {historia}",
+  "copia-capitulo.entendi": "Got it"
 }

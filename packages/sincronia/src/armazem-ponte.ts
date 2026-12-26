@@ -26,6 +26,7 @@ export const METODOS_DOCS = [
   'trocarPedacos',
   'gravar',
   'vincular',
+  'descartar',
   'registros',
   'ultimos',
   'ultimo',
@@ -117,6 +118,9 @@ export class ArmazemPelaPonte implements Armazem {
   }
   vincular(doc: string, vinculos: readonly Vinculo[]): Promise<Gravou> {
     return this.#pedir('vincular', doc, [...vinculos]);
+  }
+  descartar(doc: string, aparelho: string, depoisDe: number): Promise<void> {
+    return this.#pedir('descartar', doc, aparelho, depoisDe);
   }
   registros(doc: string, filtro?: FiltroDeRegistros): Promise<Registro[]> {
     return filtro === undefined ? this.#pedir('registros', doc) : this.#pedir('registros', doc, filtro);

@@ -4,14 +4,36 @@
  * O Maker no núcleo (X6): dois aparelhos da mesma pessoa com o mundo como documento do `@ekfrase/sincronia`, por uma
  * "nuvem" na memória (um caminho que guarda e repassa os envelopes por espaço, como a ponte); a migração dos mundos de
  * antes; os arquivos de referência abrindo iguais. AP-6: apagar, restaurar, as 48 h, os conflitos e as cópias, pela base. X6b: duas e três CONTAS no mesmo mundo, com a lista de membros numa
- * "ponte" na memória que confere como a de verdade (o editor escreve, o leitor não, tirar abre a época nova).
+ * "ponte" na memória que confere como a de verdade (o editor escreve, o leitor não, tirar abre a época nova). X13-6: o marco de quem
+ * saiu, a lista que chega por outro aparelho e os dois ramos dela.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { apresentarAparelho, chaveDeCaixa, Chaveiro, declararCaixa, doBase64url, identidadeDaSemente, novoAparelho, novoKit, publicasParaJson, revogarAparelho, type Identidade } from '@ekfrase/identidade';
+import { apresentarAparelho, chaveDeCaixa, Chaveiro, declararCaixa, doBase64url, enderecoDe, identidadeDaSemente, novoAparelho, novoKit, publicasDoJson, publicasParaJson, revogarAparelho, type Identidade } from '@ekfrase/identidade';
 import { catalogPlugin, DocStore, loadFile, missingPlugins, pluginNeeds, saveFile } from '@ekfrase/maker-doc';
-import { ArmazemMemoria, cabeNoRegistro, codigoDoSegredo, Documento, escreverLink, lerEntrada, lerEnvelope, lerLink, lerRegistro, Memoria, montarEnvelope, papelNoEspaco, PorteiroSimples } from '@ekfrase/sincronia';
-import { Avisos, ligado, RESUMO_VAZIO, SEM_LIMITE, type Chegada, type Fonte, type ResumoDaNuvem, type Transporte } from '@ekfrase/transporte';
+import {
+  ArmazemMemoria,
+  cabeNoRegistro,
+  codigoDoSegredo,
+  contaNoMarco,
+  docNoMarco,
+  Documento,
+  escolherRamo,
+  escreverLink,
+  faltaMarco,
+  lerEntrada,
+  lerEnvelope,
+  lerLink,
+  lerRegistro,
+  Memoria,
+  montarEnvelope,
+  montarMarco,
+  papelNoEspaco,
+  PorteiroSimples,
+  type EntradaDeMembros,
+  type LinhaDoMarco,
+} from '@ekfrase/sincronia';
+import { Avisos, ligacaoNaMemoria, ligado, RESUMO_VAZIO, SEM_LIMITE, TransportePar, type Chegada, type Fonte, type ResumoDaNuvem, type Transporte } from '@ekfrase/transporte';
 import { describe, expect, it } from 'vitest';
 import { resumoDeIntervalos } from '../../../packages/transporte/src/troca';
 import { cursoresDoMapa, nomeAnunciado, type ComoNomear } from '../src/cursores';
@@ -27,6 +49,8 @@ const FIXTURE_DOC = join(AQUI, '..', '..', '..', 'packages', 'maker-doc', 'test'
 class Nuvem {
   readonly espacos = new Map<string, Uint8Array[]>();
   readonly ligacoes = new Set<LigacaoDaNuvem>();
+  /** Enquanto for `true`, o que chega fica guardado e ninguém é avisado (o atraso da rede). */
+  calada = false;
   /** O que a `docs/fronteira` diria de um espaço. */
   resumo(espaco: string): ResumoDaNuvem {
     const docs = new Map<string, Map<string, Set<number>>>();
@@ -49,6 +73,7 @@ class Nuvem {
     const novos = envs.filter((b) => !lista.some((x) => x.length === b.length && x.every((v, i) => v === b[i])));
     lista.push(...novos);
     this.espacos.set(espaco, lista);
+    if (this.calada) return;
     if (novos.length) for (const l of this.ligacoes) if (l !== de && l.abertos.has(espaco)) l.avisos.chegou({ de: 'nuvem', espaco, envelopes: novos });
   }
 }
@@ -264,11 +289,27 @@ describe('X6: o Maker no núcleo', () => {
 
 /**
  * A "ponte" da lista de membros, na memória: guarda as entradas de cada espaço e confere como a de verdade (`cabeNoRegistro`,
- * o aparelho da conta que manda, só o dono muda a lista, o `aceita` só de quem não é membro, o convite pelo segredo).
+ * o aparelho da conta que manda, só o dono muda a lista, o `aceita` só de quem não é membro, o convite pelo segredo). Com a `nuvem`, o
+ * marco que não conta tudo o que está nela volta (`atrasado`).
  */
 class PonteDeMembros {
   readonly listas = new Map<string, unknown[]>();
   readonly pessoas = new Map<string, { nome: string; certificados: unknown[]; declaracao: unknown }>();
+  readonly #nuvem: Nuvem | null;
+  constructor(nuvem: Nuvem | null = null) {
+    this.#nuvem = nuvem;
+  }
+  acoes(espaco: string): string[] {
+    return (this.listas.get(espaco) ?? []).map((e) => (e as EntradaDeMembros).acao);
+  }
+  #passaDoMarco(espaco: string, marco: readonly LinhaDoMarco[]): LinhaDoMarco[] {
+    const s = this.estado(espaco)!;
+    const falta = faltaMarco(s);
+    const pessoaDe = new Map([...this.pessoas].flatMap(([p, x]) => x.certificados.map((c) => [enderecoDe(publicasDoJson((c as { aparelho: unknown }).aparelho)!), p] as const)));
+    const daqui = (this.#nuvem?.espacos.get(espaco) ?? []).flatMap((b) => lerEnvelope(b) ?? []).filter((e) => contaNoMarco(s, falta, pessoaDe.get(e.aparelho) ?? '', e.doc));
+    const dito = new Map(marco.map((l) => [`${l[0]}:${l[1]}`, l[2]]));
+    return montarMarco(espaco, daqui).filter((l) => l[2] > (dito.get(`${l[0]}:${l[1]}`) ?? 0));
+  }
   estado(espaco: string) {
     const r = lerRegistro(espaco, this.listas.get(espaco) ?? []);
     if (!r.ok) throw new Error(`a lista guardada não confere: ${r.erro}`);
@@ -296,8 +337,17 @@ class PonteDeMembros {
         if (entrada.acao === 'aceita' ? papel !== null : s !== null && papel !== 'dono') return { ok: false, erro: 'quem' };
         const c = cabeNoRegistro(s, espaco, entrada);
         if (!c.ok) return { ok: false, erro: c.erro };
+        const linhas = entrada.acao === 'marco' ? this.#passaDoMarco(espaco, entrada.marco ?? []) : [];
+        if (linhas.length > 0) return { ok: false, erro: 'atrasado', linhas };
         this.listas.set(espaco, [...(this.listas.get(espaco) ?? []), entrada]);
         return { ok: true };
+      },
+      levar: async (espaco, registro) => {
+        const s = this.estado(espaco);
+        if (!s || papelNoEspaco(s, pessoa) === null || !lerRegistro(espaco, registro).ok) return false;
+        if (escolherRamo(this.listas.get(espaco) as EntradaDeMembros[], registro as EntradaDeMembros[]).fica !== 'b') return false;
+        this.listas.set(espaco, [...registro]);
+        return true;
       },
       convite: async (espaco, n, segredo) => {
         const s = this.estado(espaco);
@@ -311,16 +361,16 @@ class PonteDeMembros {
   }
 }
 
-/** Uma conta (uma pessoa com um aparelho) ligada à nuvem e à ponte dos membros. */
-function conta(nome: string, nuvem: Nuvem, ponte: PonteDeMembros) {
-  const kit = novoKit('pt');
+/** Uma conta (uma pessoa com um aparelho) ligada à nuvem e à ponte dos membros; com o `kit` de outra, um segundo aparelho dela. */
+function conta(nome: string, nuvem: Nuvem, ponte: PonteDeMembros, kit = novoKit('pt')) {
   const pessoa = identidadeDaSemente(kit.semente);
   const geracoes = new Map([[1, chaveDeCaixa(kit.semente, 1).segredo]]);
   const ap = novoAparelho().identidade;
   const certificado = apresentarAparelho(pessoa, ap, `PC de ${nome}`);
-  ponte.pessoas.set(pessoa.endereco, { nome, certificados: [certificado], declaracao: declararCaixa(kit.semente, 1) });
+  const certificados = [...(ponte.pessoas.get(pessoa.endereco)?.certificados ?? []), certificado];
+  ponte.pessoas.set(pessoa.endereco, { nome, certificados, declaracao: declararCaixa(kit.semente, 1) });
   const porteiro = new PorteiroSimples();
-  porteiro.apresentar(certificado);
+  for (const c of certificados) porteiro.apresentar(c);
   porteiro.definirPapel(pessoa.endereco, 'dono');
   const armazem = new ArmazemMemoria(new Memoria());
   const rede = { ligada: true, adiantado: 0 };
@@ -335,7 +385,9 @@ function conta(nome: string, nuvem: Nuvem, ponte: PonteDeMembros) {
     guardado: coisas,
     armazem,
     rede,
-    ligar: () =>
+    kit,
+    porteiro,
+    ligar: (caminhos?: () => Transporte[]) =>
       MakerNoNucleo.ligar({
         pessoa: pessoa.endereco,
         publicas: publicasParaJson(pessoa.publicas),
@@ -345,11 +397,12 @@ function conta(nome: string, nuvem: Nuvem, ponte: PonteDeMembros) {
         armazem,
         porteiro,
         canal: null,
-        caminhos: () => (rede.ligada ? [new LigacaoDaNuvem(nuvem)] : []),
+        caminhos: caminhos ?? (() => (rede.ligada ? [new LigacaoDaNuvem(nuvem)] : [])),
         lider: () => null,
         membros: {
           listar: async (e) => (rede.ligada ? daPonte.listar(e) : null),
-          escrever: (e, x) => daPonte.escrever(e, x),
+          escrever: async (e, x) => (rede.ligada ? daPonte.escrever(e, x) : { ok: false, erro: 'rede' }),
+          levar: async (e, r) => rede.ligada && daPonte.levar!(e, r),
           convite: (e, n, x) => daPonte.convite(e, n, x),
         },
         guardado,
@@ -492,6 +545,197 @@ describe('X6b: compartilhar um mundo entre contas', () => {
     const s = ponte.estado(ma.mundo(da.id)!.espaco.nome)!;
     expect(s.entregas.some((e) => e.para === caio.endereco && e.epoca === s.atual)).toBe(true);
     await Promise.all([ma.fechar(), mb.fechar(), mc.fechar()]);
+  }, 30_000);
+});
+
+describe('X13-6: o marco de quem saiu e a lista por qualquer caminho', () => {
+  const por = (d: Documento, id: string) => DocStore.attach(d.y).apply({ type: 'entity.add', id, entity: { type: 'label', posKm: { x: 1, y: 1 }, components: { name: id } } });
+  const tem = (d: Documento, id: string) => DocStore.attach(d.y).getEntity(id) !== undefined;
+  const semABia = (m: MakerNoNucleo, bia: string) => () => m.membrosDoAberto()?.membros.every((x) => x.endereco !== bia) ?? false;
+
+  /** O mundo da Ana, com a Bia e o Caio de editores, os três com ele aberto. */
+  async function tres() {
+    const nuvem = new Nuvem();
+    const ponte = new PonteDeMembros(nuvem);
+    const [ana, bia, caio] = [conta('Ana', nuvem, ponte), conta('Bia', nuvem, ponte), conta('Caio', nuvem, ponte)];
+    const ma = await ana.ligar();
+    const da = await ma.criarMundo();
+    DocStore.create(NOVO, { doc: da.y });
+    ma.tocar(da.id, 'Terra');
+    await ma.descarregar();
+    const entrar = async (quem: ReturnType<typeof conta>) => {
+      const m = await quem.ligar();
+      return { m, d: await m.abrirMundo(await m.aceitarConvite(await ma.convidar('editor', 7))) };
+    };
+    const [b, c] = [await entrar(bia), await entrar(caio)];
+    por(b.d, 'a-tempo');
+    await b.m.descarregar();
+    await ate(() => tem(da, 'a-tempo') && tem(c.d, 'a-tempo'), 5000);
+    return { nuvem, ponte, ana, bia, caio, ma, da, b, c, id: da.id, espaco: ma.mundo(da.id)!.espaco.nome };
+  }
+  const semRede = async (x: ReturnType<typeof conta>, m: MakerNoNucleo, id: string) => {
+    await m.fechar();
+    x.rede.ligada = false;
+    const m2 = await x.ligar();
+    return { m: m2, d: await m2.abrirMundo(id) };
+  };
+
+  it('o que ela escreveu sem internet, antes de saber, fica só com ela; o que já tinha mandado continua', async () => {
+    const x = await tres();
+    const b = await semRede(x.bia, x.b.m, x.id);
+    por(b.d, 'no-trem');
+    await b.m.fechar();
+    await x.ma.tirar(x.bia.endereco);
+    expect(x.ponte.acoes(x.espaco).slice(-2)).toEqual(['sai', 'marco']);
+
+    // a nuvem daqui deixa passar tudo: quem recusa são os aparelhos de quem ficou
+    x.bia.rede.ligada = true;
+    const m = await x.bia.ligar();
+    const d = await m.abrirMundo(x.id);
+    await ate(() => m.membrosDoAberto()?.fora === true);
+    await dormir(200);
+    for (const [quem, doc] of [[x.ma, x.da], [x.c.m, x.c.d]] as const) {
+      await quem.atualizarMembros();
+      await quem.trocarDeNovo();
+      expect([tem(doc, 'a-tempo'), tem(doc, 'no-trem')]).toEqual([true, false]);
+    }
+    expect(tem(d, 'no-trem')).toBe(true);
+    await Promise.all([x.ma.fechar(), m.fechar(), x.c.m.fechar()]);
+  }, 30_000);
+
+  it('o que já estava na nuvem e a dona ainda não tinha visto entra na conta do marco', async () => {
+    const x = await tres();
+    x.nuvem.calada = true;
+    por(x.b.d, 'atrasada');
+    await x.b.m.descarregar();
+    const naNuvem = () => Math.max(0, ...x.nuvem.espacos.get(x.espaco)!.map((b) => lerEnvelope(b)!).filter((e) => e.doc === x.id && e.aparelho === x.bia.aparelho).map((e) => e.seq));
+    const antes = naNuvem();
+    await x.ma.tirar(x.bia.endereco);
+    const marco = (x.ponte.listas.get(x.espaco)!.at(-1) as EntradaDeMembros).marco!;
+    expect(marco.find((l) => l[0] === docNoMarco(x.espaco, x.id) && l[1] === x.bia.aparelho)?.[2]).toBe(antes);
+    expect(tem(x.da, 'atrasada')).toBe(false);
+    x.nuvem.calada = false;
+    await x.ma.trocarDeNovo();
+    await ate(() => tem(x.da, 'atrasada'), 5000);
+    await Promise.all([x.ma.fechar(), x.b.m.fechar(), x.c.m.fechar()]);
+  }, 30_000);
+
+  /** Um fio direto entre dois aparelhos sem internet, com o mundo aberto nos dois. */
+  async function pelosDois(id: string, a: ReturnType<typeof conta>, b: ReturnType<typeof conta>) {
+    const quem = (x: ReturnType<typeof conta>) => ({ aparelho: x.aparelho, pessoa: x.endereco });
+    const fio = ligacaoNaMemoria({ quem: { a: quem(a), b: quem(b) } });
+    a.rede.ligada = b.rede.ligada = false;
+    // um fio só leva um espaço de cada vez: o dos índices fica sem caminho
+    const par = (canal: typeof fio.a) => {
+      let n = 0;
+      return () => (n++ === 0 ? [] : [new TransportePar({ nome: 'direto', canal, ehMembro: () => true, intervaloDoTenho: 0 })]);
+    };
+    const [ma, mb] = [await a.ligar(par(fio.a)), await b.ligar(par(fio.b))];
+    const [da, db] = await Promise.all([ma.abrirMundo(id), mb.abrirMundo(id)]);
+    return { ma, mb, da, db };
+  }
+
+  it('o Caio, sem internet, sabe pelo aparelho da Ana que a Bia saiu, e não aceita mais nada dela', async () => {
+    const x = await tres();
+    await x.c.m.fechar();
+    const b = await semRede(x.bia, x.b.m, x.id);
+    por(b.d, 'no-trem');
+    await b.m.fechar();
+    await x.ma.tirar(x.bia.endereco);
+    await x.ma.fechar();
+
+    const comAna = await pelosDois(x.id, x.caio, x.ana);
+    await ate(semABia(comAna.ma, x.bia.endereco), 5000);
+    await Promise.all([comAna.ma.fechar(), comAna.mb.fechar()]);
+
+    const comBia = await pelosDois(x.id, x.caio, x.bia);
+    await ate(() => comBia.mb.membrosDoAberto()?.fora === true, 5000);
+    await dormir(300);
+    expect([tem(comBia.da, 'a-tempo'), tem(comBia.da, 'no-trem'), tem(comBia.db, 'no-trem')]).toEqual([true, false, true]);
+    await Promise.all([comBia.ma.fechar(), comBia.mb.fechar()]);
+  }, 30_000);
+
+  it('a nuvem que ficou para trás recebe a lista de quem a trouxe', async () => {
+    const x = await tres();
+    const antes = [...x.ponte.listas.get(x.espaco)!];
+    await x.ma.tirar(x.bia.endereco);
+    await x.c.m.atualizarMembros();
+    const nova = x.ponte.listas.get(x.espaco)!;
+    await Promise.all([x.ma.fechar(), x.b.m.fechar()]);
+    x.ponte.listas.set(x.espaco, antes);
+    await x.c.m.atualizarMembros();
+    expect(x.ponte.listas.get(x.espaco)).toEqual(nova);
+    expect(semABia(x.c.m, x.bia.endereco)()).toBe(true);
+    await x.c.m.fechar();
+  }, 30_000);
+
+  it('dois ramos: a Ana tirou a Bia num servidor e o Caio noutro; os dois acabam fora, numa época que nenhum deles recebeu', async () => {
+    const x = await tres();
+    const outra = conta('Ana', x.nuvem, x.ponte, x.ana.kit);
+    x.ana.porteiro.apresentar(outra.certificado);
+    // (quem ficasse com o mundo aberto levaria a lista dele ao servidor que ficou para trás)
+    await Promise.all([x.b.m.fechar(), x.c.m.fechar()]);
+    const antes = [...x.ponte.listas.get(x.espaco)!];
+    await x.ma.tirar(x.bia.endereco);
+    await x.ma.fechar();
+    const ramo1 = x.ponte.listas.get(x.espaco)!;
+    x.ponte.listas.set(x.espaco, antes);
+    const m2 = await outra.ligar();
+    await m2.abrirMundo(x.id);
+    await m2.tirar(x.caio.endereco);
+    await m2.fechar();
+    const ramo2 = x.ponte.listas.get(x.espaco)!;
+    expect(escolherRamo(ramo1 as EntradaDeMembros[], ramo2 as EntradaDeMembros[]).comum).toBe(antes.length);
+
+    // quem abre é o aparelho do ramo que perde, no servidor em que está o que ganha
+    const ganha1 = escolherRamo(ramo1 as EntradaDeMembros[], ramo2 as EntradaDeMembros[]).fica === 'a';
+    x.ponte.listas.set(x.espaco, ganha1 ? ramo1 : ramo2);
+    const m = await (ganha1 ? outra : x.ana).ligar();
+    const d = await m.abrirMundo(x.id);
+    await ate(() => x.ponte.estado(x.espaco)!.membros.size === 0 && faltaMarco(x.ponte.estado(x.espaco)!).pessoas.length === 0, 5000);
+    const s = x.ponte.estado(x.espaco)!;
+    const recebidas = [...ramo1, ...ramo2].flatMap((e) => (e as EntradaDeMembros).chaves).filter((e) => e.para !== x.ana.endereco).map((e) => e.epoca);
+    expect(s.atual).toBeGreaterThan(Math.max(...recebidas));
+    await ate(() => ![...(ganha1 ? outra : x.ana).guardado.keys()].some((k) => k.includes('perdidas')));
+    por(d, 'depois');
+    await m.descarregar();
+    for (const quem of [x.bia, x.caio]) {
+      const q = await quem.ligar();
+      const doc = await q.abrirMundo(x.id);
+      await ate(() => q.membrosDoAberto()?.fora === true);
+      await dormir(100);
+      expect([tem(doc, 'a-tempo'), tem(doc, 'depois')]).toEqual([true, false]);
+      await q.fechar();
+    }
+    await m.fechar();
+  }, 30_000);
+
+  it('quem entrou num servidor que ficou para trás entra de novo sozinho', async () => {
+    const x = await tres();
+    const davi = conta('Davi', x.nuvem, x.ponte);
+    const link = await x.ma.convidar('editor', 7);
+    await Promise.all([x.ma.fechar(), x.b.m.fechar(), x.c.m.fechar()]);
+    const antes = [...x.ponte.listas.get(x.espaco)!];
+    const md = await davi.ligar();
+    await md.abrirMundo(await md.aceitarConvite(link));
+    await md.fechar();
+    // noutro servidor, sem o Davi, a Ana mexe na lista
+    x.ponte.listas.set(x.espaco, antes);
+    const ma = await x.ana.ligar();
+    await ma.abrirMundo(x.id);
+    await ma.mudarPapel(x.caio.endereco, 'leitor');
+    await ma.fechar();
+
+    const p = await pelosDois(x.id, davi, x.ana);
+    await ate(() => p.ma.membrosDoAberto()?.fora === true, 5000);
+    await Promise.all([p.ma.fechar(), p.mb.fechar()]);
+    davi.rede.ligada = true;
+    const m = await davi.ligar();
+    await m.abrirMundo(x.id);
+    await ate(() => x.ponte.estado(x.espaco)!.membros.has(davi.endereco), 5000);
+    await ate(() => m.membrosDoAberto()?.fora === false && m.membrosDoAberto()?.papel === 'editor', 5000);
+    expect(x.ponte.estado(x.espaco)!.membros.get(x.caio.endereco)?.papel).toBe('leitor');
+    await m.fechar();
   }, 30_000);
 });
 

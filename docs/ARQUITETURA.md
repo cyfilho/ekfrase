@@ -966,7 +966,7 @@ só conta quando uma página carrega de verdade, e a versão que falhou é tenta
 | **X13-3** (feita em 25/12/2026) | os documentos: `docs/*` (enviar, mudanças, fronteira, bases, presença, apagar), as cotas e o ciclo de vida | os blocos X4 e AP-2 passam nos dois | Opus, alto |
 | **X13-4** (feita em 25/12/2026) | os membros, os convites e os capítulos escondidos; `escrita/migracao`, `avatar`, `inventario`; o app esconde o que o servidor não oferece | os blocos X6b, X9-1 e B7 passam nos dois; o Writer, o Notas e o Maker funcionam num navegador contra ele | Opus, alto |
 | **X13-5** (feita em 26/12/2026) | ao vivo: o WebSocket cifrado com as chaves dos aparelhos (Noise) e o caminho `servidor` no `packages/transporte` | duas pessoas no mesmo texto se veem sem as consultas curtas; aparelho desconhecido não passa do aperto de mão | Opus, Extra High |
-| **X13-6** | o marco da saída (até onde vai a cadeia de cada aparelho de quem sai ou perde um capítulo), a lista de membros por qualquer caminho e a regra dos dois ramos | quem foi tirado no ekfrase.com não escreve mais por um servidor da rede que ficou sem internet, depois que a lista chega; casos em `docs/protocolo/membros/` | Opus, Extra High |
+| **X13-6** (feita em 26/12/2026) | o marco da saída (até onde vai a cadeia de cada aparelho de quem sai ou perde um capítulo), a lista de membros por qualquer caminho e a regra dos dois ramos | quem foi tirado no ekfrase.com não escreve mais por um servidor da rede que ficou sem internet, depois que a lista chega; casos em `docs/protocolo/membros/` | Opus, Extra High |
 | **X13-7** | o descritor de nó (`docs/protocolo/nos/`), o papel `guarda` na lista e a poda (o servidor apaga o que uma base cobre) | casos em JSON; um aparelho novo monta tudo depois da poda | Opus, alto |
 | **X13-8** | os dois caminhos ao mesmo tempo: o servidor da rede ao lado do ekfrase.com, com a entrada pela chave do aparelho e o código | sem internet, dois computadores seguem juntos pela rede; ela volta, e tudo chega ao ekfrase.com | Opus, alto |
 | **X13-9** | a conta que muda de servidor: nasce na rede e vai ao ekfrase.com ou à comunidade com a mesma pessoa (as mesmas 12 palavras), os documentos e as histórias compartilhadas; o pedido de senha nova pelo kit passa a dizer o servidor (identidade §15) | a conta só da rede entra no ekfrase.com com tudo, sem documento repetido nem coautor perdido | Opus, Extra High |
@@ -979,6 +979,16 @@ personagem (§5.4). Na X13, a pessoa digita o endereço e o código. **Para a X2
 
 **A ordem.** O marco da saída (X13-6) vem antes dos dois caminhos (X13-8). Com um servidor só, ele é o árbitro da lista. Com dois, o que
 ficou sem internet ainda aceitaria quem o outro já tirou. Até a X13-9, nada aparece para quem usa o Desktop.
+
+**Como ficou a X13-6 (26/12/2026; DEC-P103; `docs/protocolo/membros/README.md` §8 e §9).** Quem cuida da lista assina uma tabela com o último
+número da cadeia de cada aparelho de quem saiu, e o que passa dele é recusado. O que quem continua já tinha recebido além disso fica no documento em
+nome dele (`docs/protocolo/envelopes/README.md` §2.2). A lista anda pela nuvem, pelo pendrive e pelo fio entre aparelhos, e dois ramos dela se resolvem sem conversa: vence o
+que tem a palavra do dono. Um membro que recebeu a lista nova a leva ao servidor que ficou para trás. **O que ela deixa para as próximas partes:**
+- **X13-8:** a mudança da lista ainda não avisa pelo fio ao vivo (o app relê a lista ao abrir, ao voltar à página e quando um aparelho desconhecido aparece). Quem só está
+  na lista nova não entra num servidor atrasado até um membro conhecido dele levar a lista.
+- **X13-9:** com dois servidores de verdade, um texto cifrado numa época que só existiu no ramo que perdeu fica sem chave para quem não a recebeu. O aparelho que
+  escreveu o tem, e a base nova o leva aos outros. Falta o teste com os dois servidores.
+- A lista assinada por um aparelho antes de ele ser revogado só entra pela nuvem.
 
 ---
 

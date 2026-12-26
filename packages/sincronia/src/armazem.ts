@@ -203,6 +203,11 @@ export interface Armazem {
   gravar(registro: Registro, pedaco: Uint8Array | null, modo: 'anexar' | 'receber'): Promise<Gravou>;
   /** Guarda de quem são uns clientes (a presença assinada, R2e M3); um cliente de outro aparelho é `cliente-alheio`. */
   vincular(doc: string, vinculos: readonly Vinculo[]): Promise<Gravou>;
+  /**
+   * Tira os envelopes de um aparelho com `seq` maior que `depoisDe` (o que passa do marco de quem saiu, X13-6). O estado não muda:
+   * quem chama já o adotou ou o refaz. Se saiu o único fim de um documento já limpo, o conteúdo volta a ser pedido.
+   */
+  descartar(doc: string, aparelho: string, depoisDe: number): Promise<void>;
   /** Os envelopes, por aparelho e `seq` (sem os tocos). */
   registros(doc: string, filtro?: FiltroDeRegistros): Promise<Registro[]>;
   /** O último envelope de cada aparelho. */
@@ -252,6 +257,7 @@ export interface Transacao {
   /** Os aparelhos que têm envelope no documento. */
   aparelhos(doc: string): Promise<string[]>;
   porRegistro(r: Registro): Promise<void>;
+  tirarRegistro(doc: string, aparelho: string, seq: number): Promise<void>;
   cliente(doc: string, cliente: number): Promise<Vinculo | undefined>;
   porCliente(doc: string, v: Vinculo): Promise<void>;
   clientes(doc: string): Promise<Vinculo[]>;
@@ -522,6 +528,16 @@ export abstract class ArmazemComum implements Armazem {
     };
   }
 
+  descartar(doc: string, aparelho: string, depoisDe: number): Promise<void> {
+    return this.transacao(true, async (t) => {
+      const saem = (await t.registros(doc, aparelho)).filter((r) => r.seq > depoisDe);
+      for (const r of saem) await t.tirarRegistro(doc, aparelho, r.seq);
+      if (!saem.some((r) => r.tipo === 'fim')) return;
+      const info = await t.info(doc);
+      if (info?.ciclo?.limpo && !(await t.registros(doc)).some((r) => r.tipo === 'fim')) await t.porInfo({ ...info, ciclo: { ...info.ciclo, limpo: false } });
+    });
+  }
+
   registros(doc: string, filtro: FiltroDeRegistros = {}): Promise<Registro[]> {
     return this.transacao(false, async (t) => {
       const lista = await t.registros(doc, filtro.aparelho);
@@ -667,6 +683,7 @@ export class ArmazemMemoria extends ArmazemComum {
           .map((r) => clonar(r) as Registro),
       aparelhos: async (doc) => [...new Set(regs(doc).map((r) => r.aparelho))],
       porRegistro: async (r) => (soEscrita(), por(m.registros, chave(r.doc, r.aparelho, r.seq), clonar(r) as Registro)),
+      tirarRegistro: async (doc, aparelho, seq) => (soEscrita(), tirar(m.registros, chave(doc, aparelho, seq))),
       cliente: async (doc, c) => {
         const v = m.clientes.get(chave(doc, c));
         return v ? { ...v } : undefined;

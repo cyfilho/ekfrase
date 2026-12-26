@@ -20,7 +20,11 @@ use PDOException;
  * `aceita` só numa época que já existe e o `editor` fora dos convites da lista com o campo. As regras e a ordem dos erros
  * são as do `aplicar` do packages/sincronia; o `tests/membros-conformidade.test.ts` passa os casos congelados pelos dois.
  *
- * Rotas: `GET docs/membros?espaco=`, `POST docs/membros {espaco, entrada}` e `POST docs/convite {espaco, n, segredo}`.
+ * X13-6 (ponte 0.26.0; README §8 e §9): a ação `marco` (as regras em `Marco.php`), e a lista que chega inteira por quem é
+ * membro, com a escolha entre dois ramos.
+ *
+ * Rotas: `GET docs/membros?espaco=`, `POST docs/membros {espaco, entrada}` ou `{espaco, registro}` e
+ * `POST docs/convite {espaco, n, segredo}`.
  */
 final class Membros
 {
@@ -29,6 +33,8 @@ final class Membros
     public const ENTREGAS_MAXIMO = 200;
     public const ESCOPOS_MAXIMO = 100;
     public const ENTRADA_BYTES = 64 * 1024;
+    /** Quantas listas inteiras uma conta traz por hora. */
+    private const LISTAS_POR_HORA = 30;
     private const EPOCAS_POR_GERACAO = 1048576;
     private const CAMPOS_V1 = ['v', 'espaco', 'n', 'anterior', 'quando', 'certificado', 'acao', 'pessoa', 'papel', 'sal', 'epoca', 'codigo', 'ate', 'alvo', 'segredo', 'chaves', 'assinatura'];
     private const CAMPOS_V2 = ['v', 'espaco', 'n', 'anterior', 'quando', 'certificado', 'acao', 'pessoa', 'papel', 'escopos', 'escopo', 'fechado', 'sal', 'epoca', 'codigo', 'ate', 'alvo', 'segredo', 'chaves', 'assinatura'];
@@ -40,6 +46,7 @@ final class Membros
         'papel' => ['pessoa', 'papel', 'chaves'],
         'sai' => ['pessoa', 'epoca', 'chaves'],
         'epoca' => ['epoca', 'chaves'],
+        'marco' => [],
     ];
     private const USA_V2 = [
         'dono' => ['pessoa', 'papel', 'sal', 'epoca'],
@@ -51,9 +58,13 @@ final class Membros
         'sair' => ['pessoa'],
         'epoca' => ['epoca', 'chaves'],
         'escopo' => ['escopo', 'fechado', 'epoca', 'chaves'],
+        'marco' => [],
     ];
     /** B7: a entrada `v: 2` com a árvore, os 20 campos da X9-1 e o `arvore`. */
     private const CAMPOS_V2_ARVORE = [...self::CAMPOS_V2, 'arvore'];
+    /** X13-6: a entrada `marco`, os da `v: 1`, ou os da `v: 2` com a árvore, e a tabela. */
+    private const CAMPOS_V1_MARCO = [...self::CAMPOS_V1, 'marco'];
+    private const CAMPOS_V2_MARCO = [...self::CAMPOS_V2_ARVORE, 'marco'];
     /** As ações que abrem época (nelas o `arvore` é 2; nas outras, `null`). */
     private const ABREM_EPOCA = ['dono', 'sai', 'epoca', 'escopo'];
     private const CONVIDA_V1 = ['editor', 'leitor'];
@@ -151,11 +162,20 @@ final class Membros
         $usaTabela = $v === 2 ? self::USA_V2 : self::USA_V1;
         // B7: a entrada `v: 2` tem os 20 campos da X9-1 ou esses e o `arvore`
         $comArvore = $v === 2 && array_key_exists('arvore', $x);
-        $campos = $v === 1 ? self::CAMPOS_V1 : ($comArvore ? self::CAMPOS_V2_ARVORE : self::CAMPOS_V2);
+        $comMarco = ($x['acao'] ?? null) === 'marco';
+        if ($comMarco && $v === 2 && !$comArvore) {
+            return 'formato';
+        }
+        $campos = $v === 1
+            ? ($comMarco ? self::CAMPOS_V1_MARCO : self::CAMPOS_V1)
+            : ($comMarco ? self::CAMPOS_V2_MARCO : ($comArvore ? self::CAMPOS_V2_ARVORE : self::CAMPOS_V2));
         if (!Cripto::soEstes($x, $campos) || !is_string($x['acao']) || !isset($usaTabela[$x['acao']])) {
             return 'formato';
         }
         $acao = $x['acao'];
+        if ($comMarco && !Marco::valido($x['marco'])) {
+            return 'formato';
+        }
         // o `arvore` é 2 nas ações que abrem época e `null` nas outras
         if ($comArvore && $x['arvore'] !== (in_array($acao, self::ABREM_EPOCA, true) ? 2 : null)) {
             return 'formato';
@@ -219,7 +239,7 @@ final class Membros
         unset($sem['assinatura']);
         $corpo = Cripto::canonico($sem);
         $inteira = Cripto::canonico($x);
-        if ($corpo === null || $inteira === null || strlen($corpo) > self::ENTRADA_BYTES) {
+        if ($corpo === null || $inteira === null || strlen($corpo) > ($comMarco ? Marco::ENTRADA_BYTES : self::ENTRADA_BYTES)) {
             return 'formato';
         }
         if ($assinatura && !Cripto::conferir($cert['aparelho']['assinar'], self::CONTEXTO, $corpo, $x['assinatura'])) {
@@ -243,7 +263,8 @@ final class Membros
      * O estado: `v`, `dono`, `sal`, `membros` (endereço → `{papel, escopos}`), `saidas` (endereço → papel), `epocas`,
      * `globais` (as épocas de `dono`, `sai` e `epoca`), `deEscopo` (`cap:<tag>` → as épocas que a `escopo` abriu nele),
      * `fechados`, `convites`, `comArvore` (B7: a lista já tem o campo), `arvore2` (as épocas da árvore 2), `sorteadas`
-     * (as épocas abertas por um administrador) e `ultimo`.
+     * (as épocas abertas por um administrador) e `ultimo`. X13-6: `espaco`, `escoposDeQuemSaiu` (endereço → escopos),
+     * `marcoDe` (quem saiu → a tabela) e `marcoDoCapitulo` (`cap:<tag>` → a tabela).
      */
     public static function aplicar(?array $s, array $l, string $espaco, ?int $agora = null): array|string
     {
@@ -269,10 +290,14 @@ final class Membros
             }
             return [
                 'v' => $e['v'],
+                'espaco' => $espaco,
                 'dono' => $autor,
                 'sal' => $e['sal'],
                 'membros' => [],
                 'saidas' => [],
+                'escoposDeQuemSaiu' => [],
+                'marcoDe' => [],
+                'marcoDoCapitulo' => [],
                 'epocas' => [$e['epoca']],
                 'globais' => [$e['epoca']],
                 'deEscopo' => [],
@@ -392,6 +417,12 @@ final class Membros
                 }
             }
         };
+        /** Quem sai fica sem marco até a entrada `marco` seguinte. */
+        $registrarSaida = static function (array &$s, string $quem): void {
+            $s['saidas'][$quem] = $s['membros'][$quem]['papel'];
+            $s['escoposDeQuemSaiu'][$quem] = $s['membros'][$quem]['escopos'];
+            unset($s['marcoDe'][$quem], $s['membros'][$quem]);
+        };
         switch ($acao) {
             case 'dono':
                 return 'ordem';
@@ -489,6 +520,12 @@ final class Membros
                     if (!$chavesPara(static fn (string $p, array $ch) => $p === $alvo && self::podeReceberChave($ch['escopo'], $quem, $fechados))) {
                         return 'regra';
                     }
+                    // X13-6: o marco de um capítulo fechado não conta o que escreveu depois quem tinha acesso a ele
+                    foreach (array_keys($s['marcoDoCapitulo']) as $tag) {
+                        if (Marco::veFechado($m['papel'], $m['escopos'], $tag) && !Marco::veFechado($novo, $escopos, $tag)) {
+                            unset($s['marcoDoCapitulo'][$tag]);
+                        }
+                    }
                 } else {
                     if (!in_array($novo, $convida, true) || !$chavesPara(static fn (string $p) => $p === $alvo)) {
                         return 'regra';
@@ -527,8 +564,7 @@ final class Membros
                         return 'regra';
                     }
                 }
-                $s['saidas'][$alvo] = $m['papel'];
-                unset($s['membros'][$alvo]);
+                $registrarSaida($s, $alvo);
                 $cairConvitesDe($s, $alvo);
                 $abrirEpoca($s, $e['epoca'], true);
                 break;
@@ -539,8 +575,7 @@ final class Membros
                 if ($alvo === null || $alvo === $dono || !isset($s['membros'][$alvo])) {
                     return 'regra';
                 }
-                $s['saidas'][$alvo] = $s['membros'][$alvo]['papel'];
-                unset($s['membros'][$alvo]);
+                $registrarSaida($s, $alvo);
                 $cairConvitesDe($s, $alvo);
                 break;
             case 'epoca':
@@ -590,9 +625,26 @@ final class Membros
                     $s['fechados'][] = $tag;
                 } elseif (!$fechado) {
                     $s['fechados'] = $depois;
+                    unset($s['marcoDoCapitulo'][$tag]);
                 }
                 $abrirEpoca($s, $e['epoca'], false);
                 $s['deEscopo'][$tag][] = $e['epoca'];
+                break;
+            case 'marco':
+                if (!$cuida) {
+                    return 'quem';
+                }
+                $falta = Marco::falta($s);
+                if ($falta['pessoas'] === [] && $falta['capitulos'] === []) {
+                    return 'regra';
+                }
+                $tabela = Marco::tabela($e['marco']);
+                foreach ($falta['pessoas'] as $p) {
+                    $s['marcoDe'][$p] = $tabela;
+                }
+                foreach ($falta['capitulos'] as $tag) {
+                    $s['marcoDoCapitulo'][$tag] = $tabela;
+                }
                 break;
         }
         if ($comArvore) {
@@ -606,6 +658,12 @@ final class Membros
     private static function guardado(int $espaco, string $nome): array
     {
         $linhas = Banco::linhas('SELECT n, entrada FROM doc_registro WHERE espaco_id = :e ORDER BY n', ['e' => $espaco]);
+        return [self::estadoDe($linhas, $nome), $linhas];
+    }
+
+    /** O estado de umas linhas guardadas do registro, do começo; nenhuma = `null`. */
+    private static function estadoDe(array $linhas, string $nome): ?array
+    {
         $s = null;
         foreach ($linhas as $l) {
             $lida = self::ler(json_decode((string) $l['entrada'], true), false);
@@ -614,7 +672,7 @@ final class Membros
                 throw new \RuntimeException('docs/membros: o registro guardado não confere');
             }
         }
-        return [$s, $linhas];
+        return $s;
     }
 
     // ---------- ajudantes ----------
@@ -720,6 +778,7 @@ final class Membros
      * - `aceita`: só quem ainda não é membro (`$esp['papel'] === null`);
      * - `sair`: só um membro não dono (`$esp['papel'] !== null && $esp['dono'] !== $conta`);
      * - demais ações: a conta dona ou (B7) um administrador; quem toca outro administrador o `aplicar` decide.
+     * Com `registro` no lugar da `entrada`, a lista inteira que um membro trouxe de outro caminho (`levar`).
      */
     public static function escrever(): void
     {
@@ -729,6 +788,9 @@ final class Membros
         Docs::exigirAberto($conta);
         $j = Entrada::json();
         $esp = self::espaco($j['espaco'] ?? null, $conta);
+        if (array_key_exists('registro', $j)) {
+            self::levar($esp, $conta, $j['registro']);
+        }
         $l = self::ler($j['entrada'] ?? null);
         if (is_string($l)) {
             Resposta::erro($l);
@@ -767,7 +829,19 @@ final class Membros
                 $pdo->rollBack();
                 Resposta::erro($novo, $novo === 'ordem' ? 409 : 403, $novo === 'ordem' ? ['n' => $s['ultimo']['n'] ?? 0] : []);
             }
-            Banco::executar('INSERT INTO doc_registro (espaco_id, n, id, acao, entrada) VALUES (:e, :n, :i, :a, :t)', ['e' => $esp['id'], 'n' => $l['e']['n'], 'i' => $l['id'], 'a' => $acao, 't' => $l['canonica']]);
+            if ($acao === 'marco') {
+                if (!self::cabemOsMarcos($esp['id'], [$l], self::ENTRADAS_MAXIMO)) {
+                    $pdo->rollBack();
+                    Resposta::erro('muitas', 413, ['bytes' => Marco::LISTA_BYTES]);
+                }
+                $linhas = Marco::atraso($esp['id'], $s, $l['e']['marco']);
+                if ($linhas !== []) {
+                    $pdo->rollBack();
+                    Resposta::erro('atrasado', 409, ['linhas' => $linhas]);
+                }
+                Marco::tirarOQuePassa($esp['id'], $novo);
+            }
+            self::gravarEntrada($esp['id'], $l);
             if ($l['e']['n'] === 1) {
                 // a versão da lista (RA-1/B2): só na 1 os escopos `NULL` de `doc_membros` valem acesso amplo
                 Banco::executar('UPDATE doc_espacos SET lista_v = :v WHERE id = :e', ['v' => $l['e']['v'], 'e' => $esp['id']]);
@@ -790,14 +864,12 @@ final class Membros
                             self::limparPresencaInvisivel($esp['id'], $c, $l['e']['papel'], $l['e']['escopos'], $novo['fechados']);
                         }
                     } else {
-                        Banco::executar('DELETE FROM doc_membros WHERE espaco_id = :e AND conta_id = :c', ['e' => $esp['id'], 'c' => $c]);
-                        Banco::executar('DELETE FROM doc_presenca WHERE espaco_id = :e AND aparelho IN (SELECT endereco FROM id_aparelhos WHERE conta_id = :c)', ['e' => $esp['id'], 'c' => $c]);
+                        self::tirarDoEspaco($esp['id'], $c);
                     }
                 }
             } elseif ($acao === 'sair') {
                 if ($conta !== $esp['dono']) {
-                    Banco::executar('DELETE FROM doc_membros WHERE espaco_id = :e AND conta_id = :c', ['e' => $esp['id'], 'c' => $conta]);
-                    Banco::executar('DELETE FROM doc_presenca WHERE espaco_id = :e AND aparelho IN (SELECT endereco FROM id_aparelhos WHERE conta_id = :c)', ['e' => $esp['id'], 'c' => $conta]);
+                    self::tirarDoEspaco($esp['id'], $conta);
                 }
             } elseif ($acao === 'escopo') {
                 $fechados = array_values($novo['fechados']);
@@ -823,6 +895,144 @@ final class Membros
             throw $ex;
         }
         Resposta::ok(['n' => $l['e']['n'], 'id' => $l['id']]);
+    }
+
+    private static function gravarEntrada(int $espaco, array $l): void
+    {
+        Banco::executar('INSERT INTO doc_registro (espaco_id, n, id, acao, entrada) VALUES (:e, :n, :i, :a, :t)', ['e' => $espaco, 'n' => $l['e']['n'], 'i' => $l['id'], 'a' => $l['e']['acao'], 't' => $l['canonica']]);
+    }
+
+    /** Os marcos da lista até a entrada `$ate`, com os destas novas, cabem no que ela pode levar? */
+    private static function cabemOsMarcos(int $espaco, array $novas, int $ate): bool
+    {
+        $mais = array_sum(array_map(static fn (array $l): int => $l['e']['acao'] === 'marco' ? strlen($l['canonica']) : 0, $novas));
+        $ja = $mais === 0 ? 0 : (int) Banco::valor("SELECT COALESCE(SUM(LENGTH(entrada)), 0) FROM doc_registro WHERE espaco_id = :e AND acao = 'marco' AND n <= :n", ['e' => $espaco, 'n' => $ate]);
+        return $ja + $mais <= Marco::LISTA_BYTES;
+    }
+
+    /**
+     * POST docs/membros {espaco, registro}: a lista que um membro trouxe de outro caminho. A ponte fica com o ramo que vale
+     * (`Marco::escolherRamo`) e confere o que não tinha, até a primeira pessoa que entrou por um convite vencido sem ninguém que
+     * responda por ela (`Marco::quantasValem`): `{ficou: 'nova' | 'guardada', n, id}`. Quem não é membro na lista daqui não a traz
+     * (`espaco` 404).
+     */
+    private static function levar(array $esp, int $conta, mixed $trazida): never
+    {
+        if ($esp['papel'] === null) {
+            Resposta::erro('espaco', 404);
+        }
+        if (!is_array($trazida) || $trazida === [] || !array_is_list($trazida)) {
+            Resposta::erro('dados');
+        }
+        if (count($trazida) > self::ENTRADAS_MAXIMO) {
+            Resposta::erro('muitas', 413, ['maximo' => self::ENTRADAS_MAXIMO]);
+        }
+        if (count(array_filter($trazida, 'is_array')) !== count($trazida)) {
+            Resposta::erro('formato');
+        }
+        // conferir uma lista inteira custa muitas assinaturas
+        $chave = ['c' => hash('sha256', 'lista|' . $conta)];
+        if ((int) Banco::valor('SELECT COUNT(*) FROM tentativas_entrada WHERE chave = :c AND em > (NOW() - INTERVAL 1 HOUR)', $chave) >= self::LISTAS_POR_HORA) {
+            Resposta::erro('bloqueado', 429, ['minutos' => 60]);
+        }
+        Banco::executar('INSERT INTO tentativas_entrada (chave, em) VALUES (:c, NOW())', $chave);
+        Docs::usar($conta, strlen((string) json_encode($trazida)));
+        $r = Docs::travado($esp['id'], static fn (): array => self::trocarALista($esp, $conta, $trazida));
+        if (isset($r['erro'])) {
+            Resposta::erro($r['erro'], $r['status'], $r['mais'] ?? []);
+        }
+        Resposta::ok($r);
+    }
+
+    /** O `levar` com o espaço travado: a resposta, ou `{erro, status}` sem ter mudado nada. */
+    private static function trocarALista(array $esp, int $conta, array $trazida): array
+    {
+        [$guardado, $linhas] = self::guardado($esp['id'], $esp['nome']);
+        $daqui = array_map(static fn (array $l): mixed => json_decode((string) $l['entrada'], true), $linhas);
+        $ficou = ['ficou' => 'guardada', 'n' => $guardado['ultimo']['n'] ?? 0, 'id' => $guardado['ultimo']['id'] ?? null];
+        $ramo = Marco::escolherRamo($daqui, $trazida);
+        if ($ramo === null) {
+            return ['erro' => 'formato', 'status' => 400];
+        }
+        if ($ramo['fica'] !== 'b') {
+            return $ficou;
+        }
+        $s = self::estadoDe(array_slice($linhas, 0, $ramo['comum']), $esp['nome']);
+        $novas = [];
+        $passos = [];
+        foreach (array_slice($trazida, $ramo['comum']) as $x) {
+            $l = self::ler($x);
+            if (is_string($l)) {
+                return ['erro' => $l, 'status' => 400];
+            }
+            // o aparelho revogado ainda tem a chave com que assinava: o que ele assina e chega por fora não vale
+            if (Banco::valor('SELECT 1 FROM id_aparelhos WHERE endereco = :a AND (revogado_em IS NOT NULL OR tirado_em IS NOT NULL)', ['a' => $l['aparelho']]) !== null) {
+                return ['erro' => 'aparelho', 'status' => 403];
+            }
+            $passos[] = ['e' => $l['e'], 'autor' => $l['autor'], 'antes' => $s];
+            $s = self::aplicar($s, $l, $esp['nome']);
+            if (is_string($s)) {
+                return ['erro' => $s, 'status' => $s === 'ordem' ? 409 : 403];
+            }
+            $novas[] = $l;
+        }
+        $traz = Banco::valor('SELECT endereco FROM id_pessoas WHERE conta_id = :c', ['c' => $conta]);
+        $valem = Marco::quantasValem($passos, self::agoraMs(), $traz === null ? null : (string) $traz);
+        if ($valem < count($passos)) {
+            $s = $passos[$valem]['antes'];
+            $novas = array_slice($novas, 0, $valem);
+            if ((Marco::escolherRamo($daqui, array_slice($trazida, 0, $ramo['comum'] + $valem))['fica'] ?? null) !== 'b') {
+                return $ficou;
+            }
+        }
+        if (self::contaDaPessoa($s['dono']) !== $esp['dono']) {
+            return ['erro' => 'quem', 'status' => 403];
+        }
+        if (!self::cabemOsMarcos($esp['id'], $novas, $ramo['comum'])) {
+            return ['erro' => 'muitas', 'status' => 413, 'mais' => ['bytes' => Marco::LISTA_BYTES]];
+        }
+        Banco::executar('DELETE FROM doc_registro WHERE espaco_id = :e AND n > :n', ['e' => $esp['id'], 'n' => $ramo['comum']]);
+        foreach ($novas as $l) {
+            self::gravarEntrada($esp['id'], $l);
+        }
+        self::refazerOsMembros($esp, $s);
+        Marco::tirarOQuePassa($esp['id'], $s);
+        return ['ficou' => 'nova', 'n' => $s['ultimo']['n'], 'id' => $s['ultimo']['id']];
+    }
+
+    /** Põe em `doc_membros`, `escopos_fechados` e `lista_v` o que a lista inteira diz, seja o que for que estava lá. */
+    private static function refazerOsMembros(array $esp, array $s): void
+    {
+        $json = static fn (array $l): string => (string) json_encode(array_values($l), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $fechados = array_values($s['fechados']);
+        sort($fechados, SORT_STRING);
+        Banco::executar('UPDATE doc_espacos SET lista_v = :v, escopos_fechados = :f WHERE id = :e', ['v' => $s['v'], 'f' => $fechados === [] ? null : $json($fechados), 'e' => $esp['id']]);
+        $dentro = [];
+        foreach ($s['membros'] as $pessoa => $m) {
+            $c = self::contaDaPessoa((string) $pessoa);
+            if ($c === null || $c === $esp['dono']) {
+                continue;
+            }
+            $dentro[$c] = $m;
+            Banco::executar(
+                'INSERT INTO doc_membros (espaco_id, conta_id, papel, escopos) VALUES (:e, :c, :p, :s) ON DUPLICATE KEY UPDATE papel = VALUES(papel), escopos = VALUES(escopos)',
+                ['e' => $esp['id'], 'c' => $c, 'p' => $m['papel'], 's' => $m['escopos'] === null ? null : $json($m['escopos'])]
+            );
+        }
+        foreach (Banco::linhas('SELECT conta_id FROM doc_membros WHERE espaco_id = :e AND conta_id <> :d', ['e' => $esp['id'], 'd' => $esp['dono']]) as $l) {
+            $c = (int) $l['conta_id'];
+            if (!isset($dentro[$c])) {
+                self::tirarDoEspaco($esp['id'], $c);
+            } elseif ($s['v'] === 2) {
+                self::limparPresencaInvisivel($esp['id'], $c, $dentro[$c]['papel'], $dentro[$c]['escopos'], $fechados);
+            }
+        }
+    }
+
+    private static function tirarDoEspaco(int $espaco, int $conta): void
+    {
+        Banco::executar('DELETE FROM doc_membros WHERE espaco_id = :e AND conta_id = :c', ['e' => $espaco, 'c' => $conta]);
+        Banco::executar('DELETE FROM doc_presenca WHERE espaco_id = :e AND aparelho IN (SELECT endereco FROM id_aparelhos WHERE conta_id = :c)', ['e' => $espaco, 'c' => $conta]);
     }
 
     /**

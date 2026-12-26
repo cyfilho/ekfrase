@@ -49,7 +49,7 @@ Convenções: `‖` é juntar bytes; números em **big-endian**; **b64u** é bas
 O que são os dados, por tipo (a **sessão** são 8 bytes que o aparelho sorteia cada vez que abre o documento; §2.1):
 - **atualização:** `s (1) ‖ s × sessão (8) ‖ mudança`, em que a mudança é um update v1 do Yjs (`Y.encodeStateAsUpdate`/
   `Y.mergeUpdates`) e as sessões são as do aparelho cujos clientes a mudança traz (em geral uma; nenhuma numa mudança
-  que só apaga). Sessão repetida = recusa (`conteudo`).
+  que só apaga). Sessão repetida = recusa (`conteudo`). `s` vai até 254: o 255 é a atualização que adota (§2.2).
 - **base:** `k (2) ‖ k × (aparelho 16 ‖ seq 4 ‖ id 32) ‖ a (1) ‖ a × id (32) ‖ c (4) ‖ c × (aparelho 16 ‖ sessão 8) ‖ estado`:
   - os **marcos** (`k`): para cada aparelho, até onde a base cobre a cadeia dele (a última `seq` sem buraco e o id
     dela); um aparelho no máximo uma vez, `seq` ≥ 1, id que não é zero;
@@ -71,6 +71,24 @@ Cada `clientID` do Yjs é calculado, não sorteado: quem recebe refaz a conta e 
   tentativas), e mesmo assim é recusado onde o verdadeiro chegou antes (§3, regra 6).
 - Casos: `envelopes.json` (`cliente`: a sessão `0011223344556677` com o aparelho e o documento do arquivo).
 
+### 2.2 A atualização que adota (X13-6, 26/12/2026)
+Quando alguém sai de um espaço, o marco dele diz até onde vale o que escreveu (`../membros/README.md` §8). Um aparelho pode já ter juntado ao
+documento algo que passa do marco, e outros podem ter escrito em cima. Tirar essas mudanças deixaria o que veio depois sem onde se apoiar. Então
+quem continua e escreve no documento as **adota**: faz uma atualização própria, com os envelopes de quem saiu dentro.
+
+- **O conteúdo:** `0xff ‖ n (2) ‖ n × (tamanho (4) ‖ envelope)`, com `n` ≥ 1 e nenhum byte sobrando. Cada envelope vai inteiro, como saiu do aparelho de quem o fez.
+- **Quem recebe** confere o envelope de fora como qualquer atualização, e cada um dos de dentro como se tivesse chegado sozinho, **menos o marco**: ele é deste
+  documento, é uma atualização, não é do próprio aparelho que adota, o aparelho dele é conhecido e não está revogado, a assinatura bate, a pessoa tinha papel de escrever na
+  época dele, a chave existe, abre, e os clientes são os das sessões (§3, regras 2 a 6). Um que falha recusa a adoção inteira, com o motivo dele. Uma adoção dentro de outra
+  é `conteudo`.
+- As mudanças entram com os clientes de quem as escreveu, e o envelope que passa a guardá-las é o de quem adotou. As Alterações mostram o aparelho de quem adotou.
+- **Só o que é texto se adota.** As bases, os fins, as voltas e os cientes que passam do marco saem sem adoção.
+- **Quem faz:** o aparelho que escreve no documento, ao receber o marco e ao abrir o espaço. Dois que adotam o mesmo não repetem nada, porque o Yjs junta mudanças iguais.
+  Quem só lê refaz o estado guardado sem os envelopes que passam. Se algum dos que ficam não abre mais neste aparelho, ele não mexe em nada.
+- Depois disso, os envelopes que passavam do marco saem do armazém.
+
+Um membro que continua sempre pôde escrever no documento o que quisesse. A adoção não lhe dá poder novo, e a assinatura de quem escreveu continua dentro dela.
+
 ## 3. As regras de quem recebe (o `Documento`)
 Na ordem; a primeira que falha dá o motivo.
 1. Lê (§1) → `formato`; confere que o `doc` é o documento aberto → `outro-documento`; o tipo `membros` ainda se
@@ -83,6 +101,8 @@ Na ordem; a primeira que falha dá o motivo.
    **a base só do dono e do editor** (o escritor escreve, mas não diz "este é o documento inteiro"); a presença de
    qualquer membro; o fim, a volta e o ciente pela tabela de `../ciclo/README.md` §3. Senão `sem-permissao`. Logo depois, o
    documento que acabou: a presença, e a atualização ou a base além do retrato do fim, são `fim` (`../ciclo/README.md` §3).
+   **Entre os dois, o marco da saída (X13-6):** o envelope de quem saiu do espaço, ou de quem ficou de fora de um capítulo fechado, que passa do limite dele
+   (`../membros/README.md` §8.3) é `marco`, em qualquer época. O que já estava aqui, igual, continua `repetido`. A presença de quem tem limite é sempre `marco`.
 5. A chave da época; sem ela, `sem-chave` (o envelope pode voltar depois que a chave chegar). Não abre: `decifrar`.
    O conteúdo (§2) que não fecha, ou o update Yjs que não se lê, é `conteudo`.
 6. **Os clientes do Yjs (§2.1).** Na atualização, os clientes que a mudança traz são exatamente os que as sessões

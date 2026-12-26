@@ -84,9 +84,13 @@ Um `.ekfr` (`../../formato-ekfr.md`) com `app: nucleo`, `tipo: pacote`, `formato
 | `vetores.json` | `{v: 1, espacos: {<espaço>: <resumo §2>}}`: o que este aparelho sabia |
 | `envelopes/<espaço>/<doc>/<aparelho>-<seq>.env` | cada envelope (atualização ou base), como saiu |
 | `aparelhos/<endereço>.json` | os certificados dos aparelhos desses envelopes (para quem recebe e ainda não os conhece) |
+| `membros/<espaço>.json` | a lista de membros do espaço, se ele tem uma (X13-6): `{v: 1, desde: 0, registro: [as entradas], aparelhos: [{certificado, revogacao}], declaracoes: […]}` em JSON canônico, como no §5.9 e **sem os nomes** |
 
-`membros/` está reservado para a lista assinada dos membros (§6.3 da arquitetura); `pacotes/` e `conhecimento/`, para
-os apps e o ZIM (X16, X17). Outro nome é recusado.
+`pacotes/` e `conhecimento/` estão reservados para os apps e o ZIM (X16, X17). Outro nome é recusado.
+
+**A lista no pacote.** `desde` é sempre 0 (a lista inteira), o `registro` tem de 1 a 1000 entradas, e `aparelhos` e `declaracoes`, até 5000 cada. O que não fecha é
+`formato`. O app recebe a lista **antes** dos envelopes, a confere e a junta com a dele (`../membros/README.md` §9), para que o marco de quem saiu já valha
+quando os envelopes entrarem. Só vale a lista de um espaço que está aberto no aparelho. O pacote de um app de antes da X13-6 não a traz, e o app de antes recusa o pacote que a traz.
 
 **Os tetos de quem lê** (R2e B5), pelo tamanho que o ZIP diz de cada arquivo, antes de descomprimir: cada arquivo até
 256 MiB, o pacote inteiro até 512 MiB e no máximo 100 000 arquivos (contando o `mimetype` e o `ekfr.json`); passou,
@@ -115,6 +119,8 @@ Cada mensagem é `v (1) = 1 ‖ tipo (1) ‖ n (1) ‖ espaço (n, ASCII ^[A-Za-
 | 2 "envelopes" | `k (2) ‖ k × (tamanho (4) ‖ envelope)` |
 | 3 "presença" | um envelope de presença |
 | 4 "tenho em pedaços" | `i (1) ‖ total (1) ‖` o resumo de uma parte dos documentos, como no tipo 1 (descomprimido até 128 KiB); `total` de 1 a 64, `i` de 0 a `total` − 1 |
+| 5 "minha lista" (X13-6) | `n (4) ‖ id (32)`: quantas entradas tem a lista de membros deste lado e o id da última; `n` = 0 (e o id em zeros) = não tem |
+| 6 "lista" (X13-6) | `i (2) ‖ total (2) ‖` um pedaço da lista de membros comprimida (§4.2); `i` de 0 a `total` − 1 |
 
 **Quem está do outro lado** (R2e M5). O fio (o WebRTC e o servidor pelo Noise, ARQUITETURA §13.3; o LXMF) autentica o
 outro aparelho e diz quem é: o endereço do aparelho e a pessoa dele. Enquanto não se sabe, o par fica calado e ignora o
@@ -133,7 +139,8 @@ manda o "tenho", os envelopes nem a presença daquele espaço a quem não é, e 
    pedaço vai só com a fronteira; o que nem assim cabe, e o que passaria de 64 pedaços, fica de fora (o outro manda
    tudo dele: custa banda, nunca dado). Quem recebe ignora o "tenho" (inteiro ou pedaço) maior que o próprio limite.
 4. Depois, cada envelope novo vai na hora. Quando o fio cai e volta, a troca recomeça.
-5. Mensagem que não fecha (versão, tipo, tamanhos, espaço, pedaço) é ignorada.
+5. Mensagem que não fecha (versão, tipo, tamanhos, espaço, pedaço) é ignorada. Por isso um aparelho de antes da X13-6 segue conversando com um de agora: só não
+   fala de listas.
 
 ### 4.1 O fio cifrado (X13-5)
 O fio de bytes entre dois lados que se conhecem pelas chaves, sobre qualquer coisa que leve mensagens inteiras e na ordem. Com o
@@ -187,6 +194,15 @@ até o fio do servidor escolhido. A página não diz o endereço.
 A biblioteca do Noise é a nossa (`packages/transporte/src/noise.ts`), sobre a X25519, o ChaCha20-Poly1305 e o SHA-256 do `@noble`, e conferida
 pelos vetores públicos do cacophony e do snow. O porquê está no `CLAUDE.md` do pacote. Os casos em `casos.json` (`fio`) têm as duas
 conversas inteiras com as chaves passageiras fixas, uma mensagem em duas partes e as primeiras mensagens que o servidor recusa.
+
+### 4.2 A lista de membros entre dois aparelhos (X13-6)
+- Antes do "tenho", cada lado diz onde a sua lista está ("minha lista"), e de novo sempre que ela muda.
+- O lado cuja lista tem mais entradas, ou o mesmo número com outro id, manda a dele: as entradas que vêm depois das do outro, se a última do outro está na lista deste no mesmo
+  lugar, ou a lista inteira. O conteúdo é o do `membros/<espaço>.json` (§3), com `desde` = quantas entradas ficaram de fora, comprimido em DEFLATE cru (até 16 MiB descomprimido) e
+  repartido em mensagens que cabem no caminho.
+- Quem recebe junta os pedaços (um `i` = 0 ou outro `total` recomeça), põe na frente as entradas que já tinha e entrega a lista inteira ao app, que a confere. Se a dele valer mais, manda a dele de volta, uma vez.
+- Vale a mesma regra do "tenho": só com quem o fio autenticou e é membro do espaço. Quem foi tirado recebe, no fio que já estava
+  aberto, a lista que diz isso, e mais nenhuma depois dela.
 
 ## 5. As rotas da ponte (`ekfrase.com/api/v1/docs/*`)
 
@@ -357,7 +373,16 @@ de antes (§5.1) seguem o papel e os escopos de cada conta.
   foi revogado ou tirado); `quem` 403 (as ações do dono por outra conta que não é administrador da lista, B7; o que toca
   um administrador por outro administrador; o `aceita` de quem já é membro); `regra` 403;
   `ordem` 409 (com o `n` da última: outro aparelho escreveu antes; leia de novo e assine outra vez); `muitas` 413 (1000
-  entradas); `espaco` 404; `fechado` 403 (o interruptor, §5.2).
+  entradas, ou os marcos da lista passando de 4 MiB, com `bytes`); `espaco` 404; `fechado` 403 (o interruptor, §5.2).
+  **Na ação `marco` (X13-6, ponte 0.26.0):** se o servidor guarda, de uma cadeia que o marco conta, um envelope que passa da linha dela, `atrasado` 409 com `linhas`, no formato
+  do marco (`../membros/README.md` §8.1), e nada muda. Aceito, o servidor apaga os envelopes e as bases que passam dele, com os pedaços, e a cota da conta dona volta. Um
+  fim apagado assim deixa de valer, e uma volta apagada devolve o documento à lixeira, com 48 horas contadas de novo.
+- `POST docs/membros {espaco, registro: [as entradas]}` (X13-6): **a lista inteira**, que um membro leva quando a dele vale mais do que a do servidor (`../membros/README.md` §9). Só a conta
+  que é membro na lista guardada (`espaco` 404). O servidor confere as entradas que não tinha, corta a lista na primeira entrada de um convite
+  vencido por que ninguém responde (`../membros/README.md` §9.4) e escolhe o ramo. `{ficou: 'nova' | 'guardada', n, id}`, com a última entrada da lista que ficou;
+  com `nova`, os membros, os escopos e os capítulos fechados do espaço passam a ser os dela, e o que passa dos marcos sai. Erros: `dados` 400 (vazia, ou não é uma lista);
+  `muitas` 413; `formato`, `certificado`, `assinatura` 400, `ordem` 409, `quem` e `regra` 403, da primeira entrada que não cabe; `aparelho` 403 (uma entrada nova de aparelho revogado ou tirado); `quem` 403 também quando a pessoa
+  dona não é a da conta dona do espaço; `bloqueado` 429 (30 por hora por conta).
 - `POST docs/convite {espaco, n, segredo}` (qualquer conta): o convite `n` ainda vale e o segredo bate → `{dono: a
   entrada 1, convite: a entrada n, ultimo: {n, id}, nome: o nome da conta dona, membro: o papel desta conta ou null}`.
   Senão (o espaço que não existe também) `convite` 404.

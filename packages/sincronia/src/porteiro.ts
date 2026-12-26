@@ -10,6 +10,7 @@
  */
 import { conferirCertificado, conferirRevogacao, type ChavesPublicas } from '@ekfrase/identidade';
 import { ehDocDoEspaco, type TipoDoCiclo } from './envelope.ts';
+import type { Limite } from './marco.ts';
 
 /**
  * Os papéis. O `admin` (o Administrador, B7) só existe na lista `v: 2`: cuida da história inteira como o dono, menos
@@ -73,6 +74,10 @@ export interface Porteiro {
    * `v: 1` (o Maker), em que o documento é o espaço todo: um editor que o encerrasse levaria o mundo da dona sem ela saber.
    */
   soADonaApaga?(): boolean;
+  /** Até onde vale o que o aparelho desta pessoa escreveu no documento (o marco da saída, X13-6); `null` = sem limite. */
+  limite?(pessoa: string, aparelho: string, doc: string): Limite | null;
+  /** Há algum marco valendo agora? `false` poupa de olhar documento por documento. */
+  temMarco?(): boolean;
 }
 
 /** O envelope do ciclo que se quer conferir (ou fazer). */

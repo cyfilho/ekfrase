@@ -827,7 +827,7 @@ describe('B7-2: a ponte (PHP) confere as listas congeladas como o packages/sincr
   })();
   const src = (f: string) => fileURLToPath(new URL(`../ponte/src/${f}`, import.meta.url)).replace(/\\/g, '/');
   const codigo = `
-    foreach (['Nucleo.php', 'Chaves.php', 'Ciclo.php', 'Sincronia.php', 'Membros.php'] as $f) { require '${src('')}' . $f; }
+    foreach (['Nucleo.php', 'Chaves.php', 'Ciclo.php', 'Marco.php', 'Sincronia.php', 'Membros.php'] as $f) { require '${src('')}' . $f; }
     use Ekfrase\\Ponte\\Membros;
     $in = json_decode(stream_get_contents(STDIN), true);
     $lerLista = function (string $espaco, array $registro) {

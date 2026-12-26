@@ -10,7 +10,7 @@
  *   apagou visse espera o ciente do aparelho que o escreveu.
  * - A lápide (o fim e os cientes) sai quando todo aparelho ativo de quem pode escrever respondeu.
  */
-import { docDoEspaco, ehDoCiclo, lerEnvelope, provaDe, type ClaroDoCiclo, type Envelope, type RetratoComProva, type TipoDoCiclo, type Visto } from '@ekfrase/sincronia';
+import { docDoEspaco, ehDoCiclo, lerEnvelope, provaDe, type ClaroDoCiclo, type Envelope, type Limite, type RetratoComProva, type TipoDoCiclo, type Visto } from '@ekfrase/sincronia';
 import { acessoDe, escreveNoEspaco, podeEscrever, type Acesso } from './acesso.ts';
 import type { Banco, Linha } from './banco.ts';
 import type { Corpo } from './http.ts';
@@ -35,7 +35,8 @@ const DEFINITIVO = 2;
 const LIMPO = 3;
 const SAIU = 4;
 
-/** O `tipo` da volta e do ciente em `doc_respostas`, e o primeiro dos tipos do ciclo em `doc_envelopes`. */
+/** O `tipo` em `doc_envelopes`; a volta e o ciente também estão em `doc_respostas`. */
+const FIM = 5;
 const VOLTA = 6;
 const CIENTE = 7;
 
@@ -340,6 +341,58 @@ export class Ciclo {
       b.executar(`DELETE FROM doc_bases WHERE ${deste}`, ...p);
     }
     this.devolver(sai);
+  }
+
+  // ---------- o marco da saída (docs/protocolo/membros/ §8) ----------
+
+  /**
+   * Tira da cadeia de um aparelho o que passa do limite dele: os números maiores e, no próprio limite, o envelope que não é o que o
+   * marco prova. Com o que sai vai o efeito dele: o fim deixa de valer, e o que a volta tinha desfeito volta à lixeira.
+   */
+  tirarAlem(doc: string, aparelho: string, l: Limite): boolean {
+    const { b, e } = this;
+    const deste = 'espaco_id = ?1 AND doc = ?2 AND aparelho = ?3 AND aseq >= ?4';
+    const linhas = b
+      .linhas(
+        `SELECT id, aseq, tipo, tamanho, partes FROM doc_envelopes WHERE ${deste}
+         UNION ALL SELECT id, aseq, 0, CASE WHEN atual = 1 THEN tamanho ELSE 0 END, partes FROM doc_bases WHERE ${deste}`,
+        e,
+        doc,
+        aparelho,
+        l.seq,
+      )
+      .filter((x) => Number(x['aseq']) > l.seq || provaDe(String(x['id'])) !== l.prova);
+    if (linhas.length === 0) return false;
+    for (const x of linhas) {
+      const id = String(x['id']);
+      if (Number(x['partes']) > 0) b.executar('DELETE FROM doc_base_pedacos WHERE espaco_id = ? AND id = ?', e, id);
+      b.executar(`DELETE FROM ${Number(x['tipo']) === 0 ? 'doc_bases' : 'doc_envelopes'} WHERE espaco_id = ? AND doc = ? AND aparelho = ? AND aseq = ?`, e, doc, aparelho, x['aseq']!);
+      if (Number(x['tipo']) >= FIM) this.desfazer(doc, id, Number(x['tipo']));
+    }
+    this.devolver(linhas.reduce((s, x) => s + Number(x['tamanho']), 0));
+    return true;
+  }
+
+  /** O envelope do ciclo saiu daqui: o que ele valia também sai. O conteúdo que as 48 h já levaram não volta. */
+  private desfazer(doc: string, id: string, tipo: number): void {
+    const { b, e } = this;
+    if (tipo === FIM) {
+      const estado = b.valor('DELETE FROM doc_fins WHERE espaco_id = ? AND id = ? RETURNING estado', e, id);
+      if (Number(estado) >= DEFINITIVO && b.linha(`SELECT 1 FROM doc_fins WHERE espaco_id = ? AND doc = ? AND estado >= ${DEFINITIVO} LIMIT 1`, e, doc) === null) {
+        b.executar('DELETE FROM doc_apagados WHERE espaco_id = ? AND doc = ?', e, doc);
+      }
+      return;
+    }
+    const fim = b.valor('SELECT fim FROM doc_respostas WHERE espaco_id = ? AND id = ?', e, id);
+    b.executar('DELETE FROM doc_respostas WHERE espaco_id = ? AND id = ?', e, id);
+    if (tipo !== VOLTA || fim === null) return;
+    b.executar(
+      `UPDATE doc_fins SET estado = ${NA_LIXEIRA}, vez_em = ${daqui(HORAS_NA_LIXEIRA)} WHERE espaco_id = ?1 AND id = ?2 AND doc = ?3 AND estado = ${DESFEITO}
+         AND NOT EXISTS (SELECT 1 FROM doc_respostas r WHERE r.espaco_id = ?1 AND r.fim = ?2 AND r.doc = ?3 AND r.tipo = ${VOLTA})`,
+      e,
+      fim,
+      doc,
+    );
   }
 
   /** O envelope guardado naquele `seq` é o que o retrato prova ter visto? Sem ele aqui, não dá para dizer, e não conta. */

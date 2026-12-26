@@ -99,6 +99,7 @@ export class ArmazemIndexedDB extends ArmazemComum {
       registros: async (doc, aparelho) => (await loja('registros').getAll(aparelho === undefined ? doDoc(doc) : doAparelho(doc, aparelho))) as Registro[],
       aparelhos: async (doc) => [...new Set(((await loja('registros').getAllKeys(doDoc(doc))) as Array<[string, string, number]>).map((k) => k[1]))],
       porRegistro: async (r) => void (await w('registros').put(r)),
+      tirarRegistro: async (doc, aparelho, seq) => void (await w('registros').delete([doc, aparelho, seq])),
       cliente: async (doc, c) => {
         const v = (await loja('clientes').get([doc, c])) as Vinculo | undefined;
         return v ? { cliente: v.cliente, aparelho: v.aparelho, sessao: v.sessao ?? '' } : undefined;

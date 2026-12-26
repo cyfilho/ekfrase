@@ -24,7 +24,7 @@
  *   uma história mexida sem estar ligada é visitada logo depois (o que mudou sobe).
  */
 import { FORMATO_RICO, gravarRico, lerRico } from '@ekfrase/rico';
-import { Chaveiro, chaveiroDaPessoa, conferirCertificado, epocaSeguinte, geracaoDaEpoca, indiceDaPessoa, paraBase64url, publicaDaGeracao, publicasParaJson, type ChavesPublicasJson, type Identidade } from '@ekfrase/identidade';
+import { Chaveiro, chaveiroDaPessoa, enderecoDe, epocaSeguinte, geracaoDaEpoca, indiceDaPessoa, paraBase64url, publicaDaGeracao, publicasParaJson, type ChavesPublicasJson, type Identidade } from '@ekfrase/identidade';
 import {
   abrirConteudo,
   ArmazemMemoria,
@@ -40,28 +40,35 @@ import {
   ehDoCiclo,
   entregarEscopoParaMim,
   epocaAtualDoEscopo,
+  epocaDosRamos,
   ErroDeSincronia,
   escopoDoDoc,
   escreverLinkV2,
   finsValendo,
+  guardarPerdidas,
   IndiceDoCiclo,
+  juntarMarcos,
   lerCiclo,
   lerEntrada,
   lerEnvelope,
   lerLinkV2,
+  lerPerdidas,
   lerRegistro,
+  linhasDoMarco,
   membrosSemAChave,
   montarEntradaComArvore,
   montarEntradaV2,
   nomeDasAbas,
   nomeDoEspacoDe,
   novoSegredoDeConvite,
+  oQueRefazer,
   PAPEIS_QUE_COMENTAM,
   PAPEIS_QUE_ESCREVEM,
   papelNoEspaco,
   podeVerDoc,
   PorteiroComLista,
   preencherChaveiro,
+  primeiraEpocaDosRamos,
   rotacoesPendentes,
   TIPO_DO_INDICE_DO_CICLO,
   Y,
@@ -70,10 +77,14 @@ import {
   type CamposDaEntrada,
   type CanalDeAbas,
   type ConflitoDeAparelho,
+  type EntradaDeMembros,
   type EstadoDosMembros,
   type Lider,
+  type LinhaDoMarco,
+  type ListaJuntada,
   type Papel,
   type Porteiro,
+  type RespostaDaEntrada,
   type Versao,
 } from '@ekfrase/sincronia';
 import { antecessoresDe, comoLevar, gravarTroca, intocadaDesde, levarTrocas, limposDe, trocasDe, type TrocaDaCena, type ValeACitacao } from './trocas.ts';
@@ -94,6 +105,7 @@ import {
   type EmDia,
   type Espaco,
   type EstadoDaRede,
+  type ListaDoEspaco,
   type ResumoDaNuvem,
   type Sentido,
   type Transporte,
@@ -240,6 +252,26 @@ const TENTATIVAS_DO_RESGATE = 5;
 /** Na ideia que ficou solta porque a história dela foi apagada: de qual ela veio. */
 const VEIO_DA_HISTORIA = '_veioDe';
 const LISTA = 'ekfrase.writer.membros.';
+/** O mesmo, com as entradas do ramo que perdeu (X13-6). */
+const PERDIDAS = 'ekfrase.writer.membros-perdidas.';
+
+/** No `LocalDoAparelho`: as cópias do que não subiu num capítulo que se fechou (X13-6). */
+const COPIAS_DE_CAPITULO = 'copias-de-capitulo';
+
+/** Uma história só da pessoa, com as cenas de um capítulo que se fechou antes de o que ela escreveu subir. */
+export interface CopiaDeCapitulo {
+  /** A história nova. */
+  readonly id: string;
+  /** O título da história de onde veio. */
+  readonly historia: string;
+  readonly capitulo: string;
+}
+
+function lerCopiasDeCapitulo(x: unknown): Array<CopiaDeCapitulo & { readonly marca: string; readonly vista: boolean }> {
+  return Array.isArray(x) ? (x as Array<CopiaDeCapitulo & { marca: string; vista: boolean }>) : [];
+}
+
+type CamposDaLista = Omit<CamposDaEntrada, 'v' | 'arvore'> | null;
 /** No cantinho do aparelho: a base do esqueleto desta história já foi feita sem o que foi apagado dele. */
 const BASE_LIMPA = 'base-limpa:';
 const ENDERECO = /^[0-9a-f]{32}$/;
@@ -1283,24 +1315,24 @@ export class EscritaNoNucleo {
     }
   }
 
-  #usarLista(h: HistoriaNaMemoria, r: ListaDaPonte): boolean {
-    const lido = lerRegistro(h.espaco.nome, r.registro);
-    if (!lido.ok) return false;
-    const s = lido.estado;
-    if (s && s.dono.endereco !== h.dono) return false;
-    if (h.estado && (!s || s.ultimo.n < h.estado.ultimo.n)) return false;
+  /**
+   * Junta à lista daqui uma que chegou, por qualquer caminho (X13-6), e passa a usar a que vale. `null` = a que chegou não
+   * confere, e nada muda.
+   */
+  #usarLista(h: HistoriaNaMemoria, r: ListaDaPonte, doServidor = true): ListaJuntada | null {
     const antes = `${h.estado?.ultimo.id ?? ''}|${h.estado?.atual ?? 0}`;
-    const pessoas = new Set(s ? [s.dono.endereco, ...s.membros.keys(), ...s.saidas.keys()] : [h.dono]);
-    for (const a of r.aparelhos) {
-      const c = conferirCertificado(a.certificado);
-      if (!c.ok || !pessoas.has(c.pessoa)) continue;
-      h.porteiro.espaco.apresentar(a.certificado);
-      if (a.revogacao) h.porteiro.espaco.revogar(a.revogacao);
-    }
-    h.lista = r;
+    const j = h.porteiro.juntar(h.espaco.nome, h.lista, h.estado, r, doServidor, this.#agora());
+    if (!j) return null;
+    const s = j.estado;
+    h.lista = j.lista;
     h.estado = s;
-    h.porteiro.espaco.usarLista(s);
-    for (const c of h.chaveiros.values()) preencherChaveiro(c, s, this.pessoa, this.#d.geracoes());
+    if (s) h.fora = h.dono !== this.pessoa && !s.membros.has(this.pessoa);
+    guardarPerdidas(this.#d.guardado, PERDIDAS + h.espaco.nome, j);
+    const doOutroRamo = j.mudou ? primeiraEpocaDosRamos(j.perdidas) : null;
+    for (const c of h.chaveiros.values()) {
+      if (doOutroRamo !== null) c.esquecerDesde(doOutroRamo);
+      preencherChaveiro(c, s, this.pessoa, this.#d.geracoes());
+    }
     if (s && this.estante.podeEscrever) {
       const e = this.#entrada(h.id);
       if (e) {
@@ -1315,11 +1347,11 @@ export class EscritaNoNucleo {
         } else {
           const papelAgora = h.fora ? null : (papelNoEspaco(s, this.pessoa) ?? null);
           const donoNome = (r.nomes[h.dono] ?? '').slice(0, 60);
-          if ((papelAgora && e.m.get('papel') !== papelAgora) || (donoNome && e.m.get('donoNome') !== donoNome) || (!h.fora && e.m.get('fora') === true)) {
+          if ((papelAgora && e.m.get('papel') !== papelAgora) || (donoNome && e.m.get('donoNome') !== donoNome) || h.fora !== (e.m.get('fora') === true)) {
             this.estante.mudar(() => {
               if (papelAgora) e.m.set('papel', papelAgora);
               if (donoNome) e.m.set('donoNome', donoNome);
-              if (!h.fora && e.m.get('fora') === true) e.m.set('fora', false);
+              if (h.fora !== (e.m.get('fora') === true)) e.m.set('fora', h.fora);
             });
           }
         }
@@ -1329,9 +1361,23 @@ export class EscritaNoNucleo {
     if (antes !== depois) {
       if (this.#ehV2(h)) void this.#sincronizarSubdocs(h).catch(() => undefined);
       this.#avisar({ origem: 'servidor', ids: [h.id] });
+      // os outros caminhos a levam adiante, e o que passou do marco de quem saiu sai daqui
+      void this.#ligacoes.get(h.espaco.nome)?.sinc.listaMudou(h.espaco.nome).catch(() => undefined);
     }
     this.#avisarMembros(h.id);
-    return true;
+    return j;
+  }
+
+  #guardarLista(h: HistoriaNaMemoria): void {
+    this.#d.guardado?.gravar(LISTA + h.espaco.nome, JSON.stringify(h.lista));
+  }
+
+  /** A lista veio por outro caminho (o pendrive, outro aparelho). A nuvem fica para depois: quem entregou espera por isto. */
+  async #recebeuLista(h: HistoriaNaMemoria, lista: ListaDoEspaco): Promise<void> {
+    const r = lerListaDaPonte({ ...lista, nomes: {} });
+    if (!r || !this.#usarLista(h, r, false)?.mudou) return;
+    this.#guardarLista(h);
+    void this.#atualizarLista(h, true);
   }
 
   /** Pede a lista à ponte; `false` = não deu para falar com ela (a de antes continua). */
@@ -1354,13 +1400,17 @@ export class EscritaNoNucleo {
       return true;
     }
     h.fora = false;
-    if (this.#usarLista(h, r)) this.#d.guardado?.gravar(LISTA + h.espaco.nome, JSON.stringify(r));
+    const j = this.#usarLista(h, r);
+    if (j) this.#guardarLista(h);
+    // a nuvem ficou para trás do que chegou por outro caminho
+    if (j?.atrasada && !h.fora) await p.levar?.(h.espaco.nome, j.lista.registro).catch(() => false);
     return true;
   }
 
-  #atualizarLista(h: HistoriaNaMemoria): Promise<void> {
-    if (h.buscando) return h.buscando;
-    const antes = `${h.estado?.ultimo.id ?? ''}|${h.chaveiros.get(h.doc.id)?.epocas().length ?? 0}`;
+  /** `mudou` = a lista já mudou antes desta chamada. */
+  #atualizarLista(h: HistoriaNaMemoria, mudou = false): Promise<void> {
+    if (h.buscando) return mudou ? h.buscando.then(() => this.#atualizarLista(h, true)) : h.buscando;
+    const antes = mudou ? null : `${h.estado?.ultimo.id ?? ''}|${h.chaveiros.get(h.doc.id)?.epocas().length ?? 0}`;
     h.buscando = (async () => {
       try {
         await this.#carregarLista(h);
@@ -1395,8 +1445,14 @@ export class EscritaNoNucleo {
   #epocaNova(h: HistoriaNaMemoria): number | null {
     const s = h.estado;
     if (!s) return null;
-    const g = h.dono === this.pessoa ? geracaoMaisNova(this.#d.geracoes()) : geracaoDaEpoca(s.atual);
-    return g === null ? null : epocaSeguinte(s.atual, g);
+    const maior = Math.max(s.atual, epocaDosRamos(this.#perdidas(h)));
+    const g = h.dono === this.pessoa ? geracaoMaisNova(this.#d.geracoes()) : geracaoDaEpoca(maior);
+    return g === null ? null : epocaSeguinte(maior, g);
+  }
+
+  /** As entradas do ramo da lista que perdeu e que este aparelho ainda não tratou (X13-6); `soAsDaqui` = as que ele pode refazer. */
+  #perdidas(h: HistoriaNaMemoria, soAsDaqui = false): readonly EntradaDeMembros[] {
+    return lerPerdidas(this.#d.guardado, PERDIDAS + h.espaco.nome, soAsDaqui);
   }
 
   #declaracoes(h: HistoriaNaMemoria): readonly unknown[] {
@@ -1413,25 +1469,70 @@ export class EscritaNoNucleo {
    * (`comArvore`: um administrador, o escopo `caps`): o app de computador de antes não lê uma lista com o campo, então ele só
    * entra quando alguém usa o que é novo.
    */
-  async #escreverLista(h: HistoriaNaMemoria, acao: AcaoDeMembros, campos: () => Omit<CamposDaEntrada, 'v' | 'arvore'> | null, comArvore = false): Promise<string> {
+  async #escreverLista(h: HistoriaNaMemoria, acao: AcaoDeMembros, campos: () => CamposDaLista | Promise<CamposDaLista>, comArvore = false, faltam?: (linhas: readonly LinhaDoMarco[]) => void): Promise<string> {
     const p = this.#d.membros;
     if (!p || !this.#d.certificado) return 'rede';
     for (let i = 0; i < 3; i++) {
-      const c = campos();
+      const c = await campos();
       if (!c) return 'ok';
       const montar = comArvore || h.estado?.comArvore ? montarEntradaComArvore : montarEntradaV2;
       const e = montar({ identidade: this.#d.identidade, certificado: this.#d.certificado }, h.espaco.nome, h.estado?.ultimo ?? null, acao, c, this.#agora());
-      const r = await p.escrever(h.espaco.nome, e).catch(() => ({ ok: false as const, erro: 'rede' }));
+      const r: RespostaDaEntrada = await p.escrever(h.espaco.nome, e).catch(() => ({ ok: false, erro: 'rede' }));
       if (r.ok) {
         const base = h.lista ?? { registro: [], aparelhos: [], declaracoes: [], nomes: {} };
         this.#usarLista(h, { ...base, registro: [...base.registro, e] });
         await this.#carregarLista(h);
         return 'ok';
       }
-      if (r.erro !== 'ordem') return r.erro;
-      await this.#carregarLista(h);
+      if (r.erro === 'atrasado' && faltam) faltam(r.linhas ?? []);
+      else if (r.erro !== 'ordem') return r.erro;
+      else await this.#carregarLista(h);
     }
     return 'ordem';
+  }
+
+  /**
+   * O marco da saída (X13-6): até onde valem as cadeias de quem saiu e de quem ficou de fora de um capítulo fechado. O que a nuvem tem
+   * a mais entra na conta. Sem conseguir, a lista diz que ele falta e o `#completar` tenta de novo.
+   */
+  async #marcar(h: HistoriaNaMemoria): Promise<void> {
+    let daNuvem: readonly LinhaDoMarco[] = [];
+    const campos = async () => {
+      const daqui = h.estado && (await linhasDoMarco(this.#d.armazem, h.porteiro, h.estado, [...this.#docsDaHistoria(h), ...h.ciclo.documentosDoCiclo(), docDoEspaco(h.espaco.nome)]));
+      return daqui && { marco: juntarMarcos(daqui, daNuvem) };
+    };
+    await this.#escreverLista(h, 'marco', campos, true, (linhas) => void (daNuvem = juntarMarcos(daNuvem, linhas))).catch(() => undefined);
+  }
+
+  /**
+   * O que este aparelho tinha assinado num ramo da lista que perdeu para outro (X13-6; membros §9): pede de novo o que ainda faz
+   * sentido. Sem rede, fica para a próxima. As bases vão depois, porque só este aparelho abre o que foi escrito naquele ramo.
+   */
+  async #refazerPerdidas(h: HistoriaNaMemoria): Promise<void> {
+    if (this.#perdidas(h).length === 0 || !h.estado || !this.#d.membros) return;
+    let caiu = false;
+    const escrever = async (acao: AcaoDeMembros, campos: () => CamposDaLista) => void ((await this.#escreverLista(h, acao, campos)) === 'rede' && (caiu = true));
+    for (const x of oQueRefazer(h.estado, this.#perdidas(h, true), enderecoDe(this.#d.identidade.publicas))) {
+      if (x.acao === 'aceita') {
+        if (x.entrada.v !== 2) continue;
+        const { pessoa, papel, escopos, alvo, segredo, chaves } = x.entrada;
+        await escrever('aceita', () => (h.fora ? { pessoa, papel, escopos, alvo, segredo, chaves } as CamposDaLista : null));
+      } else if (!this.#cuidoDe(h)) continue;
+      else if (x.acao === 'sai') await this.tirar(h.id, x.pessoa).catch((e: unknown) => void (e instanceof ErroDoNucleo && e.codigo === 'sem-rede' && (caiu = true)));
+      else if (x.acao === 'escopo') await this.#marcarFechado(h, x.escopo.slice(4), x.fechado).catch((e: unknown) => void (e instanceof ErroDoNucleo && e.codigo === 'sem-rede' && (caiu = true)));
+      else if (x.acao === 'cancela') await escrever('cancela', () => ({ alvo: x.alvo }));
+      else if (x.acao === 'papel') {
+        await escrever('papel', () => {
+          const s = h.estado;
+          const m = s?.membros.get(x.pessoa);
+          if (!s || !m || !x.escopos) return null;
+          return { pessoa: publicasParaJson(m.publicas), papel: x.papel, escopos: x.escopos, chaves: entregasParaEscopos(s, this.#declaracoes(h), this.#d.geracoes(), x.pessoa, x.escopos, { eu: this.pessoa, papel: x.papel }) };
+        });
+      }
+    }
+    if (caiu || (await this.#trocarChaves(h)) === 'rede') return;
+    this.#d.guardado?.gravar(PERDIDAS + h.espaco.nome, null);
+    if (this.#cuidoDe(h)) await this.#fazerBasesDaHistoria(h);
   }
 
   /** O erro de uma escrita na lista, no código que a tela conhece. */
@@ -1451,7 +1552,9 @@ export class EscritaNoNucleo {
     const ger = this.#d.geracoes();
     const g = geracaoMaisNova(ger);
     const souDono = h.dono === this.pessoa;
-    const precisaGlobal = (s: EstadoDosMembros) => (souDono && g > (geracaoDaEpoca(s.atual) ?? g)) || rotacoesPendentes(s).global;
+    // o ramo da lista que perdeu pode ter dado o mesmo número a outra chave: a época de agora tem de ser maior
+    const perdida = epocaDosRamos(this.#perdidas(h));
+    const precisaGlobal = (s: EstadoDosMembros) => (souDono && g > (geracaoDaEpoca(s.atual) ?? g)) || rotacoesPendentes(s).global || (perdida > 0 && (s.epocasGlobais.at(-1) ?? 0) <= perdida);
     if (precisaGlobal(h.estado) && this.#epocaNova(h) !== null) {
       const tira = rotacoesPendentes(h.estado).global;
       const res = await this.#escreverLista(h, 'epoca', () => {
@@ -1485,9 +1588,11 @@ export class EscritaNoNucleo {
    * faltam a alguém. Dois aparelhos ao mesmo tempo não brigam: a ponte aceita o primeiro, o outro relê e vê que já está feito.
    */
   async #completar(h: HistoriaNaMemoria): Promise<void> {
+    await this.#refazerPerdidas(h);
     if (!this.#cuidoDe(h) || !h.estado || !this.#d.membros) return;
     const ger = this.#d.geracoes();
     await this.#trocarChaves(h);
+    await this.#marcar(h);
     if (!h.estado) return;
     for (const x of membrosSemAChave(h.estado)) {
       await this.#escreverLista(h, 'papel', () => {
@@ -1723,6 +1828,7 @@ export class EscritaNoNucleo {
     let saiu = false;
     for (const [escopo, primeiro] of perdidos) {
       const docs = noAparelho.filter((id) => escopoDoDoc(id) === escopo).sort((a, b) => Number(b === primeiro) - Number(a === primeiro));
+      if (!(await this.#guardarOQueNaoSubiu(h, escopo, docs))) continue;
       if (docs.length > 0) saiu = true;
       let tudo = true;
       for (const id of docs) {
@@ -1737,6 +1843,89 @@ export class EscritaNoNucleo {
       if (tudo) h.esquecidos.add(escopo);
     }
     if (saiu) this.#avisar({ origem: 'servidor', ids: [h.id] });
+  }
+
+  /**
+   * X13-6: o capítulo foi fechado enquanto a pessoa escrevia sem internet, e o que ela escreveu não sobe mais. As cenas em que há algo
+   * assim (o que passa do marco do capítulo) viram uma história só dela, como ela as via, antes de o capítulo sair do aparelho.
+   * `false` = ainda não dá para saber (o marco vem logo atrás do fechamento) ou a cópia falhou: o capítulo espera.
+   */
+  async #guardarOQueNaoSubiu(h: HistoriaNaMemoria, escopo: string, docs: readonly string[]): Promise<boolean> {
+    const s = h.estado;
+    if (!s?.fechados.has(escopo)) return true;
+    const eu = enderecoDe(this.#d.identidade.publicas);
+    const minhas = new Map<string, number>();
+    const doCapitulo: string[] = [];
+    for (const doc of docs) {
+      const tipo = (await this.#d.armazem.info(doc))?.tipo;
+      if (tipo === TIPO_CAPITULO) doCapitulo.push(doc);
+      const u = tipo === TIPO_CENA ? await this.#d.armazem.ultimo(doc, eu) : null;
+      if (u) minhas.set(doc, u.seq);
+    }
+    if (minhas.size === 0) return true;
+    if (!s.marcosDeCapitulo.has(escopo)) return false;
+    for (const [doc, seq] of minhas) if (seq <= (h.porteiro.limite(this.pessoa, eu, doc)?.seq ?? seq)) minhas.delete(doc);
+    if (minhas.size === 0) return true;
+    const marca = [...minhas].map(([doc, seq]) => `${doc}:${seq}`).sort().join(' ');
+    const guardadas = lerCopiasDeCapitulo(await this.#d.local.lerConfig(COPIAS_DE_CAPITULO));
+    if (guardadas.some((c) => c.marca === marca)) return true;
+    const abertos: Array<{ readonly fim: () => void }> = [];
+    let id: string | null = null;
+    try {
+      const abrir = async (doc: string): Promise<Y.Doc | null> => {
+        const x = await this.#yDoAparelho(doc);
+        if (x) abertos.push(x);
+        return x?.y ?? null;
+      };
+      const camposDe = (colecao: Colecao, m: Y.Map<unknown>) => Object.fromEntries(camposDoItem(colecao).flatMap((c) => (c === 'apagado' || m.get(c) === undefined ? [] : [[c, m.get(c)]])));
+      let capitulo: Record<string, unknown> = {};
+      const cenas: Array<{ readonly id: string; readonly ordem: string; readonly campos: Record<string, unknown> }> = [];
+      for (const doc of doCapitulo) {
+        const y = await abrir(doc);
+        for (const [cenaId, m] of y?.getMap<Y.Map<unknown>>('cenas').entries() ?? []) {
+          const docCena = m instanceof Y.Map ? docDaCena(cenaId, m) : '';
+          if (!minhas.has(docCena) || cenas.some((c) => c.id === cenaId)) continue;
+          const texto = await abrir(docCena);
+          if (!texto) continue;
+          if (y!.getMap('ficha').size > 0) capitulo = camposDe('capitulos', y!.getMap('ficha'));
+          cenas.push({ id: cenaId, ordem: typeof m.get('ordem') === 'string' ? (m.get('ordem') as string) : '', campos: { ...camposDe('cenas', m), texto: textoDe(texto) } });
+        }
+      }
+      if (cenas.length === 0) return true;
+      const nome = (x: unknown): string => (typeof x === 'string' ? x.trim() : '');
+      const historia = nome(this.#ficha(h).get('titulo'));
+      const tituloDoCapitulo = nome(capitulo['titulo']);
+      id = await this.importar({
+        campos: { titulo: tituloDoCapitulo ? `${historia} (${tituloDoCapitulo})` : historia },
+        soltas: [],
+        capitulos: [{ campos: capitulo, cenas: cenas.sort(porOrdem).map((c) => c.campos) }],
+        personagens: [],
+        ideias: [],
+      });
+      await this.descarregar();
+      await this.#d.local.gravarConfig(COPIAS_DE_CAPITULO, [...guardadas, { id, historia, capitulo: tituloDoCapitulo, marca, vista: false }]);
+      this.#avisar({ origem: 'local', ids: [id] });
+      return true;
+    } catch {
+      if (id !== null) this.estante.mudar(() => void this.#resumos.delete(id!));
+      return false;
+    } finally {
+      for (const x of abertos) x.fim();
+    }
+  }
+
+  /** As cópias feitas quando um capítulo se fechou enquanto a pessoa escrevia sem internet, e que ela ainda não viu (só deste aparelho). */
+  async copiasDeCapitulo(): Promise<CopiaDeCapitulo[]> {
+    this.#pronto();
+    const vivas = new Set(this.#vivas().map((e) => e.id));
+    return lerCopiasDeCapitulo(await this.#d.local.lerConfig(COPIAS_DE_CAPITULO)).filter((c) => !c.vista && vivas.has(c.id)).map(({ id, historia, capitulo }) => ({ id, historia, capitulo }));
+  }
+
+  /** A pessoa viu o aviso; a cópia fica na estante. */
+  async dispensarCopiaDeCapitulo(id: string): Promise<void> {
+    const todas = lerCopiasDeCapitulo(await this.#d.local.lerConfig(COPIAS_DE_CAPITULO));
+    await this.#d.local.gravarConfig(COPIAS_DE_CAPITULO, todas.map((c) => (c.id === id ? { ...c, vista: true } : c)));
+    this.#avisar({ origem: 'local', ids: [id] });
   }
 
   #observarSubdoc(h: HistoriaNaMemoria, doc: Documento, mapas: readonly string[]): void {
@@ -2155,6 +2344,18 @@ export class EscritaNoNucleo {
       ...(this.#d.conflitos ? { conflitos: this.#d.conflitos } : {}),
       // a base depois da revogação (RA-5/S1 e RA-3/M1) nos documentos abertos; a que começou numa visita acaba depois dela
       bases: { porteiro: (esp) => (esp === espaco.nome ? this.#porteiroDoEspaco(espaco) : this.#d.porteiro), nuvem: this.#d.nuvem, espera: 10_000, parar: () => this.#fechado },
+      listas: {
+        eu: enderecoDe(this.#d.identidade.publicas),
+        porteiro: (esp) => this.#historiaDoEspaco(esp)?.porteiro ?? null,
+        ler: async (esp) => {
+          const h = this.#historiaDoEspaco(esp);
+          return h?.estado && h.lista && !h.fora ? { registro: h.lista.registro as EntradaDeMembros[], aparelhos: h.lista.aparelhos, declaracoes: h.lista.declaracoes } : null;
+        },
+        recebeu: async (esp, lista) => {
+          const h = this.#historiaDoEspaco(esp);
+          if (h) await this.#recebeuLista(h, lista);
+        },
+      },
     });
     const l: Ligacao = { espaco, sinc, lider, parar: [], vigiados: new Map(), documentos: documentos().join(','), refazer: null };
     this.#ligacoes.set(espaco.nome, l);
@@ -2202,6 +2403,11 @@ export class EscritaNoNucleo {
   #refazerHistoria(h: HistoriaNaMemoria): void {
     const l = this.#ligacoes.get(h.espaco.nome);
     if (l) this.#refazer(l, () => this.#docsDaHistoria(h));
+  }
+
+  #historiaDoEspaco(espaco: string): HistoriaNaMemoria | null {
+    for (const h of this.#historias.values()) if (h.espaco.nome === espaco) return h;
+    return null;
   }
 
   async #ligarDaHistoria(h: HistoriaNaMemoria): Promise<Ligacao> {
@@ -6142,6 +6348,7 @@ export class EscritaNoNucleo {
       return { escopo, fechado, epoca: nova, chaves: entregasParaCapitulo(s, this.#declaracoes(h), ger, escopo, fechado, nova, { eu: this.pessoa, arvore: this.#arvoreNova(h) }) };
     });
     this.#conferirEscrita(r);
+    if (fechado) await this.#marcar(h);
   }
 
   /** Grava o lugar de um capítulo no `k.<tag>.i` dele. */
@@ -6218,6 +6425,7 @@ export class EscritaNoNucleo {
       };
     });
     this.#conferirEscrita(r);
+    await this.#marcar(h);
     await this.#fazerBasesDaHistoria(h);
   }
 
@@ -6390,6 +6598,7 @@ export class EscritaNoNucleo {
     });
     await this.estante.descarregar().catch(() => undefined);
     this.#d.guardado?.gravar(LISTA + h.espaco.nome, null);
+    this.#d.guardado?.gravar(PERDIDAS + h.espaco.nome, null);
     for (const docId of docsParaApagar) {
       await this.#fecharDoc(docId);
       await this.#d.armazem.apagarDocumento(docId).catch(() => undefined);

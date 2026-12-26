@@ -340,7 +340,7 @@ final class Docs
      * O que a conta manda numa hora (R2e A1): soma `$bytes` à hora de agora; acima de `docs_mb_por_hora`, `devagar`
      * 429 (com os segundos até a hora virar). Conta o que chega, aceito ou não: conferir assinatura também custa.
      */
-    private static function usar(int $conta, int $bytes): void
+    public static function usar(int $conta, int $bytes): void
     {
         $hora = "DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00')";
         Banco::executar("INSERT INTO doc_uso (conta_id, hora, bytes) VALUES (:c, $hora, :b) ON DUPLICATE KEY UPDATE bytes = bytes + VALUES(bytes)", ['c' => $conta, 'b' => $bytes]);
@@ -675,7 +675,9 @@ final class Docs
         if (!self::nomeValido($nome)) {
             Resposta::erro('dados');
         }
-        $sql = 'SELECT e.id, e.nome, e.dono_conta, e.escopos_fechados, e.lista_v, m.papel, m.escopos FROM doc_espacos e JOIN doc_membros m ON m.espaco_id = e.id AND m.conta_id = :c WHERE e.nome = :n';
+        $sql = 'SELECT e.id, e.nome, e.dono_conta, e.escopos_fechados, e.lista_v, m.papel, m.escopos,
+                       (SELECT r.id FROM doc_registro r WHERE r.espaco_id = e.id ORDER BY r.n DESC LIMIT 1) AS lista
+                  FROM doc_espacos e JOIN doc_membros m ON m.espaco_id = e.id AND m.conta_id = :c WHERE e.nome = :n';
         $l = Banco::linha($sql, ['c' => $conta, 'n' => $nome]);
         if ($l === null && $criar) {
             $pessoa = Banco::valor('SELECT endereco FROM id_pessoas WHERE conta_id = :c', ['c' => $conta]);
@@ -711,7 +713,26 @@ final class Docs
             'escopos' => self::escoposDoMembro($l['lista_v'], $l['escopos']),
             'fechados' => self::fechadosDoEspaco($l['escopos_fechados']),
             'lista_v' => $l['lista_v'] === null ? null : (int) $l['lista_v'],
+            // a última entrada da lista de membros nesta hora (`listaMudou`)
+            'lista' => $l['lista'],
         ];
+    }
+
+    /**
+     * A lista de membros mudou depois que o pedido começou: o envelope passa de novo pela `recusa`, com o espaço travado. Sem
+     * isto, o que quem foi tirado estava mandando nesse instante entraria depois do marco dele.
+     */
+    private static function listaMudou(array $esp, array $e): ?string
+    {
+        $l = (array) Banco::linha(
+            'SELECT e.escopos_fechados, (SELECT r.id FROM doc_registro r WHERE r.espaco_id = e.id ORDER BY r.n DESC LIMIT 1) AS lista FROM doc_espacos e WHERE e.id = :e',
+            ['e' => $esp['id']]
+        );
+        if ($l['lista'] === $esp['lista']) {
+            return null;
+        }
+        self::$aparelhos = [];
+        return self::recusa(['fechados' => self::fechadosDoEspaco($l['escopos_fechados'])] + $esp, $e, [$e['tipo']]);
     }
 
     /** @var array<string, array> */
@@ -965,7 +986,7 @@ final class Docs
         if ($acabou !== null) {
             return ['r' => 'recusado'] + $acabou;
         }
-        $motivo = ($doCiclo ? Ciclo::naoCabe($esp['id'], $reservado, $e) : null) ?? self::alemDaCadeia($esp['id'], $e);
+        $motivo = self::listaMudou($esp, $e) ?? ($doCiclo ? Ciclo::naoCabe($esp['id'], $reservado, $e) : null) ?? self::alemDaCadeia($esp['id'], $e);
         return $motivo === null ? null : ['r' => 'recusado', 'motivo' => $motivo];
     }
 

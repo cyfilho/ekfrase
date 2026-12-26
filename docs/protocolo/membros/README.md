@@ -2,8 +2,9 @@
 # A lista de membros de um espaço (versões 1 e 2)
 
 Quem participa de um espaço e com que papel (`docs/ARQUITETURA.md` §6.3 e §12.3), e como as chaves das épocas chegam a cada um.
-A implementação de referência é `packages/sincronia` (`src/membros.ts`); os casos de conformidade estão em `casos.json` (v1) e `casos-v2.json` (v2)
-(lidos por `tests/membros-conformidade.test.ts`, `npm run conformidade`). As peças são as da identidade
+A implementação de referência é `packages/sincronia` (`src/membros.ts`, `marco.ts` e `ramos.ts`); os casos de conformidade estão em `casos.json` (v1),
+`casos-v2.json` e `casos-v2-admin.json` (v2) e `casos-marco.json` (o marco da saída e os dois ramos, §8 e §9), lidos por
+`tests/membros-conformidade.test.ts` e `tests/marco-conformidade.test.ts` (`npm run conformidade`). As peças são as da identidade
 (`../identidade/README.md`: a assinatura com contexto §2, o JSON canônico §3, o certificado §4, a caixa §5, a chave por
 época §7, as gerações da chave de caixa §9 e as épocas do dono §14.1). As rotas da ponte: `../transporte/README.md` §5.9.
 
@@ -44,6 +45,7 @@ A lista é um **registro que só cresce**. Cada entrada é um objeto com **exata
 | `papel` | `pessoa`, `papel` (`editor`/`leitor`), `chaves` | um aparelho do dono |
 | `sai` | `pessoa`, `epoca`, `chaves` | um aparelho do dono |
 | `epoca` | `epoca`, `chaves` | um aparelho do dono |
+| `marco` | `marco`, um campo a mais que só ela tem (§8) | um aparelho do dono |
 
 A `dono` é a entrada 1 e só ela; nenhuma outra tem o papel `dono`. Campo a mais, a menos, ou usado por quem não usa:
 `formato`.
@@ -161,6 +163,7 @@ Desde a B7, pode ter também o 21º, `"arvore"` (§6.7); o que esta seção diz 
 | `sair` | `pessoa` | um aparelho da própria `pessoa` (não o dono) |
 | `epoca` | `epoca`, `chaves` | um aparelho do dono (ou de um administrador) |
 | `escopo` | `escopo` (`cap:<tag>`), `fechado` (bool), `epoca`, `chaves` | um aparelho do dono (ou de um administrador) |
+| `marco` | `marco` (§8), só na entrada com o `arvore` | um aparelho do dono (ou de um administrador) |
 
 Com o `arvore`, o campo vale `2` nas ações que abrem época (`dono`, `sai`, `epoca` e `escopo`) e `null` nas outras.
 
@@ -177,7 +180,7 @@ menos no que toca outro administrador.
 - `sai`: época `> atual`; avança as épocas globais (e registra a época para todo capítulo fechado ativo); entregas nessa `epoca` apenas para membros que ficam e dentro dos escopos de cada destinatário.
 - `sair`: assinada pelo próprio membro (`alvo = autor`, que não é o dono e é membro ativo; senão `quem` / `regra`). Remove da lista de membros e grava saída com época `atual + 1` (sem criar época nova na lista: o que já escreveu até `atual` continua valendo; assim que o dono abrir a próxima época `>= atual + 1`, nada novo dele entra). O pedido de troca (`precisaNovaEpoca`) só se apaga com uma época **global** (`epoca` ou `sai`) `>=` a da saída: uma `escopo` (fechar ou abrir capítulo) passa o `atual` mas não troca o `K_abertos` que quem saiu ainda guarda (RA-1/M2).
 - `epoca`: época `> atual`; avança as épocas globais (e registra para capítulos fechados); entregas nessa `epoca` apenas para membros ativos e dentro dos escopos de cada um.
-- `escopo`: só o dono ou um administrador (`quem`); época `> atual` (`regra`). Atualiza o estado fechado de `escopo` (`cap:<tag>`) e registra a época apenas para aquele capítulo (sem avançar as épocas globais dos demais capítulos nem da capa). Todas as entregas devem ter `epoca` igual à da entrada, `escopo` igual ao alvo da entrada, e `para` membro ativo autorizado: quando `fechado = true`, apenas membros que possuem `'cap:<tag>'` explicitamente em `escopos` e os administradores; quando `fechado = false`, membros com `'*'`, `caps` ou `'cap:<tag>'` e os administradores. O dono só recebe quando quem assina é um administrador (§6.7). Quem ficou de fora ao fechar ainda escreve no capítulo pelas épocas antigas, pelo pendrive e pelo par (§7, RA-1/B1).
+- `escopo`: só o dono ou um administrador (`quem`); época `> atual` (`regra`). Atualiza o estado fechado de `escopo` (`cap:<tag>`) e registra a época apenas para aquele capítulo (sem avançar as épocas globais dos demais capítulos nem da capa). Todas as entregas devem ter `epoca` igual à da entrada, `escopo` igual ao alvo da entrada, e `para` membro ativo autorizado: quando `fechado = true`, apenas membros que possuem `'cap:<tag>'` explicitamente em `escopos` e os administradores; quando `fechado = false`, membros com `'*'`, `caps` ou `'cap:<tag>'` e os administradores. O dono só recebe quando quem assina é um administrador (§6.7). Quem ficou de fora ao fechar ainda tem as chaves das épocas de antes: o que ele escrever depois passa do marco do capítulo e é recusado (§8).
 
 ### 6.3 Árvore de chaves HKDF (`v: 2`)
 A partir do segredo `segredo_g` (32 bytes) da geração `g = geracaoDaEpoca(e)` (`e >= 2²⁰`) do dono:
@@ -318,24 +321,137 @@ são bytes fixos: a lista não abre caixa, e a cifra sorteia bytes a cada vez.
 
 ## 7. O que fica para depois
 - O convite para uma pessoa pela caixa de entrada (sem link).
-- Quem saiu ainda tem a chave das épocas antigas: um envelope novo dele **numa época antiga** seria aceito por quem o
-  recebesse de outro membro (pelo pendrive ou pelo par). A ponte não aceita (ele não é mais membro). Fechar isso pede o
-  marco da saída (até onde vai a cadeia de cada aparelho dele), com o Servidor Ekfrase (X13).
-- O mesmo limite vale para **quem perdeu um capítulo que fechou** (RA-1/B1). O fechado é conferido na época do envelope
-  (`papelNoDoc`): quem tem `'*'` e ficou de fora de um capítulo fechado na época `e2` ainda guarda `K_abertos(e1)` e, dele,
-  `K_cap(tag, e1)`. Uma mudança nova dele nesse capítulo, cifrada e assinada na época `e1`, é aceita por quem a recebe
-  pelo pendrive ou pelo par e se junta por cima da base da `e2`. A ponte não aceita (confere os escopos de agora). Fechar
-  isso pede o mesmo marco, agora também no `escopo` (até onde ia a cadeia de cada aparelho de quem ficou de fora).
-  Quem perdeu o escopo por `papel` não entra aqui: o porteiro confere os escopos de agora, em qualquer época.
-- Dois que assinam ao mesmo tempo. Na versão 1 só o dono cuida da lista; na versão 2 com o `arvore`, também os administradores
-  (§6.7). Pela ponte, o servidor põe as entradas em ordem: a segunda que chega com o mesmo `n` recebe `ordem`, e o app relê a
-  lista e assina de novo, se ainda fizer sentido. Pelo pendrive e pelo par, uma lista com dois ramos continua sem regra (a ordem
-  pelo relógio lógico e "o dono vence") e fica para a X13. Hoje a lista anda só pela ponte.
 - **A lista inteira chega a todo membro.** Para conferir quem escreve e achar as próprias chaves, o aparelho precisa da lista
   assinada inteira, e ela mostra a quem souber ler o JSON o endereço, o papel e os escopos de cada membro, e que existem entradas
   `escopo` (os capítulos fechados, pela tag, sem título nem lugar). Decisão do Alcy (23/12/2026): os **nomes** dos comentadores e
   leitores ficam só no servidor e não vão a outros comentadores e leitores (a ponte 0.24.0, na B7-2: transporte §5.9); nos comentários e na conversa, o
   que outro comentador escreveu aparece como "Comentador", sem o nome (o núcleo manda a marca desde a B7-3 e a tela mostra o rótulo desde a B7-4). Esconder também os endereços e os
   papéis pediria uma lista por pessoa, fora deste plano.
-- O tipo de envelope `membros` (3) continua reservado: a lista anda em JSON pela ponte; no pacote e no par ela vai junto
-  quando os outros caminhos de outras pessoas chegarem (X13, X15).
+- O tipo de envelope `membros` (3) continua reservado: a lista anda em JSON por todo caminho (`../transporte/README.md` §3, §4.2 e §5.9).
+
+## 8. O marco da saída (X13-6, 26/12/2026)
+Quem saiu do espaço guarda as chaves das épocas de antes, e um envelope é assinado e cifrado no aparelho de quem escreve. Sem mais nada,
+essa pessoa poderia fazer hoje um envelope de uma época antiga, e quem o recebesse pelo pendrive ou por outro aparelho o aceitaria
+(RA-1/B1). O mesmo valia para quem ficou de fora de um capítulo que fechou. A época não resolve, porque quem escolhe a época do
+envelope é quem o escreve.
+
+O **marco** resolve com o número de ordem. Cada aparelho numera os próprios envelopes em cada documento (`../envelopes/README.md` §1), e
+quem cuida da lista assina até que número ia a cadeia de cada aparelho de quem ficou de fora. O que passa disso é recusado por
+todo caminho e em qualquer época.
+
+### 8.1 A entrada
+A ação `marco` tem um campo a mais, também chamado `marco`, que nenhuma outra ação pode ter (`formato`):
+- na `v: 1`, os 17 campos do §1 e o `marco`;
+- na `v: 2`, os 21 campos da §6.7 (com `arvore: null`) e o `marco`. Sem o campo `arvore`, `formato`.
+
+Todos os outros campos de ação são `null` e `chaves` é `[]`. O valor é uma lista de linhas:
+
+```json
+"marco": [["rAxl1SDB3__fzBz5t1RgBA", "f2e9d0d0042080a1674fd5c250dae081", 3, "393a3b3c3d3e3f40"]]
+```
+
+- **`[documento, aparelho, seq, prova]`**, sempre os quatro.
+- `documento` é `b64u` dos 16 primeiros bytes de `SHA-256(utf8("ekfrase-marco:" ‖ espaço ‖ ":" ‖ id do documento))`. A lista inteira chega
+  a todo membro, e o id de um documento de capítulo fechado diria de que capítulo ele é. Casos: `docNoMarco`.
+- `aparelho` é o endereço (32 hex); `seq`, um inteiro de 1 a 2²⁴; `prova`, os 8 primeiros bytes do id do envelope `seq`, em 16 hex
+  minúsculos (a mesma do retrato de `../ciclo/README.md` §2).
+- As linhas vêm em ordem estrita de `documento ‖ ":" ‖ aparelho`, comparadas byte a byte. Repetida ou fora de ordem é `formato`.
+- **O que não está na tabela vale zero.** A lista vazia é válida e diz que nada de quem saiu chegou até quem assinou.
+- Os tetos: 8192 linhas e 1 MiB por entrada `marco` (as outras ações continuam em 64 KiB), senão `formato`. O servidor guarda até 4 MiB somando os marcos de uma
+  lista (`muitas` 413). Com cadeias demais, quem monta fica com as mais longas, para que encher o espaço de documentos antes de sair não impeça o marco de ser assinado.
+
+### 8.2 As regras
+- Assina o dono ou, na `v: 2`, um administrador ativo. Os outros recebem `quem`.
+- **O que uma entrada cobre** é o que está **pendente** na lista naquele ponto (`faltaMarco`): toda pessoa que saiu, não voltou e ainda não
+  tem marco, e todo capítulo fechado que ainda não tem marco. Sem nada pendente, `regra`.
+- A `sai` e a `sair` deixam a saída pendente. Quem volta e sai de novo fica pendente outra vez, e vale o marco novo.
+- A `escopo` com `fechado: true` deixa o capítulo pendente, se ele ainda não tinha marco. Reabrir (`fechado: false`) apaga o marco dele.
+- A `papel` que tira de alguém o acesso a um capítulo fechado (ele perde o `cap:<tag>` por nome, ou deixa de ser administrador)
+  apaga o marco daquele capítulo, que volta a ficar pendente. O marco de antes não contava o que essa pessoa escreveu depois do fechamento.
+- **As cadeias que a tabela leva** (`contaNoMarco`): em todo documento do espaço, também o reservado e os que acabaram, as de quem saiu sem marco. Nos
+  documentos de um capítulo fechado sem marco (os `k.<tag>.*` e `c.<tag>.*`), as de todos menos o dono, porque quem hoje tem acesso pode perdê-lo
+  depois. A cadeia que só se conhece por uma base conta até onde a base cobre.
+
+### 8.3 Até onde vale (`limiteDe`)
+O limite de um aparelho num documento, pela lista de agora:
+1. O dono não tem limite.
+2. Quem saiu e tem marco: a linha dele, ou zero se ela não existe.
+3. Senão, na `v: 2`, num documento de capítulo fechado com marco, quem não tem acesso ao capítulo (o membro com `*` ou `caps` sem o
+   `cap:<tag>` por nome, e quem saiu e ainda está sem marco próprio): a linha dele no marco do capítulo, ou zero.
+4. Todos os outros, sem limite. Quem voltou à lista, e quem tem de novo o acesso ao capítulo, escreve sem limite.
+
+O envelope **passa do limite** quando o `seq` é maior, quando o `seq` é o do limite e a prova não bate, e sempre que é presença. Quem recebe responde `marco`
+(`../envelopes/README.md` §3, regra 4). O dos envelopes que já estavam no aparelho está em `../envelopes/README.md` §2.2.
+
+Casos: `limites` em `casos-marco.json`, cada um com a lista, o tamanho dela, a pessoa, o aparelho, o documento e o resultado.
+
+### 8.4 Quando se assina
+O aparelho do dono, ou de um administrador, assina o marco depois de tirar alguém, de fechar um capítulo ou de achar uma pendência ao
+abrir o espaço (uma `sair`, por exemplo). Antes, baixa o que a nuvem tem, para o marco não cortar o que já tinha chegado a ela.
+
+O servidor confere se o marco não ficou para trás: se ele guarda, de uma cadeia que o marco conta, um envelope que passa da linha, responde
+`atrasado` 409 com as `linhas` que faltam (`../transporte/README.md` §5.9). O aparelho as junta às dele, com o que vai mais longe, e assina de novo.
+Depois de um marco aceito, o servidor tira o que passa dele, e a cota volta.
+
+### 8.5 O que acontece com o texto (respostas do Alcy, 26/12/2026, DEC-P103)
+- **Quem saiu e escreveu sem internet:** o texto não entra no espaço por caminho nenhum. Fica no aparelho da pessoa, numa cópia só para ler, que ela pode exportar.
+- **Quem escrevia sem internet num capítulo que fechou:** as cenas em que a pessoa escreveu e que não chegaram à nuvem vão para uma cópia só dela, com a
+  cena inteira como ela a via, e o app avisa.
+- **O que quem continua já tinha recebido além do marco:** fica no documento, em nome do aparelho de quem continua (`../envelopes/README.md` §2.2).
+
+### 8.6 Os limites
+- **O servidor diz quais são as linhas que faltam.** Um servidor em conluio com quem saiu pode inventar um `seq` mais alto numa linha, e com isso abrir espaço para mais
+  envelopes dessa pessoa. A prova prende só o envelope daquele número. Ele não consegue ler nada com isso, nem abrir espaço depois que o marco foi assinado.
+- **O convite vencido** tem uma regra própria (§9.4). Fica de fora dela o caso em que uma das pessoas que podem responder pela entrada está de acordo com quem a escreveu.
+- **A conta que trocou de pessoa.** O servidor não confere, numa lista que chega inteira, se quem assinou cada entrada como administrador ainda é a pessoa da conta dele. Isso só
+  é conferido na entrada que chega sozinha.
+- **Quem só está na lista nova** recebe `espaco` 404 de um servidor atrasado, até um membro que ele já conhece levar a lista.
+- **O fim com a lápide já fora.** Um documento apagado por quem saiu, cujo fim passa do marco e cuja lápide já saiu do servidor, continua apagado lá.
+- **O app antigo não lê uma lista com `marco`** (`formato`): a versão de antes do app no computador fica sem a lista até ser atualizada.
+
+## 9. A lista por qualquer caminho e os dois ramos (X13-6)
+A lista anda pela nuvem (`../transporte/README.md` §5.9), pelo pacote do pendrive (§3) e pelo fio entre aparelhos (§4.2). Todos dão a mesma lista,
+conferida do mesmo jeito (§2 e §3), e quem a recebe a junta com a que já tinha.
+
+### 9.1 Qual ramo fica (`escolherRamo`)
+Com um servidor só, ele põe as entradas em ordem. Com dois servidores, ou com o pendrive, duas pessoas que cuidam da lista podem assinar, cada uma, a
+entrada seguinte à mesma, e a lista fica com dois ramos. Todos escolhem o mesmo sem conversar, olhando só as duas listas. A **força** de uma entrada é
+2 se quem assina é o dono, 1 se é de quem cuida da lista por ser administrador, e 0 se é uma `aceita` ou `sair` de outra pessoa.
+1. Uma lista é o começo da outra: fica a maior.
+2. Senão, a partir do ponto em que se separam, fica a que tem a entrada mais forte.
+3. Empatou: fica a que tem a primeira entrada diferente mais forte.
+4. Empatou de novo: fica a que tem o menor `id` nessa primeira entrada, comparado byte a byte.
+
+Quem o dono tirou não desfaz a saída com um ramo que começa antes dela, porque nesse ramo não há entrada do dono. Pelo mesmo motivo, um administrador
+não vence uma decisão do dono. Casos: `ramos` em `casos-marco.json`, com cada par nas duas ordens.
+
+### 9.2 O que ficou no ramo que perdeu
+- **Quem assinou refaz** (`oQueRefazer`): cada aparelho olha as entradas que ele mesmo tinha assinado e assina de novo o que ainda faz sentido na lista que ficou (tirar,
+  sair, fechar ou abrir um capítulo, mudar um papel, cancelar um convite). Só conta o que estava na lista **deste aparelho** e saiu dela. Uma entrada antiga que chega num ramo
+  trazido por outra pessoa não se refaz: ela já tinha perdido, e refazê-la tiraria de novo quem o administrador já chamou de volta. O convite aceito num ramo que perdeu é aceito de novo, se o convite existe nos dois. Um convite
+  criado no ramo que perdeu não volta: o link dele diz o número da entrada, que agora é outra.
+- **As épocas:** os dois ramos podem ter dado o mesmo número a chaves diferentes. Quem cuida da lista abre depois uma época global maior do que as dos dois ramos
+  (`epocaDosRamos`), e o aparelho esquece as chaves guardadas a partir da primeira época do ramo que perdeu. Na `v: 1` isso não acontece: só o dono abre épocas, e a chave
+  delas sai do segredo dele.
+- **Os marcos** não se refazem: o que ficou pendente na lista que valeu ganha um marco novo.
+
+### 9.3 O aparelho revogado
+Um aparelho revogado ainda tem a chave com que assinava. O servidor não aceita entrada de aparelho revogado, mas o pendrive e o fio não sabem disso. Então:
+- a lista que chega **sem servidor** com uma entrada nova assinada por um aparelho que este já sabe revogado não vale;
+- a lista que **o servidor** dá vence a daqui, se a daqui tem uma entrada assim que ele não tem.
+
+O custo: uma entrada assinada antes de o aparelho ser revogado, que ainda não tinha chegado aqui, só entra pela nuvem.
+
+### 9.4 O convite vencido (`quantasValem`)
+Quem aceita um convite escreve a data no `quando` da entrada, e pode escrever a que quiser. O servidor que recebe a entrada sozinha confere a validade pelo relógio dele. Numa lista
+que chega inteira, já não dá para saber quando a pessoa entrou. Então, para cada `aceita` nova cujo convite já venceu pelo relógio de quem recebe, alguém tem de responder por ela:
+- respondem o dono e os administradores de antes dessa entrada, e só o dono, se o convite é de administrador;
+- respondem por terem assinado uma entrada posterior na mesma lista, ou por serem a pessoa da conta que a leva ao servidor;
+- no aparelho, também a pessoa dele, pela própria entrada e pelo que assinou depois dela.
+
+Da primeira `aceita` sem ninguém que responda em diante, nada vale: a lista fica cortada ali, e só então se escolhe o ramo. A lista que o servidor dá não passa por esta regra, porque ele
+já conferiu cada entrada. Quem entrou dentro do prazo e ficou sem internet até o convite vencer entra assim que o dono ou um administrador trouxer a lista, ou por um convite
+novo. Casos: `vencidos` em `casos-marco.json` (as entradas novas vêm depois das primeiras `ramos.comeco`; `valem` diz quantas ficam).
+
+### 9.5 Os nomes
+Os nomes das pessoas não vão na lista nem nesses caminhos. Só o servidor os diz, a quem pode vê-los (§7).

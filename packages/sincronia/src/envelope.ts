@@ -338,18 +338,44 @@ const lerSessao = (b: Uint8Array, p: number): string => bytesToHex(b.subarray(p,
  * exatamente os que as sessões calculam.
  */
 export function montarConteudoDeMudanca(sessoes: readonly string[], mudanca: Uint8Array): Uint8Array {
-  if (sessoes.length > 0xff || sessoes.some((s) => !SESSAO_HEX.test(s))) throw new RangeError('sessões inválidas');
+  if (sessoes.length >= ADOCAO || sessoes.some((s) => !SESSAO_HEX.test(s))) throw new RangeError('sessões inválidas');
   return concatBytes(new Uint8Array([sessoes.length]), ...sessoes.map((s) => hexToBytes(s)), mudanca);
 }
 
 export function lerConteudoDeMudanca(b: Uint8Array): { readonly sessoes: string[]; readonly mudanca: Uint8Array } | null {
   if (b.length < 1) return null;
   const s = b[0] as number;
-  if (b.length < 1 + s * SESSAO_BYTES) return null;
+  if (s === ADOCAO || b.length < 1 + s * SESSAO_BYTES) return null;
   const sessoes: string[] = [];
   for (let i = 0; i < s; i++) sessoes.push(lerSessao(b, 1 + i * SESSAO_BYTES));
   if (new Set(sessoes).size !== sessoes.length) return null;
   return { sessoes, mudanca: b.slice(1 + s * SESSAO_BYTES) };
+}
+
+/** O primeiro byte da atualização que ADOTA (X13-6, §2.2): por isso uma atualização comum traz no máximo 254 sessões. */
+const ADOCAO = 0xff;
+
+export const ehAdocao = (conteudo: Uint8Array): boolean => conteudo[0] === ADOCAO;
+
+/** O conteúdo que adota: `0xff · n (2) · n × (tamanho (4) · envelope)`, os envelopes de quem saiu, inteiros. */
+export function montarConteudoDeAdocao(envelopes: readonly Uint8Array[]): Uint8Array {
+  if (envelopes.length < 1 || envelopes.length > 0xffff) throw new RangeError('adoção inválida');
+  return concatBytes(new Uint8Array([ADOCAO]), u16(envelopes.length), ...envelopes.flatMap((e) => [u32(e.length), e]));
+}
+
+export function lerConteudoDeAdocao(b: Uint8Array): Uint8Array[] | null {
+  if (b.length < 3 || !ehAdocao(b)) return null;
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const envelopes: Uint8Array[] = [];
+  let i = 3;
+  for (let n = v.getUint16(1); n > 0; n--) {
+    if (i + 4 > b.length) return null;
+    const fim = i + 4 + v.getUint32(i);
+    if (fim > b.length) return null;
+    envelopes.push(b.slice(i + 4, fim));
+    i = fim;
+  }
+  return i === b.length && envelopes.length > 0 ? envelopes : null;
 }
 
 /** O conteúdo de um aviso de presença: `sessão (8) · aviso do y-protocols/awareness` (só com o cliente da sessão). */

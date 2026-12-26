@@ -1109,5 +1109,10 @@
   "alteracoes.apagar.capitulo": "Apagou o capítulo {titulo}",
   "alteracoes.apagar.cena": "Apagou a cena {titulo}",
   "alteracoes.restaurar.capitulo": "Restaurou o capítulo {titulo}",
-  "alteracoes.restaurar.cena": "Restaurou a cena {titulo}"
+  "alteracoes.restaurar.cena": "Restaurou a cena {titulo}",
+  "copia-capitulo.titulo.one": "Um capítulo foi fechado enquanto você escrevia sem internet",
+  "copia-capitulo.titulo.other": "{n} capítulos foram fechados enquanto você escrevia sem internet",
+  "copia-capitulo.explica": "O que você escreveu não chegou à história, e as outras pessoas não veem esse texto. As cenas em que você escreveu estão agora numa história nova, só sua, do jeito que estavam neste aparelho.",
+  "copia-capitulo.item": "{capitulo}, de {historia}",
+  "copia-capitulo.entendi": "Entendi"
 }

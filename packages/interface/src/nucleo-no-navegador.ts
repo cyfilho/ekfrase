@@ -16,6 +16,7 @@ import {
   ArmazemIndexedDB,
   canalDoNavegador,
   lerListaDaPonte,
+  linhasDaPonte,
   Lider,
   nomeDasAbas,
   PorteiroSimples,
@@ -254,7 +255,11 @@ export const membrosPelaPonte: PonteDosMembros = {
   },
   escrever: async (espaco, entrada) => {
     const r = await ponte.pedir('POST', 'docs/membros', { espaco, entrada });
-    return r.ok ? { ok: true } : { ok: false, erro: r.erro };
+    return r.ok ? { ok: true } : { ok: false, erro: r.erro, linhas: linhasDaPonte(r['linhas']) };
+  },
+  levar: async (espaco, registro) => {
+    const r = await ponte.pedir<{ ficou?: unknown }>('POST', 'docs/membros', { espaco, registro });
+    return r.ok && r.ficou === 'nova';
   },
   convite: async (espaco, n, segredo) => {
     const r = await ponte.pedir<Partial<ConviteDaPonte>>('POST', 'docs/convite', { espaco, n, segredo });

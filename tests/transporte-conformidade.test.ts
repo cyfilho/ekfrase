@@ -10,12 +10,13 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { unzipSync } from 'fflate';
+import { inflateSync, unzipSync } from 'fflate';
 import { x25519 } from '@noble/curves/ed25519.js';
 import { sha256 } from '@noble/hashes/sha2.js';
-import { chaveDeDocumento, Chaveiro, doBase64url, emitirCertificado, identidadeDaSemente, novoAparelho, paraBase64url } from '../packages/identidade/src/index.ts';
+import { concatBytes } from '@noble/hashes/utils.js';
+import { assinar, bytesCanonicos, chaveDeDocumento, Chaveiro, doBase64url, emitirCertificado, identidadeDaSemente, novoAparelho, paraBase64url, type CertificadoDeAparelho, type Identidade } from '../packages/identidade/src/index.ts';
 import { ArmazemMemoria, Documento, PorteiroSimples } from '../packages/sincronia/src/index.ts';
-import { ApertoDeMao, escreverRecado, faltaAqui, FioCifrado, juntarResumos, lerMensagem, lerPacote, lerRecado, lerResumo, mensagemEnvelopes, mensagemTenho, mensagemTenhoPedaco, montarPacote, nomeDoEspaco, resumoDoArmazem, resumoDoServidor, type PadraoDoNoise, type ParX25519, type Recado, type Resumo } from '../packages/transporte/src/index.ts';
+import { ApertoDeMao, bytesDaLista, CONTEXTO_PACOTE, escreverRecado, faltaAqui, FioCifrado, juntarResumos, lerMensagem, lerPacote, lerRecado, lerResumo, listaDosBytes, mensagemEnvelopes, mensagemMinhaLista, mensagemTenho, mensagemTenhoPedaco, mensagensLista, montarPacote, nomeDoEspaco, pontaDaLista, resumoDoArmazem, resumoDoServidor, type ListaDoEspaco, type PadraoDoNoise, type ParX25519, type PontaDaLista, type Recado, type Resumo } from '../packages/transporte/src/index.ts';
 import { gravarEkfr } from '../packages/arquivo/src/ekfr.ts';
 import { soquetesNaMemoria } from './apoio-fio.ts';
 
@@ -60,6 +61,17 @@ interface Casos {
   };
   /** Os recados dentro do fio (§5.11), em hex; `recado: null` = ignorado. */
   recados: Array<{ nome: string; bytes: string; recado: Recado | null }>;
+  /** A lista de membros pelo pendrive e pelo fio (X13-6; §3 e §4.2). */
+  listas: {
+    espaco: string;
+    lista: ListaDoEspaco;
+    ponta: PontaDaLista;
+    pacote: { ekfr: string; sha256: string; arquivo: string };
+    /** Pacotes bem assinados com um `membros/<espaço>.json` que não serve. */
+    recusados: Array<{ nome: string; ekfr: string; erro: string }>;
+    /** `partes` = as mensagens da lista, na ordem; juntas e descomprimidas, dizem as entradas depois da `desde`. */
+    mensagens: { minha: string; semLista: string; partes: Array<{ desde: number; bytes: string[] }>; recusadas: Array<{ nome: string; bytes: string }> };
+  };
 }
 
 /** Os sais dos casos do nome do espaço (os dois últimos são recusados: curto e com a letra que sobra). */
@@ -168,6 +180,55 @@ async function gerarFio(aparelho: ReturnType<typeof identidadeDaSemente>): Promi
   };
 }
 
+/** A lista de membros congelada (as três primeiras entradas dela), pelo pacote e pelo fio. */
+async function gerarListas(aparelho: Identidade, certificado: CertificadoDeAparelho): Promise<Casos['listas']> {
+  const membros = JSON.parse(readFileSync(new URL('../docs/protocolo/membros/casos.json', import.meta.url), 'utf8')) as { espaco: string; registro: unknown[] };
+  const lista: ListaDoEspaco = { registro: membros.registro.slice(0, 3) as ListaDoEspaco['registro'], aparelhos: [{ certificado, revogacao: null }], declaracoes: [] };
+  const { espaco } = membros;
+  const ekfr = await montarPacote({ identidade: aparelho, certificado, armazem: new ArmazemMemoria(), espacos: [{ espaco, docs: [], lista }], gravadoPor: 'casos@1.0.0', agora: CRIADO });
+  const arquivo = `membros/${espaco}.json`;
+  const utf8 = (x: string) => new TextEncoder().encode(x);
+  /** O mesmo pacote com outro arquivo da lista, assinado de novo: só a lista está errada. */
+  const assinado = (nome: string, conteudo: Uint8Array) => {
+    const { mimetype: _m, 'ekfr.json': _j, 'pacote.json': _p, 'pacote.sig': _s, [arquivo]: _l, ...resto } = unzipSync(ekfr);
+    const arquivos: Record<string, Uint8Array> = { ...resto, [nome]: conteudo };
+    const corpo = bytesCanonicos({ v: 1, certificado, criado: CRIADO, arquivos: Object.fromEntries(Object.keys(arquivos).sort().map((n) => [n, paraBase64url(sha256(arquivos[n]!))])) } as never);
+    return paraBase64url(gravarEkfr({ app: 'nucleo', tipo: 'pacote', formato: '1.0.0', gravadoPor: 'casos@1.0.0' }, { ...arquivos, 'pacote.json': corpo, 'pacote.sig': assinar(aparelho, CONTEXTO_PACOTE, corpo) }));
+  };
+  const outra = (x: object) => utf8(JSON.stringify({ ...(JSON.parse(new TextDecoder().decode(bytesDaLista(lista))) as object), ...x }));
+  const inteira = mensagensLista(espaco, lista);
+  const cabeca = inteira[0]!.subarray(0, 3 + espaco.length);
+  const com = (tipo: number, corpo: number[]) => paraBase64url(Uint8Array.from([cabeca[0]!, tipo, ...cabeca.subarray(2), ...corpo]));
+  return {
+    espaco,
+    lista,
+    ponta: pontaDaLista(lista),
+    pacote: { ekfr: paraBase64url(ekfr), sha256: paraBase64url(sha256(ekfr)), arquivo },
+    recusados: [
+      { nome: 'só um pedaço da lista (desde 1)', ekfr: assinado(arquivo, bytesDaLista(lista, 1)), erro: 'formato' },
+      { nome: 'o registro que não é uma lista', ekfr: assinado(arquivo, outra({ registro: {} })), erro: 'formato' },
+      { nome: 'de outra versão', ekfr: assinado(arquivo, outra({ v: 2 })), erro: 'formato' },
+      { nome: 'o que não é JSON', ekfr: assinado(arquivo, utf8('{')), erro: 'formato' },
+      { nome: 'o nome que não é de um espaço', ekfr: assinado('membros/a b.json', bytesDaLista(lista)), erro: 'formato' },
+    ],
+    mensagens: {
+      minha: paraBase64url(mensagemMinhaLista(espaco, pontaDaLista(lista))),
+      semLista: paraBase64url(mensagemMinhaLista(espaco, pontaDaLista(null))),
+      partes: [
+        { desde: 0, bytes: inteira.map(paraBase64url) },
+        { desde: 2, bytes: mensagensLista(espaco, lista, 2, 400).map(paraBase64url) },
+      ],
+      recusadas: [
+        { nome: 'a ponta curta', bytes: com(5, [0, 0, 0, 3]) },
+        { nome: 'a ponta comprida', bytes: com(5, Array.from({ length: 37 }, () => 0)) },
+        { nome: 'o pedaço 2 de 2 (conta do zero)', bytes: com(6, [0, 2, 0, 2, 1]) },
+        { nome: 'nenhum pedaço', bytes: com(6, [0, 0, 0, 0, 1]) },
+        { nome: 'o pedaço vazio', bytes: com(6, [0, 0, 0, 1]) },
+      ],
+    },
+  };
+}
+
 const SAIS = ['AAECAwQFBgcICQoLDA0ODw', '_____________________w', 'AAECAwQFBgcICQoLDA0O', 'AAECAwQFBgcICQoLDA0ODx'];
 
 async function gerar(): Promise<Casos> {
@@ -255,6 +316,7 @@ async function gerar(): Promise<Casos> {
     ],
     fio: await gerarFio(aparelho),
     recados: [...RECADOS.map(([nome, recado]) => ({ nome, bytes: emHex(escreverRecado(recado)), recado })), ...RECADOS_IGNORADOS.map(([nome, b]) => ({ nome, bytes: emHex(b), recado: null }))],
+    listas: await gerarListas(aparelho, certificado),
   };
 }
 
@@ -279,6 +341,7 @@ describe('os casos congelados do transporte (docs/protocolo/transporte/casos.jso
     expect(novo.resumosRecusados).toEqual(casos.resumosRecusados);
     expect(novo.fio).toEqual(casos.fio);
     expect(novo.recados).toEqual(casos.recados);
+    expect(novo.listas).toEqual(casos.listas);
   });
 
   it('o nome do espaço sai da pessoa e do sal (§5.1)', () => {
@@ -316,6 +379,25 @@ describe('os casos congelados do transporte (docs/protocolo/transporte/casos.jso
       if (l?.tipo === 'envelopes') expect(l.envelopes.map(paraBase64url)).toEqual(m.envelopes);
       if (l?.tipo === 'tenho-pedaco') expect({ resumo: l.resumo, i: l.i, total: l.total }).toEqual({ resumo: m.resumo, i: m.i, total: m.total });
     }
+  });
+
+  it('a lista de membros pelo pacote e pelo fio (§3 e §4.2)', () => {
+    const { listas: l } = JSON.parse(readFileSync(ARQUIVO, 'utf8')) as Casos;
+    const r = lerPacote(bytes(l.pacote.ekfr));
+    expect(r.ok && r.pacote.listas).toEqual({ [l.espaco]: l.lista });
+    expect(Object.keys(unzipSync(bytes(l.pacote.ekfr)))).toContain(l.pacote.arquivo);
+    for (const c of l.recusados) expect(lerPacote(bytes(c.ekfr)), c.nome).toEqual({ ok: false, erro: c.erro });
+
+    expect(lerMensagem(bytes(l.mensagens.minha))).toEqual({ tipo: 'minha-lista', espaco: l.espaco, ponta: l.ponta });
+    expect(lerMensagem(bytes(l.mensagens.semLista))).toEqual({ tipo: 'minha-lista', espaco: l.espaco, ponta: { n: 0, id: '' } });
+    for (const p of l.mensagens.partes) {
+      const lidas = p.bytes.map((b) => lerMensagem(bytes(b)));
+      expect(lidas).toMatchObject(p.bytes.map((_, i) => ({ tipo: 'lista-pedaco', espaco: l.espaco, i, total: p.bytes.length })));
+      const junto = inflateSync(concatBytes(...lidas.map((m) => (m as { bytes: Uint8Array }).bytes)));
+      expect(listaDosBytes(junto)).toEqual({ desde: p.desde, ...l.lista, registro: l.lista.registro.slice(p.desde) });
+    }
+    expect(l.mensagens.partes[1]!.bytes.length).toBeGreaterThan(1);
+    for (const m of l.mensagens.recusadas) expect(lerMensagem(bytes(m.bytes)), m.nome).toBeNull();
   });
 
   it('a troca por intervalos: juntar e faltar dão o dito, e o resumo que passa do teto é recusado (§2)', () => {

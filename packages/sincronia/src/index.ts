@@ -132,6 +132,24 @@ export {
   type TipoDoCiclo,
   type Vinculo,
 } from './envelope.ts';
+export { alemDoMarco } from './adocao.ts';
+export {
+  docNoMarco,
+  ENTRADA_COM_MARCO_BYTES,
+  juntarMarcos,
+  lerMarco,
+  limiteNoMarco,
+  LINHAS_NO_MARCO,
+  montarMarco,
+  passaDoLimite,
+  SEQ_NO_MARCO,
+  tabelaDoMarco,
+  type FimDeCadeia,
+  type Limite,
+  type LinhaDoMarco,
+  type TabelaDoMarco,
+} from './marco.ts';
+export { epocaDosRamos, escolherRamo, oQueRefazer, primeiraEpocaDosRamos, quantasValem, type ParaRefazer, type PassoDaLista, type RamoEscolhido } from './ramos.ts';
 export {
   ACOES_DE_MEMBROS,
   ACOES_DE_MEMBROS_V1,
@@ -145,6 +163,7 @@ export {
   cabeALida,
   chaveiroDoEspaco,
   codigoDoSegredo,
+  contaNoMarco,
   CONTEXTO_MEMBROS,
   contextoDaEntregaDeEscopo,
   cuidaDaLista,
@@ -164,11 +183,13 @@ export {
   ESCOPOS_MAXIMO,
   escreverLink,
   escreverLinkV2,
+  faltaMarco,
   idDaEntrada,
   lerEntrada,
   lerLink,
   lerLinkV2,
   lerRegistro,
+  limiteDe,
   membrosSemAChave,
   montarEntrada,
   montarEntradaComArvore,
@@ -213,16 +234,25 @@ export {
   type MembroDoEspaco,
   type RegistroLido,
   type RotacoesPendentes,
+  type SaidaDoEspaco,
 } from './membros.ts';
 export {
   DIAS_DO_CONVITE,
   geracaoMaisNova,
+  guardarPerdidas,
+  juntarListas,
   lerListaDaPonte,
+  lerPerdidas,
+  linhasDaPonte,
+  linhasDoMarco,
   PorteiroComLista,
   type ConviteDaPonte,
   type GuardaDeTextos,
   type ListaDaPonte,
+  type ListaJuntada,
+  type OpcoesDeJuntar,
   type PonteDosMembros,
+  type RespostaDaEntrada,
 } from './lista-de-membros.ts';
 export { IndiceDoCiclo, TIPO_DO_INDICE_DO_CICLO, type NaLixeira, type Pergunta, type PorqueDoConflito, type RespostaGuardada } from './indice-do-ciclo.ts';
 export {
