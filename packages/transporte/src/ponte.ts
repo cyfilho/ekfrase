@@ -17,10 +17,15 @@
  *   também não conta como enviado: sai pelo `aoRecusar`, e o ciclo de vida decide (`docs/protocolo/ciclo/` §8). Se o fim
  *   que barrou não está aqui, as mudanças são lidas de novo; se nem assim ele chega, a mudança entra em `naoSubiram`.
  * - A ponte 0.25.0 conta as 48 h da lixeira (AP-2): diz `ciclo: 1`, e os fins que ficaram definitivos saem pelo `aoDefinitivo`.
+ * - AO VIVO (X13-5): com um Servidor Ekfrase que tem o fio, o app passa a `aoVivo` (`ao-vivo.ts`), e este é o caminho `servidor`. Os
+ *   mesmos pedidos vão pelo fio (sem ele, pelo `pedir`), e as consultas curtas param: só se lê o espaço que o servidor avisou que
+ *   mudou, e todos de 5 em 5 minutos, por garantia. A presença sai e chega na hora.
  */
 import { ehEnvelopeDeVolta, ehEnvelopeDoCiclo, idDoEnvelope, lerEnvelope } from '@ekfrase/sincronia';
 import { doBase64url, paraBase64url } from '@ekfrase/identidade';
 import { faltaAqui, intervalosDoServidor, RESUMO_VAZIO, resumoDeIntervalos, temNoResumo, type Intervalo, type Resumo, type ResumoDaNuvem, type ResumoDoDoc } from './troca.ts';
+import type { LigacaoAoVivo, UsoDaLigacao } from './ao-vivo.ts';
+import type { CaminhoDaNuvem } from './caminhos.ts';
 import { Avisos, desligado, ligado, SEM_LIMITE, type Capacidade, type Chegada, type Definitivo, type Fonte, type Limite, type PorqueDoTransporte, type Recusa, type Transporte } from './transporte.ts';
 
 /** A resposta da ponte: `{ok: true, …}` ou `{ok: false, erro}`. */
@@ -70,9 +75,19 @@ export interface OpcoesDaPonte {
    * dos outros.) Sem isto, só este aparelho conta como da pessoa.
    */
   readonly daPessoa?: (aparelho: string) => boolean;
+  /** A ligação ao vivo com um Servidor Ekfrase (X13-5). Com ela, este é o caminho `servidor`. */
+  readonly aoVivo?: LigacaoAoVivo;
+  /** Quem responde é um Servidor Ekfrase, mesmo sem o ao vivo: o caminho se chama `servidor`. */
+  readonly servidor?: boolean;
   /** Avisa quando envelopes estão subindo/descendo ou quando uma volta termina (FB-0054). */
   readonly aoProgredir?: (p: ProgressoDaPonte) => void;
 }
+
+/** Ao vivo, de quanto em quanto tempo cada espaço é lido mesmo sem aviso. */
+const CONFERENCIA = 5 * 60_000;
+/** Quanto a presença de um espaço espera pela seguinte: nas consultas curtas e ao vivo. */
+const PRESENCA_CURTA = 5000;
+const PRESENCA_AO_VIVO = 200;
 
 const ERROS_QUE_DESLIGAM: Readonly<Record<string, Exclude<PorqueDoTransporte, 'ligado'>>> = {
   rede: 'sem-internet',
@@ -205,13 +220,19 @@ interface EspacoAberto {
    */
   readonly semFim: Map<string, { readonly doc: string; readonly ids: Set<string>; passo: 'pedir' | 'esperar' | 'faltou' }>;
   acompanhado: boolean;
+  /** Há o que ler (ao vivo, o servidor avisa; nas consultas curtas, olha-se sempre). */
+  olhar: boolean;
+  /** Ao vivo, a presença dos outros chega sozinha; pergunta-se por ela só ao abrir e quando a ligação volta. */
+  verPresenca: boolean;
+  lidoEm: number;
+  relogioDaPresenca: ReturnType<typeof setTimeout> | null;
   /** A presença que espera para ir (a última de cada documento). */
   readonly presencas: Map<string, Uint8Array>;
   ultimaPresenca: number;
 }
 
 export class TransportePonte implements Transporte {
-  readonly id = 'ponte';
+  readonly id: CaminhoDaNuvem;
   /** O maior pedaço (e a maior atualização) que o servidor recebe; ele diz na `docs/fronteira`. */
   #pedaco = 1024 * 1024;
   #porPedido = 200;
@@ -231,9 +252,11 @@ export class TransportePonte implements Transporte {
   #enviando = 0;
   #recebendo = 0;
   #ultimaVez: number | null = null;
+  #uso: UsoDaLigacao | null = null;
 
   constructor(o: OpcoesDaPonte) {
     this.#o = o;
+    this.id = o.aoVivo || o.servidor ? 'servidor' : 'ponte';
     this.#lembranca = o.lembranca ?? lembrancaNaMemoria();
     this.#avisos = new Avisos(this.#antes() ?? ligado);
   }
@@ -269,7 +292,25 @@ export class TransportePonte implements Transporte {
     this.#basesVistas.delete(espaco);
     // e as mudanças grandes que a nuvem recusou sobem de novo (o papel ou o servidor podem ter mudado: RA-1/M3)
     const recusadas = this.#espacos.get(espaco)?.naoSubiram.size ?? 0;
-    this.#espacos.set(espaco, { fonte, ...(sal ? { sal } : {}), precisaTroca: true, mandados: new Set(), recusados: new Set(), basesPedidas: new Map(), naoSubiram: new Map(), semFim: new Map(), acompanhado: false, presencas: new Map(), ultimaPresenca: 0 });
+    this.#calarPresenca(this.#espacos.get(espaco));
+    this.#espacos.set(espaco, {
+      fonte,
+      ...(sal ? { sal } : {}),
+      precisaTroca: true,
+      mandados: new Set(),
+      recusados: new Set(),
+      basesPedidas: new Map(),
+      naoSubiram: new Map(),
+      semFim: new Map(),
+      acompanhado: false,
+      olhar: true,
+      verPresenca: true,
+      lidoEm: 0,
+      relogioDaPresenca: null,
+      presencas: new Map(),
+      ultimaPresenca: 0,
+    });
+    this.#ouvirAoVivo(espaco);
     if (recusadas > 0) this.#avisarProgresso();
     return this.#rodarAgora();
   }
@@ -289,8 +330,18 @@ export class TransportePonte implements Transporte {
     const env = lerEnvelope(envelope);
     if (!e || !env || env.tipo !== 'presenca') return;
     e.presencas.set(env.doc, envelope);
-    // no máximo uma ida a cada 5 s por espaço; o resto espera a próxima volta
-    if (Date.now() - e.ultimaPresenca >= 5000) void this.#mandarPresencas(espaco, e);
+    const vivo = this.#vivo();
+    const falta = e.ultimaPresenca + (vivo ? PRESENCA_AO_VIVO : PRESENCA_CURTA) - Date.now();
+    // (a presença é descartável: quem cuida da falha é a próxima volta)
+    const ir = () => void this.#mandarPresencas(espaco, e).catch(() => undefined);
+    if (falta <= 0) ir();
+    // nas consultas curtas, o resto espera a próxima volta; ao vivo, ela pode demorar
+    else if (vivo) {
+      e.relogioDaPresenca ??= setTimeout(() => {
+        e.relogioDaPresenca = null;
+        ir();
+      }, falta);
+    }
   }
 
   aoRecusar(f: (r: Recusa) => void): () => void {
@@ -323,6 +374,9 @@ export class TransportePonte implements Transporte {
   async fechar(): Promise<void> {
     this.#fechado = true;
     if (this.#relogio) clearTimeout(this.#relogio);
+    for (const e of this.#espacos.values()) this.#calarPresenca(e);
+    this.#uso?.soltar();
+    this.#uso = null;
     this.#acordar?.();
     await this.#rodando?.catch(() => undefined);
     this.#avisos.mudar(desligado('fechado'));
@@ -347,12 +401,63 @@ export class TransportePonte implements Transporte {
   async #pedir(metodo: 'GET' | 'POST', rota: string, corpo?: unknown): Promise<Record<string, unknown>> {
     let r: RespostaDaPonte;
     try {
-      r = await this.#o.pedir(metodo, rota, corpo);
+      const vivo = this.#vivo() ? await this.#o.aoVivo!.pedir(metodo, rota, corpo) : null;
+      // o fio que caiu no meio, ou que não reconhece mais este aparelho: quem responde é o HTTP
+      r = vivo && (vivo.ok || vivo.erro !== 'login') ? vivo : await this.#o.pedir(metodo, rota, corpo);
     } catch {
       throw new ErroDaPonte('rede');
     }
     if (!r.ok) throw new ErroDaPonte(String(r.erro));
     return r;
+  }
+
+  // ---------- ao vivo ----------
+
+  #vivo(): boolean {
+    return this.#uso !== null && this.#o.aoVivo?.aberta() === true;
+  }
+
+  #ouvirAoVivo(espaco: string): void {
+    this.#uso ??=
+      this.#o.aoVivo?.usar({
+        mudou: (qual) => {
+          const e = this.#espacos.get(qual);
+          if (!e) return;
+          e.olhar = true;
+          this.#acordar?.();
+        },
+        presenca: (qual, b) => {
+          const e = this.#espacos.get(qual);
+          if (!e || lerEnvelope(b)?.tipo !== 'presenca') return;
+          e.acompanhado = true;
+          this.#avisos.chegou({ de: this.id, espaco: qual, envelopes: [b] });
+        },
+        // abriu: o que mudou antes do primeiro aviso ainda não se leu; caiu: as consultas curtas recomeçam já
+        aoMudar: () => {
+          for (const e of this.#espacos.values()) e.olhar = e.verPresenca = true;
+          this.#acordar?.();
+        },
+      }) ?? null;
+    this.#uso?.ouvir(espaco);
+  }
+
+  #calarPresenca(e: EspacoAberto | undefined): void {
+    if (e?.relogioDaPresenca) clearTimeout(e.relogioDaPresenca);
+    if (e) e.relogioDaPresenca = null;
+  }
+
+  /** O porquê de quando está tudo certo. */
+  #comoEsta(): Capacidade {
+    switch (this.#o.aoVivo?.situacao()) {
+      case 'aberta':
+        return { disponivel: true, porque: 'ao-vivo' };
+      case 'servidor-mudou':
+        return { disponivel: true, porque: 'servidor-mudou' };
+      case 'recusada':
+        return { disponivel: true, porque: 'aparelho-recusado' };
+      default:
+        return ligado;
+    }
   }
 
   #falhou(e: EspacoAberto | null, x: unknown): void {
@@ -376,33 +481,46 @@ export class TransportePonte implements Transporte {
 
   async #volta(): Promise<void> {
     while (!this.#fechado) {
+      const curta = this.#o.acompanhado ?? 2000;
       let espera = this.#o.sozinho ?? 20_000;
+      let deNovo = false;
       const antes = this.#antes();
       if (antes) {
         this.#avisos.mudar(antes);
         for (const e of this.#espacos.values()) e.precisaTroca = true;
       } else {
         let falhou = false;
+        // (com um fim por encontrar, a pessoa espera para saber se o que ela escreveu subiu)
+        const procuraFim = (e: EspacoAberto) => [...e.semFim.values()].some((x) => x.passo !== 'faltou');
         for (const [espaco, e] of this.#espacos) {
           try {
-            if (e.precisaTroca) await this.#trocar(espaco, e);
-            await this.#ler(espaco, e);
+            const trocou = e.precisaTroca;
+            if (trocou) await this.#trocar(espaco, e);
+            const conferir = Date.now() - e.lidoEm >= CONFERENCIA;
+            if (conferir || trocou) e.verPresenca = true;
+            if (!this.#vivo() || trocou || e.olhar || conferir || procuraFim(e)) await this.#ler(espaco, e);
             await this.#mandarPresencas(espaco, e);
-            // (com um fim por encontrar, a pessoa espera para saber se o que ela escreveu subiu)
-            if (e.acompanhado || [...e.semFim.values()].some((x) => x.passo !== 'faltou')) espera = Math.min(espera, this.#o.acompanhado ?? 2000);
+            if (e.acompanhado || procuraFim(e)) espera = Math.min(espera, curta);
           } catch (x) {
             falhou = true;
             this.#falhou(e, x);
           }
         }
         if (!falhou) {
-          this.#avisos.mudar(ligado);
+          this.#avisos.mudar(this.#comoEsta());
           this.#ultimaVez = Date.now();
           this.#avisarProgresso();
+          if (this.#vivo()) {
+            const todos = [...this.#espacos.values()];
+            espera = todos.some(procuraFim) ? curta : CONFERENCIA;
+            // o aviso que chegou enquanto se lia
+            deNovo = todos.some((e) => e.olhar || e.precisaTroca);
+          }
         } else espera = this.#o.depoisDoErro ?? 10_000;
       }
       for (const f of this.#aoTerminarVolta.splice(0)) f();
       if (this.#fechado) break;
+      if (deNovo) continue;
       await new Promise<void>((resolve) => {
         this.#acordar = () => {
           this.#acordar = null;
@@ -603,6 +721,9 @@ export class TransportePonte implements Transporte {
   }
 
   async #ler(espaco: string, e: EspacoAberto): Promise<void> {
+    // antes de pedir: o aviso que chegar durante a leitura vale para a próxima
+    e.olhar = false;
+    e.lidoEm = Date.now();
     await this.#procurarFins(espaco, e);
     const q = encodeURIComponent(espaco);
     this.#recebendo++;
@@ -659,6 +780,8 @@ export class TransportePonte implements Transporte {
       this.#avisarProgresso();
     }
     // a presença dos outros
+    if (this.#vivo() && !e.verPresenca) return;
+    e.verPresenca = false; // (a falha pede a troca de novo, e ela volta a perguntar)
     try {
       const p = await this.#pedir('GET', `docs/presenca?espaco=${q}`);
       const lista = Array.isArray(p['presenca']) ? (p['presenca'] as Array<{ aparelho?: unknown; b?: unknown }>) : [];

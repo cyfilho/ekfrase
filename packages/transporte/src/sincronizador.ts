@@ -19,6 +19,9 @@
  *   uma vez, à parte: o documento com envelopes de um aparelho revogado (e, com `maxSemBase`, o de cadeia longa) ganha uma
  *   base deste aparelho depois de baixar o que a nuvem tem dele. Confere de novo quando o app diz `porteiroMudou()`. Toda aba
  *   confere o que tem aberto, não só a líder: a líder pode ainda não saber da revogação.
+ * - O QUE CHEGOU CEDO (X13-5): o texto de um aparelho que o porteiro ainda não conhece é recusado, e o cursor da nuvem já
+ *   passou por ele. O Sincronizador pergunta ao porteiro (`bases.porteiro`) de tempos em tempos e, quando ele conhece o
+ *   aparelho, faz a troca do espaço de novo, uma vez por aparelho.
  */
 import {
   contarForaDaBase,
@@ -143,6 +146,17 @@ export type Trouxe =
   | { readonly ok: false; readonly erro: ErroDoPacote };
 
 const MEMORIA_DE_IDS = 20_000;
+/** De quanto em quanto tempo se pergunta ao porteiro por um aparelho que ele não conhecia (ms); depois da última, desiste. */
+const ESPERAS_DO_DESCONHECIDO: readonly number[] = [500, 1000, 2000, 4000, 8000, 15_000, 30_000];
+
+/** Os aparelhos de que chegou texto num espaço antes de o porteiro os conhecer. */
+interface Cedo {
+  readonly esperando: Set<string>;
+  /** Por estes a troca já foi feita de novo. */
+  readonly pedidos: Set<string>;
+  passo: number;
+  relogio: ReturnType<typeof setTimeout> | null;
+}
 
 export class Sincronizador {
   readonly #o: OpcoesDoSincronizador;
@@ -165,6 +179,7 @@ export class Sincronizador {
   readonly #conferencias = new Map<string, { agora: Promise<number> | null; deNovo: boolean }>();
   /** Os fins que a nuvem disse definitivos e que ainda não chegaram aqui: espaço → id do fim → documento. */
   readonly #definitivos = new Map<string, Map<string, string>>();
+  readonly #cedo = new Map<string, Cedo>();
   #ligado = false;
   #fechado = false;
   #avisos: readonly AvisoDaRede[] = [];
@@ -362,6 +377,8 @@ export class Sincronizador {
 
   async fechar(): Promise<void> {
     this.#fechado = true;
+    for (const c of this.#cedo.values()) if (c.relogio) clearTimeout(c.relogio);
+    this.#cedo.clear();
     for (const t of this.#tirar.splice(0)) t();
     await this.#desligar();
     this.#ouvintes.clear();
@@ -492,6 +509,36 @@ export class Sincronizador {
     if (this.#ligado) for (const t of this.#o.transportes) t.trocarDeNovo?.(espaco);
   }
 
+  /** Veio um texto de um aparelho que o porteiro não conhece: ele pode conhecê-lo daqui a pouco (um aparelho novo, um membro novo). */
+  #chegouCedo(espaco: string, aparelho: string): void {
+    if (!this.#o.bases || this.#fechado) return;
+    const c = this.#cedo.get(espaco) ?? { esperando: new Set<string>(), pedidos: new Set<string>(), passo: 0, relogio: null };
+    this.#cedo.set(espaco, c);
+    if (c.pedidos.has(aparelho)) return;
+    if (!c.esperando.has(aparelho)) c.passo = 0;
+    c.esperando.add(aparelho);
+    if (!c.relogio) this.#perguntarDepois(espaco, c);
+  }
+
+  #perguntarDepois(espaco: string, c: Cedo): void {
+    const espera = ESPERAS_DO_DESCONHECIDO[c.passo++];
+    // ninguém o apresentou: o próximo texto dele recomeça a contagem
+    if (espera === undefined) return void c.esperando.clear();
+    c.relogio = setTimeout(() => {
+      c.relogio = null;
+      if (this.#cedo.get(espaco) !== c) return;
+      // (a pergunta também faz o porteiro procurar por ele)
+      const porteiro = this.#o.bases?.porteiro(espaco);
+      const agora = [...c.esperando].filter((a) => porteiro?.aparelho(a).ok);
+      for (const a of agora) {
+        c.esperando.delete(a);
+        c.pedidos.add(a);
+      }
+      if (agora.length > 0 && this.#ligado) for (const t of this.#o.transportes) t.trocarDeNovo?.(espaco);
+      if (c.esperando.size > 0) this.#perguntarDepois(espaco, c);
+    }, espera);
+  }
+
   #recusado(r: Recusa): void {
     this.#o.aoRecusar?.(r);
     void this.#ciclo(r.espaco)
@@ -615,6 +662,10 @@ export class Sincronizador {
         if (dono === null && this.#chegando.get(doc) === espaco) this.#chegando.delete(doc);
       }
       saida.push(...rs);
+      rs.forEach((x, i) => {
+        const e = x.r === 'recusado' && x.motivo === 'desconhecido' ? lerEnvelope(lista[i] as Uint8Array) : null;
+        if (e && e.tipo !== 'presenca') this.#chegouCedo(espaco, e.aparelho);
+      });
       for (const x of rs) {
         if (x.r === 'recusado' || !ehDoCiclo(x.tipo)) continue;
         mexeuNoCiclo = true;

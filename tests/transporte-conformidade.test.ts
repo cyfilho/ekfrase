@@ -3,19 +3,21 @@
 /**
  * Os casos congelados do transporte (`docs/protocolo/transporte/casos.json`; `npm run conformidade`): o pacote do
  * pendrive feito com os envelopes congelados da X3 (o mesmo aparelho e a mesma chave), as mensagens da conversa entre
- * pares e o resumo que sai da `docs/fronteira`. Outra implementação está conforme quando lê o pacote e chega aos mesmos
- * campos, recusa cada pacote mexido com o erro dito e monta as mesmas mensagens, byte a byte.
+ * pares, o resumo que sai da `docs/fronteira`, o fio cifrado (§4.1) e os recados (§5.11). Outra implementação está conforme
+ * quando lê o pacote e chega aos mesmos campos, recusa cada pacote mexido com o erro dito e monta as mesmas mensagens, byte a byte.
  *
  * Com `EKFRASE_GERAR_CASOS=1`, o arquivo é escrito de novo (só quando o formato mudar de propósito: é contrato).
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { unzipSync } from 'fflate';
+import { x25519 } from '@noble/curves/ed25519.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { chaveDeDocumento, Chaveiro, doBase64url, emitirCertificado, identidadeDaSemente, novoAparelho, paraBase64url } from '../packages/identidade/src/index.ts';
 import { ArmazemMemoria, Documento, PorteiroSimples } from '../packages/sincronia/src/index.ts';
-import { faltaAqui, juntarResumos, lerMensagem, lerPacote, lerResumo, mensagemEnvelopes, mensagemTenho, mensagemTenhoPedaco, montarPacote, nomeDoEspaco, resumoDoArmazem, resumoDoServidor, type Resumo } from '../packages/transporte/src/index.ts';
+import { ApertoDeMao, escreverRecado, faltaAqui, FioCifrado, juntarResumos, lerMensagem, lerPacote, lerRecado, lerResumo, mensagemEnvelopes, mensagemTenho, mensagemTenhoPedaco, montarPacote, nomeDoEspaco, resumoDoArmazem, resumoDoServidor, type PadraoDoNoise, type ParX25519, type Recado, type Resumo } from '../packages/transporte/src/index.ts';
 import { gravarEkfr } from '../packages/arquivo/src/ekfr.ts';
+import { soquetesNaMemoria } from './apoio-fio.ts';
 
 const ARQUIVO = new URL('../docs/protocolo/transporte/casos.json', import.meta.url);
 const ENVELOPES = JSON.parse(readFileSync(new URL('../docs/protocolo/envelopes/envelopes.json', import.meta.url), 'utf8')) as {
@@ -46,6 +48,18 @@ interface Casos {
   trocas: Array<{ nome: string; a: Resumo; b: Resumo; juntos: Resumo; falta: boolean }>;
   /** Resumos de fora que têm de ser recusados inteiros (§2). */
   resumosRecusados: Array<{ nome: string; resumo: unknown }>;
+  /** O fio cifrado (§4.1). Tudo em hex. */
+  fio: {
+    /** Quem começa: a chave é a X25519 do aparelho dos casos. */
+    app: { segredo: string; publica: string; passageira: string; endereco: string };
+    servidor: { segredo: string; publica: string; passageira: string };
+    /** Cada mensagem do WebSocket, na ordem; `conversa` = o que ela carrega depois do aperto, sem o `continua`. */
+    conversas: Array<{ padrao: PadraoDoNoise; mensagens: Array<{ de: 'app' | 'servidor'; bytes: string; conversa?: string }>; grande: { tamanho: number; partes: Array<{ tamanho: number; sha256: string }> } }>;
+    /** A primeira mensagem que o servidor recusa, e o código com que fecha. */
+    recusadas: Array<{ nome: string; primeira: string; codigo: number }>;
+  };
+  /** Os recados dentro do fio (§5.11), em hex; `recado: null` = ignorado. */
+  recados: Array<{ nome: string; bytes: string; recado: Recado | null }>;
 }
 
 /** Os sais dos casos do nome do espaço (os dois últimos são recusados: curto e com a letra que sobra). */
@@ -60,6 +74,99 @@ const TROCAS: Array<[string, Resumo, Resumo]> = [
   ['o maior seq sozinho do outro lado', um({ fronteira: [{ aparelho: AA, seq: 5, id: '' }], ultimos: [{ aparelho: AA, seq: 5 }] }), um({ fronteira: [{ aparelho: AA, seq: 2, id: '' }], lacunas: [{ aparelho: AA, de: 3, ate: MAX - 1 }], ultimos: [{ aparelho: AA, seq: MAX }] })],
   ['nada a mais do outro lado', um({ fronteira: [{ aparelho: AA, seq: 9, id: '' }], ultimos: [{ aparelho: AA, seq: 9 }] }), um({ fronteira: [{ aparelho: AA, seq: 4, id: '' }], lacunas: [{ aparelho: AA, de: 5, ate: 7 }], ultimos: [{ aparelho: AA, seq: 8 }] })],
 ];
+
+const emHex = (b: Uint8Array) => Buffer.from(b).toString('hex');
+/** As chaves fixas do fio dos casos: uma sequência de bytes seguidos para cada uma. */
+const parX25519 = (segredo: Uint8Array) => ({ segredo, publica: x25519.getPublicKey(segredo) });
+const seguidos = (de: number) => Uint8Array.from({ length: 32 }, (_, i) => de + i);
+const FIO = { servidor: parX25519(seguidos(0x40)), passageiraDoApp: parX25519(seguidos(0x60)), passageiraDoServidor: parX25519(seguidos(0x80)) };
+/** Maior que uma mensagem do Noise: vai em duas partes. */
+const GRANDE = Uint8Array.from({ length: 70_000 }, (_, i) => i % 251);
+const RECADOS: Array<[string, Recado]> = [
+  ['um pedido sem corpo', { tipo: 'pedido', n: 1, metodo: 'GET', rota: `docs/mudancas?espaco=${ESPACO}&desde=0` }],
+  ['um pedido com corpo', { tipo: 'pedido', n: 2, metodo: 'POST', rota: 'docs/enviar', corpo: { espaco: ESPACO, envelopes: ['AAEC'] } }],
+  ['a resposta', { tipo: 'resposta', n: 2, status: 200, corpo: { ok: true, resultados: [{ r: 'repetido', id: 'AAEC', seq: 7 }] } }],
+  ['a resposta de um erro', { tipo: 'resposta', n: 3, status: 404, corpo: { ok: false, erro: 'espaco' } }],
+  ['o que ouvir', { tipo: 'ouvir', espacos: [ESPACO, 'outro-espaco'] }],
+  ['há o que ler', { tipo: 'mudou', espaco: ESPACO }],
+  ['uma presença', { tipo: 'presenca', espaco: ESPACO, b: 'AAEC' }],
+];
+const cru = (tipo: number, texto: string) => new Uint8Array([tipo, ...new TextEncoder().encode(texto)]);
+const RECADOS_IGNORADOS: Array<[string, Uint8Array]> = [
+  ['um tipo que não existe', cru(6, '{"espaco":"espaco-dos-casos"}')],
+  ['vazio', new Uint8Array(0)],
+  ['JSON cortado', cru(4, '{"espaco":')],
+  ['um método que não é GET nem POST', cru(1, '{"n":1,"metodo":"PUT","rota":"docs/enviar"}')],
+  ['um espaço com nome que não vale', cru(4, '{"espaco":"a/b"}')],
+  ['UTF-8 estragado', new Uint8Array([4, 0x22, 0xff, 0x22])],
+];
+
+/** Uma conversa inteira entre o app e o servidor dos casos, com as chaves passageiras fixas. */
+async function conversar(padrao: PadraoDoNoise, app: { par: ParX25519; endereco: Uint8Array }): Promise<Casos['fio']['conversas'][number]> {
+  const [a, b] = soquetesNaMemoria();
+  const tudo: Array<{ de: 'app' | 'servidor'; bytes: Uint8Array }> = [];
+  a.noCaminho = (x) => (tudo.push({ de: 'app', bytes: x }), [x]);
+  b.noCaminho = (x) => (tudo.push({ de: 'servidor', bytes: x }), [x]);
+  const quem = { aparelho: emHex(app.endereco), pessoa: '' };
+  const doApp = new FioCifrado({ soquete: a, comeca: true, chave: app.par, apresentar: app.endereco, ...(padrao === 'IK' ? { doOutro: FIO.servidor.publica } : {}), conferir: () => ({ aparelho: 'servidor', pessoa: '' }), maximo: 1 << 20, passageira: FIO.passageiraDoApp });
+  const doServidor = new FioCifrado({ soquete: b, comeca: false, chave: FIO.servidor, conferir: (_c, apresentou) => (emHex(apresentou) === quem.aparelho ? quem : null), maximo: 1 << 20, passageira: FIO.passageiraDoServidor });
+  const esvaziar = () => new Promise<void>((ok) => setTimeout(ok, 0));
+  const chegou: string[] = [];
+  doServidor.aoChegar((x) => chegou.push(emHex(x)));
+  doApp.aoChegar((x) => chegou.push(emHex(x)));
+  a.abrir();
+  await esvaziar();
+  expect([doApp.aberto(), doServidor.aberto()]).toEqual([true, true]);
+  // no XX quem confirma é o servidor; no IK, o app
+  const doAperto = tudo.length - 1;
+  const [pedido, resposta] = [escreverRecado(RECADOS[0]![1]), escreverRecado(RECADOS[3]![1])];
+  doApp.mandar(pedido);
+  await esvaziar();
+  doServidor.mandar(resposta);
+  await esvaziar();
+  const mensagens = tudo.map((m, i) => ({ de: m.de, bytes: emHex(m.bytes), ...(i < doAperto ? {} : { conversa: i === doAperto ? '' : emHex(i === doAperto + 1 ? pedido : resposta) }) }));
+  const antes = tudo.length;
+  doApp.mandar(GRANDE);
+  await esvaziar();
+  expect(chegou).toEqual([emHex(pedido), emHex(resposta), emHex(GRANDE)]);
+  const partes = tudo.slice(antes).map((m) => ({ tamanho: m.bytes.length, sha256: emHex(sha256(m.bytes)) }));
+  doApp.fechar();
+  doServidor.fechar();
+  return { padrao, mensagens, grande: { tamanho: GRANDE.length, partes } };
+}
+
+/** Com que código o servidor dos casos fecha a quem começa assim. */
+async function recusa(primeira: Uint8Array): Promise<number | null> {
+  const [a, b] = soquetesNaMemoria();
+  const fio = new FioCifrado({ soquete: b, comeca: false, chave: FIO.servidor, conferir: () => null, maximo: 1 << 20, passageira: FIO.passageiraDoServidor });
+  a.mandar(primeira);
+  await new Promise<void>((ok) => setTimeout(ok, 0));
+  const codigo = b.codigo;
+  fio.fechar();
+  return codigo;
+}
+
+async function gerarFio(aparelho: ReturnType<typeof identidadeDaSemente>): Promise<Casos['fio']> {
+  const app = { par: { segredo: aparelho.segredos.cifrar, publica: aparelho.publicas.cifrar }, endereco: hex(aparelho.endereco) };
+  const conversas = [await conversar('XX', app), await conversar('IK', app)];
+  const [xx, ik] = conversas.map((c) => hex(c.mensagens[0]!.bytes)) as [Uint8Array, Uint8Array];
+  const com = (b: Uint8Array, i: number, v: number) => Uint8Array.from(b, (x, j) => (j === i ? v : x));
+  const recusadas: Array<[string, Uint8Array]> = [
+    ['outra versão do fio', com(xx, 0, 2)],
+    ['um padrão que não existe', com(xx, 1, 3)],
+    ['o XX anunciado como IK', com(xx, 1, 2)],
+    ['o IK com um byte trocado', com(ik, 40, ik[40]! ^ 1)],
+    ['o IK de um aparelho que o servidor não conhece', ik],
+    ['curta demais', xx.subarray(0, 20)],
+    ['maior que 1024 bytes', new Uint8Array(1025).fill(1)],
+  ];
+  return {
+    app: { segredo: emHex(app.par.segredo), publica: emHex(app.par.publica), passageira: emHex(FIO.passageiraDoApp.segredo), endereco: aparelho.endereco },
+    servidor: { segredo: emHex(FIO.servidor.segredo), publica: emHex(FIO.servidor.publica), passageira: emHex(FIO.passageiraDoServidor.segredo) },
+    conversas,
+    recusadas: await Promise.all(recusadas.map(async ([nome, primeira]) => ({ nome, primeira: emHex(primeira), codigo: (await recusa(primeira)) ?? 0 }))),
+  };
+}
 
 const SAIS = ['AAECAwQFBgcICQoLDA0ODw', '_____________________w', 'AAECAwQFBgcICQoLDA0O', 'AAECAwQFBgcICQoLDA0ODx'];
 
@@ -146,6 +253,8 @@ async function gerar(): Promise<Casos> {
       { nome: 'mais de 2²⁴ somando os trechos', resumo: um({ fronteira: [{ aparelho: AA, seq: 2 ** 23, id: '' }], lacunas: [{ aparelho: AA, de: 2 ** 23 + 1, ate: 2 ** 23 + 1 }], ultimos: [{ aparelho: AA, seq: 2 ** 24 + 2 }] }) },
       { nome: 'seq acima de 2³² − 1', resumo: um({ ultimos: [{ aparelho: AA, seq: MAX + 1 }] }) },
     ],
+    fio: await gerarFio(aparelho),
+    recados: [...RECADOS.map(([nome, recado]) => ({ nome, bytes: emHex(escreverRecado(recado)), recado })), ...RECADOS_IGNORADOS.map(([nome, b]) => ({ nome, bytes: emHex(b), recado: null }))],
   };
 }
 
@@ -168,6 +277,8 @@ describe('os casos congelados do transporte (docs/protocolo/transporte/casos.jso
     expect(novo.espacos).toEqual(casos.espacos);
     expect(novo.trocas).toEqual(casos.trocas);
     expect(novo.resumosRecusados).toEqual(casos.resumosRecusados);
+    expect(novo.fio).toEqual(casos.fio);
+    expect(novo.recados).toEqual(casos.recados);
   });
 
   it('o nome do espaço sai da pessoa e do sal (§5.1)', () => {
@@ -215,5 +326,41 @@ describe('os casos congelados do transporte (docs/protocolo/transporte/casos.jso
       expect(lerResumo(t.juntos), t.nome).toEqual(t.juntos);
     }
     for (const r of casos.resumosRecusados) expect(lerResumo(r.resumo), r.nome).toBeNull();
+  });
+
+  it('o fio cifrado: o Noise puro, só com as chaves dos casos, chega às mesmas mensagens (§4.1)', () => {
+    const { fio } = JSON.parse(readFileSync(ARQUIVO, 'utf8')) as Casos;
+    expect(fio.conversas.map((c) => c.padrao)).toEqual(['XX', 'IK']);
+    for (const c of fio.conversas) {
+      const prologo = new Uint8Array([...new TextEncoder().encode('ekfrase/fio'), 0, 1, c.padrao === 'XX' ? 1 : 2]);
+      const lado = (comeca: boolean) => {
+        const k = comeca ? fio.app : fio.servidor;
+        return new ApertoDeMao({ padrao: c.padrao, comeca, prologo, fixa: parX25519(hex(k.segredo)), passageira: parX25519(hex(k.passageira)), ...(comeca && c.padrao === 'IK' ? { doOutro: hex(fio.servidor.publica) } : {}) });
+      };
+      const lados = { app: lado(true), servidor: lado(false) };
+      // o endereço do aparelho vai na mensagem que leva a chave fixa dele: a primeira do IK, a terceira do XX
+      const comOEndereco = c.padrao === 'IK' ? 0 : 2;
+      const doAperto = c.mensagens.filter((m) => m.conversa === undefined);
+      doAperto.forEach((m, i) => {
+        const carga = i === comOEndereco ? hex(fio.app.endereco) : new Uint8Array(0);
+        const frente = i === 0 ? [1, c.padrao === 'XX' ? 1 : 2] : [];
+        const escrita = lados[m.de].escrever(carga);
+        expect(emHex(new Uint8Array([...frente, ...escrita])), `${c.padrao}, mensagem ${i + 1}`).toBe(m.bytes);
+        expect(emHex(lados[m.de === 'app' ? 'servidor' : 'app'].ler(escrita))).toBe(emHex(carga));
+      });
+      const cifras = { app: lados.app.separar(), servidor: lados.servidor.separar() };
+      for (const m of c.mensagens.slice(doAperto.length)) {
+        const texto = cifras[m.de === 'app' ? 'servidor' : 'app'].receber.decifrar(hex(m.bytes));
+        expect(emHex(texto)).toBe(`00${m.conversa}`);
+      }
+      expect(c.grande.partes.map((p) => p.tamanho)).toEqual([65_535, GRANDE.length + 2 * 17 - 65_535]);
+    }
+    expect(fio.recusadas.map((r) => r.codigo)).toEqual([4400, 4400, 4400, 4400, 4401, 4400, 4400]);
+  });
+
+  it('os recados são lidos como dito, e o que não se entende é ignorado (§5.11)', () => {
+    const { recados } = JSON.parse(readFileSync(ARQUIVO, 'utf8')) as Casos;
+    expect(recados.filter((r) => r.recado === null)).toHaveLength(RECADOS_IGNORADOS.length);
+    for (const r of recados) expect(lerRecado(hex(r.bytes)), r.nome).toEqual(r.recado);
   });
 });

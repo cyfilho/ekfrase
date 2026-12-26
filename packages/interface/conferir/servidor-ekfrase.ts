@@ -2,7 +2,8 @@
 /**
  * O WRITER, O NOTAS E O MAKER NUM SERVIDOR EKFRASE (X13-4), no navegador de verdade: em cada um, uma conta nasce pelo formulário
  * com o código do servidor (o errado recusado), escreve, e outro navegador da mesma conta recebe. No Writer e no Maker, outra conta
- * entra pelo link do convite. O feedback não aparece, e nenhum app pede ao servidor uma rota que ele não tem.
+ * entra pelo link do convite. O feedback não aparece, e nenhum app pede ao servidor uma rota que ele não tem. Com dois navegadores
+ * na mesma cena, o que um digita aparece no outro pelo fio cifrado (X13-5), sem nenhum pedido de documentos por HTTP.
  *
  *   node packages/interface/conferir/servidor-ekfrase.ts            só confere
  *   node packages/interface/conferir/servidor-ekfrase.ts <pasta>    e grava os prints do formulário (360 px e PC, claro e escuro)
@@ -29,7 +30,7 @@ const onde = await s.ligar(0);
 const sites = await Promise.all(
   Object.entries(PORTAS).map(async ([app, port]) => {
     const root = join(import.meta.dirname, '../../../apps', app);
-    const site = await createServer({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'error', server: { port, proxy: { '/api': `http://127.0.0.1:${onde.porta}` } } });
+    const site = await createServer({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'error', server: { port, proxy: { '/api': { target: `http://127.0.0.1:${onde.porta}`, ws: true } } } });
     await site.listen();
     return site;
   }),
@@ -42,6 +43,9 @@ const conferir = (certo: boolean, texto: string) => {
   ok &&= certo;
 };
 const chegou = (f: Promise<unknown>) => f.then(() => true, () => false);
+async function ateQue(f: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 50));
+}
 const baseDe = (app: App) => `http://127.0.0.1:${PORTAS[app]}/${app}/`;
 
 /** Um navegador novo, que anota os erros da página e toda rota que o servidor disse não ter. */
@@ -131,6 +135,21 @@ async function writer(): Promise<void> {
   conferir(await chegou(b.getByText('A Casa do Rio').first().waitFor()), 'writer: a história chegou ao outro navegador');
   await b.goto(cena, { waitUntil: 'load' });
   conferir(await chegou(b.locator('[data-teste=editor]').getByText('O rio subiu de noite.').waitFor()), 'writer: o texto da cena também');
+
+  // ao vivo: os dois na mesma cena, e nada de documentos pelo HTTP enquanto escrevem
+  await ateQue(() => s.aoVivo() >= 2);
+  const pedidos: string[] = [];
+  for (const p of [a, b]) p.on('request', (r) => r.url().includes('/api/v1/docs/') && pedidos.push(new URL(r.url()).pathname));
+  await b.locator('[data-teste=editor]').click();
+  await b.keyboard.press('Control+End');
+  await b.keyboard.type(' E ninguém ouviu.');
+  const daquiPraLa = await chegou(a.locator('[data-teste=editor]').getByText('E ninguém ouviu.').waitFor({ timeout: 3000 }));
+  await a.keyboard.press('Control+End');
+  await a.keyboard.type(' Só a Rosa.');
+  const deLaPraCa = await chegou(b.locator('[data-teste=editor]').getByText('Só a Rosa.').waitFor({ timeout: 3000 }));
+  conferir(daquiPraLa && deLaPraCa, 'writer: dois navegadores na mesma cena se veem');
+  await a.waitForTimeout(5000);
+  conferir(s.aoVivo() >= 2 && pedidos.length === 0, `writer: tudo pelo fio cifrado (${s.aoVivo()} ligações; ${pedidos.length} pedidos de documentos por HTTP em 5 s)`);
 
   await a.goto(historia, { waitUntil: 'load' });
   await a.locator('[data-teste=abrir-compartilhar]').click();

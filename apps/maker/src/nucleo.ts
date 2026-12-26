@@ -115,6 +115,7 @@ import {
   type ResumoDaNuvem,
   type Transporte,
 } from '@ekfrase/transporte';
+import { ehDaNuvem } from '@ekfrase/transporte/caminhos';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 
 /** O tipo do documento de um mundo (o `donoDe` do `ekfrase.app.json`). */
@@ -620,13 +621,13 @@ export class MakerNoNucleo {
   }
 
   /**
-   * Por onde o mundo aberto anda, para os cursores (a nota do RA-4/B1): `nuvem` se um dos caminhos é a ponte (a nuvem com
-   * conta, onde a lista assinada diz o nome de cada um); `local` se só há caminhos sem nuvem (a rede local, o par), onde
+   * Por onde o mundo aberto anda, para os cursores (a nota do RA-4/B1): `nuvem` se um dos caminhos é a nuvem da conta (a ponte ou um Servidor
+   * Ekfrase, onde a lista assinada diz o nome de cada um); `local` se só há caminhos sem nuvem (a rede local, o par), onde
    * só o nome do aparelho aparece. Sem mundo aberto, `nuvem`.
    */
   modoDosCursores(): 'nuvem' | 'local' {
     const t = this.#mundo?.ligacao?.transportes;
-    return !t || t.some((x) => x.id === 'ponte') ? 'nuvem' : 'local';
+    return !t || t.some((x) => ehDaNuvem(x.id)) ? 'nuvem' : 'local';
   }
 
   /** De quem é um aparelho no mundo aberto (o porteiro dele) e o nome dessa pessoa na lista (`''` se a lista não tem). */

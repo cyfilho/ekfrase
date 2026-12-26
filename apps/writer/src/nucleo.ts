@@ -485,7 +485,7 @@ export async function recuperarContaDeRevogado(dono: string, local: LocalDoApare
     armazem,
     porteiro: simplesRec,
     canal: null,
-    caminhos: () => [caminhoDaPonte({ eu: ap.identidade.endereco, lembranca: mem, daPessoa })],
+    caminhos: () => [caminhoDaPonte({ identidade: ap.identidade, lembranca: mem, daPessoa })],
     lider: () => null,
     nuvem: nuvemPelaPonte,
     ...daContaNoWriter,

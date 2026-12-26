@@ -11,7 +11,7 @@ import { LINKS } from './config.ts';
 import { site } from './enderecos.ts';
 
 /** A versão do Motor que a página `/desktop` oferece (a tag `motor-v<versão>` do público). */
-export const MOTOR_VERSAO = '0.1.20';
+export const MOTOR_VERSAO = '0.1.21';
 
 /** Os arquivos do instalador no Release `motor-v<versão>` (os `artifactName` do `electron-builder.yml` do Motor). */
 export const INSTALADOR_DO_MOTOR = { windows: 'Ekfrase-Setup.exe', linux: 'Ekfrase.AppImage' } as const;
@@ -46,6 +46,14 @@ export interface ServidorDoDesktop {
   readonly email: string;
 }
 
+/** Um fio do ao vivo, como a página o vê: os bytes já vão e vêm cifrados. */
+export interface FioDoDesktop {
+  mandar(bytes: Uint8Array): void;
+  /** Quantos bytes ainda não saíram deste computador. */
+  esperando(): number;
+  fechar(codigo: number): void;
+}
+
 /**
  * A PONTE DO EKFRASE DESKTOP (D2): o que o preload do Motor põe em todo app (`window.ekfraseDesktop`): as versões, pedir as
  * atualizações (a janela do castelo vem com o painel) e receber um `.ekfr` que o Desktop entregou a este app (cada app tem
@@ -69,6 +77,11 @@ export interface PonteDoDesktop {
   usarServidor?(base: string | null): Promise<unknown>;
   /** D5: o e-mail da conta que entrou, para o formulário dos outros apps (`null` = saiu). */
   lembrarEmail?(email: string | null): Promise<unknown>;
+  /**
+   * X13-5 (o Desktop de antes da 0.1.21 não tem): um WebSocket até o fio do servidor do Desktop, aberto pelo processo principal,
+   * que leva os bytes sem ler. A página não escolhe o endereço.
+   */
+  abrirFio?(o: { aoAbrir(): void; aoChegar(bytes: Uint8Array): void; aoFechar(codigo: number): void }): FioDoDesktop;
 }
 
 /** A ponte do Desktop, ou null (no site, ou um preload que não a pôs). */

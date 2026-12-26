@@ -2,6 +2,7 @@
 
 import { chaves, ponte, type Conta } from '@ekfrase/interface';
 import type { EstadoDaRede } from '@ekfrase/transporte';
+import { ehDaNuvem } from '@ekfrase/transporte/caminhos';
 import { ArmazemIndexedDB, ArmazemMemoria, DONO_LOCAL, Escrita, Sincronizador, TransporteHttp, adotar, type Armazem, type EstadoSinc, type Mudanca } from '@ekfrase/writer-nucleo';
 import {
   CHAVE_ORIGENS,
@@ -500,7 +501,7 @@ function estadoDoNucleo(e: EstadoDaRede | null, p: ProgressoDaNuvem | undefined,
   if (!comConta) return { ...vazio, situacao: 'sem-conta' };
   // as outras abas recebem pelo canal (só a líder fala com a ponte)
   if (e && !e.lider) return { ...vazio, situacao: 'em-dia' };
-  const c = e?.caminhos.find((x) => x.id === 'ponte');
+  const c = e?.caminhos.find((x) => ehDaNuvem(x.id));
   if (!c) return { ...vazio, situacao: 'enviando' };
   if (c.capacidade.disponivel) {
     // RA-1/M3: a mudança grande que a nuvem recusou fica só aqui; o resto sobe, mas a Nuvem não diz "tudo na nuvem"

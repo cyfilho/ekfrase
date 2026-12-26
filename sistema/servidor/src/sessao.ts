@@ -112,6 +112,10 @@ export function derrubarTodas(b: Banco, conta: number): void {
   esquecerTodos(b, conta);
 }
 
+/** O aparelho está na conta com a senha de agora: o fio ao vivo dele vale (`aovivo.ts`). */
+const aparelhoEmDia = (b: Banco, conta: number, aparelho: string | null): void =>
+  void b.executar('UPDATE id_aparelhos SET sessao_versao = (SELECT sessao_versao FROM contas WHERE id = ?1) WHERE conta_id = ?1 AND endereco = ?2', conta, aparelho);
+
 /** O aparelho foi revogado ou tirado: ele não volta sozinho. */
 export const esquecerAparelho = (b: Banco, conta: number, aparelho: string): void =>
   void b.executar('DELETE FROM lembrancas WHERE conta_id = ? AND aparelho = ?', conta, aparelho);
@@ -208,6 +212,7 @@ export class Sessao {
     this.d.conta = id;
     this.d.versao = this.versaoDa(id);
     this.d.aparelho = aparelho;
+    aparelhoEmDia(this.b, id, aparelho);
   }
 
   /** Sai: a sessão recomeça sem conta. */
@@ -219,6 +224,8 @@ export class Sessao {
   /** Esta sessão é deste aparelho (ele provou), e o "lembrar" dela também. */
   ligarAparelho(aparelho: string): void {
     this.d.aparelho = aparelho;
+    const conta = this.contaId();
+    if (conta !== null) aparelhoEmDia(this.b, conta, aparelho);
     const c = this.lerLembrar();
     if (c) this.b.executar('UPDATE lembrancas SET aparelho = ? WHERE seletor = ? AND validador_hash = ?', aparelho, c.seletor, sha256(c.validador));
   }
@@ -227,7 +234,9 @@ export class Sessao {
   derrubarAsOutras(conta: number): void {
     const era = this.contaId() === conta;
     subirVersao(this.b, conta);
-    if (era) this.d.versao = this.versaoDa(conta);
+    if (!era) return;
+    this.d.versao = this.versaoDa(conta);
+    aparelhoEmDia(this.b, conta, this.d.aparelho);
   }
 
   /** A mesma sessão com outro id: um cookie copiado antes deixa de valer. */

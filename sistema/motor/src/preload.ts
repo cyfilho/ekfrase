@@ -13,7 +13,8 @@
  * - Em todo app (D2), `window.ekfraseDesktop`: as versões (do Desktop e do app, que o processo principal passa nos
  *   argumentos da janela), pedir as atualizações (o menu do Desktop; a janela do castelo vem com o painel) e receber um
  *   `.ekfr` entregue a este app. Com a janela já aberta, a entrega chega como um aviso, e o preload leva a página a
- *   `/<app>/app/abrir/<chave>` sem recarregar (o `popstate` que os roteadores dos apps ouvem).
+ *   `/<app>/app/abrir/<chave>` sem recarregar (o `popstate` que os roteadores dos apps ouvem). Desde a X13-5, também o
+ *   `abrirFio`: o ao vivo com o servidor do Desktop, que o processo principal abre e leva sem ler (`fio.ts`).
  * - No Writer (`app://writer/`, X12-5), `window.ekfraseCasca`: a mesma `PonteCasca` da casca de antes (a pasta, a senha,
  *   os textos cifrados, o espelho), com `motor: true`. Os canais são conferidos de novo no `writer.ts` (`daPagina`).
  */
@@ -45,7 +46,41 @@ addEventListener(
 /** Um argumento `--<nome>=<valor>` da janela (o processo principal põe; vazio se não veio). */
 const argumento = (nome: string): string => (process.argv.find((a) => a.startsWith(`--${nome}=`)) ?? '').slice(nome.length + 3);
 
+/** Os fios do ao vivo desta página (X13-5). O número é sorteado: um aviso atrasado da página de antes não acha dono aqui. */
+const fios = new Map<number, (tipo: unknown, a: unknown, b: unknown) => void>();
+
+/** Um WebSocket até o servidor do Desktop, que o processo principal abre e leva sem ler. */
+function abrirFio(o: { aoAbrir: () => void; aoChegar: (b: Uint8Array) => void; aoFechar: (codigo: number) => void }): object {
+  const n = crypto.getRandomValues(new Uint32Array(1))[0]!;
+  let mandados = 0;
+  // o que o processo principal já recebeu, e quanto disso ainda não saiu do computador
+  let recebidos = 0;
+  let parados = 0;
+  fios.set(n, (tipo, a, b) => {
+    if (tipo === 'abriu') o.aoAbrir();
+    else if (tipo === 'chegou') o.aoChegar(a as Uint8Array);
+    else if (tipo === 'saindo') {
+      recebidos = Number(a);
+      parados = Number(b);
+    } else if (tipo === 'fechou') {
+      fios.delete(n);
+      o.aoFechar(Number(a));
+    }
+  });
+  ipcRenderer.send(CANAIS.fio, n, 'abrir');
+  return {
+    mandar: (bytes: Uint8Array): void => {
+      if (!fios.has(n)) return;
+      mandados += bytes.length;
+      ipcRenderer.send(CANAIS.fio, n, 'mandar', bytes);
+    },
+    esperando: (): number => (fios.has(n) ? mandados - recebidos + parados : 0),
+    fechar: (codigo: number): void => ipcRenderer.send(CANAIS.fio, n, 'fechar', codigo),
+  };
+}
+
 if (location.protocol === 'app:') {
+  ipcRenderer.on(CANAIS.avisoDoFio, (_e, n: unknown, tipo: unknown, a: unknown, b: unknown) => fios.get(n as number)?.(tipo, a, b));
   contextBridge.exposeInMainWorld(
     'ekfraseDesktop',
     Object.freeze({
@@ -60,6 +95,7 @@ if (location.protocol === 'app:') {
       conferirServidor: (endereco: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.conferirServidor, String(endereco)),
       usarServidor: (base: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.usarServidor, base === null ? null : String(base)),
       lembrarEmail: (email: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.lembrarEmail, email === null ? null : String(email)),
+      abrirFio,
       haAtualizacao: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.haAtualizacao),
       aoMudarAtualizacao: (f: unknown): (() => void) => {
         if (typeof f !== 'function') return () => undefined;

@@ -12,15 +12,17 @@ canônico** é o da identidade (`../identidade/README.md` §3).
 ## 1. Os caminhos
 
 Cada caminho diz, a cada momento, se existe e o porquê (`capacidade`): `ligado`, `sem-canal`, `sem-internet`,
-`sem-conta`, `servidor-antigo`, `sem-sodium`, `outra-aba`, `pela-tela`, `sem-ligacao`, `erro`, `fechado`. **O que não
-existe não aparece nas telas dos apps**; a tela "Rede e aparelhos" mostra a lista com o porquê.
+`sem-conta`, `servidor-antigo`, `sem-sodium`, `outra-aba`, `pela-tela`, `sem-ligacao`, `erro`, `fechado`; no caminho `servidor`,
+também `ao-vivo`, `servidor-mudou` e `aparelho-recusado`. **O que não existe não aparece nas telas dos apps**; a tela "Rede e
+aparelhos" mostra a lista com o porquê.
 
 | Caminho | O quê | Liga quando |
 |---|---|---|
 | `aparelho` | as abas e os apps do mesmo aparelho (o `BroadcastChannel`; no Motor, o IPC) | sempre (sem o canal: `sem-canal`) |
 | `ponte` | a nuvem, por consultas curtas às rotas `docs/*` (§5) | há internet e conta, e o servidor conhece as rotas |
+| `servidor` | um Servidor Ekfrase: as mesmas rotas, pelo fio cifrado ao vivo (§4.1 e §5.11) quando ele abre, e por HTTP quando não | há conta nele (o servidor diz o que oferece, §5.10) |
 | `pacote` | o `.ekfr` tipo `pacote` (§3): pendrive, cartão, e-mail | nunca sozinho: `pela-tela` ("Levar" e "Trazer") |
-| `par:<nome>` | um fio de bytes entre dois aparelhos (§4): o WebRTC (X15), o WebSocket do servidor (X13), o LXMF (X18) | o fio está aberto |
+| `par:<nome>` | um fio de bytes entre dois aparelhos (§4): o WebRTC (X15), o LXMF (X18) | o fio está aberto |
 
 - **Só uma aba por aparelho cuida da rede** (a líder: `navigator.locks`); nas outras, os caminhos de fora aparecem
   como `outra-aba`, e tudo anda pelo canal do aparelho.
@@ -132,6 +134,59 @@ manda o "tenho", os envelopes nem a presença daquele espaço a quem não é, e 
    tudo dele: custa banda, nunca dado). Quem recebe ignora o "tenho" (inteiro ou pedaço) maior que o próprio limite.
 4. Depois, cada envelope novo vai na hora. Quando o fio cai e volta, a troca recomeça.
 5. Mensagem que não fecha (versão, tipo, tamanhos, espaço, pedaço) é ignorada.
+
+### 4.1 O fio cifrado (X13-5)
+O fio de bytes entre dois lados que se conhecem pelas chaves, sobre qualquer coisa que leve mensagens inteiras e na ordem. Com o
+Servidor Ekfrase é um WebSocket (RFC 6455) em `GET /api/v1/fio`, só com mensagens binárias, sem subprotocolo e sem extensão. O pedido
+não leva cookie nem código: **quem entra é o aparelho, pela chave dele**. A cifra é o Noise (revisão 34), sem nada de próprio:
+`Noise_XX_25519_ChaChaPoly_SHA256` na primeira vez e `Noise_IK_25519_ChaChaPoly_SHA256` quando o aparelho já guardou a chave do servidor.
+
+**As chaves fixas.** A do aparelho é a X25519 do certificado dele (`cifrar`, `../identidade/README.md` §4), a mesma da caixa de entrada.
+A do servidor é um par X25519 que ele sorteia uma vez e guarda no banco. O aparelho guarda a chave do servidor na primeira ligação e
+não aceita outra depois (`servidor-mudou`). Quem entra no lugar do servidor justo na primeira vez, sem HTTPS, não é percebido por
+aqui: o pareamento por código é da X14. Mesmo esse só veria o que o servidor vê, porque os documentos vão cifrados por dentro.
+
+**A primeira mensagem** de quem começa: `versão (1) = 1 ‖ padrão (1): 1 = XX, 2 = IK ‖ a primeira mensagem do Noise`. O prólogo do Noise é
+`"ekfrase/fio" ‖ 0 ‖ versão ‖ padrão`, então mudar esses dois bytes no caminho derruba o aperto de mão.
+
+**O aperto de mão.** As cargas das mensagens do Noise vão vazias, menos a que leva a chave fixa do aparelho (a terceira do XX, a primeira
+do IK), que leva os 16 bytes do endereço dele.
+1. Quem começa confere a chave do servidor **antes** de mostrar a própria. No XX, com uma chave que não é a guardada, a terceira mensagem
+   nem sai.
+2. O servidor procura o aparelho por aquele endereço. Ele tem de estar numa conta que não pediu para sair, sem revogação nem "tirar", ser
+   da pessoa de agora e ter entrado depois da última troca de senha, e a chave do certificado dele tem de ser a do aperto de mão.
+   Senão, o fio fecha com 4401, sem dizer qual das coisas faltou.
+3. **Quem escreve a última mensagem do aperto só dá o fio por aberto depois da primeira mensagem de conversa do outro**, que a manda, vazia,
+   assim que o aceita. No XX é como o aparelho fica sabendo que o servidor o reconheceu. No IK é o que protege o servidor de uma
+   cópia: quem gravou a primeira mensagem de um aparelho pode mandá-la de novo, mas não abre a resposta nem escreve a seguinte.
+
+**A conversa.** Cada mensagem do Noise leva `continua (1) ‖ parte`: 1 = vem mais (a parte não é vazia), 0 = a última. Assim a mensagem de
+quem usa o fio pode ser maior que os 65535 bytes do Noise. A mensagem inteira vazia é o "estou aqui": vai depois de 25 s sem mandar
+nada e não chega a quem usa. O contador do Noise faz da mensagem repetida, trocada de lugar ou sumida um erro.
+
+**Quando fecha.** Qualquer byte errado fecha o fio, e a conversa recomeça com chaves novas. O WebSocket diz o porquê no código:
+
+| Código | O quê |
+|---|---|
+| 1000 | fechou por querer, ou o servidor desligou |
+| 4400 | fora do formato, ou uma mensagem que não abre |
+| 4401 | o outro lado não reconheceu quem fala, também com o fio já aberto (a pessoa saiu, trocou a senha, tirou o aparelho) |
+| 4408 | o aperto de mão passou de 10 s, ou 70 s sem ouvir nada |
+| 4429 | ligações demais deste aparelho (16): sai a mais antiga |
+
+**Os limites de quem responde** (os números são os do Servidor Ekfrase): nenhuma mensagem do aperto passa de 1024 bytes; até 256 apertos em
+andamento, 64 deles do mesmo endereço de rede; até 600 ligações por minuto do mesmo endereço (429 no lugar do 101).
+
+**O IK que não abre** (4400 antes de o fio abrir, porque a chave do servidor é outra): o aparelho tenta o XX uma vez, que diz qual é a chave
+de agora, e a regra 1 decide. **Quem cai volta sozinho**, com esperas de 1 s a 5 min, um pouco sorteadas, e na hora quando a internet, a aba ou
+a conta voltam. Depois de um 4401, um 4429 ou uma chave trocada, só em 5 min.
+
+**No Ekfrase Desktop** a página do app não abre a rede. Ela faz o aperto de mão e a cifra, e o processo principal leva os bytes, sem ler,
+até o fio do servidor escolhido. A página não diz o endereço.
+
+A biblioteca do Noise é a nossa (`packages/transporte/src/noise.ts`), sobre a X25519, o ChaCha20-Poly1305 e o SHA-256 do `@noble`, e conferida
+pelos vetores públicos do cacophony e do snow. O porquê está no `CLAUDE.md` do pacote. Os casos em `casos.json` (`fio`) têm as duas
+conversas inteiras com as chaves passageiras fixas, uma mensagem em duas partes e as primeiras mensagens que o servidor recusa.
 
 ## 5. As rotas da ponte (`ekfrase.com/api/v1/docs/*`)
 
@@ -310,13 +365,46 @@ de antes (§5.1) seguem o papel e os escopos de cada conta.
 ### 5.10 O que o servidor oferece: o campo `servicos` (X13-4)
 Um servidor pode ter só uma parte das rotas. O que tem só uma parte diz qual em `servicos`, uma lista de textos que vai nas respostas de `GET saude`,
 `GET escrita/servidor` e `GET conta/eu`. Cada item é uma rota (`avatar`) ou o começo dela até uma barra (`docs` vale para `docs/enviar` e todas as
-outras `docs/…`). O Servidor Ekfrase manda `["saude", "conta", "chaves", "docs", "escrita/servidor", "escrita/migracao", "avatar", "inventario"]`.
+outras `docs/…`). O Servidor Ekfrase manda `["saude", "conta", "chaves", "docs", "fio", "escrita/servidor", "escrita/migracao", "avatar", "inventario"]`.
+Com `fio` na lista, o app abre o fio cifrado (§4.1); sem ele, ou se o fio não abre, segue pelas consultas curtas (§5.8).
 - **Sem o campo, o servidor oferece tudo.** É o caso da ponte do ekfrase.com.
 - O app esconde o que não está na lista e não faz o pedido. O que a pessoa escreveu e ainda não saiu (um feedback guardado sem internet) continua
   guardado no aparelho.
 - Quem recebe a lista ignora os itens que não conhece.
 
+### 5.11 Ao vivo: os recados dentro do fio (X13-5)
+Cada mensagem do fio (§4.1) é um recado: `tipo (1) ‖ JSON em UTF-8`.
+
+| tipo | quem manda | o JSON |
+|---|---|---|
+| 1 `pedido` | o app | `{n, metodo, rota, corpo?}`: `GET` ou `POST`, e a rota com a busca (`docs/mudancas?espaco=…&desde=3`) |
+| 2 `resposta` | o servidor | `{n, status, corpo}`: o mesmo `n`, com o status e o corpo que o HTTP daria |
+| 3 `ouvir` | o app | `{espacos}`: a lista inteira do que quer ouvir (até 1000); a de antes deixa de valer |
+| 4 `mudou` | o servidor | `{espaco}`: há o que ler em `docs/mudancas` |
+| 5 `presenca` | o servidor | `{espaco, b}`: um envelope de presença que acabou de chegar, em b64u |
+
+- **Pelo fio só vão as rotas dos documentos:** `docs/espacos`, `docs/enviar`, `docs/mudancas`, `docs/fronteira`, `docs/base` e `docs/presenca`, com
+  as mesmas regras do HTTP. As outras dão `rota` 404 e continuam no HTTP, com a sessão e o CSRF. Um pedido inteiro vai até 8 MiB e 4 KiB,
+  e uma resposta até 32 MiB.
+- **O `mudou` não diz o quê**, só o espaço, e vários se juntam num só. Vai a quem ouve o espaço **e pode ver algum dos documentos que
+  mudaram**: quem não vê um capítulo fechado não fica sabendo que alguém escreve nele. O fio por onde a mudança veio não recebe o seu próprio
+  aviso. Ouvir um espaço de que não se é membro, ou que ainda não nasceu, não dá erro nem conta nada.
+- **A presença vai com o envelope**, a todos os que a podem ver menos o aparelho dela. Com mais de 256 KiB esperando para sair, ela se perde (vem
+  outra logo) e o `mudou` espera.
+- **O aparelho se confere de novo** a cada pedido, a cada aviso e depois de tudo o que mexe em conta e chaves. Se já não pode estar ali, o fio
+  fecha com 4401.
+- O recado que não se entende (tipo, JSON, campos) é ignorado, dos dois lados. Os casos estão em `casos.json` (`recados`).
+
+**Como o app usa.** Assim que o fio abre, o app diz o que ouve e só então lê: o que mudar durante a leitura já vira aviso. Com o fio aberto não há
+consultas curtas. O app lê quando chega um `mudou`, e confere tudo a cada 5 minutos, para o caso de um aviso perdido. A presença vai no máximo a
+cada 200 ms, e a última posição sempre vai. O fio que cai no meio de um pedido não diz se ele chegou, então o app o repete pelo HTTP: os pedidos
+`docs/*` podem ser repetidos (o envelope que já está lá é `repetido`). Se o servidor não responde em 20 s, sem nada andando no fio, o app o fecha e
+segue pelo HTTP. Como a sessão do HTTP cairia sem uso, o app faz um `GET conta/eu` a cada 30 minutos.
+
 ## 6. O que vem depois
+- O pareamento do servidor por código ou QR (X14), que tira a confiança na primeira vez do §4.1.
+- O ao vivo no Writer OS e na casca antiga do Writer, que seguem pelas consultas curtas: a página deles também não abre a rede, e o processo
+  principal ainda não leva o fio.
 - O convite para uma pessoa pela caixa de entrada, sem link (X9).
 - A poda: o servidor apagar os envelopes que uma base cobre (precisa saber o que ela cobre sem abri-la; com o
   Servidor Ekfrase, X13).

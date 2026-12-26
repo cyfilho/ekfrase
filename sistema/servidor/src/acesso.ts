@@ -5,7 +5,8 @@
  * aqui fica o que é do banco: ler o papel, os escopos e os capítulos fechados, e na dúvida fechar (RA-1/B2 da ponte).
  */
 import { ehDocDoEspaco, podeEscreverDoc, podeVerDoc, type Papel } from '@ekfrase/sincronia';
-import type { Linha } from './banco.ts';
+import type { Banco, Linha } from './banco.ts';
+import { Recusa } from './http.ts';
 
 export interface Acesso {
   readonly papel: Papel;
@@ -55,3 +56,21 @@ export const escreveNoEspaco = (a: Acesso): boolean => ESCREVEM.includes(a.papel
 export const comenta = (a: Acesso): boolean => a.papel === 'comentador' || escreveNoEspaco(a);
 /** Na `v: 1` (o Maker), a dona e o editor; na `v: 2`, a dona e o administrador (o `editor` antigo vale como escritor). */
 export const fazBase = (a: Acesso): boolean => a.papel === 'dono' || a.papel === (a.listaV === 1 ? 'editor' : 'admin');
+
+export interface Espaco extends Acesso {
+  readonly id: number;
+  readonly nome: string;
+  readonly dono: number;
+}
+
+/** O espaço de que a conta é membro. Quem não é membro recebe a mesma resposta, exista ele ou não. */
+export function acharEspaco(b: Banco, nome: unknown, conta: number): Espaco | null {
+  if (typeof nome !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(nome)) throw new Recusa('dados');
+  const l = b.linha(
+    `SELECT e.id, e.nome, e.dono_conta, e.escopos_fechados, e.lista_v, m.papel, m.escopos
+       FROM doc_espacos e JOIN doc_membros m ON m.espaco_id = e.id AND m.conta_id = ? WHERE e.nome = ?`,
+    conta,
+    nome,
+  );
+  return l && { ...acessoDe(l), id: Number(l['id']), nome, dono: Number(l['dono_conta']) };
+}

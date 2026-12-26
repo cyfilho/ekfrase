@@ -23,6 +23,8 @@
  *
  *  14. D5: um servidor para o Desktop inteiro (o erro que diz qual, a troca que recarrega os apps, a trava no /api/, os
  *      cookies de cada app) e, com PHP e MariaDB, criar a conta, entrar e mandar um feedback no castelo contra a ponte.
+ *  15. X13-5: o castelo contra um Servidor Ekfrase, ao vivo pelo processo principal: a página não abre a rede, o fio cifrado abre
+ *      sozinho, fecha ao recarregar e ao trocar de servidor, e volta.
  *
  * Opções: `--sem-montar` (usa o dist/ do Motor e o apps/castelo/dist que existem).
  */
@@ -37,6 +39,7 @@ import type { ElectronApplication, Page } from 'playwright';
 import { gerarBlockmap, nomeDoManifesto } from '@ekfrase/atualizacoes';
 import { VERSAO_PROTOCOLO } from '@ekfrase/writer-nucleo';
 import { montarPacote } from '../../../scripts/pacote-app.ts';
+import { criarServidor } from '../../servidor/src/index.ts';
 import { assinadorTeste } from '../../../tests/gravador/imagem-teste.ts';
 import { electron, montar, MOTOR } from './montar.ts';
 import ptNucleoJson from '../../../locales/pt-BR/nucleo.json' with { type: 'json' };
@@ -1124,7 +1127,92 @@ try {
   await app.close();
   servidorDeTeste.close();
 
-  // (b) Entrar e mandar um feedback no castelo contra a ponte de verdade (PHP e MariaDB; o CI do público não os tem no job do
+  // ⑮ X13-5: ao vivo com um Servidor Ekfrase. A página do castelo não alcança a rede; o fio cifrado vai pelo processo principal.
+  const doServidor: unknown[] = [];
+  const ligarServidor = async (nome: string) => {
+    const s = criarServidor({ arquivo: join(trab, nome, 'ekfrase.db'), nome, aoErrar: (e) => doServidor.push(e) });
+    const { porta } = await s.ligar(0);
+    return { s, porta };
+  };
+  const [escola, clube] = [await ligarServidor('Escola ao vivo'), await ligarServidor('Clube ao vivo')];
+  const ateQue = async (f: () => boolean, ms = 20_000): Promise<boolean> => {
+    for (const fim = Date.now() + ms; Date.now() < fim && !f(); ) await new Promise((r) => setTimeout(r, 50));
+    return f();
+  };
+  try {
+    app = await abrirMotor({ perfil: join(trab, 'perfil-ao-vivo'), pacotes: pacotesDoCastelo, env: { EKFRASE_MOTOR_SERVIDOR: `http://127.0.0.1:${escola.porta}` } });
+    app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+    const c = await app.firstWindow();
+    await c.waitForSelector('.castelo', { timeout: 20_000 });
+    await pronto();
+    const botaoDe = (chave: string) => c.locator([ptNucleo[chave], enNucleo[chave]].map((x) => `button:text-is(${JSON.stringify(x)})`).join(', ')).first();
+    await irPara(c, '/conta');
+    await botaoDe('conta.criar.link').click();
+    await c.waitForSelector('form input[name="codigo"]', { timeout: 10_000 });
+    await c.fill('form input[name="nome"]', 'Ana ao Vivo');
+    await c.fill('form input[name="email"]', 'ana.aovivo@exemplo.com');
+    await c.fill('form input[name="codigo"]', escola.s.codigo());
+    await c.fill('form input[name="senha"]', 'uma senha comprida 1');
+    await c.click('form button[type="submit"]');
+    await botaoDe('kit.depois').click({ timeout: 60_000 });
+    ok(await ateQue(() => escola.s.aoVivo() === 1), `com a conta num Servidor Ekfrase, o castelo fica ao vivo pelo processo principal (${escola.s.aoVivo()} ligação)`);
+    const direto = await c.evaluate(
+      (porta) =>
+        new Promise<string>((r) => {
+          try {
+            const w = new WebSocket(`ws://127.0.0.1:${porta}/api/v1/fio`);
+            w.onopen = () => r('abriu');
+            w.onerror = () => r('barrado');
+          } catch {
+            r('barrado');
+          }
+        }),
+      escola.porta,
+    );
+    ok(direto === 'barrado', 'e a página, sozinha, não abre um WebSocket nem com o próprio servidor');
+    // outro app: o fio dele é outro, e quem não faz o aperto de mão não passa
+    await motor<Resultado>('instalar', pacotesDoCastelo, 'notas');
+    const n = await abrirApp('notas', '0.1.0');
+    const lixo = await n.evaluate(
+      () =>
+        new Promise<string>((r) => {
+          type Fio = { mandar(b: Uint8Array): void; esperando(): number; fechar(c: number): void };
+          const passos: string[] = [];
+          const abrirFio = (window as unknown as { ekfraseDesktop: { abrirFio(o: object): Fio } }).ekfraseDesktop.abrirFio;
+          const fio = abrirFio({
+            aoAbrir: () => {
+              passos.push('abriu');
+              fio.mandar(new Uint8Array([9, 9, 9]));
+            },
+            aoChegar: () => passos.push('chegou'),
+            aoFechar: (codigo: number) => r([...passos, codigo].join(' ')),
+          });
+        }),
+    );
+    ok(lixo === 'abriu 4400' && escola.s.aoVivo() === 1, `o fio de outro app é outro, e o que não é o aperto de mão fecha ("${lixo}")`);
+    // recarregar fecha o de antes; o novo abre com a chave já guardada
+    await c.reload();
+    await c.waitForSelector('.castelo', { timeout: 20_000 });
+    ok(await ateQue(() => escola.s.aoVivo() === 0, 5000), 'recarregar a página fecha o fio dela');
+    ok(await ateQue(() => escola.s.aoVivo() === 1), 'e a página nova abre o seu');
+    // trocar de servidor: nada mais fala com o de antes; voltar traz a conta e o ao vivo
+    await responderPergunta(app, 0);
+    const doClube = (await naPonte(c, 'conferirServidor', `http://127.0.0.1:${clube.porta}`)) as { ok: boolean; base?: string };
+    await naPonte(c, 'usarServidor', doClube.base ?? '').catch(() => undefined); // a página recarrega antes da resposta
+    ok(doClube.ok && (await ateQue(() => escola.s.aoVivo() === 0)), 'trocar de servidor fecha o fio com o de antes');
+    await c.waitForSelector('.castelo', { timeout: 20_000 });
+    await new Promise((r) => setTimeout(r, 1500));
+    ok(escola.s.aoVivo() === 0 && clube.s.aoVivo() === 0, 'sem conta no servidor novo, nenhum fio abre');
+    await naPonte(c, 'usarServidor', null).catch(() => undefined);
+    ok(await ateQue(() => escola.s.aoVivo() === 1), 'de volta ao primeiro, a conta e o ao vivo voltam');
+    await app.close();
+    ok(await ateQue(() => escola.s.aoVivo() === 0, 5000), 'fechar o Desktop fecha tudo');
+    ok(doServidor.length === 0, `sem nenhum erro nos servidores${doServidor.length ? `: ${doServidor.join('; ')}` : ''}`);
+  } finally {
+    await Promise.all([escola.s.desligar(), clube.s.desligar()]);
+  }
+
+  // ⑭ (b) Entrar e mandar um feedback no castelo contra a ponte de verdade (PHP e MariaDB; o CI do público não os tem no job do
   // Motor, e aí este pedaço é pulado, com aviso). EKFRASE_TESTE_PONTE=0 pula também aqui.
   // o `scripts/ambiente.ts` (a ponte neste computador) não vai ao público: por isso só se importa se existe
   const caminhoDoAmbiente = join(RAIZ, 'scripts', 'ambiente.ts');
