@@ -8,13 +8,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { doBase64url } from '@ekfrase/identidade';
 import { ehDocDoEspaco, ehDoCiclo, ENVELOPE_MAXIMO, lerEnvelope, type Envelope, type TipoDeEnvelope } from '@ekfrase/sincronia';
-import { acessoDe, comenta, fazBase, podeVer } from './acesso.ts';
+import { acharEspaco, comenta, fazBase, podeVer, type Espaco } from './acesso.ts';
 import { DE_BRASILIA, type Banco } from './banco.ts';
 import { Ciclo, doCiclo, FOLGA_DO_CICLO, finsDosEspacos, juntarPedacos } from './ciclo.ts';
 import { COTA_DO_ESPACO, cotaCheia, ESPACOS_POR_CONTA, exigirCotaDaConta, exigirTransito, faxina, MB, usar } from './cotas.ts';
-import { Guarda, type Espaco } from './guardar.ts';
+import { Guarda } from './guardar.ts';
 import { Recusa, type Corpo } from './http.ts';
-import { exigirConta, type Pedido } from './pedido.ts';
+import { exigirConta, type PedidoDosDocs } from './pedido.ts';
 
 const ENVELOPES_POR_PEDIDO = 200;
 const BYTES_POR_PEDIDO = 4 * MB;
@@ -63,7 +63,7 @@ function numero(v: string | null, padrao: number, min: number, max: number): num
 }
 
 /** A conta da sessão. O dia em que o aparelho apareceu fica anotado, com uma gravação por dia. */
-function contaDosDocs(p: Pedido): number {
+function contaDosDocs(p: PedidoDosDocs): number {
   const conta = exigirConta(p);
   if (p.s.aparelho !== null) {
     p.b.executar(`UPDATE id_aparelhos SET visto_em = datetime('now') WHERE conta_id = ? AND endereco = ? AND visto_em < date('now')`, conta, p.s.aparelho);
@@ -78,18 +78,6 @@ function nomeDaPessoa(endereco: string, sal: unknown): string | null {
   const s = typeof sal === 'string' ? doBase64url(sal) : null;
   if (s?.length !== 16) return null;
   return createHash('sha256').update('ekfrase-espaco').update(Buffer.from(endereco, 'hex')).update(s).digest('base64url');
-}
-
-/** O espaço de que a conta é membro. Quem não é membro recebe a mesma resposta, exista ele ou não. */
-function acharEspaco(b: Banco, nome: unknown, conta: number): Espaco | null {
-  if (typeof nome !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(nome)) throw new Recusa('dados');
-  const l = b.linha(
-    `SELECT e.id, e.nome, e.dono_conta, e.escopos_fechados, e.lista_v, m.papel, m.escopos
-       FROM doc_espacos e JOIN doc_membros m ON m.espaco_id = e.id AND m.conta_id = ? WHERE e.nome = ?`,
-    conta,
-    nome,
-  );
-  return l && { ...acessoDe(l), id: Number(l['id']), nome, dono: Number(l['dono_conta']) };
 }
 
 function exigirEspaco(b: Banco, nome: unknown, conta: number): Espaco {
@@ -122,10 +110,15 @@ function espacoOuNovo(b: Banco, corpo: Corpo, conta: number): Espaco {
 }
 
 /** O ciclo do espaço, com o que já venceu resolvido. */
-function cicloDe(p: Pedido, esp: Espaco): Ciclo {
+function cicloDe(p: PedidoDosDocs, esp: Espaco): Ciclo {
   const ciclo = new Ciclo(p.b, esp, p.registrar);
   ciclo.vencer();
   return ciclo;
+}
+
+/** Quem está com o fio ao vivo aberto fica sabendo depois da resposta, com tudo já gravado. */
+function avisarQueMudou(p: PedidoDosDocs, esp: Espaco, docs: readonly string[]): void {
+  if (docs.length > 0) p.depois(() => p.avisar.mudou(esp.nome, new Set(docs)));
 }
 
 const contadorDe = (b: Banco, esp: Espaco): number => Number(b.valor('SELECT seq FROM doc_espacos WHERE id = ?', esp.id));
@@ -141,7 +134,7 @@ function basesVivas(b: Banco, esp: Espaco, escondidos: ReadonlySet<string>, onde
 // ---------- as rotas ----------
 
 /** GET docs/espacos: os espaços da conta, com o fim que vale em cada um. O que já acabou para todos os aparelhos não aparece. */
-export function espacos(p: Pedido): Corpo {
+export function espacos(p: PedidoDosDocs): Corpo {
   const conta = contaDosDocs(p);
   const { fins, sairam } = finsDosEspacos(p.b, conta);
   const lista = p.b
@@ -158,7 +151,7 @@ export function espacos(p: Pedido): Corpo {
  * POST docs/apagar {espaco, doc?}: só a dona. Sem `doc`, o espaço inteiro sai já. Com ele, fica a marca: o documento some das
  * respostas, não entra mais, e os bytes saem 48 h depois.
  */
-export function apagar(p: Pedido): Corpo {
+export function apagar(p: PedidoDosDocs): Corpo {
   const { b, corpo } = p;
   const conta = contaDosDocs(p);
   const esp = exigirEspaco(b, corpo['espaco'], conta);
@@ -181,13 +174,14 @@ export function apagar(p: Pedido): Corpo {
     }
     if (tinha) ciclo.fimDoServidor(doc, randomBytes(32).toString('base64url'));
   });
+  avisarQueMudou(p, esp, [doc]);
   return {};
 }
 
 const TIPOS_DO_ENVIO: readonly TipoDeEnvelope[] = ['atualizacao', 'fim', 'volta', 'ciente'];
 
 /** POST docs/enviar {espaco, sal?, envelopes}: as atualizações e o ciclo. Cada envelope tem a sua resposta, na mesma ordem. */
-export function enviar(p: Pedido): Corpo {
+export function enviar(p: PedidoDosDocs): Corpo {
   const { b, corpo } = p;
   const conta = contaDosDocs(p);
   faxina(b, p.registrar);
@@ -204,7 +198,7 @@ export function enviar(p: Pedido): Corpo {
   });
   if (total > BYTES_POR_PEDIDO) throw new Recusa('grande', 413, { maximo: BYTES_POR_PEDIDO });
   usar(b, conta, total);
-  return b.transacao(() => {
+  const resposta = b.transacao(() => {
     const ciclo = cicloDe(p, esp);
     // com a cota cheia ainda dá para apagar: o pedido que só leva o ciclo tem uma folga
     const folga = itens.every((e) => typeof e !== 'string' && ehDoCiclo(e.tipo)) ? FOLGA_DO_CICLO : 0;
@@ -224,13 +218,19 @@ export function enviar(p: Pedido): Corpo {
     ciclo.vencer();
     return { resultados };
   });
+  avisarQueMudou(
+    p,
+    esp,
+    itens.flatMap((e, i) => (typeof e !== 'string' && resposta.resultados[i]!['r'] === 'aceito' ? [e.doc] : [])),
+  );
+  return resposta;
 }
 
 /**
  * GET docs/mudancas?espaco=&desde=&limite=: o que veio depois do cursor. A página fecha em 500 envelopes ou 4 MiB. As bases e a
  * atualização grande vêm só pelo nome; os bytes delas saem pelo `docs/base`.
  */
-export function mudancas(p: Pedido): Corpo {
+export function mudancas(p: PedidoDosDocs): Corpo {
   const { b, busca } = p;
   const esp = exigirEspaco(b, busca.get('espaco'), contaDosDocs(p));
   const desde = numero(busca.get('desde'), 0, 0, Number.MAX_SAFE_INTEGER);
@@ -291,7 +291,7 @@ function aparelhosDoDoc(b: Banco, esp: Espaco, doc: string, escondido: boolean):
 }
 
 /** GET docs/fronteira?espaco=&depois=: o que o servidor tem, por documento e aparelho, em páginas. */
-export function fronteira(p: Pedido): Corpo {
+export function fronteira(p: PedidoDosDocs): Corpo {
   const { b, busca } = p;
   const esp = exigirEspaco(b, busca.get('espaco'), contaDosDocs(p));
   const depois = busca.get('depois') ?? '';
@@ -347,7 +347,7 @@ const guardadoEmPedacos = (b: Banco, espaco: number, id: string) =>
  * POST docs/base {espaco, sal?, tipo?, id, parte, partes, b}: um pedaço de uma base, ou de uma atualização ou de um fim grandes
  * demais para o `docs/enviar`. Com o último, o envelope inteiro (o SHA-256 dele é o `id`) passa pelas conferências de sempre.
  */
-export function enviarBase(p: Pedido): Corpo {
+export function enviarBase(p: PedidoDosDocs): Corpo {
   const { b, corpo } = p;
   const conta = contaDosDocs(p);
   faxina(b, p.registrar);
@@ -362,7 +362,7 @@ export function enviarBase(p: Pedido): Corpo {
   const bytes = deB64(corpo['b'], PEDACO);
   if (!bytes) throw new Recusa('dados');
   usar(b, conta, bytes.length);
-  return b.transacao((): Corpo => {
+  const resposta = b.transacao((): Corpo => {
     const ciclo = cicloDe(p, esp);
     const guardado = guardadoEmPedacos(b, esp.id, id);
     if (guardado) {
@@ -395,6 +395,8 @@ export function enviarBase(p: Pedido): Corpo {
     ciclo.vencer();
     return { completa: true, ...r };
   });
+  if (resposta['r'] === 'aceito') avisarQueMudou(p, esp, [String(guardadoEmPedacos(b, esp.id, id)?.['doc'])]);
+  return resposta;
 }
 
 /** Todos os pedaços chegaram: o envelope é conferido e entra. */
@@ -409,7 +411,7 @@ function guardarInteiro(b: Banco, esp: Espaco, ciclo: Ciclo, tipo: TipoEmPedacos
 }
 
 /** GET docs/base?espaco=&doc=: as bases do documento; com `&id=&parte=`, um pedaço de uma delas ou de uma atualização grande. */
-export function base(p: Pedido): Corpo {
+export function base(p: PedidoDosDocs): Corpo {
   const { b, busca } = p;
   const esp = exigirEspaco(b, busca.get('espaco'), contaDosDocs(p));
   const doc = busca.get('doc');
@@ -431,13 +433,13 @@ export function base(p: Pedido): Corpo {
 }
 
 /** POST docs/presenca {espaco, envelope}: "este aparelho está com este documento aberto", que vale 30 s. */
-export function avisarPresenca(p: Pedido): Corpo {
+export function avisarPresenca(p: PedidoDosDocs): Corpo {
   const { b, corpo } = p;
   const esp = exigirEspaco(b, corpo['espaco'], contaDosDocs(p));
   const bytes = deB64(corpo['envelope'], PRESENCA_BYTES);
   const e = bytes && lerEnvelope(bytes);
   if (!e) throw new Recusa('formato');
-  return b.transacao(() => {
+  const resposta = b.transacaoPassageira(() => {
     const ciclo = new Ciclo(b, esp, p.registrar);
     const motivo = new Guarda(b, esp, ciclo).recusa(e, ['presenca']);
     if (motivo !== null) throw new Recusa(motivo, motivo === 'formato' || motivo === 'tipo' ? 400 : motivo === 'apagado' ? 410 : 403);
@@ -455,10 +457,12 @@ export function avisarPresenca(p: Pedido): Corpo {
     );
     return { vale: PRESENCA_SEGUNDOS };
   });
+  p.depois(() => p.avisar.presenca(esp.nome, e.doc, e.aparelho, bytes));
+  return resposta;
 }
 
 /** GET docs/presenca?espaco=: os avisos que ainda valem. */
-export function presenca(p: Pedido): Corpo {
+export function presenca(p: PedidoDosDocs): Corpo {
   const { b, busca } = p;
   const esp = exigirEspaco(b, busca.get('espaco'), contaDosDocs(p));
   const lista = b

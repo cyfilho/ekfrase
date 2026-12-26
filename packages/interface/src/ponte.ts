@@ -12,6 +12,7 @@
 
 import { esquecerChavesDesteAparelho } from './aparelho.ts';
 import { ponteDoDesktop } from './motor.ts';
+import { servidorDeAgora } from './servidor-de-agora.ts';
 
 export interface Conta {
   id: number;
@@ -102,6 +103,12 @@ function aprenderServicos(x: unknown): void {
 /** O servidor de agora tem esta rota? (`oferece('feedback')`). O que ele não tem não aparece na tela. */
 export const oferece = (rota: string): boolean => servicos === null || servicos.some((s) => rota === s || rota.startsWith(s + '/'));
 
+/** Quem responde é um Servidor Ekfrase (que diz o que tem), e não o ekfrase.com? */
+export const noServidorEkfrase = (): boolean => servicos !== null;
+
+/** O servidor atende ao vivo (X13-5)? Só quem diz ter o fio; o `oferece` não serve, porque a ponte, que não diz nada, não o tem. */
+export const temOFio = (): boolean => servicos?.includes('fio') ?? false;
+
 export function aoMudarServicos(f: () => void): () => void {
   ouvintesDosServicos.add(f);
   return () => ouvintesDosServicos.delete(f);
@@ -182,7 +189,7 @@ export function mudarConta(conta: Conta | null): void {
 export async function excluirConta(prova: { entrar_atual: string }, confirmacao: string): Promise<Resposta<{ ate: string }>> {
   const r = await pedir<{ ate: string }>('POST', 'conta/excluir', { ...prova, confirmacao });
   if (r.ok) {
-    esquecerChavesDesteAparelho();
+    esquecerChavesDesteAparelho((await servidorDeAgora())?.base ?? null);
     mudar({ carregando: false, conta: null });
   }
   return r;
@@ -210,7 +217,7 @@ export async function podeSair(): Promise<boolean> {
 /** Sai da conta: a ponte tira este aparelho da conta, e as chaves dele somem daqui (no computador da escola, nada fica). */
 export async function sair(): Promise<void> {
   await pedir('POST', 'conta/sair', {});
-  esquecerChavesDesteAparelho();
+  esquecerChavesDesteAparelho((await servidorDeAgora())?.base ?? null);
   void ponteDoDesktop()?.lembrarEmail?.(null).catch(() => undefined);
   mudar({ carregando: false, conta: null });
 }

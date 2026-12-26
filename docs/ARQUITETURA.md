@@ -562,7 +562,7 @@ mesma conferência (§6.3), venha de onde vier.
 |---|---|---|---|
 | `aparelho` | todos | `BroadcastChannel` + IndexedDB (web); IPC (Motor) | sempre |
 | `ponte` | web, Motor, Writer OS | HTTPS, consultas curtas à ponte PHP (`docs/*`, §7.4) | há internet e conta |
-| `servidor` | Motor, Writer OS; o navegador aberto pelo endereço do servidor | WebSocket ao Servidor Ekfrase (rede local ou próprio), canal cifrado com as chaves dos aparelhos | há um servidor pareado e alcançável |
+| `servidor` | Motor, Writer OS; o navegador aberto pelo endereço do servidor | WebSocket ao Servidor Ekfrase (rede local ou próprio), canal cifrado com as chaves dos aparelhos. **Como ficou na X13-5:** é a `TransportePonte` com o fio por baixo; sem o fio, os mesmos pedidos seguem por HTTP | há um servidor pareado e alcançável |
 | `webrtc` | web, Motor | canal de dados direto; a apresentação (sinalização) passa por qualquer outro caminho: a ponte, o servidor ou um QR | os dois lados têm um caminho para se apresentar |
 | `pacote` | todos | o `.ekfr` tipo `pacote` (pendrive, cartão, e-mail, o que for) | sempre (pela tela Arquivos) |
 | `reticulum` | Motor, Writer OS | o `rnsd` (Reticulum, Python) como programa à parte; mensagens LXMF | o plugin está instalado e há interface (Wi-Fi, serial, LoRa) |
@@ -616,6 +616,10 @@ mesma conferência (§6.3), venha de onde vier.
 | Servidor Ekfrase na rede local ou num servidor próprio | na hora | zero | só quem está naquela rede | **com o Motor** (X13) |
 | WebRTC direto | na hora | zero; mas pela internet precisa de um servidor STUN (os públicos são de big techs) e às vezes de TURN (pago) | falha em algumas redes (NAT difícil) | na rede local, sim; pela internet, como opção (P7) |
 | Serviços prontos (Cloudflare Durable Objects, Liveblocks…) | na hora | grátis no começo | big tech; o guia proíbe depender disso | não |
+
+**Medido na X13-5** (26/12/2026, no notebook do Alcy, o Writer em dois navegadores e 12 palavras de cada lado, contra o Servidor
+Ekfrase na mesma máquina): pelas consultas curtas, a palavra leva 1,7 s no caso do meio, com o melhor em 0,5 s e o pior em 9,5 s; ao vivo,
+0,30 s no caso do meio, entre 0,28 e 0,32 s. Repetir: `node packages/interface/conferir/atraso-ao-vivo.ts`. No ekfrase.com seguem as consultas curtas.
 
 ### 7.6 O pendrive (o "El Paquete" do guia)
 - **O pacote de sincronia** é um `.ekfr` tipo `pacote`, assinado pelo aparelho, com:
@@ -961,7 +965,7 @@ só conta quando uma página carrega de verdade, e a versão que falhou é tenta
 | **X13-2** (feita em 25/12/2026) | a conta e as chaves inteiras: aparelhos, revogar, a caixa, a guarda, "confirme no outro aparelho", trocar a senha, o e-mail (opcional; sem ele, a senha esquecida se troca com o kit, identidade §15), excluir a conta | o bloco X2 do `ponte.test.ts` passa nos dois | Opus, Extra High |
 | **X13-3** (feita em 25/12/2026) | os documentos: `docs/*` (enviar, mudanças, fronteira, bases, presença, apagar), as cotas e o ciclo de vida | os blocos X4 e AP-2 passam nos dois | Opus, alto |
 | **X13-4** (feita em 25/12/2026) | os membros, os convites e os capítulos escondidos; `escrita/migracao`, `avatar`, `inventario`; o app esconde o que o servidor não oferece | os blocos X6b, X9-1 e B7 passam nos dois; o Writer, o Notas e o Maker funcionam num navegador contra ele | Opus, alto |
-| **X13-5** | ao vivo: o WebSocket cifrado com as chaves dos aparelhos (Noise) e o caminho `servidor` no `packages/transporte` | duas pessoas no mesmo texto se veem sem as consultas curtas; aparelho desconhecido não passa do aperto de mão | Opus, Extra High |
+| **X13-5** (feita em 26/12/2026) | ao vivo: o WebSocket cifrado com as chaves dos aparelhos (Noise) e o caminho `servidor` no `packages/transporte` | duas pessoas no mesmo texto se veem sem as consultas curtas; aparelho desconhecido não passa do aperto de mão | Opus, Extra High |
 | **X13-6** | o marco da saída (até onde vai a cadeia de cada aparelho de quem sai ou perde um capítulo), a lista de membros por qualquer caminho e a regra dos dois ramos | quem foi tirado no ekfrase.com não escreve mais por um servidor da rede que ficou sem internet, depois que a lista chega; casos em `docs/protocolo/membros/` | Opus, Extra High |
 | **X13-7** | o descritor de nó (`docs/protocolo/nos/`), o papel `guarda` na lista e a poda (o servidor apaga o que uma base cobre) | casos em JSON; um aparelho novo monta tudo depois da poda | Opus, alto |
 | **X13-8** | os dois caminhos ao mesmo tempo: o servidor da rede ao lado do ekfrase.com, com a entrada pela chave do aparelho e o código | sem internet, dois computadores seguem juntos pela rede; ela volta, e tudo chega ao ekfrase.com | Opus, alto |
@@ -1095,7 +1099,10 @@ dados de saúde, finanças e diário do Persis. Também as chaves e a conta.
     o padrão da IETF para isso, com vetores oficiais e implementações em outras linguagens. É a mesma ideia do `selo.ts`
     (chave de uso único, X25519, HKDF), agora padronizada.
   - o que se assina: o JSON canônico (`docs/protocolo/identidade/` §3), que o PHP refaz igual.
-- **Entre aparelhos:** o padrão Noise (XX na primeira vez; depois IK, com as chaves guardadas).
+- **Entre aparelhos:** o padrão Noise (XX na primeira vez; depois IK, com as chaves guardadas). **Como ficou na X13-5:**
+  `25519_ChaChaPoly_SHA256`, com a X25519 do certificado do aparelho, a mesma da caixa de entrada. O código é nosso
+  (`packages/transporte/src/noise.ts`), sobre o `@noble`, e passa nos vetores públicos do cacophony e do snow; nenhuma das bibliotecas
+  prontas em JavaScript servia (o porquê no `packages/transporte/CLAUDE.md`). A especificação: `docs/protocolo/transporte/` §4.1.
 - **Nada de inventar cifra:** só se combinam peças conhecidas. **Antes de anunciar "cifrado de ponta a ponta" ao público, uma
   revisão de fora.** A R2 do `COMECAR.md` cresce para cobrir isto, e uma revisão profissional vem quando houver dinheiro.
   **A parte das chaves (R2c) foi feita em 26/11/2026:** `docs/revisao/seguranca-chaves.md` (os consertos são a X2c-1 a X2c-4).

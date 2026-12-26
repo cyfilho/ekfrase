@@ -13,7 +13,7 @@
  * - `IrParaOComputador`: a página de download de antes (`/writer/computador`) leva à `/desktop` do site (o
  *   novo Ekfrase, X12-5).
  */
-import { PAGINA_DO_COMPUTADOR, chaves, definirAntesDoEntrar } from '@ekfrase/interface';
+import { PAGINA_DO_COMPUTADOR, chaves, definirAntesDoEntrar, definirServidorDeAgora } from '@ekfrase/interface';
 import { SENHA_MINIMA, type ErroCasca, type EscolhaEspelho, type InfoServidor, type PonteCasca, type RespostaCasca } from '@ekfrase/writer-nucleo';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -373,6 +373,11 @@ export function EscolhaServidor() {
 }
 
 if (naCasca) {
+  // as chaves guardadas na janela são de um servidor só (X13-5): o app precisa saber com qual ele fala
+  definirServidorDeAgora(async () => {
+    const e = await casca.estado();
+    return { base: e.servidor, padrao: e.servidorPadrao };
+  });
   // na casca, o servidor aparece acima do formulário de entrar e de criar conta (não no "esqueci a senha")
   definirAntesDoEntrar((modo) => (modo === 'esqueci' ? null : <EscolhaServidor />));
   // o nome com que este aparelho aparece em "Seus aparelhos" (X2), no idioma da tela na hora de se apresentar

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /** O que uma rota recebe, e o que várias delas leem ou conferem do mesmo jeito. */
+import type { Avisar, QuemPede } from './aovivo.ts';
 import type { Banco } from './banco.ts';
 import type { Correio } from './correio.ts';
 import { Recusa, texto, type Corpo } from './http.ts';
@@ -23,7 +24,12 @@ export interface Pedido {
   depois(fazer: () => void): void;
   /** Um erro que não derruba o pedido de ninguém, mas que quem cuida do servidor precisa ver. */
   registrar(e: unknown): void;
+  /** Os aparelhos com o fio ao vivo aberto. */
+  readonly avisar: Avisar;
 }
+
+/** As rotas dos documentos servem também a quem pede pelo fio, onde não há sessão nem cookie: só a conta e o aparelho. */
+export type PedidoDosDocs = Omit<Pedido, 's'> & { readonly s: QuemPede };
 
 export const emailDo = (corpo: Corpo, campo = 'email'): string => texto(corpo, campo, 190).toLowerCase();
 
@@ -37,7 +43,7 @@ export const idiomaDo = (corpo: Corpo): string | null => {
 };
 
 /** A conta desta sessão, ou `login`. */
-export function exigirConta({ s }: Pedido): number {
+export function exigirConta({ s }: { readonly s: QuemPede }): number {
   const id = s.contaId();
   if (id === null) throw new Recusa('login', 401);
   return id;

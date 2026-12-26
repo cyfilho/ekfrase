@@ -1212,3 +1212,111 @@ describe('a base feita sem a nuvem sobe na troca seguinte (X13-4)', () => {
   /** Um respiro para o que sairia por engano. */
   const umRespiro = () => new Promise((r) => setTimeout(r, 60));
 });
+
+// --- o que veio de um aparelho que este ainda não conhece (X13-5) -----------------------------------------------------------
+
+describe('o texto que chega antes do certificado de quem o escreveu (X13-5)', () => {
+  /** Um caminho que entrega o que o teste mandar; pedir de novo entrega tudo outra vez, como a nuvem. */
+  class Nuvem implements Transporte {
+    readonly id = 'nuvem';
+    readonly limite = SEM_LIMITE;
+    readonly tudo: Uint8Array[] = [];
+    pedidosDeNovo = 0;
+    #ouvinte: ((c: Chegada) => void) | null = null;
+    capacidade() {
+      return { disponivel: true, porque: 'ligado' } as const;
+    }
+    aoMudar() {
+      return () => undefined;
+    }
+    aoReceber(f: (c: Chegada) => void) {
+      this.#ouvinte = f;
+      return () => undefined;
+    }
+    async abrir() {}
+    async enviar() {}
+    presenca() {}
+    async fechar() {}
+    chegou(...envelopes: Uint8Array[]) {
+      this.tudo.push(...envelopes);
+      this.#ouvinte?.({ de: this.id, espaco: ESPACO, envelopes });
+    }
+    trocarDeNovo() {
+      this.pedidosDeNovo++;
+      this.#ouvinte?.({ de: this.id, espaco: ESPACO, envelopes: this.tudo });
+    }
+  }
+
+  /** O PC da Ana com uma nota aberta, sem saber do celular dela, e o que o celular escreveu. */
+  async function mundo() {
+    const cel = new Aparelho(AP.anaCel);
+    const nota = novoId();
+    await cel.escrever(nota, 'Do celular novo.');
+    const doCelular = async () => (await cel.armazem.registros(nota)).map((x) => x.bytes);
+    const pc = new Aparelho(AP.anaPC, { conhece: ['anaPC'] });
+    await pc.abrir(nota);
+    const nuvem = new Nuvem();
+    await pc.ligar([nuvem], { bases: { porteiro: () => pc.porteiro } });
+    return { cel, pc, nota, nuvem, doCelular };
+  }
+  const texto = async (a: Aparelho, id: string) => (await a.abrir(id)).y.getText('t').toString();
+
+  it('é pedido de novo quando o aparelho é apresentado, uma vez só', async () => {
+    vi.useFakeTimers();
+    const { pc, nota, nuvem, doCelular, cel } = await mundo();
+    nuvem.chegou(...(await doCelular()));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect([await texto(pc, nota), nuvem.pedidosDeNovo]).toEqual(['', 0]);
+    pc.porteiro.apresentar(CERT.anaCel);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect([await texto(pc, nota), nuvem.pedidosDeNovo]).toEqual(['Do celular novo.', 1]);
+    // dali em diante o que ele escreve entra direto
+    await cel.escrever(nota, ' Mais.');
+    nuvem.chegou((await doCelular()).at(-1)!);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([await texto(pc, nota), nuvem.pedidosDeNovo]).toEqual(['Do celular novo. Mais.', 1]);
+    await pc.sinc.fechar();
+  });
+
+  it('de quem ninguém apresenta, a espera acaba; o próximo texto dele a recomeça; fechar larga o relógio', async () => {
+    vi.useFakeTimers();
+    const { pc, nota, nuvem, doCelular, cel } = await mundo();
+    const perguntas = vi.spyOn(pc.porteiro, 'aparelho');
+    nuvem.chegou(...(await doCelular()));
+    await vi.advanceTimersByTimeAsync(120_000);
+    const ate = perguntas.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect([perguntas.mock.calls.length, nuvem.pedidosDeNovo]).toEqual([ate, 0]);
+    pc.porteiro.apresentar(CERT.anaCel);
+    await cel.escrever(nota, ' Mais.');
+    // agora ele é conhecido, mas falta o começo: a troca de sempre é que o pede
+    nuvem.chegou(...(await doCelular()));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await texto(pc, nota)).toBe('Do celular novo. Mais.');
+
+    const outro = await mundo();
+    outro.nuvem.chegou(...(await outro.doCelular()));
+    await vi.advanceTimersByTimeAsync(100);
+    await outro.pc.sinc.fechar();
+    outro.pc.porteiro.apresentar(CERT.anaCel);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(outro.nuvem.pedidosDeNovo).toBe(0);
+    await pc.sinc.fechar();
+  });
+
+  it('a presença de um aparelho desconhecido não pede nada', async () => {
+    vi.useFakeTimers();
+    const { pc, nota, nuvem, cel } = await mundo();
+    const saiu: Uint8Array[] = [];
+    (await cel.abrir(nota)).aoSair((e) => void saiu.push(e.bytes));
+    (await cel.abrir(nota)).presenca.definir({ pos: 1 });
+    await vi.advanceTimersByTimeAsync(1000);
+    const presencas = saiu.filter((b) => lerEnvelope(b)?.tipo === 'presenca');
+    expect(presencas.length).toBeGreaterThan(0);
+    nuvem.chegou(...presencas);
+    pc.porteiro.apresentar(CERT.anaCel);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(nuvem.pedidosDeNovo).toBe(0);
+    await pc.sinc.fechar();
+  });
+});

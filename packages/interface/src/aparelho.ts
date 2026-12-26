@@ -10,6 +10,7 @@
  * ponte não respondeu (X8-2). `ekfrase.aparelho.atual` = o endereço da pessoa da conta que entrou aqui (para o
  * "Sair" saber o que apagar). `ekfrase.contas-com-chaves` = o SHA-256 dos e-mails que já entraram com chaves neste
  * navegador (um servidor não rebaixa o login deles para a senha em claro); só o hash, nunca o e-mail.
+ * `ekfrase.aparelho-servidor` = em qual servidor o aparelho de cada pessoa se abriu (só no computador, X13-5).
  */
 
 export interface AparelhoGuardado {
@@ -30,6 +31,7 @@ export type Armazem = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const PREFIXO = 'ekfrase.aparelho.';
 const ATUAL = 'ekfrase.aparelho.atual';
 const LEMBRADOS = 'ekfrase.contas-com-chaves';
+const SERVIDORES = 'ekfrase.aparelho-servidor';
 const ENDERECO = /^[0-9a-f]{32}$/;
 
 let armazem: Armazem | null | undefined;
@@ -105,7 +107,58 @@ export function gravarAparelho(pessoa: string, a: AparelhoGuardado): boolean {
 export function apagarAparelho(pessoa: string): void {
   if (!ENDERECO.test(pessoa)) return;
   tirar(PREFIXO + pessoa);
+  esquecerServidores(pessoa);
   if (ler(ATUAL) === pessoa) tirar(ATUAL);
+}
+
+/** Pessoa → as bases da API em que o aparelho dela se abriu, da pessoa mais antiga para a mais recente. */
+function servidores(): Record<string, string[]> {
+  const s: Record<string, string[]> = {};
+  try {
+    const j = JSON.parse(ler(SERVIDORES) ?? '{}') as unknown;
+    if (!j || typeof j !== 'object' || Array.isArray(j)) return s;
+    for (const [p, l] of Object.entries(j)) if (ENDERECO.test(p) && Array.isArray(l)) s[p] = l.filter((b): b is string => typeof b === 'string');
+  } catch {
+    // estragado: nenhuma marca
+  }
+  return s;
+}
+
+function gravarServidores(s: Record<string, string[]>): void {
+  if (Object.keys(s).length === 0) tirar(SERVIDORES);
+  else gravar(SERVIDORES, JSON.stringify(s));
+}
+
+function esquecerServidores(pessoa: string): void {
+  const s = servidores();
+  if (!s[pessoa]) return;
+  delete s[pessoa];
+  gravarServidores(s);
+}
+
+/** Os servidores do aparelho desta pessoa; vazio = não se sabe (o site, ou um aparelho de antes da X13-5). */
+export function servidoresDoAparelho(pessoa: string): readonly string[] {
+  return servidores()[pessoa] ?? [];
+}
+
+/**
+ * Só quem tem a semente da pessoa aberta chama isto: o que o servidor diz (`chaves/eu`) não prova de quem é o aparelho. É uma
+ * lista porque o mesmo servidor pode mudar de endereço (outro IP, um nome, o https), e sair por qualquer um apaga as chaves.
+ */
+export function marcarServidorDoAparelho(pessoa: string, base: string): void {
+  if (!ENDERECO.test(pessoa) || !base) return;
+  const s = servidores();
+  const dela = s[pessoa] ?? [];
+  delete s[pessoa]; // volta para o fim: é a mais recente
+  gravarServidores({ ...s, [pessoa]: dela.includes(base) ? dela : [...dela, base] });
+}
+
+/** A pessoa com um aparelho neste servidor: a última que entrou, se é dele, ou a mais recente dele. `null` = nenhuma. */
+export function pessoaDoServidor(base: string): string | null {
+  const s = servidores();
+  const dele = (p: string) => s[p]?.includes(base) === true && lerAparelho(p) !== null;
+  const ultima = pessoaDesteAparelho();
+  return ultima && dele(ultima) ? ultima : (Object.keys(s).filter(dele).pop() ?? null);
 }
 
 const PENDENTE = 'ekfrase.aparelho-pendente.';
@@ -163,11 +216,16 @@ export function pessoaDesteAparelho(): string | null {
  * Sair (ou excluir a conta): as chaves da pessoa que estava aqui somem do navegador, e com elas os documentos do núcleo
  * guardados aqui (X6: o banco `ekfrase-docs:<pessoa>` do `ArmazemIndexedDB`, com o estado em claro) e a lista dos
  * certificados. No computador da escola, nada fica; os documentos voltam da nuvem quando a pessoa entrar de novo.
+ * `base` = o servidor de que se sai (no computador; vazio = não se sabe). A última pessoa a entrar pode ser a de outro servidor:
+ * as chaves dela ficam, e saem as da pessoa deste.
  */
-export function esquecerChavesDesteAparelho(): void {
-  const p = ler(ATUAL);
-  if (p && ENDERECO.test(p)) {
+export function esquecerChavesDesteAparelho(base: string | null = null): void {
+  const ultima = pessoaDesteAparelho();
+  const dela = ultima ? servidoresDoAparelho(ultima) : [];
+  const p = !base || dela.includes(base) ? ultima : (pessoaDoServidor(base) ?? (dela.length === 0 ? ultima : null));
+  if (p) {
     tirar(PREFIXO + p);
+    esquecerServidores(p);
     tirar(PENDENTE + p);
     tirar(`ekfrase.certificados.${p}`);
     try {
@@ -176,7 +234,7 @@ export function esquecerChavesDesteAparelho(): void {
       // sem IndexedDB: nada guardado
     }
   }
-  tirar(ATUAL);
+  if (p === ultima) tirar(ATUAL);
   tirar(LEMBRADO);
 }
 

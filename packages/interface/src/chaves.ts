@@ -76,10 +76,14 @@ import {
   lerAparelho,
   lerPendente,
   marcarPessoaAtual,
+  marcarServidorDoAparelho,
   pessoaDesteAparelho,
+  pessoaDoServidor,
+  servidoresDoAparelho,
   type AparelhoGuardado,
 } from './aparelho.ts';
 import { contaAtual, mudarConta, pedir as pedirNaPonte, type Conta, type Resposta } from './ponte.ts';
+import { servidorDeAgora } from './servidor-de-agora.ts';
 
 // ---------- o que a ponte diz das chaves da conta (o `estado` do Chaves.php) ----------
 
@@ -284,6 +288,25 @@ function mudar(e: EstadoDasChaves | null, lembrado = false): EstadoDasChaves | n
   return e;
 }
 
+/** A semente da pessoa se abriu aqui, com este servidor: o aparelho é dele (só no computador). Antes de gravar o aparelho. */
+async function marcarServidor(pessoa: string): Promise<void> {
+  const s = await servidorDeAgora();
+  if (s) marcarServidorDoAparelho(pessoa, s.base);
+}
+
+/**
+ * O servidor de agora pode falar pelo aparelho guardado desta pessoa (receber um pedido assinado por ele, dizer que as chaves não
+ * servem mais)? No site, sempre. No computador, só o servidor em que ele se abriu: outro responde que não o conhece, e as
+ * chaves sumiam daqui; e um mal-intencionado repassaria a assinatura ao verdadeiro. O aparelho de antes da X13-5 não diz de quem
+ * é e vale como do servidor padrão; em outro, a senha pedida uma vez (`ligarAparelho`) põe a marca.
+ */
+async function servidorDoAparelhoEhEste(pessoa: string): Promise<boolean> {
+  const s = await servidorDeAgora();
+  if (!s) return true;
+  const dele = servidoresDoAparelho(pessoa);
+  return dele.length === 0 ? s.padrao : dele.includes(s.base);
+}
+
 function esquecerPendente(): void {
   if (pendente) apagar(pendente.entrar, pendente.cofre);
   pendente = null;
@@ -357,7 +380,7 @@ function ficarEmDia(e: EstadoDasChaves): Promise<void> {
     const pessoa = e.pessoa!.endereco;
     const local = lerAparelho(pessoa);
     const ap = local ? sementeDoAparelho(local) : null;
-    if (!local || !ap) return;
+    if (!local || !ap || !(await servidorDoAparelhoEhEste(pessoa))) return;
     if (e.aparelho !== ap.endereco) {
       const r = await pedir<{ chaves: unknown }>('POST', 'chaves/aparelhos', { certificado: local.certificado, prova: provarSessao(ap, e.desafio) });
       if (!r.ok) {
@@ -487,6 +510,7 @@ function kitDe(semente: Uint8Array, idioma: IdiomaDoKit): KitParaMostrar {
  */
 async function ligarAparelho(semente: Uint8Array, e: EstadoDasChaves, novaGuarda = false): Promise<Resposta<{ chaves: EstadoDasChaves }>> {
   const pessoa = identidadeDaSemente(semente);
+  await marcarServidor(pessoa.endereco);
   let estado = e;
   let local = lerAparelho(pessoa.endereco);
   const ap = local ? sementeDoAparelho(local) : null;
@@ -508,6 +532,7 @@ async function ligarAparelho(semente: Uint8Array, e: EstadoDasChaves, novaGuarda
       if (v2) local = { ...local, certificado: v2 };
     } else if (r.erro === 'revogado' || r.erro === 'outra_pessoa' || r.erro === 'aparelho_alheio') {
       apagarAparelho(pessoa.endereco); // revogado: as chaves daqui não servem mais; o aparelho entra como novo
+      await marcarServidor(pessoa.endereco);
       local = null;
     } else return r;
   }
@@ -611,7 +636,7 @@ async function depoisDeEntrar(e: EstadoDasChaves, senha: ChavesDaSenha): Promise
 async function ligarCopia(e: EstadoDasChaves): Promise<boolean> {
   const local = e.pessoa ? lerAparelho(e.pessoa.endereco) : null;
   const ap = local ? sementeDoAparelho(local) : null;
-  if (!local || !ap || !e.pessoa) return false;
+  if (!local || !ap || !e.pessoa || !(await servidorDoAparelhoEhEste(e.pessoa.endereco))) return false;
   if (e.aparelho === ap.endereco) return true;
   const r = await pedir<{ chaves: unknown }>('POST', 'chaves/aparelhos', { certificado: local.certificado, prova: provarSessao(ap, e.desafio) });
   if (!r.ok) {
@@ -690,7 +715,8 @@ export async function criarConta(d: { nome: string; email: string; senha: string
 }
 
 /** A conta nasceu (criar conta, o cadastro pelo e-mail): guarda o par deste aparelho e liga a conta. */
-function depoisDeNascer(r: { conta: Conta; chaves: unknown }, pac: ReturnType<typeof fazerPacote>, kit: KitParaMostrar, email: string): ComConta {
+async function depoisDeNascer(r: { conta: Conta; chaves: unknown }, pac: ReturnType<typeof fazerPacote>, kit: KitParaMostrar, email: string): Promise<ComConta> {
+  await marcarServidor(pac.pessoa);
   gravarAparelho(pac.pessoa, pac.local);
   lembrarContaComChaves(hashDoEmail(email));
   mudar(lerEstado(r.chaves));
@@ -805,11 +831,7 @@ export async function primeiroAcesso(
     chaves: pac.chaves,
   });
   if (!r.ok) return r;
-  gravarAparelho(pac.pessoa, pac.local);
-  lembrarContaComChaves(hashDoEmail(email));
-  mudar(lerEstado(r.chaves));
-  mudarConta(r.conta);
-  return { ok: true, conta: r.conta, situacao: { tipo: 'aberto', kitConferido: false, kit } };
+  return depoisDeNascer(r, pac, kit, email);
 }
 
 /**
@@ -836,6 +858,7 @@ export async function redefinir(codigo: string, nova: string, o: Opcoes = {}): P
     const situacao = await preparando<Situacao>(async () => {
       mudarConta(r.conta);
       if (est && !est.antiga && !est.trancado && est.pessoa?.endereco === pac.pessoa) {
+        await marcarServidor(pac.pessoa);
         gravarAparelho(pac.pessoa, pac.local);
         mudar(est);
         await lerCaixaDeEntrada();
@@ -1038,7 +1061,8 @@ export async function comecarPessoaNova(senha?: string, o: Opcoes = {}): Promise
   apagar(nova.kit.semente);
   const r = await pedir<{ chaves: unknown }>('POST', 'chaves/pessoa', { entrar: pac.chaves.entrar, chaves: pac.chaves });
   if (!r.ok) return r;
-  apagarAparelho(antes);
+  if (await servidorDoAparelhoEhEste(antes)) apagarAparelho(antes);
+  await marcarServidor(pac.pessoa);
   gravarAparelho(pac.pessoa, pac.local);
   const est = lerEstado(r.chaves);
   if (!est) return falha('servidor');
@@ -1305,13 +1329,14 @@ export function temAparelhoGuardado(): boolean {
 /**
  * Assina e manda um pedido (§13 da especificação): o desafio da ponte, a assinatura do par deste aparelho. O
  * aparelho que a ponte não reconhece mais (revogado, tirado, de outra pessoa) dá `assinatura`, e as chaves daqui,
- * que não servem mais, são apagadas.
+ * que não servem mais, são apagadas. No computador, só o servidor em que o aparelho foi ligado recebe o pedido.
  */
 async function pedidoAssinado<T extends object>(acao: 'ver' | 'tirar' | 'cancelar', alvo: string | null): Promise<Resposta<T>> {
-  const pessoa = pessoaDesteAparelho();
+  const servidor = await servidorDeAgora();
+  const pessoa = (servidor ? pessoaDoServidor(servidor.base) : null) ?? pessoaDesteAparelho();
   const local = pessoa ? lerAparelho(pessoa) : null;
   const ap = local ? sementeDoAparelho(local) : null;
-  if (!pessoa || !ap) return falha('sem_aparelho');
+  if (!pessoa || !ap || !(await servidorDoAparelhoEhEste(pessoa))) return falha('sem_aparelho');
   const d = await pedir<{ desafio: string }>('POST', 'chaves/desafio', {});
   if (!d.ok) return d;
   if (typeof d.desafio !== 'string' || !/^[0-9a-f]{64}$/.test(d.desafio)) return falha('servidor');

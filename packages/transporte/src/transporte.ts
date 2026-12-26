@@ -12,6 +12,12 @@ import type { Resumo } from './troca.ts';
 export type PorqueDoTransporte =
   /** ligado e funcionando */
   | 'ligado'
+  /** ligado, e o servidor avisa na hora (X13-5) */
+  | 'ao-vivo'
+  /** ligado, mas sem o ao vivo: a chave do servidor não é a que este aparelho guardou */
+  | 'servidor-mudou'
+  /** ligado, mas sem o ao vivo: o servidor não reconheceu este aparelho */
+  | 'aparelho-recusado'
   /** este navegador não tem o canal entre as abas (cada aba vive sozinha) */
   | 'sem-canal'
   /** sem internet agora */
@@ -112,7 +118,7 @@ export interface Fonte {
 }
 
 export interface Transporte {
-  /** `aparelho`, `ponte`, `pacote`, `par:<nome>`… */
+  /** `aparelho`, `ponte`, `servidor`, `pacote`, `par:<nome>`… */
   readonly id: string;
   readonly limite: Limite;
   capacidade(): Capacidade;

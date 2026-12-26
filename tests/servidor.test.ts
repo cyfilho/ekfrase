@@ -36,7 +36,8 @@ import {
 } from '@ekfrase/sincronia';
 import { novoEspaco as novoEspacoDaPessoa } from '@ekfrase/transporte';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { usarArmazem } from '../packages/interface/src/aparelho.ts';
+import { esquecerChavesDesteAparelho, usarArmazem } from '../packages/interface/src/aparelho.ts';
+import { definirServidorDeAgora } from '../packages/interface/src/servidor-de-agora.ts';
 import { VERSAO_PROTOCOLO as PROTOCOLO_DO_APP } from '../packages/writer-nucleo/src/transporte.ts';
 import { Banco, BancoMaisNovo } from '../sistema/servidor/src/banco.ts';
 import * as app from '../packages/interface/src/chaves.ts';
@@ -503,6 +504,151 @@ describe('a senha esquecida num servidor sem e-mail', { timeout: 30_000 }, () =>
     async function esqueciSenhaPor(email: string) {
       return (await c.pedir('POST', 'conta/esqueci', { email, app: 'writer', idioma: 'pt-BR' })).dados;
     }
+  });
+});
+
+/** O Desktop e a casca do Writer: uma página só, com o mesmo `localStorage`, e o servidor que se troca (X13-5). */
+describe('as chaves deste aparelho são de um servidor só', { timeout: 30_000 }, () => {
+  const MARCAS = 'ekfrase.aparelho-servidor';
+  const guardado = new Map<string, string>();
+  const ligados: Awaited<ReturnType<typeof ligar>>[] = [];
+  let pedidos: string[] = [];
+  const novoServidor = async (arquivo = novoArquivo()) => {
+    const s = await ligar(arquivo);
+    ligados.push(s);
+    return s;
+  };
+  /** A página recarrega falando com este servidor. O primeiro que ligou é o que o programa já traz escolhido. */
+  const usar = (c: Cliente, base: string) => {
+    pedidos = [];
+    app.usarPonte((async (metodo: 'GET' | 'POST', rota: string, corpo?: unknown) => {
+      pedidos.push(rota);
+      return (await c.pedir(metodo, rota, corpo)).dados;
+    }) as app.Pedir);
+    definirServidorDeAgora(async () => ({ base, padrao: base === ligados[0]!.raiz }));
+  };
+  const criar = async (nome: string, codigo: string) => {
+    const r = await app.criarConta({ nome, email: `${nome}@exemplo.local`, senha: 'uma senha boa', idioma: 'pt-BR', codigo });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    return app.estadoDasChaves()!.pessoa!.endereco;
+  };
+  const temChaves = (pessoa: string) => guardado.has(`ekfrase.aparelho.${pessoa}`);
+  const marcas = () => JSON.parse(guardado.get(MARCAS) ?? '{}') as unknown;
+
+  beforeEach(() => {
+    guardado.clear();
+    usarArmazem({ getItem: (x) => guardado.get(x) ?? null, setItem: (x, v) => void guardado.set(x, v), removeItem: (x) => void guardado.delete(x) });
+  });
+  afterEach(async () => {
+    app.usarPonte(null);
+    usarArmazem(null);
+    definirServidorDeAgora(async () => null);
+    for (const s of ligados.splice(0)) await s.s.desligar();
+  });
+
+  it('trocar de servidor não manda a assinatura a outro nem apaga as chaves; só o servidor dele pode', async () => {
+    const arquivoDoA = novoArquivo();
+    const [a, b] = [await novoServidor(arquivoDoA), await novoServidor()];
+    const noA = new Cliente(a.raiz);
+    const noB = new Cliente(b.raiz);
+    usar(noA, a.raiz);
+    await noA.pedir('GET', 'conta/eu');
+    const ana = await criar('ana', a.s.codigo());
+    expect(marcas()).toEqual({ [ana]: [a.raiz] });
+
+    // o B não conhece a Ana: nem o desafio é pedido, e as chaves ficam
+    usar(noB, b.raiz);
+    await noB.pedir('GET', 'conta/eu');
+    expect(app.temAparelhoGuardado()).toBe(true);
+    expect(await app.verAvisoDoAparelho()).toEqual({ ok: false, erro: 'sem_aparelho' });
+    expect(pedidos).toEqual([]);
+    expect(temChaves(ana)).toBe(true);
+    // o aparelho de antes desta marca só fala com o servidor padrão
+    const marca = guardado.get(MARCAS)!;
+    guardado.delete(MARCAS);
+    expect(await app.verAvisoDoAparelho()).toEqual({ ok: false, erro: 'sem_aparelho' });
+    expect(pedidos).toEqual([]);
+    usar(noA, a.raiz);
+    expect((await app.verAvisoDoAparelho()).ok).toBe(true);
+    guardado.set(MARCAS, marca);
+
+    // uma conta em cada servidor: cada um pergunta pela sua, mesmo que a última a entrar tenha sido a outra
+    usar(noB, b.raiz);
+    const bia = await criar('bia', b.s.codigo());
+    expect(marcas()).toEqual({ [ana]: [a.raiz], [bia]: [b.raiz] });
+    usar(noA, a.raiz);
+    expect((await app.verAvisoDoAparelho()).ok).toBe(true);
+    expect(temChaves(bia)).toBe(true);
+
+    // sair do A com a Bia ainda marcada como a última: saem as chaves da Ana, e as da Bia ficam
+    expect(guardado.get('ekfrase.aparelho.atual')).toBe(bia);
+    const antes = new Map(guardado);
+    esquecerChavesDesteAparelho(a.raiz);
+    expect([temChaves(ana), temChaves(bia)]).toEqual([false, true]);
+    expect(guardado.get('ekfrase.aparelho.atual')).toBe(bia);
+    expect(marcas()).toEqual({ [bia]: [b.raiz] });
+    for (const [k, v] of antes) guardado.set(k, v);
+
+    // de volta ao A, a sessão ainda é deste aparelho; se o próprio A não o conhece mais, as chaves saem
+    expect(await app.verChaves()).toMatchObject({ ok: true, chaves: { pessoa: { endereco: ana } } });
+    expect(app.chavesAqui()).toBe('aberto');
+    sqlNoServidor(arquivoDoA, 'DELETE FROM id_aparelhos');
+    noA.cookie = noA.lembrar = ''; // a sessão dele também acabou
+    await noA.pedir('GET', 'conta/eu');
+    expect(await app.verAvisoDoAparelho()).toMatchObject({ ok: false, erro: 'assinatura' });
+    expect([temChaves(ana), temChaves(bia)]).toEqual([false, true]);
+    expect(marcas()).toEqual({ [bia]: [b.raiz] });
+  });
+
+  it('um servidor que se diz o da pessoa não ganha a marca, não recebe a prova do aparelho e não apaga as chaves', async () => {
+    const a = await novoServidor();
+    const noA = new Cliente(a.raiz);
+    usar(noA, a.raiz);
+    await noA.pedir('GET', 'conta/eu');
+    const ana = await criar('ana', a.s.codigo());
+    const verdadeiras = (await noA.pedir('GET', 'chaves/eu')).dados;
+    const mentira = { ...verdadeiras, chaves: { ...(verdadeiras['chaves'] as object), aparelho: 'f'.repeat(32) } };
+    app.usarPonte((async (_metodo: string, rota: string) => {
+      pedidos.push(rota);
+      return rota === 'chaves/eu' ? mentira : { ok: false, erro: 'revogado' };
+    }) as app.Pedir);
+    definirServidorDeAgora(async () => ({ base: 'https://outro.exemplo/api/v1', padrao: false }));
+    // com a marca do A, e com um aparelho de antes das marcas
+    for (const marca of [guardado.get(MARCAS)!, null]) {
+      if (marca === null) guardado.delete(MARCAS);
+      pedidos = [];
+      expect((await app.verChaves()).ok).toBe(true);
+      expect(pedidos).toEqual(['chaves/eu']);
+      expect(temChaves(ana)).toBe(true);
+      expect(guardado.get(MARCAS) ?? null).toBe(marca);
+    }
+  });
+
+  it('o mesmo servidor por dois endereços: entrar pelo segundo com a senha vale, e sair por qualquer um apaga as chaves', async () => {
+    const a = await novoServidor();
+    const outro = 'https://escola.exemplo/api/v1';
+    const c = new Cliente(a.raiz);
+    usar(c, a.raiz);
+    await c.pedir('GET', 'conta/eu');
+    const ana = await criar('ana', a.s.codigo());
+    // `''` = o programa não disse com qual servidor fala: sair apaga do mesmo jeito
+    for (const saindo of [outro, a.raiz, '']) {
+      const c2 = new Cliente(a.raiz); // outro endereço, outra sessão
+      usar(c2, outro);
+      await c2.pedir('GET', 'conta/eu');
+      expect(await app.entrar('ana@exemplo.local', 'uma senha boa')).toMatchObject({ ok: true, situacao: { tipo: 'aberto' } });
+      expect(temChaves(ana)).toBe(true);
+      expect((await app.verAvisoDoAparelho()).ok).toBe(true);
+      usar(c, a.raiz);
+      if (saindo !== outro) expect(await app.entrar('ana@exemplo.local', 'uma senha boa')).toMatchObject({ ok: true });
+      expect(marcas()).toEqual({ [ana]: expect.arrayContaining([outro, a.raiz]) as unknown });
+      esquecerChavesDesteAparelho(saindo);
+      expect([...guardado.keys()].filter((k) => k !== 'ekfrase.contas-com-chaves')).toEqual([]);
+    }
+    // a senha abriu o cofre, mas o aparelho não chegou a ser gravado: sair limpa a marca também
+    guardado.set(MARCAS, JSON.stringify({ [ana]: [a.raiz] })).set('ekfrase.aparelho.atual', ana);
+    esquecerChavesDesteAparelho(a.raiz);
+    expect([guardado.has(MARCAS), guardado.has('ekfrase.aparelho.atual')]).toEqual([false, false]);
   });
 });
 

@@ -15,7 +15,7 @@
  */
 import type { AvisoDaRede, EstadoDaRede, PorqueDoTransporte } from '@ekfrase/transporte';
 import { useEffect, useState } from 'preact/hooks';
-import { aoMudarConta, contaAtual, pedir } from './ponte.ts';
+import { aoMudarConta, contaAtual, noServidorEkfrase, pedir } from './ponte.ts';
 import type { T } from './tipos.ts';
 
 interface Caminho {
@@ -25,7 +25,7 @@ interface Caminho {
 }
 
 /** Os caminhos que a tela conhece (os outros, quando existirem, entram com o nome deles). */
-const NOMES: Readonly<Record<string, string>> = { aparelho: 'aparelho', ponte: 'ponte', pacote: 'pacote' };
+const NOMES: Readonly<Record<string, string>> = { aparelho: 'aparelho', ponte: 'ponte', servidor: 'servidor', pacote: 'pacote' };
 
 /** O que existe neste navegador agora, sem ligar nada. */
 export async function conferirRede(): Promise<Caminho[]> {
@@ -33,7 +33,8 @@ export async function conferirRede(): Promise<Caminho[]> {
   const aparelho: Caminho = { id: 'aparelho', disponivel: temCanal, porque: temCanal ? 'ligado' : 'sem-canal' };
   const pacote: Caminho = { id: 'pacote', disponivel: false, porque: 'pela-tela' };
   const ponte = async (): Promise<Caminho> => {
-    const nao = (porque: PorqueDoTransporte): Caminho => ({ id: 'ponte', disponivel: false, porque });
+    const id = noServidorEkfrase() ? 'servidor' : 'ponte';
+    const nao = (porque: PorqueDoTransporte): Caminho => ({ id, disponivel: false, porque });
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return nao('sem-internet');
     const conta = contaAtual();
     if (conta.carregando || !conta.conta) return nao('sem-conta');
@@ -41,7 +42,7 @@ export async function conferirRede(): Promise<Caminho[]> {
     if (!saude.ok) return nao(saude.erro === 'rede' ? 'sem-internet' : 'erro');
     if (saude.sodium === false) return nao('sem-sodium');
     const r = await pedir('GET', 'docs/espacos');
-    if (r.ok) return { id: 'ponte', disponivel: true, porque: 'ligado' };
+    if (r.ok) return { id, disponivel: true, porque: 'ligado' };
     const porErro: Record<string, PorqueDoTransporte> = { rede: 'sem-internet', login: 'sem-conta', rota: 'servidor-antigo', sem_sodium: 'sem-sodium' };
     return nao(porErro[r.erro] ?? 'erro');
   };

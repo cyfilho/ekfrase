@@ -61,6 +61,7 @@ import { AtualizacoesDoMotor, esperaDaBusca, haAvisoDeAtualizacao, type EstadoDa
 import { appDosArgumentos, arquivoDesktop, ARG_APP, AtalhosDosApps, idDoModeloDoApp, nomeDoAtalho, type PastasDosAtalhos } from './atalhos.ts';
 import { arquivoDosArgumentos } from './arquivo-do-sistema.ts';
 import { montarLista } from './lista.ts';
+import { FiosDosApps } from './fio.ts';
 import { configurarProgramaDoMotor } from './programa.ts';
 import { RedeDosApps, type ServidorConferido } from './rede-dos-apps.ts';
 import { semCifraNoCaminho, SERVIDOR_PADRAO, ServidorDoDesktop } from './servidor.ts';
@@ -129,6 +130,8 @@ const pendentes = new Set<string>();
 const servidas = new Map<string, { readonly versao: string; readonly pasta: string }>();
 /** As janelas que ainda mostram a página do servidor de antes (D5): nenhum pedido delas sai até carregarem de novo. */
 const doServidorDeAntes = new Set<string>();
+/** X13-5: o ao vivo de cada app com o servidor do Desktop; os bytes passam sem ser lidos. */
+const fios = new FiosDosApps({ base: (id) => (servidor && pastas.has(id) && !doServidorDeAntes.has(id) ? servidor.base : null) });
 function anotarServida(id: string): void {
   const pasta = pastas.get(id);
   if (pasta) servidas.set(id, { versao: versoes.get(id) ?? '', pasta });
@@ -371,8 +374,12 @@ function abrirApp(id: string, caminho?: unknown): BrowserWindow | null {
     anotarServida(id);
     vigiar();
   });
+  // a página que tinha os fios saiu (recarregou, trocou de versão ou caiu): a nova abre os dela
+  janela.webContents.on('did-navigate', () => fios.fecharDoApp(id));
+  janela.webContents.on('render-process-gone', () => fios.fecharDoApp(id));
   janela.on('closed', () => {
     if (janelas.get(id) === janela) {
+      fios.fecharDoApp(id);
       janelas.delete(id);
       servidas.delete(id);
       doServidorDeAntes.delete(id);
@@ -411,6 +418,7 @@ async function trocarServidor(base: unknown): Promise<boolean> {
     return false; // o disco não deixou guardar a escolha
   }
   for (const id of janelas.keys()) doServidorDeAntes.add(id);
+  fios.fecharTudo();
   try {
     await writer?.mudarServidor();
     await redes?.mudarServidor();
@@ -579,6 +587,14 @@ ipcMain.handle(CANAIS.lembrarEmail, (e, email: unknown): boolean => {
   if (!appQuePediu(e) || !servidor || !contas) return false;
   contas.lembrarEmail(origemDe(servidor.base) ?? '', email);
   return true;
+});
+
+/** X13-5: o ao vivo de um app. */
+ipcMain.on(CANAIS.fio, (e, n: unknown, acao: unknown, dado: unknown) => {
+  const quem = appQuePediu(e);
+  if (!quem) return void anotar({ tipo: 'ponte', alvo: 'motor fio' });
+  const pagina = e.sender;
+  fios.pedido(quem, (a) => pagina.isDestroyed() || pagina.send(CANAIS.avisoDoFio, ...a), n, acao, dado);
 });
 
 ipcMain.handle(CANAIS.haAtualizacao, (e): boolean => {
