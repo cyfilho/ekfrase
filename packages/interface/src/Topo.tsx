@@ -16,7 +16,7 @@ import { ambienteFechado } from './ambiente.ts';
 import { MenuDoDesktop } from './MenuDoDesktop.tsx';
 import { noMotor } from './motor.ts';
 import { site } from './enderecos.ts';
-import { aoMudarConta, aoMudarPerfil, contaAtual, eu, podeSair, sair, verPerfil, type Conta } from './ponte.ts';
+import { aoMudarConta, aoMudarPerfil, aoMudarServicos, contaAtual, eu, oferece, podeSair, sair, verPerfil, type Conta } from './ponte.ts';
 import { SeletorIdioma } from './SeletorIdioma.tsx';
 import type { T } from './tipos.ts';
 
@@ -30,6 +30,17 @@ export function useConta(): { carregando: boolean; conta: Conta | null } {
   }, []);
   const e = contaAtual();
   return e.carregando ? { carregando: true, conta: null } : { carregando: false, conta: e.conta };
+}
+
+/** O servidor de agora tem esta rota? Muda sozinho quando ele responde (X13-4). */
+export function useOferece(rota: string): boolean {
+  const [tem, setTem] = useState(() => oferece(rota));
+  useEffect(() => {
+    const ler = () => setTem(oferece(rota));
+    ler(); // a resposta pode ter chegado antes deste efeito
+    return aoMudarServicos(ler);
+  }, [rota]);
+  return tem;
 }
 
 /**
@@ -155,9 +166,11 @@ export interface AcoesTopoProps {
 
 /**
  * Os botões do topo, iguais em todo app: [antes] passeio · instalar · idioma · tema · feedback · conta [depois]. O "instalar"
- * e a faixa da primeira visita só aparecem no celular, fora do app instalado (DEC-P092, `InstalarNoCelular.tsx`).
+ * e a faixa da primeira visita só aparecem no celular, fora do app instalado (DEC-P092, `InstalarNoCelular.tsx`). O feedback só
+ * aparece no servidor que o recebe (X13-4: o Servidor Ekfrase não tem).
  */
 export function AcoesTopo(p: AcoesTopoProps) {
+  const temFeedback = useOferece('feedback');
   return (
     <div class="ekf-acoes">
       {p.antes}
@@ -165,7 +178,7 @@ export function AcoesTopo(p: AcoesTopoProps) {
       <BotaoInstalar t={p.t} />
       <SeletorIdioma tr={p.tr} {...(p.aoTrocarIdioma ? { aoTrocar: p.aoTrocarIdioma } : {})} />
       <BotaoTema t={p.t} />
-      <BotaoFeedback t={p.t} app={p.app} />
+      {temFeedback && <BotaoFeedback t={p.t} app={p.app} />}
       {!p.semConta && <BotaoConta t={p.t} {...(p.aoSair ? { aoSair: p.aoSair } : {})} {...(p.entrar ? { comEntrar: true } : {})} />}
       {p.depois}
       <MenuDoDesktop t={p.t} />

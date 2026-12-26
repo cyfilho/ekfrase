@@ -50,6 +50,7 @@ async function bruto<T>(metodo: 'GET' | 'POST', rota: string, corpo?: unknown): 
       return { ok: false, erro: r.status === 413 ? 'grande' : 'servidor' };
     }
     if (typeof dados['csrf'] === 'string') csrf = dados['csrf'];
+    if (rota === 'conta/eu' && dados['ok'] === true) aprenderServicos(dados['servicos']);
     return dados as Resposta<T>;
   } catch {
     return { ok: false, erro: 'rede' };
@@ -62,6 +63,48 @@ export async function pedir<T = object>(metodo: 'GET' | 'POST', rota: string, co
   const r = await bruto<T>(metodo, rota, corpo);
   if (!r.ok && r.erro === 'csrf') return bruto<T>(metodo, rota, corpo);
   return r;
+}
+
+// ---------- o que este servidor oferece (X13-4) ----------
+
+const SERVICOS = 'ekfrase.servicos';
+/** As rotas (ou começos de rota) que o servidor diz ter; `null` = ele não diz: é a ponte, que oferece tudo. */
+let servicos: readonly string[] | null = lerServicos();
+const ouvintesDosServicos = new Set<() => void>();
+
+/** A lista de um servidor, só com o que tem forma de rota; qualquer outra coisa = ele não disse. */
+function listaDeServicos(x: unknown): readonly string[] | null {
+  return Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string' && /^[a-z][a-z/-]{0,39}$/.test(s)).slice(0, 100) : null;
+}
+
+function lerServicos(): readonly string[] | null {
+  try {
+    return listaDeServicos(JSON.parse(localStorage.getItem(SERVICOS) ?? 'null'));
+  } catch {
+    return null;
+  }
+}
+
+/** O `conta/eu` respondeu. Fica lembrado: sem internet, o app abre já sabendo o que o servidor dele tem. */
+function aprenderServicos(x: unknown): void {
+  const novos = listaDeServicos(x);
+  if (JSON.stringify(novos) === JSON.stringify(servicos)) return;
+  servicos = novos;
+  try {
+    if (novos) localStorage.setItem(SERVICOS, JSON.stringify(novos));
+    else localStorage.removeItem(SERVICOS);
+  } catch {
+    // sem armazenamento: vale só nesta página
+  }
+  for (const f of ouvintesDosServicos) f();
+}
+
+/** O servidor de agora tem esta rota? (`oferece('feedback')`). O que ele não tem não aparece na tela. */
+export const oferece = (rota: string): boolean => servicos === null || servicos.some((s) => rota === s || rota.startsWith(s + '/'));
+
+export function aoMudarServicos(f: () => void): () => void {
+  ouvintesDosServicos.add(f);
+  return () => ouvintesDosServicos.delete(f);
 }
 
 // ---------- a conta, num lugar só ----------
@@ -111,7 +154,7 @@ const APPS_CONTADOS = ['vernakula', 'maker', 'biblioteca', 'writer', 'notas'];
 function avisarAppAberto(conta: number): void {
   if (typeof location === 'undefined' || typeof sessionStorage === 'undefined') return;
   const app = location.pathname.split('/')[1] ?? '';
-  if (!APPS_CONTADOS.includes(app)) return;
+  if (!APPS_CONTADOS.includes(app) || !oferece('equipe')) return;
   const marca = `ekfrase.app-aberto.${app}`;
   try {
     if (sessionStorage.getItem(marca) === String(conta)) return;
@@ -202,7 +245,7 @@ let reenviando = false;
 
 /** Envia o que ficou guardado, um por um, na ordem. Para no primeiro que falhar por falta de internet. Devolve quantos enviou. */
 export async function enviarGuardados(): Promise<number> {
-  if (!fila || reenviando) return 0;
+  if (!fila || reenviando || !oferece('feedback')) return 0;
   reenviando = true;
   let enviados = 0;
   try {
@@ -211,7 +254,7 @@ export async function enviarGuardados(): Promise<number> {
       for (const [k, v] of Object.entries(g.campos)) d.append(k, v);
       for (const a of g.arquivos) d.append(a.campo, new Blob([new Uint8Array(a.bytes)], { type: a.tipo }), a.nome);
       const r = await bruto<{ numero: string }>('POST', 'feedback', d);
-      if (r.ok || (!r.ok && !['rede', 'servidor', 'limite', 'csrf'].includes(r.erro))) {
+      if (r.ok || (!r.ok && !['rede', 'servidor', 'limite', 'csrf', 'rota'].includes(r.erro))) {
         // chegou, ou o servidor recusou de vez (vazio, tipo, grande…): não adianta guardar de novo
         await fila.apagar(g.id);
         enviados++;

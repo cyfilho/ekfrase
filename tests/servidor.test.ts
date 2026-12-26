@@ -11,17 +11,29 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   abrirCofre,
   assinarSenhaPeloKit,
+  chaveDeCaixa,
   derivarDaSenha,
+  epocaSeguinte,
   fecharCofre,
   identidadeDaSemente,
   novaChaveDeDocumento,
   novaPessoa,
   novosParametros,
   paraBase64url as b64,
+  publicasParaJson,
   type Cofre,
   type ParametrosDaSenha,
 } from '@ekfrase/identidade';
-import { montarEnvelope, provaDe } from '@ekfrase/sincronia';
+import {
+  chaveDeEscopoDoDono,
+  entregarEscopoParaMim,
+  idDaEntrada,
+  montarEntradaComArvore,
+  montarEnvelope,
+  novoSegredoDeConvite,
+  provaDe,
+  type EntradaDeMembros,
+} from '@ekfrase/sincronia';
 import { novoEspaco as novoEspacoDaPessoa } from '@ekfrase/transporte';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usarArmazem } from '../packages/interface/src/aparelho.ts';
@@ -31,11 +43,15 @@ import * as app from '../packages/interface/src/chaves.ts';
 import { criarServidor, VERSAO, VERSAO_PROTOCOLO, type Opcoes, type Servidor } from '../sistema/servidor/src/index.ts';
 import { MIGRACOES } from '../sistema/servidor/src/migracoes.ts';
 import { Sessoes } from '../sistema/servidor/src/sessao.ts';
+import { SERVICOS } from '../sistema/servidor/src/servicos.ts';
+import { ROTAS } from '../sistema/servidor/src/servidor.ts';
 import pacote from '../sistema/servidor/package.json' with { type: 'json' };
 import { Cliente, entrarComSenha, fazerChaves, provaDaSenha } from './apoio-protocolo.ts';
 import { bateriaDasChaves, type AlvoDasChaves } from './bateria-chaves.ts';
 import { bateriaDaConta } from './bateria-conta.ts';
 import { bateriaDosDocumentos, prepararDocumentos } from './bateria-documentos.ts';
+import { bateriaDosGuardados } from './bateria-guardados.ts';
+import { bateriaDosMembros } from './bateria-membros.ts';
 import { bateriaDoPerfil } from './bateria-perfil.ts';
 import { sqlNoServidor } from './sql-do-servidor.ts';
 
@@ -94,7 +110,10 @@ describe('Servidor Ekfrase com e-mail', { timeout: 30_000 }, () => {
     bateriaDoPerfil(alvo);
   });
   describe('X4: os documentos (docs/*)', () => {
-    bateriaDosDocumentos(alvo, prepararDocumentos(alvo));
+    const apoio = prepararDocumentos(alvo);
+    bateriaDosDocumentos(alvo, apoio);
+    bateriaDosMembros(apoio);
+    bateriaDosGuardados(alvo, apoio);
   });
 
   // na ponte com e-mail, a conta só nasce para quem recebe o link; aqui basta o código do servidor
@@ -149,9 +168,19 @@ describe('o que só o Servidor Ekfrase tem', { timeout: 30_000 }, () => {
     expect(VERSAO_PROTOCOLO).toBe(PROTOCOLO_DO_APP);
     expect(VERSAO).toBe(pacote.version);
     const { raiz } = await abrir();
-    const r = (await (await fetch(`${raiz}escrita/servidor`)).json()) as unknown;
-    // sem a lista de membros e o registro ainda (X13-4): o Writer não pode passar as histórias para cá
-    expect(r).toEqual({ ok: true, nome: 'Servidor de teste', versaoProtocolo: 1, aceitaCadastro: true, nucleo: false, migracao: 0 });
+    const ver = async (rota: string) => (await (await fetch(`${raiz}${rota}`)).json()) as Record<string, unknown>;
+    const { servicos } = await ver('saude');
+    expect(await ver('escrita/servidor')).toEqual({ ok: true, nome: 'Servidor de teste', versaoProtocolo: 1, aceitaCadastro: true, nucleo: true, migracao: 1, servicos });
+    expect((await ver('conta/eu'))['servicos']).toEqual(servicos);
+  });
+
+  it('os `servicos` dizem a verdade: toda rota está neles, e nenhum sobra', () => {
+    const rotas = ROTAS.map((r) => r.split(' ')[1]!);
+    const cobre = (s: string, rota: string) => rota === s || rota.startsWith(`${s}/`);
+    expect(rotas.filter((r) => !SERVICOS.some((s) => cobre(s, r)))).toEqual([]);
+    expect(SERVICOS.filter((s) => !rotas.some((r) => cobre(s, r)))).toEqual([]);
+    // o que só o ekfrase.com tem
+    for (const so of ['feedback', 'equipe', 'visita', 'documentos', 'arquivos', 'escrita/mudancas', 'escrita/enviar']) expect([so, SERVICOS.some((s) => cobre(s, so))]).toEqual([so, false]);
   });
 
   it('só cria conta com o código; o jeito de digitar não importa', async () => {
@@ -440,10 +469,13 @@ describe('a senha esquecida num servidor sem e-mail', { timeout: 30_000 }, () =>
     const mandados: string[] = [];
     app.usarPonte((async (metodo: 'GET' | 'POST', rota: string, corpo?: unknown) => {
       mandados.push(JSON.stringify(corpo ?? {}));
-      return (await c.pedir(metodo, rota, rota === 'conta/criar' ? { ...(corpo as object), codigo: aqui.s.codigo() } : corpo)).dados;
+      return (await c.pedir(metodo, rota, corpo)).dados;
     }) as app.Pedir);
     try {
-      const nasceu = await app.criarConta({ nome: 'Pelo App', email: 'pelo-app@exemplo.local', senha: 'a senha de antes', idioma: 'pt-BR' });
+      expect(await app.modoDoCadastro()).toEqual({ ok: true, modo: 'codigo' });
+      const dela = { nome: 'Pelo App', email: 'pelo-app@exemplo.local', senha: 'a senha de antes', idioma: 'pt-BR' };
+      expect(await app.criarConta(dela)).toEqual({ ok: false, erro: 'codigo_servidor' });
+      const nasceu = await app.criarConta({ ...dela, codigo: aqui.s.codigo().toLowerCase().replace('-', ' ') });
       if (!nasceu.ok || nasceu.situacao.tipo !== 'aberto') throw new Error('não abriu');
       const palavras = nasceu.situacao.kit!.palavras.join(' ');
       await c.pedir('POST', 'conta/sair', {});
@@ -493,7 +525,7 @@ describe('os documentos, só no Servidor Ekfrase', { timeout: 30_000 }, () => {
     criarPeloApp: (quem, senha) => app.criarConta({ ...quem, senha, idioma: 'pt-BR' }),
   }));
   const { ana, leo, novoEspaco, novoDoc, envelope, cadeia, enviar, resultados, papelDoLeo, passarAsHoras, contaDe } = apoio;
-  const TABELAS = ['doc_espacos', 'doc_membros', 'doc_envelopes', 'doc_bases', 'doc_base_pedacos', 'doc_presenca', 'doc_uso', 'doc_apagados', 'doc_fins', 'doc_respostas'];
+  const TABELAS = ['doc_espacos', 'doc_membros', 'doc_envelopes', 'doc_bases', 'doc_base_pedacos', 'doc_presenca', 'doc_uso', 'doc_apagados', 'doc_fins', 'doc_respostas', 'doc_registro'];
   const linhas = () => Object.fromEntries(TABELAS.map((t) => [t, Number(sql(`SELECT COUNT(*) FROM ${t}`))]));
 
   /** Um POST com o corpo cru, com o cabeçalho que se quiser. Um número = só anuncia um corpo deste tamanho. */
@@ -557,6 +589,61 @@ describe('os documentos, só no Servidor Ekfrase', { timeout: 30_000 }, () => {
     expect(sql(`SELECT parte, partes FROM doc_base_pedacos WHERE id = '${base.id}' ORDER BY parte`)).toBe('0\t2\n1\t2');
   });
 
+  const excluir = async (email: string) => {
+    sql(`UPDATE contas SET exclusao_pedida_em = NOW() - INTERVAL 8 DAY WHERE email = '${email}'`);
+    await new Cliente(aqui.raiz).pedir('GET', 'conta/eu');
+    await vi.waitFor(() => expect(sql(`SELECT COUNT(*) FROM contas WHERE email = '${email}'`)).toBe('0'));
+  };
+
+  // na ponte, o convite de quem excluiu a conta segue valendo (a lista não sabe que ela saiu)
+  it('o convite de um administrador que excluiu a conta não abre mais o espaço', async () => {
+    const rita = await apoio.novaPessoa('Rita', 'rita-x13@exemplo.local', 'senha da Rita');
+    const eva = await apoio.novaPessoa('Eva', 'eva-x13@exemplo.local', 'senha da Eva');
+    const esp = novoEspaco();
+    const doc = novoDoc();
+    await enviar(ana.c, esp, cadeia(ana.k.aparelho, doc, novaChaveDeDocumento(doc), 1));
+    type Quem = typeof ana;
+    const lista = async () => (await ana.c.pedir('GET', `docs/membros?espaco=${esp}`)).dados['registro'] as EntradaDeMembros[];
+    const mandar = async (de: Quem, acao: Parameters<typeof montarEntradaComArvore>[3], campos: Parameters<typeof montarEntradaComArvore>[4]) => {
+      const fim = (await lista()).at(-1);
+      const entrada = montarEntradaComArvore({ identidade: de.k.aparelho, certificado: de.k.certificado }, esp, fim ? { n: fim.n, id: idDaEntrada(fim) } : null, acao, campos);
+      return { n: entrada.n, r: (await de.c.pedir('POST', 'docs/membros', { espaco: esp, entrada })).dados };
+    };
+    const convidar = async (de: Quem, papel: 'admin' | 'leitor', escopos: string[]) => {
+      const s = novoSegredoDeConvite();
+      const { n, r } = await mandar(de, 'convite', { papel, escopos, codigo: s.codigo, ate: Date.now() + 60_000 });
+      expect(r['ok']).toBe(true);
+      return { n, segredo: b64(s.segredo) };
+    };
+    const epoca = epocaSeguinte(0, 1)!;
+    const pessoa = (p: Quem) => publicasParaJson(p.k.pessoa.publicas);
+    expect((await mandar(ana, 'dono', { pessoa: pessoa(ana), papel: 'dono', sal: apoio.sais.get(esp)!, epoca })).r['ok']).toBe(true);
+    const abertos = chaveDeEscopoDoDono(chaveDeCaixa(ana.k.semente, 1).segredo, esp, 'abertos', epoca, false, 2);
+    const daRita = await convidar(ana, 'admin', ['*']);
+    const entrou = await mandar(rita, 'aceita', {
+      pessoa: pessoa(rita),
+      papel: 'admin',
+      escopos: ['*'],
+      alvo: daRita.n,
+      segredo: daRita.segredo,
+      chaves: [entregarEscopoParaMim(abertos, rita.k.pessoa.endereco, 1, chaveDeCaixa(rita.k.semente, 1).publica)],
+    });
+    expect(entrou.r['ok']).toBe(true);
+    const peloAdmin = await convidar(rita, 'leitor', ['capa']);
+    const pelaDona = await convidar(ana, 'leitor', ['capa']);
+    const ver = async (c: { n: number; segredo: string }) => (await eva.c.pedir('POST', 'docs/convite', { espaco: esp, ...c })).dados;
+    expect((await ver(peloAdmin))['ok']).toBe(true);
+
+    await excluir('rita-x13@exemplo.local');
+    expect(await ver(peloAdmin)).toEqual({ ok: false, erro: 'convite' });
+    const aceitar = (c: { n: number; segredo: string }) => mandar(eva, 'aceita', { pessoa: pessoa(eva), papel: 'leitor', escopos: ['capa'], alvo: c.n, segredo: c.segredo });
+    expect((await aceitar(peloAdmin)).r).toEqual({ ok: false, erro: 'regra' });
+    // o da dona segue valendo, e a lista inteira ainda confere
+    expect((await ver(pelaDona))['ok']).toBe(true);
+    expect((await aceitar(pelaDona)).r['ok']).toBe(true);
+    await excluir('eva-x13@exemplo.local');
+  });
+
   it('a conta excluída leva os espaços dela; a do coautor sai da lista e solta a lápide que esperava por ele', async () => {
     const esp = novoEspaco();
     const doc = novoDoc();
@@ -573,11 +660,6 @@ describe('os documentos, só no Servidor Ekfrase', { timeout: 30_000 }, () => {
     };
     passarAsHoras(esp);
     expect(await doDoc()).toBe(1); // a lápide espera o Leo
-    const excluir = async (email: string) => {
-      sql(`UPDATE contas SET exclusao_pedida_em = NOW() - INTERVAL 8 DAY WHERE email = '${email}'`);
-      await new Cliente(aqui.raiz).pedir('GET', 'conta/eu');
-      await vi.waitFor(() => expect(sql(`SELECT COUNT(*) FROM contas WHERE email = '${email}'`)).toBe('0'));
-    };
     await excluir('leo-x4@exemplo.local');
     expect(sql(`SELECT COUNT(*) FROM doc_membros WHERE papel <> 'dono'`)).toBe('0');
     expect(await doDoc()).toBe(0);

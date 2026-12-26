@@ -18,6 +18,8 @@ roda os mesmos arquivos com um executor igual. O plano está em `docs/writer/PLA
 
 ### A passagem ao núcleo (X8, `docs/writer/PLANO.md` §14.6 e §14.7)
 O servidor é o **árbitro**: só um aparelho da conta passa os textos ao formato novo (os documentos do núcleo) de cada vez.
+Um servidor que não tem o formato antigo (o Servidor Ekfrase) manda também `servicos`, a lista do que ele oferece
+(`docs/protocolo/transporte/README.md` §5.10). Sem `escrita/mudancas` nela, o app não pede nem envia o formato antigo.
 `nucleo` (na `escrita/servidor`) diz se o núcleo está aberto a todas as contas; `migracao: 1`, que o servidor sabe esta rota.
 Os instantes (`prazo`, `feita`) são milissegundos desde 1970.
 - `{acao: "comecar", aparelho}` (o endereço do aparelho, 32 hex) → `{ok, tentativa, prazo}` (10 minutos). Outro aparelho no

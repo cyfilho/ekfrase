@@ -52,6 +52,7 @@ import {
   montarEntradaV2,
   nomeDoEspacoDe,
   papelNoDoc,
+  relerRegistroGuardado,
   type EntradaDeMembros,
   type EntradaDeMembrosV2,
   type EstadoDosMembros,
@@ -924,5 +925,27 @@ describe('B7-2: a ponte (PHP) confere as listas congeladas como o packages/sincr
     expect(k1.recusadas.map((x, i) => [x.nome, s1.recusadas[i]])).toEqual(esperado(k1.recusadas as Recusada[]));
     expect(k2.recusadas.map((x, i) => [x.nome, s2.recusadas[i]])).toEqual(esperado(k2.recusadas as Recusada[]));
     expect(k3.recusadas.map((x, i) => [x.nome, s3.recusadas[i]])).toEqual(esperado(k3.recusadas as Recusada[]));
+  });
+});
+
+describe('a releitura do servidor (relerRegistroGuardado, X13-4)', () => {
+  const listas = ['casos.json', 'casos-v2.json', 'casos-v2-admin.json'].map((nome) => JSON.parse(readFileSync(new URL(`../docs/protocolo/membros/${nome}`, import.meta.url), 'utf8')) as { espaco: string; registro: unknown[] });
+
+  it('dá o mesmo estado que a leitura inteira', () => {
+    for (const l of listas) {
+      const inteira = lerRegistro(l.espaco, l.registro);
+      expect(inteira.ok).toBe(true);
+      expect(relerRegistroGuardado(l.espaco, l.registro)).toEqual(inteira);
+    }
+  });
+
+  it('só pula as assinaturas: a mexida passa nela e em mais ninguém; a forma, a ordem e as regras valem nas duas', () => {
+    const { espaco, registro } = listas[0]!;
+    const primeira = registro[0] as Record<string, unknown>;
+    const outraAssinatura = [{ ...primeira, assinatura: (registro[1] as Record<string, unknown>)['assinatura'] }];
+    expect(lerRegistro(espaco, outraAssinatura)).toMatchObject({ ok: false, erro: 'assinatura' });
+    expect(relerRegistroGuardado(espaco, outraAssinatura).ok).toBe(true);
+    expect(relerRegistroGuardado(espaco, [{ ...primeira, sobra: 1 }])).toMatchObject({ ok: false, erro: 'formato' });
+    expect(relerRegistroGuardado(espaco, [registro[0], registro[2]])).toMatchObject({ ok: false, erro: 'ordem' });
   });
 });

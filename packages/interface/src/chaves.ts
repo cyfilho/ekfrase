@@ -14,7 +14,8 @@
  *   conta é "antiga", nem se ela não souber as rotas novas. Quem sobrou sem chaves entra pelo "esqueci a senha".
  * - **Criar conta é em dois passos** num servidor com e-mail (`modoDoCadastro` "email"): `pedirCadastro` (nome e
  *   e-mail; a resposta é sempre a mesma), e o link ou o código que chega (`verCadastro`, `terminarCadastro`: a senha, e
- *   a pessoa nasce aqui). Sem e-mail no servidor ("direto") ou com o convite de escola, `criarConta` cria na hora.
+ *   a pessoa nasce aqui). Sem e-mail no servidor ("direto"), com o código dele ("codigo", o Servidor Ekfrase) ou com o
+ *   convite de escola, `criarConta` cria na hora.
  * - Dado de fora estragado vira `{ok:false, erro}`, nunca exceção. Os códigos de erro novos têm texto em
  *   `nucleo.conta.erro.<código>`.
  */
@@ -661,7 +662,7 @@ export async function entrar(email: string, senha: string, o: Opcoes = {}): Prom
  * link, que já provou o e-mail). A pessoa nasce aqui (o kit volta para a tela mostrar). A senha não vai; vai o pacote.
  * Num servidor com e-mail e sem convite, a ponte responde `versao`: o caminho é o `pedirCadastro`.
  */
-export async function criarConta(d: { nome: string; email: string; senha: string; idioma: string; site?: string; convite?: string; app?: string }, o: Opcoes = {}): Promise<ComConta> {
+export async function criarConta(d: { nome: string; email: string; senha: string; idioma: string; site?: string; convite?: string; codigo?: string; app?: string }, o: Opcoes = {}): Promise<ComConta> {
   const email = d.email.trim().toLowerCase();
   if (!d.nome.trim() || !email || !d.senha) return falha('vazio');
   if (d.senha.length < 8) return falha('senha_curta');
@@ -681,6 +682,7 @@ export async function criarConta(d: { nome: string; email: string; senha: string
     site: d.site ?? '',
     ...(d.app ? { app: d.app } : {}),
     ...(d.convite ? { convite: d.convite } : {}),
+    ...(d.codigo ? { codigo: d.codigo } : {}),
     chaves: pac.chaves,
   });
   if (!r.ok) return r;
@@ -698,12 +700,15 @@ function depoisDeNascer(r: { conta: Conta; chaves: unknown }, pac: ReturnType<ty
 
 // ---------- criar conta pelo e-mail (X2c-2, `docs/revisao/seguranca-chaves.md` §5) ----------
 
-/** Como este servidor cria conta: "email" (em dois passos, pelo e-mail) ou "direto" (na hora). Diz o `conta/eu`. */
-export async function modoDoCadastro(): Promise<Resposta<{ modo: 'email' | 'direto' }>> {
+/** "email" (em dois passos, pelo e-mail), "direto" (na hora) ou "codigo" (na hora, com o código do Servidor Ekfrase). */
+export type ModoDoCadastro = 'email' | 'direto' | 'codigo';
+
+/** Como este servidor cria conta. Diz o `conta/eu`. */
+export async function modoDoCadastro(): Promise<Resposta<{ modo: ModoDoCadastro }>> {
   const r = await pedir<{ cadastro?: unknown }>('GET', 'conta/eu');
   if (!r.ok) return r;
   // um servidor de antes não diz: ele cria na hora
-  return { ok: true, modo: r.cadastro === 'email' ? 'email' : 'direto' };
+  return { ok: true, modo: r.cadastro === 'email' || r.cadastro === 'codigo' ? r.cadastro : 'direto' };
 }
 
 /**

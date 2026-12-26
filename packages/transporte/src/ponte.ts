@@ -95,6 +95,12 @@ class ErroDaPonte extends Error {
   }
 }
 
+interface BaseQueFalta {
+  readonly id: string;
+  readonly seq: number;
+  readonly b: Uint8Array;
+}
+
 interface FronteiraDoServidor {
   readonly docs: Array<{
     readonly doc: string;
@@ -412,19 +418,8 @@ export class TransportePonte implements Transporte {
 
   /** A troca "o que eu tenho" com o servidor. */
   async #trocar(espaco: string, e: EspacoAberto): Promise<void> {
-    let servidor: Resumo = RESUMO_VAZIO;
-    let f: FronteiraDoServidor | null = null;
-    try {
-      f = await this.#fronteira(espaco);
-      servidor = resumoDoServidor(f);
-      this.#pedaco = f.pedaco;
-      this.#porPedido = f.envelopes_por_pedido;
-      this.#bytesPorPedido = f.bytes_por_pedido;
-      this.#soubeDoCiclo(f.ciclo === 1);
-    } catch (x) {
-      // o espaço ainda não existe no servidor: nasce no primeiro envio
-      if (!(x instanceof ErroDaPonte && x.codigo === 'espaco')) throw x;
-    }
+    const f = await this.#fronteiraELimites(espaco);
+    const servidor = f ? resumoDoServidor(f) : RESUMO_VAZIO;
     const meu = await e.fonte.resumo(espaco);
     const conhecidos = new Set([...Object.keys(meu.docs), ...(await e.fonte.documentos(espaco))]);
     // o servidor tem o que falta aqui (de um documento que este aparelho conhece, mesmo vazio): lê tudo de novo desde o começo
@@ -438,10 +433,70 @@ export class TransportePonte implements Transporte {
       }
     }
     // tudo o que falta lá (sem limite de tamanho: o que passa do pedaço vai em pedaços em #mandar)
-    const falta = await e.fonte.faltaNoOutro(espaco, servidor, { maxEnvelope: Number.MAX_SAFE_INTEGER, presenca: false, bases: false });
-    await this.#mandar(espaco, e, falta);
+    const falta = await e.fonte.faltaNoOutro(espaco, servidor, { maxEnvelope: Number.MAX_SAFE_INTEGER, presenca: false, bases: true });
+    const bases = this.#basesQueFaltam(f, falta);
+    // a mudança grande que uma dessas bases cobre espera por ela: no `#mandar`, faria outra base (`#mandarGrande`)
+    const cobertas: Array<{ readonly b: Uint8Array; readonly base: string }> = [];
+    const resto: Uint8Array[] = [];
+    for (const b of falta) {
+      const env = lerEnvelope(b);
+      if (!env || env.tipo === 'base') continue;
+      const base = bases.get(env.doc);
+      if (base && env.tipo === 'atualizacao' && b.length > this.#pedaco && env.aparelho === this.#o.eu && env.seq < base.seq) cobertas.push({ b, base: base.id });
+      else resto.push(b);
+    }
+    await this.#mandar(espaco, e, resto);
+    if (bases.size > 0) {
+      // o espaço acabou de nascer: só agora o servidor diz o tamanho do pedaço
+      if (!f) await this.#fronteiraELimites(espaco);
+      for (const base of bases.values()) await this.#mandarBaseQueFalta(espaco, e, base);
+      await this.#mandar(espaco, e, cobertas.filter((x) => e.recusados.has(x.base)).map((x) => x.b));
+    }
     for (const d of f?.docs ?? []) if (ehObjeto(d) && Array.isArray(d.definitivo)) for (const fim of d.definitivo) this.#definitivo(espaco, d.doc, fim);
     e.precisaTroca = false;
+  }
+
+  /**
+   * As bases deste aparelho que a nuvem não tem, porque foram feitas sem ela (sem internet, ou antes de o espaço se ligar): o
+   * `aoSair` só as leva na hora em que nascem. De cada documento, a mais nova: o servidor guarda uma por aparelho.
+   */
+  #basesQueFaltam(f: FronteiraDoServidor | null, falta: readonly Uint8Array[]): Map<string, BaseQueFalta> {
+    const novas = new Map<string, BaseQueFalta>();
+    for (const b of falta) {
+      const env = lerEnvelope(b);
+      if (env?.tipo === 'base' && env.aparelho === this.#o.eu && env.seq > (novas.get(env.doc)?.seq ?? 0)) novas.set(env.doc, { id: env.id, seq: env.seq, b });
+    }
+    for (const d of f?.docs ?? []) {
+      const nova = ehObjeto(d) ? novas.get(d.doc) : undefined;
+      if (nova && Array.isArray(d.bases) && d.bases.some((x) => ehObjeto(x) && x.aparelho === this.#o.eu && x.seq >= nova.seq)) novas.delete(d.doc);
+    }
+    return novas;
+  }
+
+  /** Sobe uma delas. A recusada não derruba a troca, e não volta até o espaço ser aberto de novo. */
+  async #mandarBaseQueFalta(espaco: string, e: EspacoAberto, { id, b }: BaseQueFalta): Promise<void> {
+    try {
+      const r = await this.#mandarEmPedacos(espaco, e, b, id, 'base');
+      if (r?.['completa'] === true && !e.mandados.has(id)) e.recusados.add(id);
+    } catch (x) {
+      if (!(x instanceof ErroDaPonte) || Object.hasOwn(ERROS_QUE_DESLIGAM, x.codigo) || ERROS_DE_PASSAGEM.has(x.codigo)) throw x;
+      e.recusados.add(id);
+    }
+  }
+
+  /** A `docs/fronteira`, com os limites do servidor já guardados; `null` = o espaço ainda não existe lá (nasce no primeiro envio). */
+  async #fronteiraELimites(espaco: string): Promise<FronteiraDoServidor | null> {
+    try {
+      const f = await this.#fronteira(espaco);
+      this.#pedaco = f.pedaco;
+      this.#porPedido = f.envelopes_por_pedido;
+      this.#bytesPorPedido = f.bytes_por_pedido;
+      this.#soubeDoCiclo(f.ciclo === 1);
+      return f;
+    } catch (x) {
+      if (!(x instanceof ErroDaPonte && x.codigo === 'espaco')) throw x;
+      return null;
+    }
   }
 
   /** A `docs/fronteira` inteira: ela vem em páginas por documento (`depois=`, `mais`; §5.5), e o app pede a seguinte. */

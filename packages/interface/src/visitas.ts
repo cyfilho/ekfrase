@@ -13,7 +13,7 @@
  */
 
 import { ambienteFechado } from './ambiente.ts';
-import { aoMudarConta, contaAtual } from './ponte.ts';
+import { aoMudarConta, contaAtual, oferece } from './ponte.ts';
 
 export const CHAVE_NAO_CONTAR = 'ekfrase.nao-contar';
 
@@ -80,7 +80,7 @@ let ultima = '';
 let primeira = true;
 
 function mandar(): void {
-  if (ambienteFechado()) return;
+  if (ambienteFechado() || !oferece('visita')) return;
   const pagina = paginaDe(location.pathname, location.hash);
   if (pagina === ultima) return;
   ultima = pagina;

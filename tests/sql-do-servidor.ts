@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 /**
  * O que a bateria comum faz direto no banco está no SQL do MariaDB. Aqui ele vira o do SQLite, só no que ela usa: `NOW()`,
- * `x ± INTERVAL n UNIDADE` e as tabelas de números (`seq_1_to_100`). Função nova na bateria que o SQLite não tenha dá erro na hora, nunca um resultado calado.
+ * `x ± INTERVAL n UNIDADE`, `LPAD(n, 4, '0')`, `REPEAT('A', n)` e as tabelas de números (`seq_1_to_100`). Função nova na bateria que o SQLite não tenha dá erro na hora, nunca um resultado calado.
  */
 import { DatabaseSync } from 'node:sqlite';
 
@@ -11,6 +11,8 @@ export function paraSqlite(q: string): string {
       return `datetime(${de === 'NOW()' ? `'now'` : de}, '${sinal}${n} ${unidade.toLowerCase()}s')`;
     })
     .replace(/\bNOW\(\)/g, `datetime('now')`)
+    .replace(/\bLPAD\(([\w.]+), (\d+), '0'\)/g, `printf('%0$2d', $1)`)
+    .replace(/\bREPEAT\('(\w)', (\d+)\)/g, `printf('%.$2c', '$1')`)
     .replace(/\bseq_(\d+)_to_(\d+)\b/g, '(WITH RECURSIVE n(seq) AS (SELECT $1 UNION ALL SELECT seq + 1 FROM n WHERE seq < $2) SELECT seq FROM n)');
 }
 

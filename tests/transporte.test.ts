@@ -1071,3 +1071,144 @@ describe('RA-1/M3: a mudança grande do escritor sobe ela mesma, em pedaços (po
     expect(ordem).toEqual([idDoEnvelope(p1), id, idDoEnvelope(p2)]);
   });
 });
+describe('a base feita sem a nuvem sobe na troca seguinte (X13-4)', () => {
+  type Listada = { doc: string; aparelhos: unknown[]; bases: Array<{ id: string; aparelho: string; seq: number; tamanho: number; partes: number }> };
+  /** Uma nuvem que guarda as bases (uma por aparelho, como a de verdade) e as lista na fronteira; `recusa` = o que ela responde a uma base. */
+  function nuvem(recusa?: Record<string, unknown>) {
+    const subiram: string[] = [];
+    const docs = new Map<string, Listada>();
+    let trocas = 0;
+    const pedir: PedirAPonte = async (_metodo, rota, corpo) => {
+      const r = rota.split('?')[0] as string;
+      if (r === 'docs/fronteira') return trocas++, { ok: true, docs: [...docs.values()], mais: false, pedaco: 1 << 20, envelopes_por_pedido: 200, bytes_por_pedido: 4 << 20 };
+      if (r === 'docs/mudancas') return { ok: true, envelopes: [], cursor: 0, mais: false, bases: [] };
+      if (r === 'docs/presenca') return { ok: true, presenca: [] };
+      if (r === 'docs/enviar') return { ok: true, resultados: (corpo as { envelopes: string[] }).envelopes.map((b) => ({ r: 'aceito', id: idDoEnvelope(doBase64url(b) as Uint8Array), seq: 1 })) };
+      if (r !== 'docs/base') return { ok: false, erro: 'rota' };
+      const env = lerEnvelope(doBase64url((corpo as { b: string }).b) as Uint8Array);
+      if (!env) return { ok: false, erro: 'dados' };
+      subiram.push(env.id);
+      if (recusa) return recusa as Awaited<ReturnType<PedirAPonte>>;
+      docs.set(env.doc, { doc: env.doc, aparelhos: [], bases: [{ id: env.id, aparelho: env.aparelho, seq: env.seq, tamanho: 1, partes: 1 }] });
+      return { ok: true, completa: true, r: 'aceito', id: env.id, seq: 1 };
+    };
+    return { pedir, subiram, trocas: () => trocas };
+  }
+  /** Um PC com uma nota e duas bases feitas antes de o espaço se ligar; `caiu` faz a internet cair e voltar. */
+  async function comBases(n: ReturnType<typeof nuvem>) {
+    const pc = aparelho(AP.anaPC);
+    const nota = novoId();
+    await pc.escrever(nota, 'um');
+    const antes = (await (await pc.abrir(nota)).fazerBase()).id;
+    await pc.escrever(nota, ' dois');
+    const nova = (await (await pc.abrir(nota)).fazerBase()).id;
+    let conectado = true;
+    const novaPonte = () => new TransportePonte({ pedir: n.pedir, eu: AP.anaPC.endereco, temConta: () => true, online: () => conectado, sozinho: 60_000 });
+    const ponte = novaPonte();
+    await pc.ligar([ponte]);
+    const caiu = async () => {
+      const t = n.trocas();
+      conectado = false;
+      ponte.acordar();
+      await vi.waitFor(() => expect(ponte.capacidade().disponivel).toBe(false));
+      conectado = true;
+      ponte.acordar();
+      await vi.waitFor(() => expect([n.trocas(), ponte.capacidade().disponivel]).toEqual([t + 1, true]));
+    };
+    return { pc, nota, antes, nova, ponte, novaPonte, caiu };
+  }
+
+  it('só a mais nova, uma vez; a que a nuvem já lista não sobe de novo, nem ao abrir outra vez', async () => {
+    const n = nuvem();
+    const { pc, nova, caiu, novaPonte } = await comBases(n);
+    await vi.waitFor(() => expect(n.subiram).toEqual([nova]));
+    await caiu();
+    await pc.sinc.fechar();
+    await pc.ligar([novaPonte()]);
+    await vi.waitFor(() => expect(n.trocas()).toBe(3));
+    await umRespiro();
+    expect(n.subiram).toEqual([nova]);
+  });
+
+  it.each([
+    ['o motivo', { ok: true, completa: true, r: 'recusado', motivo: 'tipo' }],
+    ['o erro', { ok: false, erro: 'sem-permissao' }],
+  ])('a recusada (%s) não derruba o caminho nem volta a cada troca', async (_nome, resposta) => {
+    const n = nuvem(resposta);
+    const { nova, caiu, ponte } = await comBases(n);
+    await vi.waitFor(() => expect(n.subiram).toEqual([nova]));
+    await caiu();
+    await umRespiro();
+    expect(n.subiram).toEqual([nova]);
+    expect(ponte.capacidade()).toEqual({ disponivel: true, porque: 'ligado' });
+    expect(ponte.progresso().naoSubiram).toBe(0);
+  });
+
+  it('a base que outro aparelho fez não sobe por este', async () => {
+    const n = nuvem();
+    const cel = aparelho(AP.anaCel);
+    const nota = novoId();
+    await cel.escrever(nota, 'do celular');
+    await (await cel.abrir(nota)).fazerBase();
+    const pc = aparelho(AP.anaPC);
+    const d = await pc.abrir(nota);
+    await d.receber((await cel.armazem.registros(nota)).map((r) => r.bytes));
+    expect(await pc.texto(nota)).toBe('do celular');
+    await pc.ligar([new TransportePonte({ pedir: n.pedir, eu: AP.anaPC.endereco, temConta: () => true, sozinho: 60_000 })]);
+    await umRespiro();
+    expect(n.trocas()).toBe(1);
+    expect(n.subiram).toEqual([]);
+  });
+
+  it('a mudança grande que a base já cobre não faz outra base; num espaço que acaba de nascer, a base vai no pedaço que o servidor diz', async () => {
+    const PEDACO = 4096;
+    const pc = aparelho(AP.anaPC);
+    const nota = novoId();
+    await pc.escrever(nota, 'um ');
+    const grande = Array.from(crypto.getRandomValues(new Uint8Array(9000)), (x) => String.fromCharCode(0x4e00 + x * 37)).join('');
+    await pc.escrever(nota, grande);
+    const base = await (await pc.abrir(nota)).fazerBase();
+    expect(base.bytes.length).toBeGreaterThan(PEDACO);
+    const [pequena, , ...mais] = (await pc.armazem.registros(nota)).filter((r) => r.tipo !== 'base').map((r) => idDoEnvelope(r.bytes));
+    expect(mais).toEqual([]);
+    const enviados: string[] = [];
+    const pedacos: Array<{ id: string; tamanho: number }> = [];
+    const pedir: PedirAPonte = async (_metodo, rota, corpo) => {
+      const r = rota.split('?')[0] as string;
+      if (r === 'docs/fronteira') return enviados.length === 0 ? { ok: false, erro: 'espaco' } : { ok: true, docs: [], mais: false, pedaco: PEDACO, envelopes_por_pedido: 200, bytes_por_pedido: 4 << 20 };
+      if (r === 'docs/mudancas') return { ok: true, envelopes: [], cursor: 0, mais: false, bases: [] };
+      if (r === 'docs/presenca') return { ok: true, presenca: [] };
+      if (r === 'docs/enviar') {
+        const ids = (corpo as { envelopes: string[] }).envelopes.map((b) => idDoEnvelope(doBase64url(b) as Uint8Array));
+        enviados.push(...ids);
+        return { ok: true, resultados: ids.map((id) => ({ r: 'aceito', id, seq: 1 })) };
+      }
+      if (r !== 'docs/base') return { ok: false, erro: 'rota' };
+      const c = corpo as { id: string; parte: number; partes: number; b: string };
+      const tamanho = (doBase64url(c.b) as Uint8Array).length;
+      if (tamanho > PEDACO) return { ok: false, erro: 'dados' };
+      pedacos.push({ id: c.id, tamanho });
+      return c.parte === c.partes - 1 ? { ok: true, completa: true, r: 'aceito', id: c.id, seq: 2 } : { ok: true, completa: false };
+    };
+    const opcoes = { pedir, eu: AP.anaPC.endereco, temConta: () => true, sozinho: 60_000 };
+    await pc.ligar([new TransportePonte(opcoes)]);
+    const partes = Math.ceil(base.bytes.length / PEDACO);
+    await vi.waitFor(() => expect(pedacos).toHaveLength(partes));
+    await umRespiro();
+    expect(enviados).toContain(pequena);
+    expect(new Set(pedacos.map((p) => p.id))).toEqual(new Set([base.id]));
+    expect(pedacos).toHaveLength(partes);
+
+    // num espaço que já existia, o mesmo: uma base só
+    pedacos.length = 0;
+    await pc.sinc.fechar();
+    await pc.ligar([new TransportePonte(opcoes)]);
+    await vi.waitFor(() => expect(pedacos).toHaveLength(partes));
+    await umRespiro();
+    expect(new Set(pedacos.map((p) => p.id))).toEqual(new Set([base.id]));
+    expect((await pc.armazem.registros(nota)).filter((r) => r.tipo === 'base')).toHaveLength(1);
+  });
+
+  /** Um respiro para o que sairia por engano. */
+  const umRespiro = () => new Promise((r) => setTimeout(r, 60));
+});

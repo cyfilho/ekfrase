@@ -75,20 +75,22 @@ export function prepararDocumentos(alvo: () => AlvoDasChaves) {
   const resultados = (d: Record<string, unknown>) => d['resultados'] as Resultado[];
   const enviar = (c: Cliente, espaco: string, es: readonly { bytes: Uint8Array }[]) => c.pedir('POST', 'docs/enviar', { espaco, envelopes: b64e(es) });
 
+  /** Uma conta nova, com a sessão e as chaves dela. */
+  const novaPessoa = async (nome: string, email: string, senha: string): Promise<{ c: Cliente; k: Chaves }> => {
+    const c = new Cliente(alvo().raiz);
+    await c.pedir('GET', 'conta/eu');
+    sql('DELETE FROM tentativas_entrada');
+    const k = await fazerChaves(c.desafio, senha);
+    expect((await alvo().criarCom(c, { nome, email }, k.chaves)).dados['ok']).toBe(true);
+    return { c, k };
+  };
+
   // o `beforeAll` as preenche
   const ana = {} as { c: Cliente; k: Chaves };
   const leo = {} as { c: Cliente; k: Chaves };
   beforeAll(async () => {
-    const nova = async (nome: string, email: string, senha: string) => {
-      const c = new Cliente(alvo().raiz);
-      await c.pedir('GET', 'conta/eu');
-      sql('DELETE FROM tentativas_entrada');
-      const k = await fazerChaves(c.desafio, senha);
-      expect((await alvo().criarCom(c, { nome, email }, k.chaves)).dados['ok']).toBe(true);
-      return { c, k };
-    };
-    Object.assign(ana, await nova('Ana X4', 'ana-x4@exemplo.local', 'senha da Ana X4'));
-    Object.assign(leo, await nova('Leo X4', 'leo-x4@exemplo.local', 'senha do Leo X4'));
+    Object.assign(ana, await novaPessoa('Ana X4', 'ana-x4@exemplo.local', 'senha da Ana X4'));
+    Object.assign(leo, await novaPessoa('Leo X4', 'leo-x4@exemplo.local', 'senha do Leo X4'));
     Cliente.antes = (rota, corpo) => {
       if ((rota !== 'docs/enviar' && rota !== 'docs/base') || typeof corpo !== 'object' || corpo === null || 'sal' in corpo) return corpo;
       const sal = sais.get(String((corpo as { espaco?: unknown }).espaco));
@@ -108,7 +110,7 @@ export function prepararDocumentos(alvo: () => AlvoDasChaves) {
   };
   /** O relógio da faxina anda: tudo o que esperava uma hora marcada no espaço vence. */
   const passarAsHoras = (esp: string) => void sql(`UPDATE doc_fins SET vez_em = NOW() - INTERVAL 1 MINUTE WHERE espaco_id = ${idDoEspaco(esp)} AND vez_em IS NOT NULL`);
-  return { sql, sais, novoEspaco, novoDoc, conteudo, textoAleatorio, envelope, cadeia, b64e, resultados, enviar, ana, leo, contaDe, papelDoLeo, passarAsHoras };
+  return { sql, sais, novoEspaco, novoDoc, conteudo, textoAleatorio, envelope, cadeia, b64e, resultados, enviar, novaPessoa, ana, leo, contaDe, papelDoLeo, passarAsHoras };
 }
 export type ApoioDosDocumentos = ReturnType<typeof prepararDocumentos>;
 

@@ -615,7 +615,8 @@ export function entregarParaMim(chave: ChaveDeDocumento, pessoa: string, geracao
 
 // ---------- conferir ----------
 
-type Lida = { readonly ok: true; readonly e: EntradaDeMembros; readonly autor: string; readonly autorPublicas: ChavesPublicas } | { readonly ok: false; readonly erro: ErroDosMembros };
+/** Uma entrada lida, com quem a assinou, ou o erro dela. */
+export type Lida = { readonly ok: true; readonly e: EntradaDeMembros; readonly autor: string; readonly autorPublicas: ChavesPublicas } | { readonly ok: false; readonly erro: ErroDosMembros };
 
 function lerEntrega(x: unknown, versao: 1 | 2, comArvore: boolean): Entrega | null {
   const campos = versao === 2 ? CAMPOS_DA_ENTREGA_V2 : CAMPOS_DA_ENTREGA_V1;
@@ -651,7 +652,16 @@ const USA_V2: Record<AcaoDeMembros, readonly string[]> = {
 };
 
 /** Confere a forma, o certificado e a assinatura de uma entrada (sem olhar a lista). Nunca lança. */
-export function lerEntrada(x: unknown): Lida {
+export const lerEntrada = (x: unknown): Lida => ler(x, true);
+
+/** De quem é o certificado, sem conferir as assinaturas dele. */
+function certificadoSemConferir(c: unknown): { readonly pessoa: string; readonly publicas: ChavesPublicas } | null {
+  const pessoa = ehObjeto(c) ? publicasDoJson(c['pessoa']) : null;
+  const publicas = ehObjeto(c) ? publicasDoJson(c['aparelho']) : null;
+  return pessoa && publicas ? { pessoa: enderecoDe(pessoa), publicas } : null;
+}
+
+function ler(x: unknown, conferir: boolean): Lida {
   try {
     if (!ehObjeto(x)) return { ok: false, erro: 'formato' };
     const v = x['v'];
@@ -704,8 +714,9 @@ export function lerEntrada(x: unknown): Lida {
     if ((acao === 'dono') !== (x['n'] === 1)) return { ok: false, erro: 'formato' };
     if (acao === 'dono' && papel !== 'dono') return { ok: false, erro: 'formato' };
     if (acao !== 'dono' && papel === 'dono') return { ok: false, erro: 'formato' };
-    const cert = conferirCertificado(x['certificado']);
-    if (!cert.ok) return { ok: false, erro: 'certificado' };
+    const conferido = conferir ? conferirCertificado(x['certificado']) : null;
+    const cert = conferido ? (conferido.ok ? conferido : null) : certificadoSemConferir(x['certificado']);
+    if (!cert) return { ok: false, erro: 'certificado' };
     const e = { ...(x as unknown as EntradaDeMembros), chaves } as EntradaDeMembros;
     let corpo: Uint8Array;
     try {
@@ -714,7 +725,7 @@ export function lerEntrada(x: unknown): Lida {
       return { ok: false, erro: 'formato' };
     }
     if (corpo.length > ENTRADA_BYTES) return { ok: false, erro: 'formato' };
-    if (!conferirAssinatura(cert.publicas.assinar, CONTEXTO_MEMBROS, corpo, assinatura)) return { ok: false, erro: 'assinatura' };
+    if (conferir && !conferirAssinatura(cert.publicas.assinar, CONTEXTO_MEMBROS, corpo, assinatura)) return { ok: false, erro: 'assinatura' };
     return { ok: true, e, autor: cert.pessoa, autorPublicas: cert.publicas };
   } catch {
     return { ok: false, erro: 'formato' };
@@ -1017,11 +1028,19 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
  * Confere a lista inteira (as entradas em ordem) do espaço. Vazia: `{ok: true, estado: null}` (o espaço é só do dono, como
  * na X6, parte 1). Uma entrada que não confere para tudo: `{ok: false, erro, n}` (quem lê não usa uma lista com buraco).
  */
-export function lerRegistro(espaco: string, entradas: readonly unknown[]): RegistroLido {
+export const lerRegistro = (espaco: string, entradas: readonly unknown[]): RegistroLido => lerLista(espaco, entradas, true);
+
+/**
+ * A mesma leitura, sem refazer as assinaturas: só para o SERVIDOR reler o que ele mesmo conferiu ao guardar (uma lista de 1000
+ * entradas levaria uns 15 s). O aparelho nunca usa esta: para ele o servidor não é de confiança.
+ */
+export const relerRegistroGuardado = (espaco: string, entradas: readonly unknown[]): RegistroLido => lerLista(espaco, entradas, false);
+
+function lerLista(espaco: string, entradas: readonly unknown[], conferir: boolean): RegistroLido {
   if (!NOME_DO_ESPACO.test(espaco) || entradas.length > ENTRADAS_MAXIMO) return { ok: false, erro: 'formato', n: 0 };
   let s: EstadoMutavel | null = null;
   for (let i = 0; i < entradas.length; i++) {
-    const l = lerEntrada(entradas[i]);
+    const l = ler(entradas[i], conferir);
     if (!l.ok) return { ok: false, erro: l.erro, n: i + 1 };
     const r = aplicar(s, l, espaco);
     if (typeof r === 'string') return { ok: false, erro: r, n: i + 1 };
@@ -1032,7 +1051,11 @@ export function lerRegistro(espaco: string, entradas: readonly unknown[]): Regis
 
 /** A entrada nova cabe no fim da lista? (o que o servidor confere antes de guardar) */
 export function cabeNoRegistro(estado: EstadoDosMembros | null, espaco: string, entrada: unknown): { readonly ok: true; readonly estado: EstadoDosMembros; readonly autor: string } | { readonly ok: false; readonly erro: ErroDosMembros } {
-  const l = lerEntrada(entrada);
+  return cabeALida(estado, espaco, lerEntrada(entrada));
+}
+
+/** O mesmo, com a entrada que o `lerEntrada` já leu. */
+export function cabeALida(estado: EstadoDosMembros | null, espaco: string, l: Lida): ReturnType<typeof cabeNoRegistro> {
   if (!l.ok) return l;
   const r = aplicar(estado ? descongelar(estado) : null, l, espaco);
   return typeof r === 'string' ? { ok: false, erro: r } : { ok: true, estado: congelar(r), autor: l.autor };

@@ -16,19 +16,26 @@ import * as conta from './conta.ts';
 import { Correio, type OpcoesDeEmail } from './correio.ts';
 import * as documentos from './documentos.ts';
 import { lerCookies, lerCorpo, Recusa, type Corpo } from './http.ts';
+import * as inventario from './inventario.ts';
+import * as membros from './membros.ts';
+import * as passagem from './passagem.ts';
 import type { Pedido } from './pedido.ts';
+import * as perfil from './perfil.ts';
 import * as redefinir from './redefinir.ts';
+import { SERVICOS } from './servicos.ts';
 import { Sessao, Sessoes } from './sessao.ts';
 
-export const VERSAO = '0.3.0';
+export const VERSAO = '0.4.0';
 /** A mesma `VERSAO_PROTOCOLO` do `packages/writer-nucleo` (o teste confere). */
 export const VERSAO_PROTOCOLO = 1;
 const PREFIXO = '/api/v1/';
 const CORPO_MAXIMO = 256 * 1024;
-/** As rotas que recebem documentos. Nelas, a sessão é conferida antes de o corpo ficar na memória. */
+/** As rotas com corpo grande. Nelas, a sessão é conferida antes de o corpo ficar na memória. */
 const CORPO_GRANDE: ReadonlyMap<string, number> = new Map([
   ['POST docs/enviar', 8 * 1024 * 1024],
   ['POST docs/base', 2 * 1024 * 1024],
+  ['POST avatar', 1024 * 1024],
+  ['POST inventario/item', 2 * 1024 * 1024],
 ]);
 
 export interface Opcoes {
@@ -52,14 +59,14 @@ export interface Servidor {
   trocarCodigo(): string;
 }
 
-type RotaAberta = (o: Opcoes) => Corpo;
+type RotaAberta = (o: Opcoes, b: Banco, busca: URLSearchParams) => Corpo;
 type RotaComSessao = (p: Pedido) => Corpo;
 
-/** As que não abrem sessão nem mandam cookie: servem para outro programa conferir o servidor. */
+/** As que não abrem sessão nem mandam cookie. */
 const ABERTAS: ReadonlyMap<string, RotaAberta> = new Map<string, RotaAberta>([
-  ['GET saude', () => ({ versao: VERSAO, sodium: true })],
-  // `nucleo` e `migracao` ficam desligados até ele guardar a lista de membros e o registro (X13-4): o Writer não passa para cá antes
-  ['GET escrita/servidor', (o) => ({ nome: o.nome, versaoProtocolo: VERSAO_PROTOCOLO, aceitaCadastro: true, nucleo: false, migracao: 0 })],
+  ['GET saude', () => ({ versao: VERSAO, sodium: true, servicos: SERVICOS })],
+  ['GET escrita/servidor', (o) => ({ nome: o.nome, versaoProtocolo: VERSAO_PROTOCOLO, aceitaCadastro: true, nucleo: true, migracao: 1, servicos: SERVICOS })],
+  ['GET inventario/contagem', (_, b, busca) => inventario.contagem(b, busca)],
 ]);
 
 /** Todo POST daqui exige o token CSRF. Um número no meio do endereço vira `<id>`. */
@@ -102,7 +109,22 @@ const COM_SESSAO: ReadonlyMap<string, RotaComSessao> = new Map<string, RotaComSe
   ['POST docs/base', documentos.enviarBase],
   ['GET docs/presenca', documentos.presenca],
   ['POST docs/presenca', documentos.avisarPresenca],
+  ['GET docs/membros', membros.listar],
+  ['POST docs/membros', membros.escrever],
+  ['POST docs/convite', membros.verConvite],
+  ['GET escrita/migracao', passagem.ver],
+  ['POST escrita/migracao', passagem.mudar],
+  ['GET avatar', perfil.ver],
+  ['POST avatar', perfil.salvar],
+  ['GET inventario', inventario.listar],
+  ['POST inventario', inventario.por],
+  ['POST inventario/tirar', inventario.tirar],
+  ['GET inventario/item', inventario.ver],
+  ['POST inventario/item', inventario.gravar],
 ]);
+
+/** Para o teste conferir que `SERVICOS` diz a verdade. */
+export const ROTAS: readonly string[] = [...ABERTAS.keys(), ...COM_SESSAO.keys()];
 
 function lerEndereco(req: IncomingMessage): { readonly rota: string; readonly id: number; readonly busca: URLSearchParams } {
   const [caminho = '', busca = ''] = (req.url ?? '').split(/\?(.*)/s, 2);
@@ -151,7 +173,7 @@ export function criarServidor(o: Opcoes): Servidor {
     const paraDepois: (() => void)[] = [];
     try {
       const aberta = ABERTAS.get(rota);
-      if (aberta) return responder(res, 200, { ok: true, ...aberta(o) });
+      if (aberta) return responder(res, 200, { ok: true, ...aberta(o, b, busca) });
       const comSessao = COM_SESSAO.get(rota);
       if (!comSessao) throw new Recusa('rota', 404);
       const abrir = (): Sessao => new Sessao(b, sessoes, lerCookies(req.headers.cookie));
