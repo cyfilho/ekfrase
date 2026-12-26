@@ -229,9 +229,12 @@ export async function prepararNoNucleoPorTras(conta: Conta, sinal?: AbortSignal)
   return { sessao: null, motivo };
 }
 
+/** O servidor guarda o formato de antes do Writer (`escrita/mudancas`)? A ponte sim; o Servidor Ekfrase nasceu sem ele. */
+const temOFormatoDeAntes = (): boolean => ponte.oferece('escrita/mudancas');
+
 async function abrirNoFormatoDeAntes(conta: Conta | null, dono: string, passagemPendente: boolean, contaNoNucleo = false, motivoEspera: string | null = null): Promise<Sessao> {
   const { armazem, soMemoria } = await abrirArmazem(dono);
-  const sinc = new Sincronizador({ armazem, transporte: conta && !contaNoNucleo ? new TransporteHttp() : null });
+  const sinc = new Sincronizador({ armazem, transporte: conta && !contaNoNucleo && temOFormatoDeAntes() ? new TransporteHttp() : null });
   const s: Sessao = {
     ...base(dono, conta),
     modo: 'v1',
@@ -365,7 +368,8 @@ async function passar(
   // as abas deste dono no formato de antes guardam o que falta e recarregam (abrem no núcleo depois)
   if (!porTras) avisarQuePassa(dono);
   const { armazem } = await abrirArmazem(dono);
-  const sinc = conta ? new Sincronizador({ armazem, transporte: new TransporteHttp() }) : null;
+  // num servidor que nunca teve o formato de antes, a passagem leva só o que há neste aparelho
+  const sinc = conta && temOFormatoDeAntes() ? new Sincronizador({ armazem, transporte: new TransporteHttp() }) : null;
   const v1: PassosV1 = sinc ? passosDoV1(armazem, sinc) : { armazem, sincronizar: async () => true, puxar: async () => true };
   try {
     const r = await migrar({

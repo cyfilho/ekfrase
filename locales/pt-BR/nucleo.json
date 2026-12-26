@@ -432,5 +432,8 @@
   "ciclo.apagar.sim": "Apagar",
   "conta.kit.explicacao": "Este servidor não manda e-mails. Para criar uma senha nova, escreva as 12 palavras do seu kit de recuperação, as que você anotou quando criou a conta.",
   "conta.kit.sem": "Não tem as palavras? Se sua conta ainda está aberta em outro aparelho, não saia dela por lá. Peça a quem cuida deste servidor para ligar o envio de e-mails. Aí você cria a senha nova pelo link e abre suas chaves com esse aparelho.",
-  "conta.erro.kit_conta": "Nenhuma conta deste servidor abre com essas 12 palavras. Confira se o kit é o desta conta."
+  "conta.erro.kit_conta": "Nenhuma conta deste servidor abre com essas 12 palavras. Confira se o kit é o desta conta.",
+  "conta.codigo_servidor": "Código do servidor",
+  "conta.codigo_servidor.ajuda": "8 letras e números, como KQ7M-3XPA. Peça a quem cuida deste servidor.",
+  "conta.erro.codigo_servidor": "O código do servidor não confere. Confira com quem cuida deste servidor e digite de novo."
 }

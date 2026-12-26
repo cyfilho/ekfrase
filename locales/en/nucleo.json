@@ -432,5 +432,8 @@
   "ciclo.apagar.sim": "Delete",
   "conta.kit.explicacao": "This server doesn’t send email. To create a new password, type the 12 words of your recovery kit, the ones you wrote down when you created the account.",
   "conta.kit.sem": "Don’t have the words? If your account is still open on another device, don’t sign out there. Ask whoever runs this server to turn on email. Then you can create the new password through the link and open your keys with that device.",
-  "conta.erro.kit_conta": "No account on this server opens with those 12 words. Check that the kit belongs to this account."
+  "conta.erro.kit_conta": "No account on this server opens with those 12 words. Check that the kit belongs to this account.",
+  "conta.codigo_servidor": "Server code",
+  "conta.codigo_servidor.ajuda": "8 letters and numbers, like KQ7M-3XPA. Ask whoever runs this server.",
+  "conta.erro.codigo_servidor": "That server code isn't right. Check it with whoever runs this server and type it again."
 }

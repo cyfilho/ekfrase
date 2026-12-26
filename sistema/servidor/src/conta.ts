@@ -27,6 +27,7 @@ import { Recusa, texto, type Corpo } from './http.ts';
 import { anotar, esquecerTentativas, exigirLimite, limiteDaConta, limiteDeCriar, limiteDeEntrar, limiteDoCodigo } from './limites.ts';
 import { emailDo, emailValido, exigirConta, exigirSenhaAtual, idiomaDo, type Pedido } from './pedido.ts';
 import { conferirEntrar, ENTRAR_DE_NINGUEM, guardarEntrar } from './segredo.ts';
+import { SERVICOS } from './servicos.ts';
 import { derrubarTodas, esquecerTodos } from './sessao.ts';
 
 /** Dias para se arrepender de ter pedido a exclusão da conta. */
@@ -51,7 +52,7 @@ export const daConta = ({ b, s }: Pedido, id: number): Corpo => ({ conta: contaP
 export function eu({ b, s, depois }: Pedido): Corpo {
   const id = s.contaId();
   depois(() => apagarVencidas(b));
-  return { conta: id === null ? null : contaPublica(b, id), csrf: s.csrf, desafio: s.desafio, cadastro: 'codigo' };
+  return { conta: id === null ? null : contaPublica(b, id), csrf: s.csrf, desafio: s.desafio, cadastro: 'codigo', servicos: SERVICOS };
 }
 
 /** POST conta/parametros {email}: o que o app precisa para tirar a chave de entrar da senha. */

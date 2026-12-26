@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { ambienteFechado } from './ambiente.ts';
 import { site } from './enderecos.ts';
 import { PassosDoCadastro } from './Cadastro.tsx';
-import { criarConta, entrar, modoDoCadastro, pedirCadastro, redefinir, redefinirComKit } from './chaves.ts';
+import { criarConta, entrar, modoDoCadastro, pedirCadastro, redefinir, redefinirComKit, type ModoDoCadastro } from './chaves.ts';
 import { mostrarSituacao } from './Chaves.tsx';
 import { esqueciSenha, type Conta } from './ponte.ts';
 import { ErroDeRede, EscolhaDoServidor, lerServidorDoDesktop } from './ServidorDoDesktop.tsx';
@@ -22,7 +22,7 @@ const ERROS = new Set([
   'senha_atual', 'antiga', 'versao', 'chaves', 'sem_sodium', 'kdf', 'assinatura', 'revogado', 'trancado', 'rebaixado', 'cofre',
   'kit_quantidade', 'kit_palavra', 'kit_conferencia', 'kit_outra_pessoa', 'sem_copia', 'pedido_vencido', 'cancelado',
   'nao_trancado', 'muitos', 'prova', 'outra_pessoa', 'nome', 'codigo_errado', 'codigo_recusado', 'servidor_antigo', 'recente',
-  'espera', 'tirado', 'sem_aparelho', 'nao_existe', 'aparelho_alheio', 'kit_conta',
+  'espera', 'tirado', 'sem_aparelho', 'nao_existe', 'aparelho_alheio', 'kit_conta', 'codigo_servidor',
 ]);
 /** A chave do texto de um código de erro da conta (para quem guarda o aviso como chave, como o Vernákula). */
 export function chaveDoErro(codigo: string): string {
@@ -109,13 +109,16 @@ export function FormConta({
   const [aviso, setAviso] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [progresso, setProgresso] = useState<number | null>(null);
-  // X2c-2: como o servidor cria conta. "email" = em dois passos (sem a senha no primeiro); "direto" = na hora
-  const [cadastro, setCadastro] = useState<'email' | 'direto' | null>(null);
+  // X2c-2: como o servidor cria conta. "email" = em dois passos (sem a senha no primeiro); "direto" = na hora;
+  // "codigo" = na hora, com o código que quem cuida do servidor passou (X13)
+  const [cadastro, setCadastro] = useState<ModoDoCadastro | null>(null);
+  const [codigo, setCodigo] = useState('');
   // o passo 1 foi: a espera pelo código (o nome e o e-mail pedidos)
   const [pedido, setPedido] = useState<{ nome: string; email: string } | null>(null);
   // este servidor não manda e-mail: a senha nova sai do kit de recuperação
   const [peloKit, setPeloKit] = useState(false);
-  const comSenha = modo !== 'criar' || Boolean(convite) || cadastro === 'direto';
+  const comSenha = modo !== 'criar' || Boolean(convite) || cadastro === 'direto' || cadastro === 'codigo';
+  const comCodigo = modo === 'criar' && !convite && cadastro === 'codigo';
 
   useEffect(() => {
     if (modo === 'criar' && !convite && cadastro === null) void modoDoCadastro().then((r) => r.ok && setCadastro(r.modo));
@@ -184,15 +187,19 @@ export function FormConta({
         setCadastro('direto');
         return; // um servidor que mudou de ideia: o campo da senha aparece
       }
-      if (!comSenha) {
+      if (!comSenha || (m.modo === 'codigo') !== comCodigo) {
         setOcupado(false);
-        return; // o servidor cria na hora: agora o campo da senha aparece
+        return; // o servidor cria na hora: agora o campo da senha (e o do código, se ele pede) aparece
+      }
+      if (comCodigo && !v('codigo').trim()) {
+        setOcupado(false);
+        return falhou('codigo_servidor', {}); // antes de a senha levar segundos para ser protegida
       }
     }
     const r =
       modo === 'entrar'
         ? await entrar(email, senha, { ...o, lembrar })
-        : await criarConta({ nome: v('nome').trim(), email, senha, idioma, site: v('site'), app, ...(convite ? { convite } : {}) }, o);
+        : await criarConta({ nome: v('nome').trim(), email, senha, idioma, site: v('site'), app, ...(convite ? { convite } : {}), ...(comCodigo ? { codigo: v('codigo').trim() } : {}) }, o);
     setOcupado(false);
     setProgresso(null);
     if (r.ok) {
@@ -230,6 +237,13 @@ export function FormConta({
               onInput={(e) => setSenha(e.currentTarget.value)}
             />
             {modo === 'criar' && <small>{t('nucleo.conta.senha.ajuda')}</small>}
+          </label>
+        )}
+        {comCodigo && (
+          <label class="ekf-campo">
+            <span>{t('nucleo.conta.codigo_servidor')}</span>
+            <input name="codigo" autoComplete="off" autoCapitalize="characters" spellcheck={false} required maxLength={40} value={codigo} onInput={(e) => setCodigo(e.currentTarget.value)} />
+            <small>{t('nucleo.conta.codigo_servidor.ajuda')}</small>
           </label>
         )}
         {modo === 'entrar' && comSenha && (

@@ -248,6 +248,8 @@ O GET sem `parte` diz as bases que valem do documento (`{bases: [{id, aparelho, 
 `parte`, `{b}` (`parte` 404; o `id` de uma base que não vale também).
 **Quando o aparelho faz uma base sozinho:** quando uma mudança passa do `pedaco` (a base cobre a mudança). Quem
 não tem um pedaço da cadeia coberto pela base do servidor baixa a base.
+**A base feita sem a nuvem** (sem internet, ou antes de o espaço nascer aqui) sobe na troca seguinte: de cada documento, a mais
+nova deste aparelho, se a `docs/fronteira` não lista uma dele com o `seq` igual ou maior.
 **A atualização grande em pedaços** (RA-1/M3, ponte 0.23.0): quem não faz base (`escritor`, `comentador`) manda a
 própria mudança grande pela mesma rota, com `tipo: "atualizacao"` no corpo (sem `tipo`, ou com `"base"`, é a base de
 sempre; outro valor: `dados`). Os pedaços são os mesmos (`partes`, `pedaco`, o SHA-256 `id`, os limites do trânsito);
@@ -304,6 +306,15 @@ de antes (§5.1) seguem o papel e os escopos de cada conta.
 - `POST docs/convite {espaco, n, segredo}` (qualquer conta): o convite `n` ainda vale e o segredo bate → `{dono: a
   entrada 1, convite: a entrada n, ultimo: {n, id}, nome: o nome da conta dona, membro: o papel desta conta ou null}`.
   Senão (o espaço que não existe também) `convite` 404.
+
+### 5.10 O que o servidor oferece: o campo `servicos` (X13-4)
+Um servidor pode ter só uma parte das rotas. O que tem só uma parte diz qual em `servicos`, uma lista de textos que vai nas respostas de `GET saude`,
+`GET escrita/servidor` e `GET conta/eu`. Cada item é uma rota (`avatar`) ou o começo dela até uma barra (`docs` vale para `docs/enviar` e todas as
+outras `docs/…`). O Servidor Ekfrase manda `["saude", "conta", "chaves", "docs", "escrita/servidor", "escrita/migracao", "avatar", "inventario"]`.
+- **Sem o campo, o servidor oferece tudo.** É o caso da ponte do ekfrase.com.
+- O app esconde o que não está na lista e não faz o pedido. O que a pessoa escreveu e ainda não saiu (um feedback guardado sem internet) continua
+  guardado no aparelho.
+- Quem recebe a lista ignora os itens que não conhece.
 
 ## 6. O que vem depois
 - O convite para uma pessoa pela caixa de entrada, sem link (X9).

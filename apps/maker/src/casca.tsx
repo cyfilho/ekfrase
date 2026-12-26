@@ -20,7 +20,7 @@ import '@fontsource/atkinson-hyperlegible-next/latin-400.css';
 import '@fontsource/atkinson-hyperlegible-next/latin-700.css';
 import '@ekfrase/nucleo/estilo/tokens.css';
 import { aplicarTema, criarTradutor, iniciarIdioma, montarCatalogo, temaAtual } from '@ekfrase/nucleo';
-import { AcoesTopo, ApagarEspaco, EntradaApp, FaixaDeConflitos, Janela, Lixeira, RedeEAparelhos, RodapeEkfrase, jogo, entradaPedida, limparEntradaPedida, noApp, pluginsInstalados, ponte, site, telaNoApp, type Documento } from '@ekfrase/interface';
+import { AcoesTopo, ApagarEspaco, ChavesNesteAparelho, EntradaApp, FaixaDeConflitos, Janela, Lixeira, RedeEAparelhos, RodapeEkfrase, chaves, jogo, entradaPedida, limparEntradaPedida, noApp, pluginsInstalados, ponte, site, telaNoApp, type Documento } from '@ekfrase/interface';
 import { DocStore, loadFile, missingPlugins } from '@ekfrase/maker-doc';
 import type { Documento as DocDoNucleo, Papel } from '@ekfrase/sincronia';
 import type { EstadoDaRede } from '@ekfrase/transporte';
@@ -242,6 +242,8 @@ async function restaurar(conta: number | null, nuvem: boolean): Promise<void> {
   }
   // o convite de um mundo compartilhado precisa do núcleo (a conta com chaves aqui)
   if (tirarConviteGuardado()) e.aviso(t('share.error.core'));
+  // o Servidor Ekfrase não tem a nuvem antiga (`documentos/*`): sem o núcleo, o mundo espera neste aparelho
+  nuvem &&= ponte.oferece('documentos');
   comNuvem = nuvem;
   const r = await lerRascunho(conta);
   const abrir = (bytes: Uint8Array, id: number | null): boolean => {
@@ -290,6 +292,7 @@ async function restaurarNoNucleo(conta: number): Promise<void> {
   const m = await migrar(n, {
     rascunho: r ? { bytes: r.bytes, nuvemId: r.nuvemId, sujo: r.sujo } : null,
     listar: async () => {
+      if (!ponte.oferece('documentos')) return [];
       const l = await ponte.listarDocumentos('maker');
       return l.ok ? l.documentos : null;
     },
@@ -853,6 +856,10 @@ export async function salvarNaNuvem(auto = false): Promise<void> {
     mostrarEstado();
     return;
   }
+  if (!ponte.oferece('documentos')) {
+    if (!auto && ponte.contaAtual().carregando === false) abrirMeusMundos();
+    return;
+  }
   if (salvando) {
     await salvando;
     if (auto && !e.sujo()) return;
@@ -893,7 +900,7 @@ export async function salvarNaNuvem(auto = false): Promise<void> {
 export function abrirMeusMundos(): void {
   const lugar = document.getElementById('janelas')!;
   const fechar = () => render(null, lugar);
-  render(nucleo ? <MundosDoNucleo fechar={fechar} /> : <MeusMundos fechar={fechar} />, lugar);
+  render(nucleo ? <MundosDoNucleo fechar={fechar} /> : ponte.oferece('documentos') ? <MeusMundos fechar={fechar} /> : <FaltamAsChaves fechar={fechar} />, lugar);
 }
 
 // ---------- AP-6: apagar, a lixeira e os conflitos (as telas são as comuns, `Ciclo.tsx` do `@ekfrase/interface`) ----------
@@ -1027,6 +1034,25 @@ function MundosDoNucleo({ fechar }: { fechar: () => void }) {
 }
 
 const tamanho = (b: number) => `${formatNumber(b / 1024 / 1024, { maximumFractionDigits: b < 1024 * 1024 ? 2 : 1 })} MB`;
+
+/**
+ * Num servidor sem a nuvem antiga, os mundos só vão e vêm com as chaves da conta neste aparelho: a janela as pede. Abertas, a
+ * página recomeça já no núcleo, e o rascunho daqui vira um mundo.
+ */
+function FaltamAsChaves({ fechar }: { fechar: () => void }) {
+  useEffect(
+    () =>
+      chaves.aoMudarChaves(() => {
+        if (chaves.chavesAqui() === 'aberto') void guardarRascunho().then(() => location.reload());
+      }),
+    [],
+  );
+  return (
+    <Janela titulo={t('cloud.title')} t={tn} fechar={fechar}>
+      <ChavesNesteAparelho t={tn} idioma={tr.idioma()} />
+    </Janela>
+  );
+}
 
 function MeusMundos({ fechar }: { fechar: () => void }) {
   const [lista, setLista] = useState<{ documentos: Documento[]; usado: number; cota: number } | null>(null);

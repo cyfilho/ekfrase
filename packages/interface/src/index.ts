@@ -23,7 +23,7 @@ export { BotaoInstalar, FaixaInstalar } from './InstalarNoCelular.tsx';
 export { RodapeEkfrase } from './Rodape.tsx';
 export { PaginaApp, type PaginaAppProps } from './PaginaApp.tsx';
 export { EntradaApp, type EntradaAppProps } from './EntradaApp.tsx';
-export { AcoesTopo, BotaoConta, BotaoPasseio, TopoEkfrase, useConta, useFoto, type AcoesTopoProps } from './Topo.tsx';
+export { AcoesTopo, BotaoConta, BotaoPasseio, TopoEkfrase, useConta, useFoto, useOferece, type AcoesTopoProps } from './Topo.tsx';
 export { LINKS } from './config.ts';
 export { chegouAgora, entradaPedida, limparEntradaPedida, gravarPasseio, passeioEscolhido, voltarAoModoDoApp, type T } from './tipos.ts';
 export * from './enderecos.ts';

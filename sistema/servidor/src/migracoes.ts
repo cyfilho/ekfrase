@@ -274,4 +274,43 @@ export const MIGRACOES: readonly string[] = [
   ) STRICT;
   CREATE INDEX ix_doc_respostas_fim ON doc_respostas (espaco_id, fim);
   `,
+  // 4 (X13-4): a lista de membros de cada espaço, a passagem do Writer, o personagem e a foto, e o inventário.
+  `
+  CREATE TABLE doc_registro (
+    espaco_id INTEGER NOT NULL REFERENCES doc_espacos (id) ON DELETE CASCADE,
+    n INTEGER NOT NULL,
+    id TEXT NOT NULL,
+    acao TEXT NOT NULL,
+    criado_em TEXT NOT NULL DEFAULT (datetime('now')),
+    entrada TEXT NOT NULL,
+    PRIMARY KEY (espaco_id, n)
+  ) STRICT;
+
+  CREATE TABLE wri_migracao (
+    conta_id INTEGER PRIMARY KEY REFERENCES contas (id) ON DELETE CASCADE,
+    estado TEXT NOT NULL DEFAULT 'antigo',
+    tentativa INTEGER NOT NULL DEFAULT 0,
+    aparelho TEXT NULL,
+    prazo INTEGER NOT NULL DEFAULT 0,
+    feita INTEGER NULL
+  ) STRICT;
+
+  CREATE TABLE perfis (
+    conta_id INTEGER PRIMARY KEY REFERENCES contas (id) ON DELETE CASCADE,
+    avatar TEXT NULL,
+    atualizado_em TEXT NOT NULL DEFAULT (datetime('now')),
+    foto TEXT NULL
+  ) STRICT;
+
+  CREATE TABLE inventario (
+    conta_id INTEGER NOT NULL REFERENCES contas (id) ON DELETE CASCADE,
+    secao TEXT NOT NULL,
+    item TEXT NOT NULL,
+    adicionado_em TEXT NOT NULL DEFAULT (datetime('now')),
+    atualizado_em TEXT NOT NULL DEFAULT (datetime('now')),
+    dados TEXT NULL,
+    PRIMARY KEY (conta_id, secao, item)
+  ) STRICT;
+  CREATE INDEX ix_inventario_item ON inventario (secao, item);
+  `,
 ];

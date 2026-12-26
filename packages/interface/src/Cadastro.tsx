@@ -11,7 +11,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { ambienteFechado } from './ambiente.ts';
 import { entradaDoApp, site } from './enderecos.ts';
-import { modoDoCadastro, pedirCadastro, pedirConfirmacaoDoEmail, terminarCadastro, verCadastro, type Cadastro, type CodigoDoCadastro } from './chaves.ts';
+import { modoDoCadastro, pedirCadastro, pedirConfirmacaoDoEmail, terminarCadastro, verCadastro, type Cadastro, type CodigoDoCadastro, type ModoDoCadastro } from './chaves.ts';
 import { mostrarSituacao } from './Chaves.tsx';
 import { BarraDaSenha, textoDoErro } from './Conta.tsx';
 import { esqueciSenha, type Conta } from './ponte.ts';
@@ -350,7 +350,7 @@ export function TelaDoCadastro({ t, codigo, idioma, app, aoEntrar }: { t: T; cod
  * `classe` = o painel do app. Some quando o e-mail está confirmado.
  */
 export function ConfirmarEmail({ t, app, idioma, conta, classe = 'ekf-secao' }: { t: T; app: string; idioma: string; conta: { email: string; email_confirmado?: boolean }; classe?: string }) {
-  const [modo, setModo] = useState<'email' | 'direto' | null>(null);
+  const [modo, setModo] = useState<ModoDoCadastro | null>(null);
   const [enviado, setEnviado] = useState(false);
   const [confirmado, setConfirmado] = useState(false);
   const [erro, setErro] = useState('');
