@@ -157,6 +157,7 @@ export class ArmazemSQL extends ArmazemComum {
           JSON.stringify(r.apoios),
           r.recebido,
         ]),
+      tirarRegistro: (doc, aparelho, seq) => ex('DELETE FROM sinc_registros WHERE doc = ? AND aparelho = ? AND seq = ?', [doc, aparelho, seq]),
       cliente: async (doc, c) => {
         const l = await primeira('SELECT cliente, aparelho, sessao FROM sinc_clientes WHERE doc = ? AND cliente = ?', [doc, c]);
         return l ? vinculo(l) : undefined;

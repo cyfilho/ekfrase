@@ -27,6 +27,9 @@ export const limiteDosLinks = (ip: string): Limite => ({ chave: sha256(`cadastro
 /** O kit tem 128 bits e ninguém o adivinha; o limite é para não fazer do servidor um lugar de testar e-mails. */
 export const limiteDoKit = (ip: string): Limite => ({ chave: sha256(`kit|${ip}`), maximo: 10, minutos: 15 });
 
+/** Trazer uma lista de membros inteira faz o servidor conferir muitas assinaturas. */
+export const limiteDaLista = (conta: number): Limite => ({ chave: sha256(`lista|${conta}`), maximo: 30, minutos: 60 });
+
 export function exigirLimite(b: Banco, l: Limite): void {
   const n = Number(b.valor(`SELECT COUNT(*) FROM tentativas_entrada WHERE chave = ? AND em > datetime('now', ?)`, l.chave, `-${l.minutos} minutes`));
   if (n >= l.maximo) throw new Recusa('bloqueado', 429, { minutos: l.minutos });

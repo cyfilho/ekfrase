@@ -22,8 +22,12 @@
  * - O QUE CHEGOU CEDO (X13-5): o texto de um aparelho que o porteiro ainda não conhece é recusado, e o cursor da nuvem já
  *   passou por ele. O Sincronizador pergunta ao porteiro (`bases.porteiro`) de tempos em tempos e, quando ele conhece o
  *   aparelho, faz a troca do espaço de novo, uma vez por aparelho.
+ * - A LISTA DE MEMBROS E O MARCO (X13-6): com a opção `listas`, a lista de cada espaço vai no pacote e no fio entre aparelhos, e a que
+ *   chega vai ao app antes dos envelopes. Quando a lista muda (`listaMudou`) e ao abrir um espaço, antes da troca, o que passou do marco
+ *   de quem saiu e já estava aqui é adotado ou descartado (`Documento.conferirMarco`), só na aba líder.
  */
 import {
+  alemDoMarco,
   contarForaDaBase,
   ehDocDoEspaco,
   ehDoCiclo,
@@ -46,6 +50,7 @@ import {
 import type { CertificadoDeAparelho } from '@ekfrase/identidade';
 import type { TransporteAparelho } from './aparelho.ts';
 import type { Espaco } from './espaco.ts';
+import type { ListaDoEspaco } from './lista.ts';
 import { lerPacote, montarPacote, type ErroDoPacote, type PacoteLido } from './pacote.ts';
 import { esperarBaixar, faltaNoOutro, foiRevogado, resumoDoArmazem, type Resumo } from './troca.ts';
 import { cabe, desligado, type Capacidade, type Chegada, type Definitivo, type Fonte, type Limite, type Recusa, type Transporte } from './transporte.ts';
@@ -73,6 +78,18 @@ export interface OpcoesDasBases {
   readonly parar?: () => boolean;
 }
 
+/** A lista de membros de cada espaço (X13-6), para os caminhos sem servidor e para o marco de quem saiu. */
+export interface OpcoesDasListas {
+  /** O endereço deste aparelho. */
+  readonly eu: string;
+  /** Quem escreve no espaço (o mesmo das `bases`); `null` = agora não. */
+  readonly porteiro: (espaco: string) => Porteiro | null;
+  /** A lista que vale aqui; `null` = o espaço não é compartilhado. */
+  readonly ler: (espaco: string) => Promise<ListaDoEspaco | null>;
+  /** Chegou uma lista: conferir (`lerRegistro`), ficar com o ramo que vale (`escolherRamo`) e, se mudou, chamar `listaMudou`. */
+  readonly recebeu: (espaco: string, lista: ListaDoEspaco) => Promise<unknown>;
+}
+
 export interface OpcoesDoSincronizador {
   readonly armazem: Armazem;
   /**
@@ -97,6 +114,8 @@ export interface OpcoesDoSincronizador {
   readonly aoRecusar?: (r: Recusa) => void;
   /** A base depois da revogação; sem isto, o Sincronizador não faz nenhuma. */
   readonly bases?: OpcoesDasBases;
+  /** As listas de membros; sem isto, nenhuma anda por aqui e o marco não é conferido no que já estava guardado. */
+  readonly listas?: OpcoesDasListas;
 }
 
 /**
@@ -180,6 +199,8 @@ export class Sincronizador {
   /** Os fins que a nuvem disse definitivos e que ainda não chegaram aqui: espaço → id do fim → documento. */
   readonly #definitivos = new Map<string, Map<string, string>>();
   readonly #cedo = new Map<string, Cedo>();
+  /** A conferência do marco de cada espaço, uma de cada vez. */
+  readonly #marcos = new Map<string, Promise<unknown>>();
   #ligado = false;
   #fechado = false;
   #avisos: readonly AvisoDaRede[] = [];
@@ -204,6 +225,12 @@ export class Sincronizador {
         return (await d.fazerBase()).bytes;
       },
       temFim: async (espaco, doc, fim) => (await this.#ciclo(espaco)?.temFim(doc, fim).catch(() => false)) ?? false,
+      ...(o.listas
+        ? {
+            lista: async (espaco: string) => (this.#espacos.has(espaco) ? ((await o.listas?.ler(espaco).catch(() => null)) ?? null) : null),
+            chegouLista: async (espaco: string, lista: ListaDoEspaco) => void (this.#espacos.has(espaco) && (await o.listas?.recebeu(espaco, lista).catch(() => undefined))),
+          }
+        : {}),
     };
     for (const t of o.transportes) {
       this.#tirar.push(
@@ -250,6 +277,7 @@ export class Sincronizador {
 
   /** O que este aparelho já pode decidir sozinho (o prazo que venceu, o ciente que faltou) vem antes da troca. */
   async #abrirNosCaminhos(espaco: string, sal: string | undefined): Promise<void> {
+    await this.#conferirMarco(espaco);
     await this.#conferirCiclo(espaco);
     await Promise.all(this.#o.transportes.map((t) => t.abrir(espaco, this.fonte, sal)));
   }
@@ -275,6 +303,13 @@ export class Sincronizador {
   porteiroMudou(): Promise<number> {
     void this.olharAvisos();
     return this.conferirRevogacoes();
+  }
+
+  /** A lista de membros do espaço mudou aqui (o app chama também quando a mudança veio do servidor ou dele mesmo). */
+  async listaMudou(espaco: string): Promise<void> {
+    if (!this.#espacos.has(espaco) || !this.#ligado) return;
+    for (const t of this.#o.transportes) t.listaMudou?.(espaco);
+    await this.#conferirMarco(espaco);
   }
 
   /**
@@ -349,7 +384,7 @@ export class Sincronizador {
   /** "Levar para o pendrive": o pacote dos espaços abertos (só o que falta ao destino, se se sabe). */
   async levar(l: Levar): Promise<Uint8Array> {
     const espacos = [];
-    for (const espaco of this.#espacos.keys()) espacos.push({ espaco, docs: await this.#docs(espaco) });
+    for (const espaco of this.#espacos.keys()) espacos.push({ espaco, docs: await this.#docs(espaco), lista: (await this.fonte.lista?.(espaco)) ?? null });
     return montarPacote({ ...l, armazem: this.#o.armazem, espacos });
   }
 
@@ -363,6 +398,7 @@ export class Sincronizador {
     let repetidos = 0;
     let recusados = 0;
     const porEspaco = new Map<string, Uint8Array[]>();
+    for (const [espaco, lista] of Object.entries(r.pacote.listas)) if (this.#espacos.has(espaco)) await this.fonte.chegouLista?.(espaco, lista);
     for (const e of r.pacote.envelopes) if (this.#espacos.has(e.espaco)) porEspaco.set(e.espaco, [...(porEspaco.get(e.espaco) ?? []), e.bytes]);
     for (const [espaco, envelopes] of porEspaco) {
       for (const x of await this.#receber(null, espaco, envelopes)) {
@@ -388,6 +424,24 @@ export class Sincronizador {
 
   #parou(): boolean {
     return (this.#o.bases?.parar ?? (() => this.#fechado))();
+  }
+
+  /** O que passou do marco de quem saiu e já estava aqui. Só abre os documentos que têm algo assim. */
+  #conferirMarco(espaco: string): Promise<unknown> {
+    const l = this.#o.listas;
+    if (!l) return Promise.resolve();
+    const vez = (this.#marcos.get(espaco) ?? Promise.resolve()).then(async () => {
+      const porteiro = l.porteiro(espaco);
+      if (!porteiro || porteiro.temMarco?.() === false) return;
+      for (const id of await this.#docs(espaco)) {
+        if (this.#fechado || !this.#ligado) return;
+        if (ehDocDoEspaco(id) || (await alemDoMarco(this.#o.armazem, porteiro, id, l.eu)).length === 0) continue;
+        await (await this.#o.abrir(id, espaco))?.conferirMarco();
+      }
+    });
+    const quieta = vez.catch(() => undefined);
+    this.#marcos.set(espaco, quieta);
+    return quieta;
   }
 
   #conferirBases(espaco: string): Promise<number> {

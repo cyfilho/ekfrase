@@ -14,6 +14,9 @@
  * - **O PORTEIRO DE CADA MUNDO** (X6b) é o `PorteiroDoEspaco` com a lista (`GET docs/membros`, guardada no navegador para
  *   abrir sem internet): só valem os aparelhos das pessoas da lista. Um aparelho desconhecido faz ler a lista de novo
  *   (no máximo a cada 10 s) e a troca "o que eu tenho" refaz o que foi recusado.
+ * - **O MARCO DA SAÍDA E A LISTA POR QUALQUER CAMINHO (X13-6):** ao tirar alguém, a lista diz até onde vão os envelopes de cada
+ *   aparelho dessa pessoa, e o que passa disso não entra por caminho nenhum. A lista anda também entre aparelhos; de dois ramos fica o
+ *   que a base escolhe, e o dono refaz no que ficou o que tinha pedido no outro.
  * - **UM SINCRONIZADOR** para os índices (o dos mundos e o `ciclo` da pessoa) e um por mundo aberto ou em visita, cada um com
  *   a sua trava de líder entre as abas (`<pessoa>:maker:indice`, `<pessoa>:maker:mundo:<id>`).
  * - **COMPARTILHAR** (só o dono): a entrada `dono` na primeira vez, os convites por link (editor ou leitor, 1 ou 7 dias),
@@ -30,7 +33,6 @@ import {
   Chaveiro,
   chaveDoDono,
   chaveiroDaPessoa,
-  conferirCertificado,
   conferirDeclaracaoDeCaixa,
   epocaSeguinte,
   geracaoDaEpoca,
@@ -57,22 +59,27 @@ import {
   ehDoCiclo,
   entregarEpoca,
   entregarParaMim,
+  epocaDosRamos,
   escreverLink,
   espacoDoDocDoEspaco,
   finsValendo,
   geracaoMaisNova,
+  guardarPerdidas,
   IndiceDoCiclo,
+  juntarMarcos,
   lerCiclo,
   lerEntrada,
   lerEnvelope,
   lerLink,
   lerListaDaPonte,
-  lerRegistro,
+  lerPerdidas,
+  linhasDoMarco,
   membrosSemAChave,
   montarEntrada,
   nomeDasAbas,
   nomeDoEspacoDe,
   novoSegredoDeConvite,
+  oQueRefazer,
   PorteiroComLista,
   preencherChaveiro,
   preencherChaveiroDoCiclo,
@@ -84,14 +91,18 @@ import {
   type CanalDeAbas,
   type ConflitoDeAparelho,
   type Entrega,
+  type EntradaDeMembros,
   type EstadoDosMembros,
   type GuardaDeTextos,
   type Lider,
+  type LinhaDoMarco,
   type ListaDaPonte,
+  type ListaJuntada,
   type Papel,
   type Pergunta,
   type PonteDosMembros,
   type Porteiro,
+  type RespostaDaEntrada,
   type RespostaDaPessoa,
   type TipoDeRaiz,
 } from '@ekfrase/sincronia';
@@ -112,6 +123,7 @@ import {
   type EmDia,
   type EstadoDaRede,
   type Espaco,
+  type ListaDoEspaco,
   type ResumoDaNuvem,
   type Transporte,
 } from '@ekfrase/transporte';
@@ -277,6 +289,8 @@ const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const ENDERECO = /^[0-9a-f]{32}$/;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const LISTA = 'ekfrase.maker.membros.';
+/** O mesmo, com as entradas do ramo da lista que perdeu (X13-6). */
+const PERDIDAS = 'ekfrase.maker.membros-perdidas.';
 
 /** Um UUID versão 4 sorteado (sem o `crypto.randomUUID`, que a página `http://` da rede local não tem). */
 export function uuid4(): string {
@@ -682,7 +696,10 @@ export class MakerNoNucleo {
 
   /** Muda o papel de um membro (só o dono). */
   async mudarPapel(pessoa: string, papel: 'editor' | 'leitor'): Promise<void> {
-    const m = this.#doDono();
+    await this.#porPapel(this.#doDono(), pessoa, papel);
+  }
+
+  async #porPapel(m: MundoMontado, pessoa: string, papel: 'editor' | 'leitor'): Promise<void> {
     const r = await this.#escrever(m, 'papel', () => {
       const x = m.estado?.membros.get(pessoa);
       return x && x.papel !== papel ? { pessoa: publicasParaJson(x.publicas), papel, chaves: [] } : null;
@@ -691,26 +708,31 @@ export class MakerNoNucleo {
   }
 
   /**
-   * Tira alguém do mundo aberto (só o dono): a época nova (a da geração mais nova deste aparelho), entregue só a quem fica,
-   * e uma base nela. O que a pessoa já viu fica com ela.
+   * Tira alguém do mundo aberto (só o dono): a época nova (a da geração mais nova deste aparelho), entregue só a quem fica, o marco da
+   * saída e uma base na época nova. O que a pessoa já viu fica com ela.
    */
   async tirar(pessoa: string): Promise<void> {
     const m = this.#doDono();
+    await this.#tirarDaLista(m, pessoa);
+    await this.#marcar(m);
+    // a época nova já está no chaveiro (o #usarLista a refez): uma base nela, para quem fica ler sem a história de antes
+    if (m.doc && !m.doc.y.isDestroyed) await m.doc.fazerBase().catch(() => undefined);
+  }
+
+  async #tirarDaLista(m: MundoMontado, pessoa: string): Promise<void> {
     const r = await this.#escrever(m, 'sai', () => {
       const s = m.estado;
       const alvo = s?.membros.get(pessoa);
       if (!s || !alvo) return null;
       const ger = this.#d.geracoes();
       const g = geracaoMaisNova(ger);
-      const nova = epocaSeguinte(s.atual, g);
+      const nova = epocaSeguinte(Math.max(s.atual, epocaDosRamos(this.#perdidas(m))), g);
       if (nova === null) throw new ErroDoMaker('sem-geracao');
       const chave = chaveDoDono(ger.get(g) as Uint8Array, m.id, nova);
       const ficam = [...s.membros.keys()].filter((p) => p !== pessoa);
       return { pessoa: publicasParaJson(alvo.publicas), epoca: nova, chaves: this.#entregas(m, chave, ficam) };
     });
     if (r !== 'ok') throw new ErroDoMaker(r === 'rede' ? 'sem-rede' : 'recusado');
-    // a época nova já está no chaveiro (o #usarLista a refez): uma base nela, para quem fica ler sem a história de antes
-    if (m.doc && !m.doc.y.isDestroyed) await m.doc.fazerBase().catch(() => undefined);
   }
 
   /**
@@ -890,29 +912,39 @@ export class MakerNoNucleo {
   }
 
   /**
-   * Usa uma lista (da ponte ou a guardada): confere tudo (`lerRegistro`), mostra ao porteiro só os certificados das
-   * pessoas da lista e completa o chaveiro. `false` = a lista não confere (fica a de antes).
+   * Junta à lista daqui uma que chegou (da ponte, a guardada, ou por outro caminho com `doServidor` falso), passa a usar a que vale e
+   * completa o chaveiro. `null` = a que chegou não confere, e nada muda. Na lista `v: 1` só o dono abre épocas, e a chave de cada uma
+   * sai da geração dele: o mesmo número em dois ramos é a mesma chave, e nenhuma precisa ser esquecida.
    */
-  #usarLista(m: MundoMontado, r: ListaDaPonte): boolean {
-    const lido = lerRegistro(m.espaco.nome, r.registro);
-    if (!lido.ok) return false;
-    const s = lido.estado;
-    if (s && s.dono.endereco !== m.dono) return false;
-    // a lista só cresce: uma mais curta (a guardada velha, uma resposta atrasada) não volta atrás
-    if (m.estado && (!s || s.ultimo.n < m.estado.ultimo.n)) return false;
-    const pessoas = new Set(s ? [s.dono.endereco, ...s.membros.keys(), ...s.saidas.keys()] : [m.dono]);
-    for (const a of r.aparelhos) {
-      const c = conferirCertificado(a.certificado);
-      if (!c.ok || !pessoas.has(c.pessoa)) continue;
-      m.porteiro.espaco.apresentar(a.certificado);
-      if (a.revogacao) m.porteiro.espaco.revogar(a.revogacao);
-    }
-    m.lista = r;
-    m.estado = s;
-    m.porteiro.espaco.usarLista(s);
+  #usarLista(m: MundoMontado, r: ListaDaPonte, doServidor = true): ListaJuntada | null {
+    const j = m.porteiro.juntar(m.espaco.nome, m.lista, m.estado, r, doServidor, this.#agora());
+    if (!j) return null;
+    m.lista = j.lista;
+    m.estado = j.estado;
+    if (j.estado) m.fora = m.dono !== this.pessoa && !j.estado.membros.has(this.pessoa);
+    guardarPerdidas(this.#d.guardado, PERDIDAS + m.espaco.nome, j);
     this.#renovarChaves(m);
+    // os outros caminhos a levam adiante, e o que passou do marco de quem saiu sai daqui
+    if (j.mudou) void m.ligacao?.sinc.listaMudou(m.espaco.nome).catch(() => undefined);
     this.#avisarMembros();
-    return true;
+    return j;
+  }
+
+  #guardarLista(m: MundoMontado): void {
+    this.#d.guardado?.gravar(LISTA + m.espaco.nome, JSON.stringify(m.lista));
+  }
+
+  /** A lista veio por outro caminho (o pendrive, outro aparelho). A nuvem fica para depois: quem entregou espera por isto. */
+  async #recebeuLista(m: MundoMontado, lista: ListaDoEspaco): Promise<void> {
+    const r = lerListaDaPonte({ ...lista, nomes: {} });
+    if (!r || !this.#usarLista(m, r, false)?.mudou) return;
+    this.#guardarLista(m);
+    void this.#atualizar(m, true);
+  }
+
+  /** As entradas do ramo da lista que perdeu e que este aparelho ainda não tratou; `soAsDaqui` = as que ele pode refazer. */
+  #perdidas(m: MundoMontado, soAsDaqui = false): readonly EntradaDeMembros[] {
+    return lerPerdidas(this.#d.guardado, PERDIDAS + m.espaco.nome, soAsDaqui);
   }
 
   /** Lê a lista na ponte e a guarda. Sem resposta, fica a guardada; `fora` = esta pessoa não está mais no mundo. */
@@ -930,13 +962,16 @@ export class MakerNoNucleo {
       return;
     }
     m.fora = false;
-    if (this.#usarLista(m, r)) this.#d.guardado?.gravar(LISTA + m.espaco.nome, JSON.stringify(r));
+    const j = this.#usarLista(m, r);
+    if (j) this.#guardarLista(m);
+    // a nuvem ficou para trás do que chegou por outro caminho
+    if (j?.atrasada && !m.fora) await p.levar?.(m.espaco.nome, j.lista.registro).catch(() => false);
   }
 
-  /** Lê a lista de novo; se ela mudou (uma pessoa, uma época), a troca refaz o que foi recusado. */
-  #atualizar(m: MundoMontado): Promise<void> {
-    if (m.buscando) return m.buscando;
-    const antes = `${m.estado?.ultimo.id ?? ''}|${m.chaveiro.epocas().length}`;
+  /** Lê a lista de novo; se ela mudou (uma pessoa, uma época), a troca refaz o que foi recusado. `mudou` = já tinha mudado antes. */
+  #atualizar(m: MundoMontado, mudou = false): Promise<void> {
+    if (m.buscando) return mudou ? m.buscando.then(() => this.#atualizar(m, true)) : m.buscando;
+    const antes = mudou ? null : `${m.estado?.ultimo.id ?? ''}|${m.chaveiro.epocas().length}`;
     m.buscando = (async () => {
       try {
         await this.#carregarLista(m);
@@ -971,46 +1006,91 @@ export class MakerNoNucleo {
 
   /**
    * Escreve a entrada seguinte da lista (só a conta dona, menos o `aceita`). `campos` é chamado de novo a cada volta
-   * (`null` = não precisa mais): outro aparelho escreveu antes (`ordem`) → lê a lista e assina outra vez. `'ok'` ou o
-   * código da recusa (`rede` = sem resposta).
+   * (`null` = não precisa mais): outro aparelho escreveu antes (`ordem`) → lê a lista e assina outra vez; a nuvem tem envelopes que o
+   * marco não conta (`atrasado`) → `faltam` recebe as linhas. `'ok'` ou o código da recusa (`rede` = sem resposta).
    */
-  async #escrever(m: MundoMontado, acao: AcaoDeMembros, campos: () => CamposDaEntrada | null): Promise<string> {
+  async #escrever(m: MundoMontado, acao: AcaoDeMembros, campos: () => CamposDaEntrada | null | Promise<CamposDaEntrada | null>, faltam?: (linhas: readonly LinhaDoMarco[]) => void): Promise<string> {
     const p = this.#d.membros;
     if (!p) return 'rede';
     for (let i = 0; i < 3; i++) {
-      const c = campos();
+      const c = await campos();
       if (!c) return 'ok';
       const e = montarEntrada({ identidade: this.#d.identidade, certificado: this.#d.certificado }, m.espaco.nome, m.estado?.ultimo ?? null, acao, c, this.#agora());
-      const r = await p.escrever(m.espaco.nome, e).catch(() => ({ ok: false as const, erro: 'rede' }));
+      const r: RespostaDaEntrada = await p.escrever(m.espaco.nome, e).catch(() => ({ ok: false, erro: 'rede' }));
       if (r.ok) {
         const base = m.lista ?? { registro: [], aparelhos: [], declaracoes: [], nomes: {} };
         this.#usarLista(m, { ...base, registro: [...base.registro, e] });
         await this.#carregarLista(m);
         return 'ok';
       }
-      if (r.erro !== 'ordem') return r.erro;
-      await this.#carregarLista(m);
+      if (r.erro === 'atrasado' && faltam) faltam(r.linhas ?? []);
+      else if (r.erro !== 'ordem') return r.erro;
+      else await this.#carregarLista(m);
     }
     return 'ordem';
   }
 
   /**
-   * O que o dono faz ao abrir um mundo compartilhado: uma geração mais nova que a da época de agora (revogou um aparelho
-   * dele) → a época nova (`epoca`), entregue a todos os membros; um membro sem a chave da época de agora (entrou por um
-   * link de antes dela) → a entrada `papel` com o mesmo papel e a entrega.
+   * O marco da saída: até onde valem as cadeias de quem saiu, pelo que há aqui e na nuvem. Sem conseguir, a lista diz que ele falta e o
+   * `#completar` tenta de novo.
    */
-  async #completar(m: MundoMontado): Promise<void> {
-    if (m.dono !== this.pessoa || !m.estado || !this.#d.membros || m.ciclo.estadoDoEspaco().estado !== 'vivo') return;
+  async #marcar(m: MundoMontado): Promise<void> {
+    let daNuvem: readonly LinhaDoMarco[] = [];
+    const campos = async () => {
+      const daqui = m.estado && (await linhasDoMarco(this.#d.armazem, m.porteiro, m.estado, [m.id, ...m.ciclo.documentosDoCiclo(), m.ciclo.doc]));
+      return daqui && { marco: juntarMarcos(daqui, daNuvem) };
+    };
+    await this.#escrever(m, 'marco', campos, (linhas) => void (daNuvem = juntarMarcos(daNuvem, linhas))).catch(() => undefined);
+  }
+
+  /**
+   * O que este aparelho tinha assinado num ramo da lista que perdeu para outro (membros §9): pede de novo o que ainda faz sentido. Sem
+   * rede, fica para a próxima.
+   */
+  async #refazerPerdidas(m: MundoMontado): Promise<void> {
+    if (this.#perdidas(m).length === 0 || !m.estado || !this.#d.membros) return;
+    let caiu = false;
+    const escrever = async (acao: AcaoDeMembros, campos: () => CamposDaEntrada | null) => void ((await this.#escrever(m, acao, campos)) === 'rede' && (caiu = true));
+    const seCaiu = (e: unknown) => void (e instanceof ErroDoMaker && e.codigo === 'sem-rede' && (caiu = true));
+    for (const x of oQueRefazer(m.estado, this.#perdidas(m, true), this.eu)) {
+      if (x.acao === 'aceita') {
+        const { pessoa, papel, alvo, segredo, chaves } = x.entrada;
+        await escrever('aceita', () => (m.fora ? ({ pessoa, papel, alvo, segredo, chaves } as CamposDaEntrada) : null));
+      } else if (m.dono !== this.pessoa) continue;
+      else if (x.acao === 'sai') await this.#tirarDaLista(m, x.pessoa).catch(seCaiu);
+      else if (x.acao === 'papel') await this.#porPapel(m, x.pessoa, x.papel as 'editor' | 'leitor').catch(seCaiu);
+      else if (x.acao === 'cancela') await escrever('cancela', () => ({ alvo: x.alvo }));
+    }
+    if (caiu || (await this.#trocarAChave(m)) === 'rede') return;
+    this.#d.guardado?.gravar(PERDIDAS + m.espaco.nome, null);
+  }
+
+  /** A época nova que falta: o dono revogou um aparelho dele, ou o ramo da lista que perdeu entregou uma época a quem não está na de agora. */
+  async #trocarAChave(m: MundoMontado): Promise<string> {
+    if (m.dono !== this.pessoa) return 'ok';
     const ger = this.#d.geracoes();
     const g = geracaoMaisNova(ger);
-    if (g > (geracaoDaEpoca(m.estado.atual) ?? g)) {
-      await this.#escrever(m, 'epoca', () => {
-        const s = m.estado;
-        const nova = s && g > (geracaoDaEpoca(s.atual) ?? g) ? epocaSeguinte(s.atual, g) : null;
-        if (!s || nova === null) return null;
-        return { epoca: nova, chaves: this.#entregas(m, chaveDoDono(ger.get(g) as Uint8Array, m.id, nova), [...s.membros.keys()]) };
-      });
-    }
+    return this.#escrever(m, 'epoca', () => {
+      const s = m.estado;
+      const perdida = epocaDosRamos(this.#perdidas(m));
+      if (!s || (g <= (geracaoDaEpoca(s.atual) ?? g) && (perdida === 0 || s.atual > perdida))) return null;
+      const nova = epocaSeguinte(Math.max(s.atual, perdida), g);
+      if (nova === null) return null;
+      return { epoca: nova, chaves: this.#entregas(m, chaveDoDono(ger.get(g) as Uint8Array, m.id, nova), [...s.membros.keys()]) };
+    });
+  }
+
+  /**
+   * O que o dono faz ao abrir um mundo compartilhado: uma geração mais nova que a da época de agora (revogou um aparelho
+   * dele) → a época nova (`epoca`), entregue a todos os membros; o marco de quem saiu sem um; um membro sem a chave da época de agora
+   * (entrou por um link de antes dela) → a entrada `papel` com o mesmo papel e a entrega. Antes, para todos, o que se perdeu num ramo.
+   */
+  async #completar(m: MundoMontado): Promise<void> {
+    if (!m.estado || !this.#d.membros || m.ciclo.estadoDoEspaco().estado !== 'vivo') return;
+    await this.#refazerPerdidas(m);
+    if (m.dono !== this.pessoa) return;
+    await this.#trocarAChave(m);
+    await this.#marcar(m);
     for (const x of membrosSemAChave(m.estado)) {
       await this.#escrever(m, 'papel', () => {
         const s = m.estado;
@@ -1028,18 +1108,28 @@ export class MakerNoNucleo {
    * trava (em até 1,5 s), espera a primeira volta com a nuvem (a troca e a leitura); se outra aba a tem, aquela cuida e o
    * que chega vem pelo canal. O `porteiro` é o das bases depois da revogação (`null` = agora nenhuma).
    */
-  async #sincronizar(nome: string, partes: readonly Parte[], porteiro: () => Porteiro | null, ciclo: CicloDoEspaco | null = null): Promise<Ligacao> {
+  async #sincronizar(nome: string, partes: readonly Parte[], porteiro: () => Porteiro | null, mundo: MundoMontado | null = null): Promise<Ligacao> {
     const lider = this.#d.lider(`${nomeDasAbas(this.pessoa)}:maker:${nome}`);
     const transportes = this.#d.caminhos();
     const sinc = new Sincronizador({
       armazem: this.#d.armazem,
       abrir: async (id, esp) => partes.find((p) => p.doc.id === id && p.espaco.nome === esp)?.doc ?? null,
-      ciclo: (esp) => (ciclo?.espaco === esp ? ciclo : null),
+      ciclo: (esp) => (mundo?.espaco.nome === esp ? mundo.ciclo : null),
       transportes,
       aparelho: new TransporteAparelho(this.#d.canal),
       lider,
       ...(this.#d.conflitos ? { conflitos: this.#d.conflitos } : {}),
       bases: { porteiro, nuvem: this.#d.nuvem, espera: this.#d.esperaDaNuvem, parar: () => this.#fechado },
+      ...(mundo
+        ? {
+            listas: {
+              eu: this.eu,
+              porteiro: () => mundo.porteiro,
+              ler: async () => (mundo.estado && mundo.lista && !mundo.fora ? { registro: mundo.lista.registro as EntradaDeMembros[], aparelhos: mundo.lista.aparelhos, declaracoes: mundo.lista.declaracoes } : null),
+              recebeu: (_, lista) => this.#recebeuLista(mundo, lista),
+            },
+          }
+        : {}),
     });
     const parar = [...partes.map((p) => sinc.vigiar(p.doc)), sinc.aoMudar(() => this.#avisarRede())];
     if (lider && !lider.ehLider) await Promise.race([lider.quandoLider(), dormir(1500)]);
@@ -1190,7 +1280,7 @@ export class MakerNoNucleo {
   }
 
   async #ligar(m: MundoMontado, doc: Documento): Promise<void> {
-    m.ligacao = await this.#sincronizar(`mundo:${m.id}`, [{ doc, espaco: m.espaco }], () => (m.completo ? m.porteiro : null), m.ciclo);
+    m.ligacao = await this.#sincronizar(`mundo:${m.id}`, [{ doc, espaco: m.espaco }], () => (m.completo ? m.porteiro : null), m);
   }
 
   async #desligarMundo(m: MundoMontado): Promise<void> {
@@ -1335,7 +1425,7 @@ export class MakerNoNucleo {
     await this.#visitas.parar(id);
     this.indice.mudar(() => this.#mundos.delete(id));
     await this.indice.descarregar().catch(() => undefined);
-    this.#d.guardado?.gravar(LISTA + m.espaco.nome, null);
+    for (const k of [LISTA, PERDIDAS]) this.#d.guardado?.gravar(k + m.espaco.nome, null);
     const so = await this.#soDesteEspaco(id, m.chaveiro);
     await this.#desmontar(id);
     if (!so) return;

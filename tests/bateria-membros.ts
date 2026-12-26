@@ -17,6 +17,7 @@ import {
 import {
   chaveDeEscopoDoDono,
   chaveDoDocNoEscopo,
+  docNoMarco,
   entregarEpoca,
   entregarEscopo,
   entregarEscopoParaMim,
@@ -24,12 +25,20 @@ import {
   idDaEntrada,
   lerEnvelope,
   lerRegistro,
+  LINHAS_NO_MARCO,
   montarEntrada,
   montarEntradaComArvore,
   montarEntradaV2,
+  montarEnvelope,
+  montarMarco,
   novoSegredoDeConvite,
+  provaDe,
+  SEQ_NO_MARCO,
   sortearChaveDeEscopo,
+  type CamposDaEntrada,
+  type ClaroDoCiclo,
   type EntradaDeMembros,
+  type Envelope,
   type Papel,
 } from '@ekfrase/sincronia';
 import { novoEspaco as novoEspacoDaPessoa, TransportePonte } from '@ekfrase/transporte';
@@ -906,5 +915,298 @@ export function bateriaDosMembros(apoio: ApoioDosDocumentos): void {
 
       expect((await ana.c.pedir('POST', 'docs/apagar', { espaco: esp })).dados['ok']).toBe(true);
     }, 180_000);
+  });
+
+  describe('X13-6: o marco da saída e a lista que chega inteira (membros §8 e §9)', () => {
+    type Pessoa = { c: Cliente; k: Chaves };
+    let caio: Pessoa;
+    let davi: Pessoa;
+    beforeAll(async () => {
+      caio = await novaPessoa('Caio X13', 'caio-x13@exemplo.local', 'senha do Caio X13');
+      davi = await novaPessoa('Davi X13', 'davi-x13@exemplo.local', 'senha do Davi X13');
+    }, 60_000);
+    const publicas = (p: Pessoa) => publicasParaJson(p.k.pessoa.publicas);
+    const registro = async (c: Cliente, esp: string) => (await c.pedir('GET', `docs/membros?espaco=${esp}`)).dados['registro'] as EntradaDeMembros[];
+    const levar = (c: Cliente, esp: string, lista: unknown) => c.pedir('POST', 'docs/membros', { espaco: esp, registro: lista });
+    const ponta = (l: readonly EntradaDeMembros[]) => ({ n: l.length, id: idDaEntrada(l.at(-1)!) });
+    /** Mais uma entrada numa lista que só existe aqui: o que aconteceu em outro servidor. */
+    const mais = (l: readonly EntradaDeMembros[], de: Pessoa, esp: string, v: 1 | 2, acao: EntradaDeMembros['acao'], campos: CamposDaEntrada): EntradaDeMembros[] => [
+      ...l,
+      (v === 1 ? montarEntrada : montarEntradaComArvore)(quem(de), esp, ponta(l), acao as never, campos as never) as EntradaDeMembros,
+    ];
+    /** Um espaço da Ana com a lista, já com estas pessoas dentro. */
+    async function comLista(v: 1 | 2, dentro: readonly [Pessoa, Papel][]) {
+      const esp = novoEspaco();
+      const inicio = novoDoc();
+      const epoca = v === 1 ? 0 : (epocaSeguinte(0, 1) as number);
+      const entrada = (de: Pessoa, u: { n: number; id: string } | null, acao: EntradaDeMembros['acao'], campos: CamposDaEntrada) =>
+        (v === 1 ? montarEntrada : montarEntradaComArvore)(quem(de), esp, u, acao as never, campos as never);
+      const escopos = v === 1 ? {} : { escopos: ['*'] };
+      expect(resultados((await enviar(ana.c, esp, cadeia(ana.k.aparelho, inicio, novaChaveDeDocumento(inicio), 1))).dados)[0]?.r).toBe('aceito');
+      expect((await mandar(ana.c, esp, entrada(ana, null, 'dono', { pessoa: publicas(ana), papel: 'dono', sal: sais.get(esp) as string, epoca }))).dados).toMatchObject({ ok: true });
+      for (const [p, papel] of dentro) {
+        const s = novoSegredoDeConvite();
+        const cv = entrada(ana, await ultimo(ana.c, esp), 'convite', { papel, ...escopos, codigo: s.codigo, ate: Date.now() + 60_000 });
+        expect((await mandar(ana.c, esp, cv)).dados).toMatchObject({ ok: true });
+        const ac = entrada(p, await ultimo(ana.c, esp), 'aceita', { pessoa: publicas(p), papel, ...escopos, alvo: cv.n, segredo: b64(s.segredo) });
+        expect((await mandar(p.c, esp, ac)).dados).toMatchObject({ ok: true });
+      }
+      return esp;
+    }
+    const fim = (e: Envelope) => ({ doc: e.doc, aparelho: e.aparelho, seq: e.seq, id: e.id });
+    const guardados = async (c: Cliente, esp: string, doc: string) =>
+      ((await c.pedir('GET', `docs/mudancas?espaco=${esp}&desde=0`)).dados['envelopes'] as { b: string }[])
+        .map((x) => lerEnvelope(doBase64url(x.b)!)!)
+        .filter((x) => x.doc === doc)
+        .map((x) => x.id);
+    const bytes = (esp: string) => Number(sql(`SELECT bytes FROM doc_espacos WHERE nome = '${esp}'`));
+    const depoisDe = (epoca: number) => epocaSeguinte(epoca, 1) as number;
+
+    it.each([1, 2] as const)('v: %i, a entrada marco: quem assina, o que falta nela, e o que passa dela sai do servidor', async (v) => {
+      const esp = await comLista(v, v === 1 ? [[leo, 'editor']] : [[leo, 'escritor'], [caio, 'escritor']]);
+      const entrada = async (acao: EntradaDeMembros['acao'], campos: CamposDaEntrada, de: Pessoa = ana) =>
+        (v === 1 ? montarEntrada : montarEntradaComArvore)(quem(de), esp, await ultimo(ana.c, esp), acao as never, campos as never);
+      const doc = v === 1 ? novoDoc() : `k.0011223344556677.${novoDoc()}`;
+      const chave = novaChaveDeDocumento(doc);
+      const doLeo = cadeia(leo.k.aparelho, doc, chave, 3);
+      const daAna = cadeia(ana.k.aparelho, doc, chave, 2);
+      expect(resultados((await enviar(leo.c, esp, doLeo)).dados).map((x) => x.r)).toEqual(['aceito', 'aceito', 'aceito']);
+      expect(resultados((await enviar(ana.c, esp, daAna)).dados).map((x) => x.r)).toEqual(['aceito', 'aceito']);
+      // ninguém saiu: não há o que marcar
+      expect(erroDe(await mandar(ana.c, esp, await entrada('marco', { marco: [] })))).toBe('regra');
+      expect((await mandar(ana.c, esp, await entrada('sai', { pessoa: publicas(leo), epoca: depoisDe(v === 1 ? 0 : 2 ** 20) }))).dados).toMatchObject({ ok: true });
+      if (v === 2) expect(erroDe(await mandar(caio.c, esp, await entrada('marco', { marco: [] }, caio)))).toBe('quem');
+
+      // o que o servidor tem a mais, com a prova; só de quem saiu
+      const certa = montarMarco(esp, [fim(doLeo[2]!)]);
+      expect(certa).toEqual([[docNoMarco(esp, doc), leo.k.aparelho.endereco, 3, provaDe(doLeo[2]!.id)]]);
+      for (const marco of [[], montarMarco(esp, [fim(doLeo[1]!)])]) {
+        expect(await mandar(ana.c, esp, await entrada('marco', { marco }))).toMatchObject({ status: 409, dados: { ok: false, erro: 'atrasado', linhas: certa } });
+      }
+      // a forma
+      for (const marco of [[...certa, ...certa], [[...certa[0]!.slice(0, 2), 0, certa[0]![3]]], [[...certa[0]!.slice(0, 2), SEQ_NO_MARCO + 1, certa[0]![3]]]]) {
+        expect(erroDe(await mandar(ana.c, esp, { ...(await entrada('marco', { marco: certa })), marco }))).toBe('formato');
+      }
+      expect(await guardados(ana.c, esp, doc)).toHaveLength(5);
+
+      // aceito, e o terceiro do Leo não era o que a Ana viu: sai, e a cota volta
+      const antes = bytes(esp);
+      const outra = [[certa[0]![0], certa[0]![1], 3, '0'.repeat(16)]] as unknown as typeof certa;
+      expect((await mandar(ana.c, esp, await entrada('marco', { marco: outra }))).dados).toMatchObject({ ok: true });
+      expect(await guardados(ana.c, esp, doc)).toEqual([...doLeo.slice(0, 2), ...daAna].map((e) => e.id));
+      expect(bytes(esp)).toBe(antes - doLeo[2]!.bytes.length);
+      // assinado, não se assina de novo; e a lista lida pelo app confere
+      expect(erroDe(await mandar(ana.c, esp, await entrada('marco', { marco: certa })))).toBe('regra');
+      expect(lerRegistro(esp, await registro(ana.c, esp))).toMatchObject({ ok: true });
+      expect((await ana.c.pedir('POST', 'docs/apagar', { espaco: esp })).dados['ok']).toBe(true);
+    }, 120_000);
+
+    it('quem saiu com um número acima do teto, ou com o marco já cheio, não impede que ele seja assinado', async () => {
+      const esp = await comLista(1, [[leo, 'editor']]);
+      const [doc, outro] = [novoDoc(), novoDoc()];
+      expect(resultados((await enviar(leo.c, esp, cadeia(leo.k.aparelho, doc, novaChaveDeDocumento(doc), 1))).dados)[0]?.r).toBe('aceito');
+      const alem = envelope({ aparelho: leo.k.aparelho, doc: outro, chave: novaChaveDeDocumento(outro), seq: 1 });
+      expect(resultados((await enviar(leo.c, esp, [alem])).dados)[0]?.r).toBe('aceito');
+      sql(`UPDATE doc_envelopes SET aseq = ${SEQ_NO_MARCO + 5} WHERE id = '${alem.id}'`);
+      let lista = await registro(ana.c, esp);
+      lista = mais(lista, ana, esp, 1, 'sai', { pessoa: publicas(leo), epoca: depoisDe(0) });
+      expect((await mandar(ana.c, esp, lista.at(-1))).dados).toMatchObject({ ok: true });
+      // 8192 linhas de outros documentos: entra como está, e o que não está nela sai
+      const cheio = montarMarco(esp, Array.from({ length: LINHAS_NO_MARCO }, (_, i) => ({ doc: `x${i}`, aparelho: leo.k.aparelho.endereco, seq: 9, id: alem.id })));
+      expect(cheio).toHaveLength(LINHAS_NO_MARCO);
+      expect((await mandar(ana.c, esp, mais(lista, ana, esp, 1, 'marco', { marco: cheio }).at(-1))).dados).toMatchObject({ ok: true });
+      expect([await guardados(ana.c, esp, doc), await guardados(ana.c, esp, outro)]).toEqual([[], []]);
+      expect((await ana.c.pedir('POST', 'docs/apagar', { espaco: esp })).dados['ok']).toBe(true);
+    }, 120_000);
+
+    it('o servidor que ficou sem internet: a lista chega por um membro, e quem foi tirado no outro não escreve mais ali', async () => {
+      const esp = await comLista(1, [[leo, 'editor'], [caio, 'editor']]);
+      const doc = novoDoc();
+      const k0 = novaChaveDeDocumento(doc);
+      const doLeo = cadeia(leo.k.aparelho, doc, k0, 4);
+      expect(resultados((await enviar(leo.c, esp, doLeo.slice(0, 2))).dados).map((x) => x.r)).toEqual(['aceito', 'aceito']);
+      const deAntes = await registro(ana.c, esp);
+
+      // no outro servidor, a Ana tirou o Leo e assinou o marco; neste, que não sabe, ele continua escrevendo
+      const tirado = mais(mais(deAntes, ana, esp, 1, 'sai', { pessoa: publicas(leo), epoca: depoisDe(0) }), ana, esp, 1, 'marco', { marco: montarMarco(esp, [fim(doLeo[1]!)]) });
+      const antes = bytes(esp);
+      expect(resultados((await enviar(leo.c, esp, [doLeo[2]!])).dados)[0]?.r).toBe('aceito');
+      expect(await guardados(caio.c, esp, doc)).toHaveLength(3);
+
+      // quem não é membro aqui não traz lista nenhuma
+      expect(await levar(davi.c, esp, tirado)).toMatchObject({ status: 404, dados: { erro: 'espaco' } });
+      expect((await caio.c.pedir('POST', 'docs/membros', { espaco: esp, registro: tirado }, true)).dados['erro']).toBe('csrf');
+      // o Caio traz: o Leo sai, o que ele escreveu depois do marco também, e a cota volta
+      expect((await levar(caio.c, esp, tirado)).dados).toEqual({ ok: true, ficou: 'nova', ...ponta(tirado) });
+      expect(await registro(caio.c, esp)).toEqual(tirado);
+      expect(await guardados(caio.c, esp, doc)).toEqual(doLeo.slice(0, 2).map((e) => e.id));
+      expect(bytes(esp)).toBe(antes);
+      expect(await leo.c.pedir('GET', `docs/mudancas?espaco=${esp}`)).toMatchObject({ status: 404, dados: { erro: 'espaco' } });
+      expect((await enviar(leo.c, esp, [doLeo[2]!])).dados['ok']).toBe(false);
+      // também não entra pelo Caio, na época antiga
+      expect(resultados((await enviar(caio.c, esp, doLeo.slice(2))).dados)).toEqual([
+        { r: 'recusado', motivo: 'desconhecido' },
+        { r: 'recusado', motivo: 'desconhecido' },
+      ]);
+
+      // a mesma de novo, a que ficou para trás e a do próprio Leo não mudam nada
+      expect(erroDe(await levar(leo.c, esp, deAntes))).toBe('espaco');
+      for (const l of [tirado, deAntes, deAntes.slice(0, 1)]) {
+        expect((await levar(caio.c, esp, l)).dados).toEqual({ ok: true, ficou: 'guardada', ...ponta(tirado) });
+      }
+      expect((await ana.c.pedir('POST', 'docs/apagar', { espaco: esp })).dados['ok']).toBe(true);
+    }, 120_000);
+
+    it('dois ramos: fica o da dona, seja qual for o que chegou antes; o do administrador que perdeu não volta', async () => {
+      const esp = await comLista(2, [[caio, 'admin'], [leo, 'escritor']]);
+      const comum = await registro(ana.c, esp);
+      // aqui, o Caio (administrador) fechou um capítulo e convidou; no outro servidor, a Ana tirou o Leo
+      const kCap = sortearChaveDeEscopo(esp, 'cap:0011223344556677', depoisDe(2 ** 20));
+      const fecha = montarEntradaComArvore(quem(caio), esp, ponta(comum), 'escopo', {
+        escopo: kCap.escopo,
+        fechado: true,
+        epoca: kCap.epoca,
+        chaves: [entregarEscopo(kCap, declararCaixa(ana.k.semente, 1))!, entregarEscopo(kCap, declararCaixa(caio.k.semente, 1))!],
+      });
+      expect((await mandar(caio.c, esp, fecha)).dados).toMatchObject({ ok: true });
+      const doCaio = mais([...comum, fecha], caio, esp, 2, 'convite', { papel: 'leitor', escopos: ['capa'], codigo: novoSegredoDeConvite().codigo, ate: Date.now() + 60_000 });
+      expect((await mandar(caio.c, esp, doCaio.at(-1))).dados).toMatchObject({ ok: true });
+      expect(JSON.parse(sql(`SELECT escopos_fechados FROM doc_espacos WHERE nome = '${esp}'`))).toEqual([kCap.escopo]);
+      const daAna = mais(comum, ana, esp, 2, 'sai', { pessoa: publicas(leo), epoca: depoisDe(2 ** 20) });
+
+      expect((await levar(ana.c, esp, daAna)).dados).toEqual({ ok: true, ficou: 'nova', ...ponta(daAna) });
+      expect(await registro(caio.c, esp)).toEqual(daAna);
+      expect(sql(`SELECT COALESCE(escopos_fechados, 'nada') FROM doc_espacos WHERE nome = '${esp}'`)).toBe('nada');
+      expect(sql(`SELECT COUNT(*) FROM doc_membros m JOIN doc_espacos s ON s.id = m.espaco_id WHERE s.nome = '${esp}'`)).toBe('2');
+      expect(await leo.c.pedir('GET', `docs/fronteira?espaco=${esp}`)).toMatchObject({ status: 404 });
+      expect((await levar(caio.c, esp, doCaio)).dados).toEqual({ ok: true, ficou: 'guardada', ...ponta(daAna) });
+      expect((await ana.c.pedir('POST', 'docs/apagar', { espaco: esp })).dados['ok']).toBe(true);
+    }, 120_000);
+
+    it('a lista que não confere, a de um aparelho revogado e a de outra pessoa dona não entram; e há um limite por hora', async () => {
+      const esp = await comLista(2, [[caio, 'admin']]);
+      const comum = await registro(ana.c, esp);
+      const convite = { papel: 'leitor' as const, escopos: ['capa'], codigo: novoSegredoDeConvite().codigo, ate: Date.now() + 60_000 };
+      const doCaio = mais(comum, caio, esp, 2, 'convite', convite);
+      sql('DELETE FROM tentativas_entrada');
+      for (const l of [[], 'lista', { a: comum[0] }, null]) expect(erroDe(await levar(caio.c, esp, l))).toBe('dados');
+      expect(await levar(caio.c, esp, Array.from({ length: 1001 }, () => 1))).toMatchObject({ status: 413, dados: { erro: 'muitas' } });
+      expect(erroDe(await levar(caio.c, esp, [1, 2, 3, 4, 5]))).toBe('formato');
+      expect(erroDe(await levar(caio.c, esp, [...comum, { ...doCaio.at(-1)!, papel: 'comentador' }]))).toBe('assinatura');
+      expect(erroDe(await levar(caio.c, esp, [...comum, { ...doCaio.at(-1)!, resto: 1 }]))).toBe('formato');
+      expect(erroDe(await levar(caio.c, esp, [...comum, doCaio.at(-1)!, doCaio.at(-1)!]))).toBe('ordem');
+      // o marco sem ninguém fora
+      expect(erroDe(await levar(caio.c, esp, mais(comum, caio, esp, 2, 'marco', { marco: [] })))).toBe('regra');
+      // uma lista inteira do Caio, em que ele é o dono
+      const delRei = [montarEntradaComArvore(quem(caio), esp, null, 'dono', { pessoa: publicas(caio), papel: 'dono', sal: comum[0]!.sal, epoca: comum[0]!.epoca }) as EntradaDeMembros];
+      expect((await levar(caio.c, esp, delRei)).dados).toEqual({ ok: true, ficou: 'guardada', ...ponta(comum) });
+      expect(await registro(ana.c, esp)).toEqual(comum);
+      // o aparelho do Caio foi revogado: o que ele assina e a Ana traz não entra
+      const revogado = (quando: string) => sql(`UPDATE id_aparelhos SET revogado_em = ${quando} WHERE endereco = '${caio.k.aparelho.endereco}'`);
+      revogado('NOW()');
+      expect(await levar(ana.c, esp, doCaio)).toMatchObject({ status: 403, dados: { erro: 'aparelho' } });
+      revogado('NULL');
+      expect(await registro(ana.c, esp)).toEqual(comum);
+      // 30 por hora
+      const pedidos = [];
+      for (let i = 0; i < 31; i++) pedidos.push(await levar(ana.c, esp, comum.slice(0, 1)));
+      expect(pedidos.filter((r) => r.dados['ok']).length).toBe(29);
+      expect(pedidos.at(-1)).toMatchObject({ status: 429, dados: { erro: 'bloqueado', minutos: 60 } });
+      sql('DELETE FROM tentativas_entrada');
+      expect((await levar(ana.c, esp, doCaio)).dados).toMatchObject({ ok: true, ficou: 'nova' });
+      expect((await ana.c.pedir('POST', 'docs/apagar', { espaco: esp })).dados['ok']).toBe(true);
+    }, 120_000);
+
+    it('o convite vencido: numa lista que chega inteira, só com a dona ou um administrador que responda por quem entrou', async () => {
+      const esp = await comLista(2, [[davi, 'admin'], [leo, 'leitor']]);
+      const escritor = { papel: 'escritor' as const, escopos: ['*'] };
+      const [s1, s2] = [novoSegredoDeConvite(), novoSegredoDeConvite()];
+      /** Um link de coautor que vence logo; o número da entrada. */
+      const doLink = async (codigo: string) => {
+        const cv = montarEntradaComArvore(quem(ana), esp, await ultimo(ana.c, esp), 'convite', { ...escritor, codigo, ate: Date.now() + 1_500 });
+        expect((await mandar(ana.c, esp, cv)).dados).toMatchObject({ ok: true });
+        return cv.n;
+      };
+      const [n1, n2] = [await doLink(s1.codigo), await doLink(s2.codigo)];
+      const comum = await registro(ana.c, esp);
+      const aTempo = Date.now();
+      await new Promise((ok) => setTimeout(ok, 1_700));
+      const papelDe = (p: Pessoa, e = esp) =>
+        sql(`SELECT COALESCE(MAX(m.papel), 'fora') FROM doc_membros m JOIN doc_espacos s ON s.id = m.espaco_id JOIN id_pessoas p ON p.conta_id = m.conta_id WHERE s.nome = '${e}' AND p.endereco = '${p.k.pessoa.endereco}'`);
+      /** Entrou pelo link com a data de quando ele ainda valia. */
+      const aceitar = (l: readonly EntradaDeMembros[], de: Pessoa, alvo: number, segredo: Uint8Array) => [
+        ...l,
+        montarEntradaComArvore(quem(de), esp, ponta(l), 'aceita', { pessoa: publicas(de), ...escritor, alvo, segredo: b64(segredo) }, aTempo) as EntradaDeMembros,
+      ];
+      // pela rota de sempre, o relógio do servidor barra
+      expect(erroDe(await mandar(caio.c, esp, aceitar(comum, caio, n1, s1.segredo).at(-1)))).toBe('regra');
+      // o Leo só lê, e guardou o link: a lista que ele leva vale até a saída, e ele acaba fora
+      const promovido = aceitar(mais(comum, leo, esp, 2, 'sair', { pessoa: publicas(leo) }), leo, n1, s1.segredo);
+      expect((await levar(leo.c, esp, promovido)).dados).toEqual({ ok: true, ficou: 'nova', ...ponta(promovido.slice(0, -1)) });
+      expect(papelDe(leo)).toBe('fora');
+
+      // o Leo volta, para ler; o Caio entrou a tempo em outro servidor, e só a palavra do Leo não basta
+      const s3 = novoSegredoDeConvite();
+      const cv = montarEntradaComArvore(quem(ana), esp, await ultimo(ana.c, esp), 'convite', { papel: 'leitor', escopos: ['*'], codigo: s3.codigo, ate: Date.now() + 60_000 });
+      expect((await mandar(ana.c, esp, cv)).dados).toMatchObject({ ok: true });
+      const ac = montarEntradaComArvore(quem(leo), esp, await ultimo(ana.c, esp), 'aceita', { pessoa: publicas(leo), papel: 'leitor', escopos: ['*'], alvo: cv.n, segredo: b64(s3.segredo) });
+      expect((await mandar(leo.c, esp, ac)).dados).toMatchObject({ ok: true });
+      const daqui = await registro(ana.c, esp);
+      const comCaio = aceitar(daqui, caio, n2, s2.segredo);
+      expect(await levar(caio.c, esp, comCaio)).toMatchObject({ status: 404, dados: { erro: 'espaco' } });
+      expect((await levar(leo.c, esp, comCaio)).dados).toEqual({ ok: true, ficou: 'guardada', ...ponta(daqui) });
+      expect(papelDe(caio)).toBe('fora');
+      // com uma entrada do Davi, administrador, em cima, o Leo já a leva
+      const doDavi = mais(comCaio, davi, esp, 2, 'convite', { papel: 'leitor', escopos: ['*'], codigo: novoSegredoDeConvite().codigo, ate: Date.now() + 60_000 });
+      expect((await levar(leo.c, esp, doDavi)).dados).toEqual({ ok: true, ficou: 'nova', ...ponta(doDavi) });
+      expect([papelDe(caio), papelDe(leo)]).toEqual(['escritor', 'leitor']);
+
+      // e a dona responde só por levá-la
+      const outro = await comLista(1, [[davi, 'editor']]);
+      const s4 = novoSegredoDeConvite();
+      const cv4 = montarEntrada(quem(ana), outro, await ultimo(ana.c, outro), 'convite', { papel: 'editor', codigo: s4.codigo, ate: Date.now() + 1_000 });
+      expect((await mandar(ana.c, outro, cv4)).dados).toMatchObject({ ok: true });
+      const antes = await registro(ana.c, outro);
+      const hora = Date.now();
+      await new Promise((ok) => setTimeout(ok, 1_200));
+      const com = [...antes, montarEntrada(quem(caio), outro, ponta(antes), 'aceita', { pessoa: publicas(caio), papel: 'editor', alvo: cv4.n, segredo: b64(s4.segredo) }, hora) as EntradaDeMembros];
+      expect((await levar(davi.c, outro, com)).dados).toEqual({ ok: true, ficou: 'guardada', ...ponta(antes) });
+      expect((await levar(ana.c, outro, com)).dados).toEqual({ ok: true, ficou: 'nova', ...ponta(com) });
+      expect(papelDe(caio, outro)).toBe('editor');
+      for (const e of [esp, outro]) expect((await ana.c.pedir('POST', 'docs/apagar', { espaco: e })).dados['ok']).toBe(true);
+    }, 120_000);
+
+    it('o fim e a volta que passam do marco perdem o efeito: o documento volta a valer, ou volta à lixeira', async () => {
+      const esp = await comLista(2, [[leo, 'escritor'], [caio, 'escritor']]);
+      const cenas = [0, 1].map(() => `k.0011223344556677.${novoDoc()}`);
+      const [apagada, restaurada] = cenas as [string, string];
+      const chaves = cenas.map((d) => novaChaveDeDocumento(d));
+      const daAna = cenas.map((d, i) => cadeia(ana.k.aparelho, d, chaves[i]!, 1)[0]!);
+      expect(resultados((await enviar(ana.c, esp, daAna)).dados).map((x) => x.r)).toEqual(['aceito', 'aceito']);
+      const doCiclo = (de: Pessoa, i: number, seq: number, anterior: string, claro: ClaroDoCiclo) =>
+        montarEnvelope({ tipo: claro.tipo, doc: cenas[i]!, epoca: 0, aparelho: de.k.aparelho.endereco, seq, anterior, chave: chaves[i]!, identidade: de.k.aparelho, conteudo: new Uint8Array(8), claro });
+      const viu = (e: Envelope) => ({ [e.aparelho]: { seq: e.seq, prova: provaDe(e.id) } });
+      const fimDaAna = doCiclo(ana, 1, 2, daAna[1]!.id, { tipo: 'fim', retrato: viu(daAna[1]!), documentos: null });
+      expect(resultados((await enviar(ana.c, esp, [fimDaAna])).dados)[0]?.r).toBe('aceito');
+      const comum = await registro(ana.c, esp);
+
+      // o Leo, tirado no outro servidor, apaga uma cena aqui e restaura a que a Ana tinha apagado
+      const fimDoLeo = doCiclo(leo, 0, 1, '', { tipo: 'fim', retrato: viu(daAna[0]!), documentos: null });
+      const volta = doCiclo(leo, 1, 1, '', { tipo: 'volta', fim: fimDaAna.id });
+      expect(resultados((await enviar(leo.c, esp, [fimDoLeo, volta])).dados).map((x) => x.r)).toEqual(['aceito', 'aceito']);
+      const estado = (id: string) => sql(`SELECT f.estado FROM doc_fins f JOIN doc_espacos s ON s.id = f.espaco_id WHERE s.nome = '${esp}' AND f.id = '${id}'`);
+      expect([estado(fimDoLeo.id), estado(fimDaAna.id)]).toEqual(['0', '1']);
+      const segunda = (d: number) => envelope({ aparelho: ana.k.aparelho, doc: cenas[d]!, chave: chaves[d]!, seq: d === 0 ? 2 : 3, anterior: d === 0 ? daAna[0]!.id : fimDaAna.id });
+      expect(resultados((await enviar(ana.c, esp, [segunda(0)])).dados)[0]).toMatchObject({ r: 'recusado', motivo: 'fim' });
+
+      const tirado = mais(mais(comum, ana, esp, 2, 'sai', { pessoa: publicas(leo), epoca: depoisDe(2 ** 20) }), ana, esp, 2, 'marco', { marco: [] });
+      expect((await levar(caio.c, esp, tirado)).dados).toMatchObject({ ok: true, ficou: 'nova' });
+      expect([estado(fimDoLeo.id), estado(fimDaAna.id)]).toEqual(['', '0']);
+      expect(sql(`SELECT COUNT(*) FROM doc_respostas r JOIN doc_espacos s ON s.id = r.espaco_id WHERE s.nome = '${esp}'`)).toBe('0');
+      expect(await guardados(ana.c, esp, apagada)).toEqual([daAna[0]!.id]);
+      expect(await guardados(ana.c, esp, restaurada)).toEqual([daAna[1]!.id, fimDaAna.id]);
+      expect(resultados((await enviar(ana.c, esp, [segunda(0), segunda(1)])).dados).map((x) => x.r)).toEqual(['aceito', 'recusado']);
+      expect((await ana.c.pedir('POST', 'docs/apagar', { espaco: esp })).dados['ok']).toBe(true);
+    }, 120_000);
   });
 }

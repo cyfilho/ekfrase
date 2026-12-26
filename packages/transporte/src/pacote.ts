@@ -10,7 +10,8 @@
  * - `vetores.json` — o que este aparelho sabe, por espaço (o resumo da troca, §2);
  * - `envelopes/<espaço>/<doc>/<aparelho>-<seq>.env` — os envelopes, como saíram (cifrados e assinados);
  * - `aparelhos/<endereço>.json` — os certificados dos aparelhos desses envelopes (quem recebe e não os conhece ainda).
- * `membros/` fica reservado para a lista assinada dos membros (§6.3); `pacotes/` e `conhecimento/`, para a X16 e a X17.
+ * - `membros/<espaço>.json` — a lista de membros do espaço (X13-6), para quem trouxe saber quem saiu e até onde vale o que escreveu.
+ * `pacotes/` e `conhecimento/` ficam reservados para a X16 e a X17.
  *
  * SÓ O QUE FALTA: quem leva sabe o que o outro aparelho tinha da última vez (o `vetores.json` do pacote que veio dele) e
  * põe só a diferença; sem saber, põe tudo (o CRDT ignora o repetido).
@@ -28,6 +29,7 @@ import {
 } from '@ekfrase/identidade';
 import { lerEnvelope, type Armazem } from '@ekfrase/sincronia';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesDaLista, LISTA_MAXIMA, listaDosBytes, type ListaDoEspaco } from './lista.ts';
 import { faltaNoOutro, lerResumo, resumoDoArmazem, type Resumo } from './troca.ts';
 import { Avisos, desligado, SEM_LIMITE, type Capacidade, type Chegada, type Fonte, type Limite, type Transporte } from './transporte.ts';
 
@@ -42,11 +44,14 @@ export const ARQUIVOS_NO_PACOTE = 100_000;
 const ESPACO = /^[A-Za-z0-9_-]{1,64}$/;
 const ENDERECO = /^[0-9a-f]{32}$/;
 const ENVELOPE_NO_PACOTE = /^envelopes\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9._-]{1,128})\/([0-9a-f]{32})-([1-9][0-9]{0,9})\.env$/;
+const LISTA_NO_PACOTE = /^membros\/([A-Za-z0-9_-]{1,64})\.json$/;
 const APARELHO_NO_PACOTE = /^aparelhos\/([0-9a-f]{32})\.json$/;
 
 export interface EspacoNoPacote {
   readonly espaco: string;
   readonly docs: readonly string[];
+  /** A lista de membros do espaço, se ele é compartilhado. */
+  readonly lista?: ListaDoEspaco | null;
 }
 
 export interface MontarPacote {
@@ -75,6 +80,8 @@ export interface PacoteLido {
   readonly vetores: Readonly<Record<string, Resumo>>;
   readonly envelopes: ReadonlyArray<{ readonly espaco: string; readonly doc: string; readonly bytes: Uint8Array }>;
   readonly certificados: readonly CertificadoDeAparelho[];
+  /** As listas de membros, por espaço (só a forma foi conferida: quem confere as entradas é o app). */
+  readonly listas: Readonly<Record<string, ListaDoEspaco>>;
 }
 
 export type ErroDoPacote =
@@ -102,8 +109,9 @@ export async function montarPacote(m: MontarPacote): Promise<Uint8Array> {
   const arquivos: Record<string, Uint8Array> = {};
   const vetores: Record<string, Resumo> = {};
   const aparelhos = new Set<string>();
-  for (const { espaco, docs } of m.espacos) {
+  for (const { espaco, docs, lista } of m.espacos) {
     if (!ESPACO.test(espaco)) throw new RangeError(`espaço inválido: "${espaco}"`);
+    if (lista && lista.registro.length > 0) arquivos[`membros/${espaco}.json`] = bytesDaLista(lista);
     const meu = await resumoDoArmazem(m.armazem, docs);
     vetores[espaco] = meu;
     const doOutro = m.jaTem?.[espaco];
@@ -188,6 +196,7 @@ export function lerPacote(bytes: Uint8Array): { readonly ok: true; readonly paco
   }
   const envelopes: Array<{ espaco: string; doc: string; bytes: Uint8Array }> = [];
   const certificados: CertificadoDeAparelho[] = [];
+  const listas: Record<string, ListaDoEspaco> = {};
   for (const nome of presentes.sort()) {
     if (nome === 'vetores.json') continue;
     const b = a.arquivos[nome] as Uint8Array;
@@ -212,12 +221,19 @@ export function lerPacote(bytes: Uint8Array): { readonly ok: true; readonly paco
       certificados.push(c as CertificadoDeAparelho);
       continue;
     }
-    // membros/, pacotes/, conhecimento/: reservados; outro nome, não
-    if (!/^(membros|pacotes|conhecimento)\//.test(nome)) return falha('formato');
+    const membros = LISTA_NO_PACOTE.exec(nome);
+    if (membros) {
+      const lista = b.length > LISTA_MAXIMA ? null : listaDosBytes(b);
+      if (!lista || lista.desde !== 0) return falha('formato');
+      listas[membros[1] as string] = { registro: lista.registro, aparelhos: lista.aparelhos, declaracoes: lista.declaracoes };
+      continue;
+    }
+    // pacotes/, conhecimento/: reservados; outro nome, não
+    if (!/^(pacotes|conhecimento)\//.test(nome)) return falha('formato');
   }
   return {
     ok: true,
-    pacote: { aparelho: cert.aparelho, pessoa: cert.pessoa, nome: cert.nome, criado: manifesto['criado'], vetores, envelopes, certificados },
+    pacote: { aparelho: cert.aparelho, pessoa: cert.pessoa, nome: cert.nome, criado: manifesto['criado'], vetores, envelopes, certificados, listas },
   };
 }
 

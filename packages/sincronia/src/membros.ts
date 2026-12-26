@@ -48,14 +48,15 @@ import {
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { concatBytes, hexToBytes, randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
+import { ENTRADA_COM_MARCO_BYTES, lerMarco, limiteNoMarco, tabelaDoMarco, type Limite, type LinhaDoMarco, type TabelaDoMarco } from './marco.ts';
 import { PAPEIS_QUE_ESCREVEM, PorteiroSimples, type AparelhoDoPorteiro, type ConflitoDeAparelho, type Papel, type Porteiro } from './porteiro.ts';
 
 export const CONTEXTO_MEMBROS = 'membros-espaco';
 export const VERSAO_DOS_MEMBROS = 1;
 export const VERSAO_DOS_MEMBROS_V2 = 2;
-export const ACOES_DE_MEMBROS_V1 = ['dono', 'convite', 'cancela', 'aceita', 'papel', 'sai', 'epoca'] as const;
+export const ACOES_DE_MEMBROS_V1 = ['dono', 'convite', 'cancela', 'aceita', 'papel', 'sai', 'epoca', 'marco'] as const;
 export type AcaoDeMembrosV1 = (typeof ACOES_DE_MEMBROS_V1)[number];
-export const ACOES_DE_MEMBROS = ['dono', 'convite', 'cancela', 'aceita', 'papel', 'sai', 'epoca', 'escopo', 'sair'] as const;
+export const ACOES_DE_MEMBROS = ['dono', 'convite', 'cancela', 'aceita', 'papel', 'sai', 'epoca', 'escopo', 'sair', 'marco'] as const;
 export type AcaoDeMembros = (typeof ACOES_DE_MEMBROS)[number];
 /** Os papéis de convite da v1 (Maker). */
 export const PAPEIS_DE_CONVITE: readonly Papel[] = ['editor', 'leitor'];
@@ -114,6 +115,8 @@ export interface EntradaDeMembrosV1 {
   readonly alvo: number | null;
   readonly segredo: string | null;
   readonly chaves: readonly Entrega[];
+  /** Só na ação `marco` (X13-6), e nela sempre: as linhas da tabela. */
+  readonly marco?: readonly LinhaDoMarco[];
   readonly assinatura: string;
 }
 
@@ -144,6 +147,8 @@ export interface EntradaDeMembrosV2 {
    * (`ACOES_QUE_ABREM_EPOCA`, a época é da árvore 2) e `null` nas outras.
    */
   readonly arvore?: 2 | null;
+  /** Só na ação `marco` (X13-6), e nela sempre: as linhas da tabela. */
+  readonly marco?: readonly LinhaDoMarco[];
   readonly assinatura: string;
 }
 
@@ -174,12 +179,15 @@ const CAMPOS_V2 = [
 ] as const;
 /** A entrada `v: 2` com a árvore (B7): os 20 da X9-1 e o `arvore`. */
 const CAMPOS_V2_ARVORE = [...CAMPOS_V2, 'arvore'] as const;
+/** A entrada `marco` (X13-6): os da `v: 1`, ou os da `v: 2` com a árvore, e a tabela. */
+const CAMPOS_V1_MARCO = [...CAMPOS_V1, 'marco'] as const;
+const CAMPOS_V2_MARCO = [...CAMPOS_V2_ARVORE, 'marco'] as const;
 const CAMPOS_DA_ENTREGA_V1 = ['para', 'epoca', 'geracao', 'caixa'] as const;
 const CAMPOS_DA_ENTREGA_V2 = ['para', 'escopo', 'epoca', 'geracao', 'caixa'] as const;
 
 /** O que se preenche para montar uma entrada (o resto vem `null`/vazio). */
 export type CamposDaEntrada = Partial<
-  Pick<EntradaDeMembrosV2, 'pessoa' | 'papel' | 'escopos' | 'escopo' | 'fechado' | 'sal' | 'epoca' | 'codigo' | 'ate' | 'alvo' | 'segredo' | 'arvore'>
+  Pick<EntradaDeMembrosV2, 'pessoa' | 'papel' | 'escopos' | 'escopo' | 'fechado' | 'sal' | 'epoca' | 'codigo' | 'ate' | 'alvo' | 'segredo' | 'arvore' | 'marco'>
 > & {
   readonly v?: 1 | 2;
   readonly chaves?: readonly Entrega[];
@@ -221,6 +229,15 @@ export interface ConviteDoEspaco {
   readonly cancelado: boolean;
 }
 
+export interface SaidaDoEspaco {
+  readonly papel: Papel;
+  readonly escopos: readonly string[] | null;
+  readonly epoca: number;
+  readonly publicas: ChavesPublicas;
+  /** Até onde ia a cadeia de cada aparelho dela (X13-6); `null` = quem cuida da lista ainda não assinou o marco. */
+  readonly marco: TabelaDoMarco | null;
+}
+
 /** O estado da lista depois de conferida. */
 export interface EstadoDosMembros {
   readonly versao: 1 | 2;
@@ -228,8 +245,10 @@ export interface EstadoDosMembros {
   readonly dono: { readonly endereco: string; readonly publicas: ChavesPublicas };
   readonly sal: string;
   readonly membros: ReadonlyMap<string, MembroDoEspaco>;
-  /** Quem saiu: o papel que tinha, os escopos e a época da saída (o que escreveu antes dela continua valendo). */
-  readonly saidas: ReadonlyMap<string, { readonly papel: Papel; readonly escopos: readonly string[] | null; readonly epoca: number; readonly publicas: ChavesPublicas }>;
+  /** Quem saiu (fica aqui também depois de voltar): o que escreveu antes da saída continua valendo, até o marco dela. */
+  readonly saidas: ReadonlyMap<string, SaidaDoEspaco>;
+  /** Os capítulos fechados que já têm marco (X13-6): até onde ia a cadeia de cada um que escrevia neles. */
+  readonly marcosDeCapitulo: ReadonlyMap<string, TabelaDoMarco>;
   /** Quem já foi administrador, coautor ou editor em algum momento, mesmo que o papel tenha mudado ou a pessoa tenha saído. */
   readonly jaEscreveram: ReadonlySet<string>;
   /** As épocas do espaço, em ordem: a de quando o dono compartilhou e as que nasceram depois. */
@@ -372,6 +391,9 @@ export function temAcessoAoEscopo(escopo: string, escopos: readonly string[], fe
   if (escopo === 'capa' || escopo === 'plan' || escopo === 'caps') return true;
   return capAberto;
 }
+
+/** Quem tem este papel e estes escopos vê o capítulo fechado `tag` (o administrador vê todos)? */
+const veFechado = (m: { readonly papel: Papel; readonly escopos: readonly string[] | null }, tag: string): boolean => m.papel === 'admin' || (m.escopos?.includes(tag) ?? false);
 
 /** O membro com `(papel, escopos)` pode ler o documento `doc`? O dono e o administrador (B7) leem todos. */
 export function podeVerDoc(doc: string, papel: Papel | null, escopos: readonly string[] | null, fechados: ReadonlySet<string>): boolean {
@@ -562,6 +584,7 @@ export function montarEntrada(
       chaves: (campos.chaves ?? []) as readonly EntregaV2[],
       // B7: sem `arvore` nos campos, a entrada da X9-1 (20 campos, os casos congelados não mudam)
       ...(campos.arvore !== undefined ? { arvore: campos.arvore } : {}),
+      ...(campos.marco !== undefined ? { marco: campos.marco } : {}),
     };
     return { ...corpo, assinatura: paraBase64url(assinar(quem.identidade, CONTEXTO_MEMBROS, corpoDe(corpo))) };
   }
@@ -570,6 +593,7 @@ export function montarEntrada(
     ...base,
     acao: acao as AcaoDeMembrosV1,
     chaves: campos.chaves ?? [],
+    ...(campos.marco !== undefined ? { marco: campos.marco } : {}),
   };
   return { ...corpo, assinatura: paraBase64url(assinar(quem.identidade, CONTEXTO_MEMBROS, corpoDe(corpo))) };
 }
@@ -637,6 +661,7 @@ const USA_V1: Record<AcaoDeMembrosV1, readonly string[]> = {
   papel: ['pessoa', 'papel', 'chaves'],
   sai: ['pessoa', 'epoca', 'chaves'],
   epoca: ['epoca', 'chaves'],
+  marco: [],
 };
 
 const USA_V2: Record<AcaoDeMembros, readonly string[]> = {
@@ -649,6 +674,7 @@ const USA_V2: Record<AcaoDeMembros, readonly string[]> = {
   sair: ['pessoa'],
   epoca: ['epoca', 'chaves'],
   escopo: ['escopo', 'fechado', 'epoca', 'chaves'],
+  marco: [],
 };
 
 /** Confere a forma, o certificado e a assinatura de uma entrada (sem olhar a lista). Nunca lança. */
@@ -668,8 +694,12 @@ function ler(x: unknown, conferir: boolean): Lida {
     if (v !== 1 && v !== 2) return { ok: false, erro: 'formato' };
     // B7: a entrada `v: 2` tem os 20 campos da X9-1 ou esses e o `arvore`
     const comArvore = v === 2 && Object.prototype.hasOwnProperty.call(x, 'arvore');
-    if (!soEstes(x, v === 1 ? CAMPOS_V1 : comArvore ? CAMPOS_V2_ARVORE : CAMPOS_V2)) return { ok: false, erro: 'formato' };
     const acao = x['acao'];
+    const comMarco = acao === 'marco';
+    if (comMarco && v === 2 && !comArvore) return { ok: false, erro: 'formato' };
+    const nomes = v === 1 ? (comMarco ? CAMPOS_V1_MARCO : CAMPOS_V1) : comMarco ? CAMPOS_V2_MARCO : comArvore ? CAMPOS_V2_ARVORE : CAMPOS_V2;
+    if (!soEstes(x, nomes)) return { ok: false, erro: 'formato' };
+    if (comMarco && !lerMarco(x['marco'])) return { ok: false, erro: 'formato' };
     const acoes = v === 2 ? (ACOES_DE_MEMBROS as readonly string[]) : (ACOES_DE_MEMBROS_V1 as readonly string[]);
     if (typeof acao !== 'string' || !acoes.includes(acao)) return { ok: false, erro: 'formato' };
     if (comArvore && x['arvore'] !== ((ACOES_QUE_ABREM_EPOCA as readonly string[]).includes(acao) ? 2 : null)) return { ok: false, erro: 'formato' };
@@ -724,7 +754,7 @@ function ler(x: unknown, conferir: boolean): Lida {
     } catch {
       return { ok: false, erro: 'formato' };
     }
-    if (corpo.length > ENTRADA_BYTES) return { ok: false, erro: 'formato' };
+    if (corpo.length > (comMarco ? ENTRADA_COM_MARCO_BYTES : ENTRADA_BYTES)) return { ok: false, erro: 'formato' };
     if (conferir && !conferirAssinatura(cert.publicas.assinar, CONTEXTO_MEMBROS, corpo, assinatura)) return { ok: false, erro: 'assinatura' };
     return { ok: true, e, autor: cert.pessoa, autorPublicas: cert.publicas };
   } catch {
@@ -738,7 +768,8 @@ interface EstadoMutavel {
   dono: { endereco: string; publicas: ChavesPublicas };
   sal: string;
   membros: Map<string, MembroDoEspaco>;
-  saidas: Map<string, { papel: Papel; escopos: readonly string[] | null; epoca: number; publicas: ChavesPublicas }>;
+  saidas: Map<string, SaidaDoEspaco>;
+  marcosDeCapitulo: Map<string, TabelaDoMarco>;
   jaEscreveram: Set<string>;
   epocas: number[];
   epocasGlobais: number[];
@@ -807,6 +838,7 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       sal: e.sal as string,
       membros: new Map(),
       saidas: new Map(),
+      marcosDeCapitulo: new Map(),
       jaEscreveram: new Set(),
       epocas: [e.epoca as number],
       epocasGlobais: [e.epoca as number],
@@ -877,6 +909,9 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
   const cairConvitesDe = (quem: string) => {
     for (const c of [...s.convites.values()]) if (c.autor === quem && !c.usado && !c.cancelado) s.convites.set(c.n, { ...c, cancelado: true });
   };
+  /** Quem sai fica sem marco até a entrada `marco` seguinte. */
+  const registrarSaida = (m: MembroDoEspaco, epoca: number) =>
+    s.saidas.set(m.endereco, { papel: m.papel, escopos: m.escopos, epoca, publicas: m.publicas, marco: null });
   switch (e.acao) {
     case 'dono':
       return 'ordem';
@@ -946,6 +981,8 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
         if (!escoposCabem(novo, escopos)) return 'regra';
         const quem = { papel: novo, escopos };
         if (!chavesPara((p, ch) => p === alvoDe && podeReceberChave((ch as EntregaV2).escopo, quem, s.fechados))) return 'regra';
+        // X13-6: o marco de um capítulo fechado não conta o que escreveu depois quem tinha acesso a ele; quem o perde agora pede outro
+        for (const tag of [...s.marcosDeCapitulo.keys()]) if (veFechado(m, tag) && !veFechado(quem, tag)) s.marcosDeCapitulo.delete(tag);
         s.membros.set(m.endereco, { ...m, papel: novo, escopos: [...escopos], n: e.n });
         if (m.papel === 'admin' && novo !== 'admin') cairConvitesDe(m.endereco);
       } else {
@@ -970,7 +1007,7 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       }
       s.membros.delete(m.endereco);
       cairConvitesDe(m.endereco);
-      s.saidas.set(m.endereco, { papel: m.papel, escopos: m.escopos, epoca: e.epoca as number, publicas: m.publicas });
+      registrarSaida(m, e.epoca as number);
       abrirEpoca(e.epoca as number, true);
       if (e.v === 2) registrarFechadosNaEpoca(s, e.epoca as number);
       s.entregas.push(...e.chaves);
@@ -982,7 +1019,7 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       if (!m || alvoDe === s.dono.endereco) return 'regra';
       s.membros.delete(m.endereco);
       cairConvitesDe(m.endereco);
-      s.saidas.set(m.endereco, { papel: m.papel, escopos: m.escopos, epoca: atual + 1, publicas: m.publicas });
+      registrarSaida(m, atual + 1);
       break;
     }
     case 'epoca': {
@@ -1010,11 +1047,22 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       if (!chavesPara((p, ch) => (ch as EntregaV2).escopo === tag && recebeNaEpoca(p, ch, depois), e.epoca as number)) return 'regra';
       if (doAdmin && !entregaAoDonoEAQuemAssina([tag])) return 'regra';
       s.fechados = depois;
+      // aberto, o marco dele acaba; fechado de novo sem ter aberto, o de antes continua certo
+      if (!fechado) s.marcosDeCapitulo.delete(tag);
       abrirEpoca(e.epoca as number, false);
       const h = s.epocasDeEscopo.get(tag) ?? [];
       h.push({ epoca: e.epoca as number, fechado });
       s.epocasDeEscopo.set(tag, h);
       s.entregas.push(...e.chaves);
+      break;
+    }
+    case 'marco': {
+      if (!cuida) return 'quem';
+      const falta = faltaMarco(s);
+      if (falta.pessoas.length === 0 && falta.capitulos.length === 0) return 'regra';
+      const tabela = tabelaDoMarco(e.marco ?? []);
+      for (const p of falta.pessoas) s.saidas.set(p, { ...(s.saidas.get(p) as SaidaDoEspaco), marco: tabela });
+      for (const tag of falta.capitulos) s.marcosDeCapitulo.set(tag, tabela);
       break;
     }
   }
@@ -1071,6 +1119,7 @@ function congelar(s: EstadoMutavel): EstadoDosMembros {
     sal: s.sal,
     membros: new Map(s.membros),
     saidas: new Map(s.saidas),
+    marcosDeCapitulo: new Map(s.marcosDeCapitulo),
     jaEscreveram: new Set(s.jaEscreveram),
     epocas: [...s.epocas],
     epocasGlobais: [...s.epocasGlobais],
@@ -1096,6 +1145,7 @@ function descongelar(s: EstadoDosMembros): EstadoMutavel {
     sal: s.sal,
     membros: new Map(s.membros),
     saidas: new Map(s.saidas),
+    marcosDeCapitulo: new Map(s.marcosDeCapitulo),
     jaEscreveram: new Set(s.jaEscreveram),
     epocas: [...s.epocas],
     epocasGlobais: [...s.epocasGlobais],
@@ -1160,6 +1210,46 @@ export function papelNoDoc(estado: EstadoDosMembros, pessoa: string, doc: string
   const papel: Papel = ativo.papel === 'editor' ? 'escritor' : ativo.papel;
   if (papel === 'escritor' && escopo === 'capa' && !ehDocDeComentario(doc)) return 'leitor';
   return papel;
+}
+
+// ---------- o marco da saída (X13-6) ----------
+
+/** Quem está fora e os capítulos fechados que ainda não têm marco (em ordem): o que a próxima entrada `marco` cobre. */
+export function faltaMarco(estado: Pick<EstadoDosMembros, 'membros' | 'saidas' | 'fechados' | 'marcosDeCapitulo'>): { readonly pessoas: readonly string[]; readonly capitulos: readonly string[] } {
+  return {
+    pessoas: [...estado.saidas].filter(([p, x]) => !x.marco && !estado.membros.has(p)).map(([p]) => p).sort(),
+    capitulos: [...estado.fechados].filter((tag) => !estado.marcosDeCapitulo.has(tag)).sort(),
+  };
+}
+
+/**
+ * As cadeias que a próxima entrada `marco` tem de contar? As de quem saiu sem marco, em todo documento, e, nos documentos de um
+ * capítulo fechado sem marco, as de todos menos o dono (quem hoje tem acesso a ele pode perdê-lo depois).
+ */
+export function contaNoMarco(estado: EstadoDosMembros, falta: ReturnType<typeof faltaMarco>, pessoa: string, doc: string): boolean {
+  if (pessoa === estado.dono.endereco) return false;
+  if (falta.pessoas.includes(pessoa)) return true;
+  const escopo = estado.versao === 2 ? escopoDoDoc(doc) : null;
+  return escopo !== null && falta.capitulos.includes(escopo);
+}
+
+/**
+ * Até onde vale o que um aparelho desta pessoa escreveu no documento; `null` = não há limite. Há limite só para quem está fora
+ * agora: quem saiu do espaço, e quem é membro mas não tem acesso ao capítulo fechado. Quem volta (um convite novo, o capítulo
+ * reaberto, o acesso dado por nome) escreve de novo sem limite, porque voltou a ser de confiança.
+ */
+export function limiteDe(estado: EstadoDosMembros, pessoa: string, aparelho: string, doc: string): Limite | null {
+  if (pessoa === estado.dono.endereco) return null;
+  const m = estado.membros.get(pessoa);
+  const saida = m ? undefined : estado.saidas.get(pessoa);
+  let tabela: TabelaDoMarco | null | undefined = saida?.marco;
+  if (!tabela && estado.versao === 2) {
+    const escopo = escopoDoDoc(doc);
+    const quem = m ?? saida;
+    const doCapitulo = escopo === null ? undefined : estado.marcosDeCapitulo.get(escopo);
+    if (doCapitulo && quem && !veFechado(quem, escopo as string)) tabela = doCapitulo;
+  }
+  return tabela ? limiteNoMarco(tabela, estado.espaco, doc, aparelho) : null;
 }
 
 /** A época atual usada para cifrar documentos de um escopo (`abertos`, `capa`, `plan` e `caps`: a global). */
@@ -1575,6 +1665,15 @@ export class PorteiroDoEspaco implements Porteiro {
 
   soADonaApaga(): boolean {
     return this.#estado?.versao === 1;
+  }
+
+  limite(pessoa: string, aparelho: string, doc: string): Limite | null {
+    return this.#estado ? limiteDe(this.#estado, pessoa, aparelho, doc) : null;
+  }
+
+  temMarco(): boolean {
+    const s = this.#estado;
+    return !!s && (s.marcosDeCapitulo.size > 0 || [...s.saidas].some(([p, x]) => x.marco !== null && !s.membros.has(p)));
   }
 
   papelNoEspaco(pessoa: string, epoca?: number): Papel | null {

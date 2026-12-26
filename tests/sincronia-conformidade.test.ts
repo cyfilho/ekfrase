@@ -444,6 +444,51 @@ for (const ad of ADAPTADORES) {
       expect((await a.gravar(reg('d', AP_A, 4), b(4), 'anexar')).r).toBe('novo');
     });
 
+    // --- X13-6 (docs/protocolo/membros/ §8): o que passa do marco de quem saiu ---
+
+    it('descartar tira de um aparelho o que passa do número, e só dele; o que saiu pode voltar', async () => {
+      const { a } = await abrir();
+      await a.guardarInfo({ id: 'd', tipo: 'nota', esquema: 1, criado: 5 });
+      for (const n of [1, 2, 3]) await a.gravar(reg('d', AP_B, n), b(n), 'receber');
+      await a.gravar(reg('d', AP_A, 1), b(9), 'anexar');
+      await a.gravar(reg('outro', AP_B, 1), b(7), 'receber');
+      await a.descartar('d', AP_B, 1);
+      expect([seqs(await a.registros('d')), seqs(await a.registros('outro'))]).toEqual([['a1', 'b1'], ['b1']]);
+      expect(await a.ultimo('d', AP_B)).toEqual({ aparelho: AP_B, seq: 1, id: idDe(AP_B, 1) });
+      expect((await a.retrato('d')).fronteira.map((m) => [m.aparelho, m.seq])).toEqual([[AP_A, 1], [AP_B, 1]]);
+      expect(await a.lacunas('d')).toEqual([]);
+      // quem chama cuida do estado: os pedaços ficam como estavam
+      expect((await a.pedacos('d')).length).toBe(4);
+      // sem nada depois do número, nada muda
+      await a.descartar('d', AP_B, 1);
+      expect(seqs(await a.registros('d'))).toEqual(['a1', 'b1']);
+      // a pessoa voltou para a lista: o mesmo envelope entra de novo
+      expect((await a.gravar(reg('d', AP_B, 2), b(2), 'receber')).r).toBe('novo');
+      // e com 0 sai a cadeia inteira dela
+      await a.descartar('d', AP_B, 0);
+      expect([seqs(await a.registros('d')), await a.ultimo('d', AP_B)]).toEqual([['a1'], null]);
+    });
+
+    it('descartar o único fim de um documento já limpo faz o conteúdo ser pedido de novo; com outro fim, não', async () => {
+      const { a } = await abrir();
+      for (const doc of ['um', 'dois']) {
+        await a.guardarInfo({ id: doc, tipo: 'nota', esquema: 1, criado: 5 });
+        await a.gravar(reg(doc, AP_A, 1), b(1), 'anexar');
+        await a.gravar(reg(doc, AP_A, 2), b(2), 'anexar');
+        await a.gravar(doCiclo(doc, AP_B, 1, 'fim', { cobre: [{ aparelho: AP_A, seq: 2, id: '' }] }), null, 'receber');
+      }
+      await a.gravar(doCiclo('dois', AP_A, 3, 'fim', { cobre: [{ aparelho: AP_A, seq: 2, id: '' }] }), null, 'anexar');
+      for (const doc of ['um', 'dois']) {
+        await a.limparConteudo(doc);
+        expect(await a.lacunas(doc)).toEqual([]);
+        await a.descartar(doc, AP_B, 0);
+      }
+      expect((await a.info('um'))?.ciclo?.limpo).toBe(false);
+      expect(await a.lacunas('um')).toEqual([{ aparelho: AP_A, de: 1, ate: 2 }]);
+      expect((await a.info('dois'))?.ciclo?.limpo).toBe(true);
+      expect(await a.lacunas('dois')).toEqual([]);
+    });
+
     it('duas abas no mesmo armazém anexando juntas: a cadeia sai inteira, sem número repetido nem buraco', async () => {
       const { a, local } = await abrir();
       const outra = await ad.abrir(local);

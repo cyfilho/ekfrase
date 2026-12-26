@@ -370,6 +370,10 @@ textarea {
   padding-left: 1.2rem;
 }
 
+.aviso-caixa ul + .botao {
+  margin-top: 0.6rem;
+}
+
 .aviso-caixa a {
   color: var(--tinta);
 }

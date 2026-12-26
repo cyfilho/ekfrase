@@ -124,6 +124,11 @@ export class Chaveiro {
     return c;
   }
 
+  /** Tira as épocas desta em diante: a lista de membros ficou com outro ramo, e nele o mesmo número pode ser de outra chave. */
+  esquecerDesde(epoca: number): void {
+    for (const e of [...this.#chaves.keys()]) if (e >= epoca) this.#chaves.delete(e);
+  }
+
   epocas(): number[] {
     return [...this.#chaves.keys()].sort((a, b) => a - b);
   }

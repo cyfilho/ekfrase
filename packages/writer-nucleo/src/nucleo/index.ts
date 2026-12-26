@@ -24,7 +24,7 @@ export {
   type ResultadoAceitarSugestao,
   type TipoComentario,
 } from './comentarios.ts';
-export { EscritaNoNucleo, ErroDoNucleo, idDeDocumento, type CodigoDoNucleo, type DependenciasDoWriter, type DiagnosticoDoNucleo, type ItemDaLixeira, type Lido, type ProgressoDaNuvem, type ResultadoDeAplicar } from './escrita-nucleo.ts';
+export { EscritaNoNucleo, ErroDoNucleo, idDeDocumento, type CodigoDoNucleo, type CopiaDeCapitulo, type DependenciasDoWriter, type DiagnosticoDoNucleo, type ItemDaLixeira, type Lido, type ProgressoDaNuvem, type ResultadoDeAplicar } from './escrita-nucleo.ts';
 export {
   camposDoItem,
   cenaRica,

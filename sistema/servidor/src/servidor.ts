@@ -27,7 +27,7 @@ import * as redefinir from './redefinir.ts';
 import { SERVICOS } from './servicos.ts';
 import { Sessao, Sessoes } from './sessao.ts';
 
-export const VERSAO = '0.5.0';
+export const VERSAO = '0.6.0';
 /** A mesma `VERSAO_PROTOCOLO` do `packages/writer-nucleo` (o teste confere). */
 export const VERSAO_PROTOCOLO = 1;
 const PREFIXO = '/api/v1/';
@@ -38,6 +38,7 @@ const FIO = 'GET fio';
 const CORPO_GRANDE: ReadonlyMap<string, number> = new Map([
   ['POST docs/enviar', 8 * 1024 * 1024],
   ['POST docs/base', 2 * 1024 * 1024],
+  ['POST docs/membros', 8 * 1024 * 1024],
   ['POST avatar', 1024 * 1024],
   ['POST inventario/item', 2 * 1024 * 1024],
 ]);

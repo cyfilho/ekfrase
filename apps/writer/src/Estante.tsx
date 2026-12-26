@@ -3,11 +3,12 @@
 /**
  * A ESTANTE (PLANO §2.1 item 1 e §15.6): as histórias (capa por código, título, selo de compartilhamento,
  * palavras só dos capítulos visíveis, última edição), filtro (Todas / Minhas / Compartilhadas),
- * "Nova história" e "Entrar com convite"; as ideias soltas num painel ao lado; aviso de cópias de conflito.
+ * "Nova história" e "Entrar com convite"; as ideias soltas num painel ao lado; os avisos das cópias de conflito e das cenas que ficaram
+ * de um capítulo fechado (X13-6).
  */
 import { noApp } from '@ekfrase/interface';
 import { partesHlc, type Cena, type Historia, type Ideia } from '@ekfrase/writer-nucleo';
-import type { ResumoCompartilhamento } from '@ekfrase/writer-nucleo/nucleo';
+import type { CopiaDeCapitulo, ResumoCompartilhamento } from '@ekfrase/writer-nucleo/nucleo';
 import type { TargetedKeyboardEvent } from 'preact';
 import { useState } from 'preact/hooks';
 import { Capa } from './Capa.tsx';
@@ -31,6 +32,8 @@ interface DadosEstante {
   compartilhamento: Record<string, ResumoCompartilhamento>;
   ideias: Ideia[];
   conflitos: Cena[];
+  /** As histórias que guardam o que não subiu num capítulo que se fechou, até a pessoa dizer que viu. */
+  copias: CopiaDeCapitulo[];
 }
 
 type FiltroEstante = 'todas' | 'minhas' | 'compartilhadas';
@@ -49,6 +52,7 @@ async function carregar(s: ReturnType<typeof useSessao>): Promise<DadosEstante> 
     compartilhamento,
     ideias: await s.escrita.ideias({ historia: null }),
     conflitos: await s.escrita.copiasDeConflito(),
+    copias: s.nucleo ? await s.nucleo.copiasDeCapitulo() : [],
   };
 }
 
@@ -101,6 +105,12 @@ export function Estante() {
     } catch (e) {
       avisar(erroDeSair(e), 'erro');
     }
+  };
+
+  const viuAsCopias = async (copias: readonly CopiaDeCapitulo[]) => {
+    for (const c of copias) await s.nucleo?.dispensarCopiaDeCapitulo(c.id);
+    // o botão saiu da tela: o foco vai para o que se faz em seguida
+    document.querySelector<HTMLElement>('[data-teste="nova-historia"]')?.focus();
   };
 
   const temDeOutros = dados ? Object.values(dados.compartilhamento).some((x) => !x.souDono) : false;
@@ -211,6 +221,27 @@ export function Estante() {
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+
+        {dados && dados.copias.length > 0 && (
+          <div class="aviso-caixa" role="alert" data-teste="aviso-copias-de-capitulo">
+            <p>
+              <IconeAviso tamanho={14} /> <strong>{t('writer.copia-capitulo.titulo', { count: dados.copias.length, n: dados.copias.length })}</strong>
+            </p>
+            <p>{t('writer.copia-capitulo.explica')}</p>
+            <ul>
+              {dados.copias.map((c) => (
+                <li key={c.id}>
+                  <a href={noApp('writer', `historia/${c.id}`)}>
+                    {t('writer.copia-capitulo.item', { capitulo: c.capitulo || t('writer.capitulo.sem-titulo'), historia: c.historia || t('writer.historia.sem-titulo') })}
+                  </a>
+                </li>
+              ))}
+            </ul>
+            <button type="button" class="botao" onClick={() => void viuAsCopias(dados.copias)} data-teste="copias-de-capitulo-entendi">
+              {t('writer.copia-capitulo.entendi')}
+            </button>
           </div>
         )}
 

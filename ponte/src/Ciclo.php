@@ -303,7 +303,7 @@ final class Ciclo
     }
 
     /** Os 8 primeiros bytes do id de um envelope, em hex: a prova de que quem apagou o viu. */
-    private static function provaDe(string $id): string
+    public static function provaDe(string $id): string
     {
         return bin2hex(substr((string) base64_decode(strtr($id, '-_', '+/')), 0, 8));
     }
@@ -448,6 +448,59 @@ final class Ciclo
             Banco::executar("DELETE b FROM doc_bases b WHERE b.espaco_id = :e AND b.doc = :d AND b.aparelho = :a$b", $p);
         }
         return $sai;
+    }
+
+    // ---------- o marco da saída (docs/protocolo/membros/ §8) ----------
+
+    /**
+     * Tira da cadeia de um aparelho o que passa do limite dele, `[seq, prova]`: os números maiores e, no próprio limite, o
+     * envelope que não é o que o marco prova. Com o que sai vai o efeito dele: o fim deixa de valer, e o que a volta tinha
+     * desfeito volta à lixeira. Devolve os bytes que saíram.
+     */
+    public static function tirarAlem(int $e, string $doc, string $aparelho, array $limite): int
+    {
+        $p = ['e' => $e, 'd' => $doc, 'a' => $aparelho, 's' => $limite[0]];
+        $deste = 'WHERE espaco_id = :e AND doc = :d AND aparelho = :a AND aseq >= :s';
+        $sai = 0;
+        foreach (['doc_envelopes' => 'tipo, tamanho', 'doc_bases' => '0 AS tipo, IF(atual = 1, tamanho, 0) AS tamanho'] as $tabela => $colunas) {
+            foreach (Banco::linhas("SELECT id, aseq, partes, $colunas FROM $tabela $deste", $p) as $l) {
+                $id = (string) $l['id'];
+                if ((int) $l['aseq'] === $limite[0] && self::provaDe($id) === $limite[1]) {
+                    continue;
+                }
+                if ((int) $l['partes'] > 0) {
+                    Banco::executar('DELETE FROM doc_base_pedacos WHERE espaco_id = :e AND id = :i', ['e' => $e, 'i' => $id]);
+                }
+                Banco::executar("DELETE FROM $tabela WHERE espaco_id = :e AND doc = :d AND aparelho = :a AND aseq = :s", ['s' => (int) $l['aseq']] + $p);
+                if ((int) $l['tipo'] >= 5) {
+                    self::desfazer($e, $doc, $id, (int) $l['tipo']);
+                }
+                $sai += (int) $l['tamanho'];
+            }
+        }
+        return $sai;
+    }
+
+    /** O envelope do ciclo saiu daqui: o que ele valia também sai. O conteúdo que as 48 h já levaram não volta. */
+    private static function desfazer(int $e, string $doc, string $id, int $tipo): void
+    {
+        if ($tipo === 5) {
+            $estado = Banco::valor('SELECT estado FROM doc_fins WHERE espaco_id = :e AND id = :i', ['e' => $e, 'i' => $id]);
+            Banco::executar('DELETE FROM doc_fins WHERE espaco_id = :e AND id = :i', ['e' => $e, 'i' => $id]);
+            if ((int) $estado >= self::DEFINITIVO && Banco::valor('SELECT 1 FROM doc_fins WHERE espaco_id = :e AND doc = :d AND estado >= 2 LIMIT 1', ['e' => $e, 'd' => $doc]) === null) {
+                Banco::executar('DELETE FROM doc_apagados WHERE espaco_id = :e AND doc = :d', ['e' => $e, 'd' => $doc]);
+            }
+            return;
+        }
+        $fim = Banco::valor('SELECT fim FROM doc_respostas WHERE espaco_id = :e AND id = :i', ['e' => $e, 'i' => $id]);
+        Banco::executar('DELETE FROM doc_respostas WHERE espaco_id = :e AND id = :i', ['e' => $e, 'i' => $id]);
+        if ($tipo !== 6 || $fim === null) {
+            return;
+        }
+        if (Banco::valor('SELECT 1 FROM doc_respostas WHERE espaco_id = :e AND fim = :f AND doc = :d AND tipo = 6 LIMIT 1', ['e' => $e, 'f' => (string) $fim, 'd' => $doc]) === null) {
+            $prazo = 'NOW() + INTERVAL ' . self::HORAS_NA_LIXEIRA . ' HOUR';
+            Banco::executar("UPDATE doc_fins SET estado = 0, vez_em = $prazo WHERE espaco_id = :e AND id = :f AND doc = :d AND estado = 1", ['e' => $e, 'f' => (string) $fim, 'd' => $doc]);
+        }
     }
 
     /** O envelope guardado naquele `seq` é o que o retrato prova ter visto? Sem ele aqui, não dá para dizer: não conta. */
