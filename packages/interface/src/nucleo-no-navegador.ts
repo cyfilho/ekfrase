@@ -30,6 +30,7 @@ import {
 import { nuvemDoEspaco, TransportePonte, type Lembranca, type PedirAPonte, type ProgressoDaPonte, type ResumoDaNuvem, type Transporte } from '@ekfrase/transporte';
 import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils.js';
 import * as chaves from './chaves.ts';
+import { ligacaoAoVivo } from './fio-no-navegador.ts';
 import * as ponte from './ponte.ts';
 
 const pedir = ponte.pedir as PedirAPonte;
@@ -94,17 +95,21 @@ export async function contaGrava(marca: string, pessoa: string): Promise<{ reado
 
 export const lembrarQueGrava = (marca: string, pessoa: string): void => guardaDoNavegador.gravar(marca + pessoa, String(Date.now()));
 
-/** Um caminho até a nuvem com a sessão da conta deste navegador. */
+/** Um caminho até a nuvem com a sessão da conta deste navegador; num Servidor Ekfrase que tem o fio, ao vivo (X13-5). */
 export function caminhoDaPonte(o: {
-  readonly eu: string;
+  /** Este aparelho. */
+  readonly identidade: Identidade;
   readonly lembranca: Lembranca;
   readonly daPessoa: (aparelho: string) => boolean;
   readonly aoProgredir?: ((p: ProgressoDaPonte, caminho: TransportePonte) => void) | undefined;
 }): TransportePonte {
   const { aoProgredir } = o;
+  const aoVivo = ligacaoAoVivo(o.identidade, lembrancaEm(guardaDoNavegador, ''));
   const caminho: TransportePonte = new TransportePonte({
     pedir,
-    eu: o.eu,
+    eu: o.identidade.endereco,
+    servidor: ponte.noServidorEkfrase(),
+    ...(aoVivo ? { aoVivo } : {}),
     temConta: () => {
       const c = ponte.contaAtual();
       return !c.carregando && c.conta !== null;
@@ -206,7 +211,7 @@ export async function ligarNucleoNoNavegador({ ap }: ChavesAbertas, o: OpcoesDoN
       armazem,
       porteiro,
       canal: canalDoNavegador(nomeDasAbas(ap.pessoa)),
-      caminhos: () => (o.grava ? [caminhoDaPonte({ eu: ap.identidade.endereco, lembranca, daPessoa, aoProgredir: o.aoProgredir })] : []),
+      caminhos: () => (o.grava ? [caminhoDaPonte({ identidade: ap.identidade, lembranca, daPessoa, aoProgredir: o.aoProgredir })] : []),
       lider: (nome) => new Lider(nome),
       conflitos: () => simples.conflitos(),
       ...(o.grava ? { nuvem: nuvemPelaPonte } : {}),

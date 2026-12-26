@@ -88,3 +88,17 @@ it('o feedback guardado sem internet fica guardado num servidor que não o receb
     vi.useRealTimers();
   }
 });
+
+it('o fio ao vivo só com um Servidor Ekfrase que diz que o tem (X13-5)', async () => {
+  const p = await pagina();
+  expect([p.noServidorEkfrase(), p.temOFio()]).toEqual([false, false]);
+  await p.eu();
+  expect([p.noServidorEkfrase(), p.temOFio()]).toEqual([true, true]);
+  // o de antes da X13-5: é um Servidor Ekfrase, sem o fio
+  resposta = { ok: true, conta: null, servicos: SERVICOS.filter((s) => s !== 'fio') };
+  await p.eu(true);
+  expect([p.noServidorEkfrase(), p.temOFio()]).toEqual([true, false]);
+  resposta = { ok: true, conta: null };
+  await p.eu(true);
+  expect([p.noServidorEkfrase(), p.temOFio()]).toEqual([false, false]);
+});

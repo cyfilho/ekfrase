@@ -5,6 +5,12 @@
  * especificação, para quem fizer uma implementação em outra linguagem: `docs/protocolo/transporte/README.md`.
  */
 export { TransporteAparelho } from './aparelho.ts';
+export { enderecoDoServidor, LigacaoAoVivo, type OpcoesDaLigacaoAoVivo, type OuvinteDaLigacao, type SituacaoDaLigacao, type UsoDaLigacao } from './ao-vivo.ts';
+export { ehDaNuvem, type CaminhoDaNuvem } from './caminhos.ts';
+export { CODIGOS_DO_FIO, FioCifrado, prologoDoFio, TEMPOS_DO_FIO, VERSAO_DO_FIO, type FimDoFio, type OpcoesDoFio, type Soquete, type TemposDoFio } from './fio.ts';
+export { ApertoDeMao, CifraDoNoise, ErroDoNoise, MENSAGEM_DO_NOISE, novoParX25519, SOBRA_DO_NOISE, type OpcoesDoAperto, type PadraoDoNoise, type ParX25519 } from './noise.ts';
+export { escreverRecado, ESPACOS_OUVIDOS, lerRecado, type MetodoDoPedido, type Recado } from './recados.ts';
+export { soqueteWeb } from './soquete-web.ts';
 export { espacoDaPessoa, nomeDoEspaco, novoEspaco, type Espaco } from './espaco.ts';
 export {
   assinaturaDoPacote,

@@ -5,6 +5,7 @@
  * Guarda os últimos 30 acontecimentos no cofre da pasta (casca e Writer OS) ou no localStorage (site).
  * Aparece em "Sobre → Detalhes técnicos" e vai junto no balão de feedback.
  */
+import { ehDaNuvem } from '@ekfrase/transporte/caminhos';
 import type { DiagnosticoDoNucleo } from '@ekfrase/writer-nucleo/nucleo';
 import { cofreDaCasca } from './computador/casca.ts';
 
@@ -78,7 +79,7 @@ export function textoDoDiagnostico(): string {
         const rec = Object.entries(x.nucleo.recusados)
           .map(([k, v]) => `${k}:${v}`)
           .join(',');
-        const ponte = x.nucleo.rede?.caminhos.find((c) => c.id === 'ponte')?.capacidade;
+        const ponte = x.nucleo.rede?.caminhos.find((c) => ehDaNuvem(c.id))?.capacidade;
         const redeTxt = ponte ? (ponte.disponivel ? 'ligado' : ponte.porque) : 'sem-rede';
         partes.push(
           `esp=${x.nucleo.espaco} front=${x.nucleo.fronteira}(${x.nucleo.docsNaFronteira}) tent=[${x.nucleo.tentativas.join(',')}] rec=[${rec}] rede=${redeTxt}`,

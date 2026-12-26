@@ -36,8 +36,12 @@ export class Cliente {
   desafio = '';
   /** Mexe no corpo antes de mandar (o bloco "X4" põe o sal do espaço, como o app). */
   static antes: ((rota: string, corpo: unknown) => unknown) | null = null;
+  /** Outro caminho até o servidor (o fio ao vivo, `servidor-aovivo.test.ts`); `null` = este pedido vai pelo HTTP. */
+  static fio: ((c: Cliente, metodo: 'GET' | 'POST', rota: string, corpo: unknown) => Promise<{ status: number; dados: Record<string, unknown> }> | null) | null = null;
   async pedir(metodo: 'GET' | 'POST', rota: string, corpo?: unknown, semCsrf = false) {
     if (Cliente.antes && corpo !== undefined) corpo = Cliente.antes(rota, corpo);
+    const peloFio = semCsrf ? null : Cliente.fio?.(this, metodo, rota, corpo);
+    if (peloFio) return peloFio;
     const r = await fetch(this.raiz + rota, {
       method: metodo,
       headers: {

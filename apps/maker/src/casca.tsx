@@ -24,6 +24,7 @@ import { AcoesTopo, ApagarEspaco, ChavesNesteAparelho, EntradaApp, FaixaDeConfli
 import { DocStore, loadFile, missingPlugins } from '@ekfrase/maker-doc';
 import type { Documento as DocDoNucleo, Papel } from '@ekfrase/sincronia';
 import type { EstadoDaRede } from '@ekfrase/transporte';
+import { ehDaNuvem } from '@ekfrase/transporte/caminhos';
 import { render } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import logoMaker from './img/logo-maker.png';
@@ -321,7 +322,7 @@ async function restaurarNoNucleo(conta: number): Promise<void> {
 function mostrarEstado(): void {
   const n = nucleo?.nucleo;
   if (!n || !editor) return;
-  const c = n.estadoDaRede()?.caminhos.find((x) => x.id === 'ponte')?.capacidade;
+  const c = n.estadoDaRede()?.caminhos.find((x) => ehDaNuvem(x.id))?.capacidade;
   editor.estadoNuvem(c?.disponivel ? t('cloud.core.synced') : t('cloud.core.offline', { why: tn(`nucleo.rede.porque.${c?.porque ?? 'erro'}`) }));
 }
 

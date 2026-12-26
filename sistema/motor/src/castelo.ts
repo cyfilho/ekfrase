@@ -82,6 +82,10 @@ export const CANAIS = {
   usarServidor: 'motor:usar-servidor',
   /** pedido de QUALQUER app (D5): o e-mail que acabou de entrar (para os outros apps) ou `null` (saiu) → `boolean` */
   lembrarEmail: 'motor:lembrar-email',
+  /** pedido de QUALQUER app (X13-5): abrir, mandar ou fechar um fio do ao vivo (`n`, `abrir` | `mandar` | `fechar`, os bytes ou o código) */
+  fio: 'motor:fio',
+  /** aviso do processo principal ao app dono do fio (X13-5): `AvisoDoFio` */
+  avisoDoFio: 'motor:aviso-do-fio',
 } as const;
 
 /** Uma linha da tela dos apps (D2b): instalado ou não, a versão, o tamanho e o que dá para fazer. */

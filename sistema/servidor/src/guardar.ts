@@ -7,7 +7,7 @@
 import { createPublicKey, verify, type KeyObject } from 'node:crypto';
 import { doBase64url } from '@ekfrase/identidade';
 import { CONTEXTO_ENVELOPE, ehDocDoEspaco, TIPOS, type Envelope, type TipoDeEnvelope } from '@ekfrase/sincronia';
-import { acessoDe, fazBase, podeEscrever, podeVer, type Acesso } from './acesso.ts';
+import { acessoDe, fazBase, podeEscrever, podeVer, type Acesso, type Espaco } from './acesso.ts';
 import type { Banco } from './banco.ts';
 import { doCiclo, FOLGA_DO_CICLO, type Ciclo } from './ciclo.ts';
 import { COTA_DO_ESPACO } from './cotas.ts';
@@ -16,12 +16,6 @@ import type { Corpo } from './http.ts';
 /** O maior salto do `seq` de um aparelho num documento, além do maior que o servidor já tem. */
 const SALTO_DO_SEQ = 1 << 24;
 const DOCS_POR_ESPACO = 5000;
-
-export interface Espaco extends Acesso {
-  readonly id: number;
-  readonly nome: string;
-  readonly dono: number;
-}
 
 type Aparelho = { readonly erro: 'desconhecido' | 'revogado' } | (Acesso & { readonly erro?: never; readonly publica: KeyObject });
 

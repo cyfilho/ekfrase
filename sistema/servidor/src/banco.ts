@@ -94,6 +94,20 @@ export class Banco {
     }
   }
 
+  /**
+   * A transação do que vale segundos (a presença): entra sem esperar o disco. Numa queda de luz ela se perde, e o resto do banco
+   * continua inteiro. Ao vivo são até 5 por segundo de cada pessoa, e a espera de cada uma pararia o servidor.
+   */
+  transacaoPassageira<T>(fazer: () => T): T {
+    if (this.db.isTransaction) return this.transacao(fazer);
+    this.db.exec('PRAGMA synchronous = NORMAL');
+    try {
+      return this.transacao(fazer);
+    } finally {
+      this.db.exec('PRAGMA synchronous = FULL');
+    }
+  }
+
   fechar(): void {
     this.preparadas.clear();
     this.db.close();

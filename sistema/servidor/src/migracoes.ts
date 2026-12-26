@@ -313,4 +313,10 @@ export const MIGRACOES: readonly string[] = [
   ) STRICT;
   CREATE INDEX ix_inventario_item ON inventario (secao, item);
   `,
+
+  // 5 (X13-5): com que senha cada aparelho entrou por último (a `sessao_versao` da conta naquela hora). O fio ao vivo não tem sessão, e
+  // por aqui ele cai junto com elas. O aparelho de antes deste passo passa a valer quando voltar à conta.
+  `
+  ALTER TABLE id_aparelhos ADD COLUMN sessao_versao INTEGER NOT NULL DEFAULT -1;
+  `,
 ];
