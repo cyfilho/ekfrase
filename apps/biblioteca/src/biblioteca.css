@@ -938,3 +938,205 @@
     grid-row: 1;
   }
 }
+
+/* ---------- selos de livro-app, ilustrações e painel desktop ---------- */
+.bib-colecao-selo {
+  display: inline-block;
+  margin-top: 0.2rem;
+  padding: 0.1rem 0.45rem;
+  font-family: var(--fonte-decorativa);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--papel-forte);
+  color: var(--destaque);
+  border: var(--px) solid var(--borda);
+}
+
+.bib-cartao {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 0.35rem;
+}
+
+.bib-cartao-acoes {
+  display: flex;
+  justify-content: center;
+}
+
+.bib-baixado-selo {
+  margin: 0.45rem 0 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--destaque);
+}
+
+.bib-desktop-barra {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.bib-desktop-topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.bib-desktop-topo h2 {
+  margin: 0 0 0.2rem;
+  font-size: 1.25rem;
+}
+
+.bib-desktop-topo p {
+  margin: 0;
+}
+
+.bib-desktop-andamento {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--papel-forte);
+  border-left: 3px solid var(--destaque);
+}
+
+.bib-desktop-atualizacoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  padding: 0.65rem 0.85rem;
+  background: var(--papel-forte);
+  border: var(--px) solid var(--borda);
+  border-left: 4px solid var(--destaque);
+}
+
+.bib-desktop-atualizacoes p {
+  margin: 0;
+  font-weight: 700;
+}
+
+.bib-desktop-modal-lista {
+  list-style: none;
+  margin: 0.75rem 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.bib-desktop-modal-lista label {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.45rem 0.6rem;
+  background: var(--papel-forte);
+  border: var(--px) solid var(--borda);
+  cursor: pointer;
+}
+
+.bib-desktop-modo {
+  margin: 0.75rem 0 1rem;
+  padding: 0.65rem 0.85rem;
+  border: var(--px) solid var(--borda);
+  display: grid;
+  gap: 0.45rem;
+}
+
+.bib-desktop-modo legend {
+  font-weight: 700;
+  padding: 0 0.35rem;
+}
+
+.bib-desktop-modo label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+/* ---------- ilustrações locais de EPUB (ex.: 80 lâminas do Tarô de Waite) ---------- */
+.leitor-texto figure.illustration {
+  margin: 1.4em auto;
+  text-align: center;
+}
+
+.leitor-texto figure.illustration img {
+  display: block;
+  max-width: min(100%, 24rem);
+  height: auto;
+  margin: 0 auto;
+  border: var(--px) solid var(--l-suave);
+}
+
+.leitor-texto figure.illustration figcaption {
+  margin-top: 0.45em;
+  font-size: 0.85em;
+  font-style: italic;
+  color: var(--l-suave);
+}
+
+/* ---------- barra multi-camada de As Mil e Uma Noites no Leitor ---------- */
+.leitor-mn-barra,
+.leitor-baixar-gaveta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem 1rem;
+  padding: 0.45rem 1rem;
+  background: var(--l-barra);
+  border-bottom: var(--px) solid var(--l-borda);
+}
+
+.leitor-mn-grupo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.leitor-mn-sel {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+}
+
+.leitor-mn-sel select {
+  font: inherit;
+  padding: 0.2rem 0.45rem;
+  background: var(--l-fundo);
+  color: var(--l-texto);
+  border: var(--px) solid var(--l-borda);
+}
+
+.leitor-pagina.comparar {
+  max-width: 68rem;
+}
+
+.leitor-texto .arabic-text {
+  font-family: 'Amiri', 'Traditional Arabic', 'Geeza Pro', serif;
+  font-size: 1.18em;
+  line-height: 1.9;
+  direction: rtl;
+  text-align: right;
+}
+
+.leitor-texto .saj-block {
+  font-style: italic;
+  padding-left: 0.85em;
+  border-left: 2px solid var(--l-suave);
+}
+
+.leitor-texto .meter-badge {
+  display: inline-block;
+  padding: 0.1em 0.5em;
+  border: 1px solid var(--l-suave);
+  font-family: 'Cinzel', serif;
+  font-size: 0.78em;
+}

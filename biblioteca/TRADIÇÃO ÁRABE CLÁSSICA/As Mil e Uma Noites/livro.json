@@ -1,0 +1,31 @@
+{
+  "comentario": "A ficha do livro na Biblioteca do Ekfrase (editável pela Administração da Biblioteca: Abrir-Biblioteca-Admin.cmd). ano negativo = antes de Cristo.",
+  "id": "as-mil-e-uma-noites",
+  "titulo": "As Mil e Uma Noites",
+  "subtitulo": "Kitāb Alf Layla wa-Layla: Coleção em Duas Traduções + Árabe Original",
+  "autor": "Tradição Árabe Clássica",
+  "titulo_original": "كتاب ألف ليلة وليلة",
+  "traducao": "Alcy Filho",
+  "editora": "Editora Ekfrase",
+  "ano_traducao": 2026,
+  "idioma": "pt-BR",
+  "idioma_original": "ar",
+  "cdd": "398.2",
+  "generos": [
+    "contos-populares",
+    "literatura-arabe",
+    "fantasia-classica",
+    "poesia-classica",
+    "bilingue"
+  ],
+  "licenca": "CC BY-SA 4.0",
+  "descricao": "Edição monumental em andamento traduzida diretamente do árabe original (Calcutá II colacionada com Bulaq e Contos Órfãos), em duas traduções paralelas (Direta Semântica e Poético-Rítmica com Saj' e Verso), com biblioteca interna interativa, árvore de narrativas encaixadas, diwan poético e leitor comparativo.",
+  "capa": {
+    "fundo": "#142644",
+    "detalhe": "#e0c172",
+    "simbolo": "lua"
+  },
+  "colecao": "mil-e-uma-noites",
+  "capitulos": 12,
+  "palavras": 83282
+}

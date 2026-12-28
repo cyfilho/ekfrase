@@ -20,7 +20,7 @@
  */
 import { contextBridge, ipcRenderer } from 'electron';
 import { montarPonte, segurarArrastar, type Transporte } from '../../writer-os/casca/src/writer/ponte-comum.ts';
-import { CANAIS, CHAVE_DA_ENTREGA, ehDoCastelo } from './castelo.ts';
+import { CANAIS, CANAIS_BIBLIOTECA, CHAVE_DA_ENTREGA, ehDoCastelo } from './castelo.ts';
 
 const NAO_CONTA = new Set(['SCRIPT', 'NOSCRIPT', 'TEMPLATE', 'STYLE', 'LINK', 'META']);
 /** A página já desenhou alguma coisa? */
@@ -178,4 +178,28 @@ if (location.protocol === 'app:' && location.host === 'writer' && process.argv.i
     }),
   );
   segurarArrastar();
+}
+
+if (location.protocol === 'app:' && location.host === 'biblioteca') {
+  contextBridge.exposeInMainWorld(
+    'ekfraseBibliotecaDesktop',
+    Object.freeze({
+      transporte: 'nuvem',
+      estadoLocal: (): Promise<unknown> => ipcRenderer.invoke(CANAIS_BIBLIOTECA.estado),
+      sincronizarCatalogo: (): Promise<unknown> => ipcRenderer.invoke(CANAIS_BIBLIOTECA.sincronizar),
+      escolherPasta: (): Promise<unknown> => ipcRenderer.invoke(CANAIS_BIBLIOTECA.escolherPasta),
+      baixarLivros: (ids: unknown, modo?: unknown): Promise<unknown> =>
+        ipcRenderer.invoke(CANAIS_BIBLIOTECA.baixar, Array.isArray(ids) ? ids.map(String) : [], modo === 'manter-antiga' ? 'manter-antiga' : 'substituir'),
+      abrirPasta: (livroId?: unknown): Promise<unknown> =>
+        ipcRenderer.invoke(CANAIS_BIBLIOTECA.abrirPasta, typeof livroId === 'string' ? livroId : undefined),
+      abrirArquivo: (livroId: unknown, formato: unknown): Promise<unknown> =>
+        ipcRenderer.invoke(CANAIS_BIBLIOTECA.abrirArquivo, String(livroId), String(formato)),
+      aoAndar: (f: unknown): (() => void) => {
+        if (typeof f !== 'function') return () => undefined;
+        const ouvir = (_e: unknown, a: unknown) => void (f as (a: unknown) => void)(a);
+        ipcRenderer.on(CANAIS_BIBLIOTECA.andamento, ouvir);
+        return () => void ipcRenderer.removeListener(CANAIS_BIBLIOTECA.andamento, ouvir);
+      },
+    }),
+  );
 }

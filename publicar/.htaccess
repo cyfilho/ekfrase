@@ -42,6 +42,7 @@ RewriteRule ^notas/ /notas/index.html [L]
 AddType application/epub+zip .epub
 AddType application/vnd.openxmlformats-officedocument.wordprocessingml.document .docx
 AddType "text/plain; charset=utf-8" .txt
+AddType "text/markdown; charset=utf-8" .md
 # O manifest dos apps que se instalam (PWA: Vernákula, Writer).
 AddType application/manifest+json .webmanifest
 

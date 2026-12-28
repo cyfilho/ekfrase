@@ -207,6 +207,43 @@ describe('o script pacote-app', () => {
     rmSync(join(pasta, 'atalho.txt'), { force: true });
     rmSync(fora, { recursive: true, force: true });
   });
+
+  it('o pacote da Biblioteca vai sem livros baixados: leva só o app e acervo/catalogo.json', () => {
+    const dirBib = mkdtempSync(join(tmpdir(), 'ekfrase-pacote-bib-'));
+    try {
+      mkdirSync(join(dirBib, 'acervo', 'aradia'), { recursive: true });
+      mkdirSync(join(dirBib, 'assets'), { recursive: true });
+      writeFileSync(join(dirBib, 'index.html'), '<!doctype html><title>Biblioteca</title>');
+      writeFileSync(join(dirBib, 'assets', 'app.js'), 'console.log(1)');
+      writeFileSync(join(dirBib, 'acervo', 'catalogo.json'), '[]');
+      writeFileSync(join(dirBib, 'acervo', 'aradia', 'livro.epub'), 'bytes-do-epub');
+      writeFileSync(join(dirBib, 'acervo', 'aradia', '01.json'), '{}');
+
+      const manifestoBib = {
+        ...MANIFESTO,
+        id: 'biblioteca',
+        nome: 'nucleo.app.biblioteca',
+        donoDe: ['leitura', 'sombras-indice', 'sombra'],
+        oferece: [],
+        emite: [],
+        pede: [],
+        ekfr: ['livro-das-sombras', 'grimorio-acervo', 'colecao-mil-noites'],
+        castelo: 'biblioteca',
+        encaixes: [],
+      };
+      const { bytes } = montarPacote(manifestoBib, dirBib);
+      const a = abrir(bytes);
+      const c = conferirPacoteApp(a.envelope, a.entradas);
+      expect(c.ok).toBe(true);
+      if (!c.ok) return;
+      const chaves = [...c.arquivos.keys()].sort();
+      expect(chaves).toContain('acervo/catalogo.json');
+      expect(chaves).not.toContain('acervo/aradia/livro.epub');
+      expect(chaves).not.toContain('acervo/aradia/01.json');
+    } finally {
+      rmSync(dirBib, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('o catálogo dos apps', () => {

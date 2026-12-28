@@ -43,6 +43,15 @@ export const REGISTRO: readonly AppNoRegistro[] = [
   },
   // X7 (DEC-P083): o Ekfrase Notas (`apps/notas`); o formato está no núcleo (`packages/notas/src/arquivo.ts`)
   { id: 'notas', endereco: '/notas/', abre: [{ tipo: 'notas', maior: 1 }] },
+  {
+    id: 'biblioteca',
+    endereco: '/biblioteca/',
+    abre: [
+      { tipo: 'livro-das-sombras', maior: 1 },
+      { tipo: 'grimorio-acervo', maior: 1 },
+      { tipo: 'colecao-mil-noites', maior: 1 },
+    ],
+  },
 ];
 
 export const appDoRegistro = (id: string): AppNoRegistro | undefined => REGISTRO.find((a) => a.id === id);

@@ -88,6 +88,17 @@ export const CANAIS = {
   avisoDoFio: 'motor:aviso-do-fio',
 } as const;
 
+/** Canais IPC exclusivos da janela da Biblioteca (`app://biblioteca/`): acervo sob demanda na pasta «Biblioteca Ekfrase». */
+export const CANAIS_BIBLIOTECA = {
+  estado: 'biblioteca:estado',
+  sincronizar: 'biblioteca:sincronizar',
+  escolherPasta: 'biblioteca:escolher-pasta',
+  baixar: 'biblioteca:baixar',
+  abrirPasta: 'biblioteca:abrir-pasta',
+  abrirArquivo: 'biblioteca:abrir-arquivo',
+  andamento: 'biblioteca:andamento',
+} as const;
+
 /** Uma linha da tela dos apps (D2b): instalado ou não, a versão, o tamanho e o que dá para fazer. */
 export interface AppNaLista {
   readonly id: string;

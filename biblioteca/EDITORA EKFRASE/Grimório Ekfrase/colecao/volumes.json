@@ -1,0 +1,204 @@
+{
+  "volumes": [
+    {
+      "numero": 1,
+      "romano": "I",
+      "id": "grimorio-ekfrase-vol-01",
+      "titulo": "Grimório Ekfrase · Vol. I",
+      "subtitulo": "Antiguidade Greco-Egípcia e Tradições Semíticas",
+      "periodo": "Sécs. I–XIX d.C.",
+      "paginas_a5": 916,
+      "obras_count": 9,
+      "feiticos_count": 0,
+      "versos_count": 1390,
+      "descricao": "Reúne 9 obras fundacionais em domínio público da Antiguidade Greco-Egípcia e das tradições semíticas (Papiro Demótico XIV, 87 Hinos Órficos, Testamento e Higromancia de Salomão, Espada de Moisés, Shimmush Tehillim, Livro de Raziel, Livro Siríaco da Proteção e 6º/7º Livros de Moisés), com originais autênticos, pronúncia histórica AFI e tradução direta em PT-BR.",
+      "arquivos": {
+        "epub": "grimorio/volumes/vol-01/grimorio-ekfrase-vol-01.epub",
+        "pdf": "grimorio/volumes/vol-01/grimorio-ekfrase-vol-01.pdf",
+        "docx": "grimorio/volumes/vol-01/grimorio-ekfrase-vol-01.docx",
+        "txt": "grimorio/volumes/vol-01/grimorio-ekfrase-vol-01.txt",
+        "md": "grimorio/volumes/vol-01/grimorio-ekfrase-vol-01.md"
+      }
+    },
+    {
+      "numero": 2,
+      "romano": "II",
+      "id": "grimorio-ekfrase-vol-02",
+      "titulo": "Grimório Ekfrase · Vol. II",
+      "subtitulo": "Tradição Salomônica Clássica",
+      "periodo": "Sécs. XVI–XIX",
+      "paginas_a5": 971,
+      "obras_count": 11,
+      "feiticos_count": 0,
+      "versos_count": 1667,
+      "descricao": "O maior corpus comparado das Clavículas de Salomão em língua portuguesa: 11 manuscritos e edições históricas em latim, francês clássico, inglês Tudor/vitoriano e hebraico sefardita de Amsterdã, com transcrição fonética histórico-regional (AFI), tradução direta e 238 notas críticas.",
+      "arquivos": {
+        "epub": "grimorio/volumes/vol-02/grimorio-ekfrase-vol-02.epub",
+        "pdf": "grimorio/volumes/vol-02/grimorio-ekfrase-vol-02.pdf",
+        "docx": "grimorio/volumes/vol-02/grimorio-ekfrase-vol-02.docx",
+        "txt": "grimorio/volumes/vol-02/grimorio-ekfrase-vol-02.txt",
+        "md": "grimorio/volumes/vol-02/grimorio-ekfrase-vol-02.md"
+      }
+    },
+    {
+      "numero": 3,
+      "romano": "III",
+      "id": "grimorio-ekfrase-vol-03",
+      "titulo": "Grimório Ekfrase · Vol. III",
+      "subtitulo": "Goetia, Lemegeton e Magia Elisabetana",
+      "periodo": "Sécs. XV–XVIII",
+      "paginas_a5": 598,
+      "obras_count": 7,
+      "feiticos_count": 0,
+      "versos_count": 1212,
+      "descricao": "Sete obras essenciais do ciclo goético e da magia cerimonial inglesa e latina: Pseudomonarchia Daemonum (Weyer), Lemegeton (Livros I–IV), Almadel autônomo, Folger MS V.b.26, Reginald Scot, Catoptromancia de Ghent 1021A e Ebenezer Sibly, em edição bilíngue com AFI histórico.",
+      "arquivos": {
+        "epub": "grimorio/volumes/vol-03/grimorio-ekfrase-vol-03.epub",
+        "pdf": "grimorio/volumes/vol-03/grimorio-ekfrase-vol-03.pdf",
+        "docx": "grimorio/volumes/vol-03/grimorio-ekfrase-vol-03.docx",
+        "txt": "grimorio/volumes/vol-03/grimorio-ekfrase-vol-03.txt",
+        "md": "grimorio/volumes/vol-03/grimorio-ekfrase-vol-03.md"
+      }
+    },
+    {
+      "numero": 4,
+      "romano": "IV",
+      "id": "grimorio-ekfrase-vol-04",
+      "titulo": "Grimório Ekfrase · Vol. IV",
+      "subtitulo": "Teurgia Latina e Sistema Enochiano",
+      "periodo": "Sécs. XIII–XIX",
+      "paginas_a5": 896,
+      "obras_count": 8,
+      "feiticos_count": 0,
+      "versos_count": 2002,
+      "descricao": "Oito obras maiores da teurgia medieval, renascentista e angélica: Ars Notoria, Liber Juratus de Honório, Heptameron, Arbatel, Lucidarium, Verus Jesuitarum Libellus e o corpus enochiano completo do Dr. John Dee (Tuba Veneris, Heptarchia e as 48 Chaves Enochianas com AFI histórico).",
+      "arquivos": {
+        "epub": "grimorio/volumes/vol-04/grimorio-ekfrase-vol-04.epub",
+        "pdf": "grimorio/volumes/vol-04/grimorio-ekfrase-vol-04.pdf",
+        "docx": "grimorio/volumes/vol-04/grimorio-ekfrase-vol-04.docx",
+        "txt": "grimorio/volumes/vol-04/grimorio-ekfrase-vol-04.txt",
+        "md": "grimorio/volumes/vol-04/grimorio-ekfrase-vol-04.md"
+      }
+    },
+    {
+      "numero": 5,
+      "romano": "V",
+      "id": "grimorio-ekfrase-vol-05",
+      "titulo": "Grimório Ekfrase · Vol. V",
+      "subtitulo": "Magia Hermética e Alta Magia Cerimonial",
+      "periodo": "Sécs. XVI–XX",
+      "paginas_a5": 525,
+      "obras_count": 9,
+      "feiticos_count": 0,
+      "versos_count": 1007,
+      "descricao": "Nove tratados clássicos da filosofia oculta e da alta magia cerimonial: Trithemius, Agrippa, Giordano Bruno, Paracelso, Theosophia Pneumatica, Abramelin, Francis Barrett, Éliphas Lévi e A. E. Waite, com originais autênticos, pronúncia histórica AFI e 284 notas críticas.",
+      "arquivos": {
+        "epub": "grimorio/volumes/vol-05/grimorio-ekfrase-vol-05.epub",
+        "pdf": "grimorio/volumes/vol-05/grimorio-ekfrase-vol-05.pdf",
+        "docx": "grimorio/volumes/vol-05/grimorio-ekfrase-vol-05.docx",
+        "txt": "grimorio/volumes/vol-05/grimorio-ekfrase-vol-05.txt",
+        "md": "grimorio/volumes/vol-05/grimorio-ekfrase-vol-05.md"
+      }
+    },
+    {
+      "numero": 6,
+      "romano": "VI",
+      "id": "grimorio-ekfrase-vol-06",
+      "titulo": "Grimório Ekfrase · Vol. VI",
+      "subtitulo": "Grimórios Franceses e Tradição Cipriânica",
+      "periodo": "Sécs. XVII–XIX",
+      "paginas_a5": 880,
+      "obras_count": 7,
+      "feiticos_count": 0,
+      "versos_count": 1992,
+      "descricao": "Os sete títulos mais célebres da bibliotheque bleue mágica francesa e da tradição cipriânica lusófona: Grimorium Verum, Pequeno Alberto, Grande Grimório (Dragão Vermelho), Papa Honório, Marie-Anne de La Ville, A Verdadeira Magia Negra e O Grande Livro de São Cipriano (751 notas).",
+      "arquivos": {
+        "epub": "grimorio/volumes/vol-06/grimorio-ekfrase-vol-06.epub",
+        "pdf": "grimorio/volumes/vol-06/grimorio-ekfrase-vol-06.pdf",
+        "docx": "grimorio/volumes/vol-06/grimorio-ekfrase-vol-06.docx",
+        "txt": "grimorio/volumes/vol-06/grimorio-ekfrase-vol-06.txt",
+        "md": "grimorio/volumes/vol-06/grimorio-ekfrase-vol-06.md"
+      }
+    },
+    {
+      "numero": 7,
+      "romano": "VII",
+      "id": "grimorio-ekfrase-vol-07",
+      "titulo": "Grimório Ekfrase · Vol. VII",
+      "subtitulo": "Magia Popular Germânica e Ciclo Faustiano",
+      "periodo": "Sécs. XVII–XIX",
+      "paginas_a5": 1088,
+      "obras_count": 5,
+      "feiticos_count": 0,
+      "versos_count": 1829,
+      "descricao": "Cinco pilares da magia popular germânica (Braucherei / Pow-Wow) e da literatura mágica faustiana: Vierfacher Höllen-Zwang, Magia Naturalis et Innaturalis do Dr. Fausto (1849), O Amigo Oculto de Hohman (1820), Romanus-Büchlein (1846) e os 3 livros dos Segredos Egípcios (1.088 páginas A5).",
+      "arquivos": {
+        "epub": "grimorio/volumes/vol-07/grimorio-ekfrase-vol-07.epub",
+        "pdf": "grimorio/volumes/vol-07/grimorio-ekfrase-vol-07.pdf",
+        "docx": "grimorio/volumes/vol-07/grimorio-ekfrase-vol-07.docx",
+        "txt": "grimorio/volumes/vol-07/grimorio-ekfrase-vol-07.txt",
+        "md": "grimorio/volumes/vol-07/grimorio-ekfrase-vol-07.md"
+      }
+    },
+    {
+      "numero": 8,
+      "romano": "VIII",
+      "id": "grimorio-ekfrase-vol-08",
+      "titulo": "Grimório Ekfrase · Vol. VIII",
+      "subtitulo": "Tradição Céltica, Anglo-Saxã e Herbários",
+      "periodo": "Sécs. X–XX",
+      "paginas_a5": 812,
+      "obras_count": 4,
+      "feiticos_count": 0,
+      "versos_count": 2292,
+      "descricao": "Quatro monumentos das tradições insulares e da magia natural/botânica: Leechdoms anglo-saxões (Late West Saxon), Carmina Gadelica das Terras Altas e Hébridas (Vols. I–IV, 270 peças), Magia Natural de Della Porta (1589) e a seleção mágico-astrológica do Herbário Completo de Culpeper (1653).",
+      "arquivos": {
+        "epub": "grimorio/volumes/vol-08/grimorio-ekfrase-vol-08.epub",
+        "pdf": "grimorio/volumes/vol-08/grimorio-ekfrase-vol-08.pdf",
+        "docx": "grimorio/volumes/vol-08/grimorio-ekfrase-vol-08.docx",
+        "txt": "grimorio/volumes/vol-08/grimorio-ekfrase-vol-08.txt",
+        "md": "grimorio/volumes/vol-08/grimorio-ekfrase-vol-08.md"
+      }
+    },
+    {
+      "numero": 9,
+      "romano": "IX",
+      "id": "grimorio-ekfrase-vol-09",
+      "titulo": "Grimório Ekfrase · Vol. IX",
+      "subtitulo": "Bruxaria Italiana, Etrusca e Magia Romani",
+      "periodo": "1891–1899",
+      "paginas_a5": 555,
+      "obras_count": 3,
+      "feiticos_count": 0,
+      "versos_count": 2663,
+      "descricao": "A trilogia etnográfica completa de Charles Godfrey Leland em edição operativa bilíngue: Aradia (1899), Vestígios Etrusco-Romanos na Tradição Popular (1892) e Feitiçaria e Adivinhação Cigana (1891), somando 419 peças, 2.663 versos, fonética histórico-regional AFI e 514 notas.",
+      "arquivos": {
+        "epub": "grimorio/volumes/vol-09/grimorio-ekfrase-vol-09.epub",
+        "pdf": "grimorio/volumes/vol-09/grimorio-ekfrase-vol-09.pdf",
+        "docx": "grimorio/volumes/vol-09/grimorio-ekfrase-vol-09.docx",
+        "txt": "grimorio/volumes/vol-09/grimorio-ekfrase-vol-09.txt",
+        "md": "grimorio/volumes/vol-09/grimorio-ekfrase-vol-09.md"
+      }
+    },
+    {
+      "numero": 10,
+      "romano": "X",
+      "id": "grimorio-ekfrase-vol-10",
+      "titulo": "Grimório Ekfrase · Vol. X",
+      "subtitulo": "Enciclopédia A–Z e Guia Fonológico Histórico",
+      "periodo": "Sécs. I–XX (Consolidação 2026)",
+      "paginas_a5": 707,
+      "obras_count": 17,
+      "feiticos_count": 0,
+      "versos_count": 16054,
+      "descricao": "Volume de referência transversal de toda a Coleção Grimório Ekfrase (63 obras, 3.648 peças): Índice Cronológico, Guia Comparado dos 18 Sistemas Fonológicos AFI, Catálogo Temático (12 macro-categorias), Mapa Intertextual (676 pares em 143 clusters), 1.145 Entidades A–Z e 2.197 Ervas e Materiais A–Z.",
+      "arquivos": {
+        "epub": "grimorio/volumes/vol-10/grimorio-ekfrase-vol-10.epub",
+        "pdf": "grimorio/volumes/vol-10/grimorio-ekfrase-vol-10.pdf",
+        "docx": "grimorio/volumes/vol-10/grimorio-ekfrase-vol-10.docx",
+        "txt": "grimorio/volumes/vol-10/grimorio-ekfrase-vol-10.txt",
+        "md": "grimorio/volumes/vol-10/grimorio-ekfrase-vol-10.md"
+      }
+    }
+  ]
+}

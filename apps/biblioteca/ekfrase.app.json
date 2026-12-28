@@ -2,13 +2,13 @@
   "v": 1,
   "id": "biblioteca",
   "nome": "nucleo.app.biblioteca",
-  "versao": "0.1.14",
+  "versao": "0.2.0",
   "apiVersion": 1,
-  "donoDe": ["leitura"],
+  "donoDe": ["leitura", "sombras-indice", "sombra"],
   "oferece": [],
   "emite": [],
   "pede": [],
-  "ekfr": [],
+  "ekfr": ["livro-das-sombras", "grimorio-acervo", "colecao-mil-noites"],
   "castelo": "biblioteca",
   "encaixes": [
     { "id": "temas", "tipo": "dados", "esquema": "tema" }
