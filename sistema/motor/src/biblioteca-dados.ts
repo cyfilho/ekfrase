@@ -178,11 +178,18 @@ export function resolverPastaBiblioteca(pastaEscolhida: string): string {
   return join(abs, NOME_PASTA_BIBLIOTECA);
 }
 
-/** Valida a estrutura básica de um `catalogo.json` vindo da nuvem ou do pacote instalado. */
+/** Valida a estrutura de um `catalogo.json` (`{ livros: [...] }`, ou lista pura no config interno). */
 export function validarCatalogoMotor(raw: unknown): LivroCatalogoMotor[] | null {
-  if (!Array.isArray(raw)) return null;
+  let lista: unknown;
+  if (Array.isArray(raw)) {
+    lista = raw;
+  } else if (raw && typeof raw === 'object' && Array.isArray((raw as { livros?: unknown }).livros)) {
+    lista = (raw as { livros: unknown[] }).livros;
+  } else {
+    return null;
+  }
   const saida: LivroCatalogoMotor[] = [];
-  for (const item of raw) {
+  for (const item of lista as unknown[]) {
     if (!item || typeof item !== 'object') return null;
     const l = item as Record<string, unknown>;
     if (typeof l['id'] !== 'string' || !ID_LIVRO_OK.test(l['id'])) return null;
@@ -514,7 +521,7 @@ export class BibliotecaNoMotor {
     if (limpo === 'catalogo.json') {
       const cfg = await this.#carregarConfig();
       if (cfg.catalogoNuvem) {
-        return { corpo: new TextEncoder().encode(JSON.stringify(cfg.catalogoNuvem)), tipo: TIPOS['.json']! };
+        return { corpo: new TextEncoder().encode(JSON.stringify({ livros: cfg.catalogoNuvem })), tipo: TIPOS['.json']! };
       }
       const embutido = this.#catalogoEmbutido();
       if (embutido && existsSync(embutido)) {
