@@ -16,7 +16,22 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { BotaoInventario, useCatalogo } from './App.tsx';
 import { CORES, baixar, exportar, marcar, selecaoEm, type Anotacao, type Cor, type DadosLivro } from './anotacoes.ts';
+import { fonteDesktop } from './fonte-acervo.ts';
 import { lerItemDaPonte, semNucleo, UmaAbertura, type LeituraNoNucleo, type SemNucleo } from './leitura.ts';
+import {
+  CAMADAS,
+  FORMATOS_DOWNLOAD,
+  SERIES_DOWNLOAD,
+  carregarContoMn,
+  gravarPrefMn,
+  lerPrefMn,
+  renderizarContoComparado,
+  renderizarContoPuro,
+  type Camada,
+  type ContoMn,
+  type PreferenciasLeituraMn,
+  type SerieDownload,
+} from './mil-noites/dados.ts';
 import { ligarLeituraNoNavegador, migrarNoNavegador } from './nucleo.ts';
 import { t } from './textos.ts';
 
@@ -71,11 +86,16 @@ interface Capitulo {
 type Selecao = NonNullable<ReturnType<typeof selecaoEm>>;
 
 export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }) {
+  const ehMn = id.startsWith('mn-');
   const livros = useCatalogo();
-  const livro = livros?.find((l) => l.id === id);
+  const livro = livros?.find((l) => l.id === id) ?? (ehMn ? livros?.find((l) => l.id === 'as-mil-e-uma-noites') : undefined);
   const { conta, carregando } = useConta();
   const [sumario, setSumario] = useState<string[] | null>(null);
   const [cap, setCap] = useState<Capitulo | null>(null);
+  const [contoMn, setContoMn] = useState<ContoMn | null>(null);
+  const [prefMn, setPrefMn] = useState<PreferenciasLeituraMn>(lerPrefMn);
+  const [baixarAberto, setBaixarAberto] = useState(false);
+  const [serieBaixar, setSerieBaixar] = useState<SerieDownload>('semantica');
   const [erro, setErro] = useState(false);
   /** Dados do livro no inventário; null = fora do inventário (ou sem conta). */
   const [dados, setDados] = useState<DadosLivro | null>(null);
@@ -110,11 +130,23 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
   }, [pref]);
 
   useEffect(() => {
+    setErro(false);
+    setContoMn(null);
+    if (ehMn) {
+      void carregarContoMn(id.slice(3)).then((c) => {
+        if (!c) setErro(true);
+        else {
+          setContoMn(c);
+          setSumario([c.titulo_pt]);
+        }
+      });
+      return;
+    }
     void fetch(`${acervo.ACERVO}${id}/livro.json`)
       .then((r) => (r.ok ? (r.json() as Promise<{ sumario: string[] }>) : Promise.reject()))
       .then((l) => setSumario(l.sumario))
       .catch(() => setErro(true));
-  }, [id]);
+  }, [id, ehMn]);
 
   // está no inventário? (e, se está, liga o documento `leitura` cifrado no núcleo com migração silenciosa)
   useEffect(() => {
@@ -226,13 +258,33 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
 
   useEffect(() => {
     if (capitulo === null) return;
+    if (ehMn) {
+      if (!contoMn) return;
+      const rotulos: Record<Camada, string> = {
+        semantica: t('mil-noites.camada.semantica'),
+        poetica: t('mil-noites.camada.poetica'),
+        arabe: t('mil-noites.camada.arabe'),
+      };
+      const html =
+        prefMn.modo === 'comparar'
+          ? renderizarContoComparado(contoMn, prefMn.esquerda, prefMn.direita, rotulos)
+          : renderizarContoPuro(contoMn, prefMn.camada);
+      setCap({ n: 1, titulo: contoMn.titulo_pt, html });
+      setSel(null);
+      return;
+    }
     setCap(null);
     setSel(null);
     void fetch(`${acervo.ACERVO}${id}/${pad(capitulo)}.json`)
       .then((r) => (r.ok ? (r.json() as Promise<{ titulo: string; html: string }>) : Promise.reject()))
       .then((c) => setCap({ n: capitulo, ...c }))
       .catch(() => setErro(true));
-  }, [id, capitulo]);
+  }, [id, capitulo, ehMn, contoMn, prefMn]);
+
+  const atualizarPrefMn = (nova: PreferenciasLeituraMn) => {
+    setPrefMn(nova);
+    gravarPrefMn(nova);
+  };
 
   /** Grava a posição no núcleo (ou na ponte se o cofre ainda estiver trancado e ninguém migrou) pouco depois da última mudança. */
   const gravarPosicao = (d: DadosLivro, ja = false) => {
@@ -371,34 +423,56 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
     if (m && dados && !soLer) setEditando(dados.anotacoes.find((x) => x.id === m.dataset['anotacao']) ?? null);
   };
 
-  if (erro)
+  if (erro) {
+    const noDesktop = fonteDesktop() !== null;
+    const destinoFicha = ehMn ? 'livro/as-mil-e-uma-noites' : `livro/${id}`;
     return (
       <main class="conteudo pilha">
-        <p class="erro">{t('biblioteca.nao_achado')}</p>
-        <a href={noApp('biblioteca')}>{t('biblioteca.voltar')}</a>
+        <p class="erro">{t(noDesktop ? 'biblioteca.desktop.pedir_baixar' : 'biblioteca.nao_achado')}</p>
+        <div class="acoes">
+          {noDesktop && (
+            <a class="botao principal" href={noApp('biblioteca', destinoFicha)}>
+              {t('biblioteca.desktop.baixar_e_ler')}
+            </a>
+          )}
+          <a class="botao" href={noApp('biblioteca')}>
+            {t('biblioteca.voltar')}
+          </a>
+        </div>
       </main>
     );
+  }
 
-  const titulo = livro?.titulo ?? '';
+  const titulo = ehMn ? (contoMn?.titulo_pt ?? t('mil-noites.nome')) : (livro?.titulo ?? '');
+  const linkVoltar = ehMn ? noApp('biblioteca', 'mil-e-uma-noites') : noApp('biblioteca', `livro/${id}`);
+  const rotuloVoltar = ehMn ? t('mil-noites.leitor.voltar_hub') : t('biblioteca.leitor.voltar');
+  const temDownloadsMn = Boolean(ehMn && contoMn?.downloads && Object.keys(contoMn.downloads).length > 0);
   return (
     <div ref={raiz} class={`leitor tema-${pref.tema}${foco ? ' foco' : ''}`} style={{ '--tamanho': `${pref.tamanho}%` }}>
       {!foco && (
         <header class="leitor-topo">
-          <a class="botao pequeno" href={noApp('biblioteca', `livro/${id}`)} title={t('biblioteca.leitor.voltar')} aria-label={t('biblioteca.leitor.voltar')}>
+          <a class="botao pequeno" href={linkVoltar} title={rotuloVoltar} aria-label={rotuloVoltar}>
             ←
           </a>
           <div class="leitor-titulo">
             <strong>{titulo}</strong>
-            <small>{cap?.titulo ?? ''}</small>
+            <small>{ehMn ? (contoMn?.transliteracao_titulo ?? t('mil-noites.nome')) : (cap?.titulo ?? '')}</small>
           </div>
           <div class="leitor-botoes">
-            <button type="button" class="botao pequeno" aria-pressed={painel === 'sumario'} onClick={() => setPainel(painel === 'sumario' ? null : 'sumario')}>
-              {t('biblioteca.sumario')}
-            </button>
+            {!ehMn && (
+              <button type="button" class="botao pequeno" aria-pressed={painel === 'sumario'} onClick={() => setPainel(painel === 'sumario' ? null : 'sumario')}>
+                {t('biblioteca.sumario')}
+              </button>
+            )}
             <button type="button" class="botao pequeno" aria-pressed={painel === 'notas'} onClick={() => setPainel(painel === 'notas' ? null : 'notas')}>
               {t('biblioteca.anotacoes')}
               {dados && dados.anotacoes.length > 0 && <small> {dados.anotacoes.length}</small>}
             </button>
+            {temDownloadsMn && (
+              <button type="button" class="botao pequeno" aria-pressed={baixarAberto} onClick={() => setBaixarAberto((v) => !v)}>
+                {t('mil-noites.baixar.leitor')}
+              </button>
+            )}
             <button type="button" class="botao pequeno" title={t('biblioteca.leitor.menor')} aria-label={t('biblioteca.leitor.menor')} onClick={() => setPref({ ...pref, tamanho: Math.max(80, pref.tamanho - 10) })}>
               A−
             </button>
@@ -421,6 +495,68 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
             <div ref={barra} />
           </div>
         </header>
+      )}
+      {!foco && ehMn && contoMn && (
+        <div class="leitor-mn-barra">
+          <div class="leitor-mn-grupo" role="group" aria-label={t('mil-noites.modo.puro')}>
+            <button type="button" class="botao pequeno" aria-pressed={prefMn.modo === 'puro'} onClick={() => atualizarPrefMn({ ...prefMn, modo: 'puro' })}>
+              {t('mil-noites.modo.puro')}
+            </button>
+            <button type="button" class="botao pequeno" aria-pressed={prefMn.modo === 'comparar'} onClick={() => atualizarPrefMn({ ...prefMn, modo: 'comparar' })}>
+              {t('mil-noites.modo.comparar')}
+            </button>
+          </div>
+          {prefMn.modo === 'puro' ? (
+            <div class="leitor-mn-grupo" role="group" aria-label={t('mil-noites.camada.rotulo')}>
+              {CAMADAS.map((c) => (
+                <button key={c} type="button" class="botao pequeno" aria-pressed={prefMn.camada === c} onClick={() => atualizarPrefMn({ ...prefMn, camada: c })}>
+                  {t(`mil-noites.camada.${c}`)}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div class="leitor-mn-grupo">
+              <label class="leitor-mn-sel">
+                <span>{t('mil-noites.modo.esquerda')}</span>
+                <select value={prefMn.esquerda} onChange={(e) => atualizarPrefMn({ ...prefMn, esquerda: e.currentTarget.value as Camada })}>
+                  {CAMADAS.map((c) => (
+                    <option key={c} value={c}>
+                      {t(`mil-noites.camada.${c}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label class="leitor-mn-sel">
+                <span>{t('mil-noites.modo.direita')}</span>
+                <select value={prefMn.direita} onChange={(e) => atualizarPrefMn({ ...prefMn, direita: e.currentTarget.value as Camada })}>
+                  {CAMADAS.map((c) => (
+                    <option key={c} value={c}>
+                      {t(`mil-noites.camada.${c}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+        </div>
+      )}
+      {!foco && baixarAberto && temDownloadsMn && contoMn?.downloads && (
+        <div class="leitor-baixar-gaveta">
+          <div class="leitor-mn-grupo" role="group" aria-label={t('mil-noites.baixar.serie')}>
+            {SERIES_DOWNLOAD.filter((s) => contoMn.downloads?.[s]).map((s) => (
+              <button key={s} type="button" class="botao pequeno" aria-pressed={serieBaixar === s} onClick={() => setSerieBaixar(s)}>
+                {t(s === 'semantica' ? 'mil-noites.tomos.serie_semantica' : 'mil-noites.tomos.serie_poetica')}
+              </button>
+            ))}
+          </div>
+          <div class="leitor-mn-grupo">
+            {FORMATOS_DOWNLOAD.filter((f) => contoMn.downloads?.[serieBaixar]?.[f]).map((f) => (
+              <a key={f} class="botao pequeno" href={`${acervo.ACERVO}${contoMn.downloads![serieBaixar]![f]!}`} download={`${contoMn.slug}-${serieBaixar}.${f}`}>
+                {t(`biblioteca.formato.${f}`)}
+              </a>
+            ))}
+          </div>
+        </div>
       )}
       {foco && (
         <button type="button" class="leitor-sair-foco" onClick={() => setFoco(false)}>
@@ -447,9 +583,9 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
         </div>
       )}
 
-      <main class="leitor-pagina">
+      <main class={`leitor-pagina${ehMn && prefMn.modo === 'comparar' ? ' comparar' : ''}`}>
         {!cap && <p class="carregando">{t('nucleo.carregando')}</p>}
-        <div ref={texto} class="leitor-texto" lang={livro?.idioma ?? 'pt-BR'} onClick={clicou} />
+        <div ref={texto} class="leitor-texto" lang={ehMn && prefMn.modo === 'puro' && prefMn.camada === 'arabe' ? 'ar' : (livro?.idioma ?? 'pt-BR')} onClick={clicou} />
         {cap && (
           <nav class="leitor-navegar" aria-label={t('biblioteca.leitor.navegar')}>
             {cap.n > 1 ? (
@@ -465,8 +601,8 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
                 {t('biblioteca.leitor.proximo')}
               </a>
             ) : (
-              <a class="botao" href={noApp('biblioteca', `livro/${id}`)}>
-                {t('biblioteca.leitor.fim')}
+              <a class="botao" href={linkVoltar}>
+                {ehMn ? t('mil-noites.leitor.voltar_hub') : t('biblioteca.leitor.fim')}
               </a>
             )}
           </nav>

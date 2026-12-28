@@ -68,6 +68,7 @@ import { semCifraNoCaminho, SERVIDOR_PADRAO, ServidorDoDesktop } from './servido
 import { carregaPagina, VigiaDaAbertura } from './vigia.ts';
 import { herdarDaCasca, lembradoDaCasca, lembradoDoMotor } from './writer-herdar.ts';
 import { ligarWriter, WRITER, type WriterNoMotor } from './writer.ts';
+import { BIBLIOTECA, ligarBiblioteca, type BibliotecaDesktopLigada } from './biblioteca.ts';
 import ptNucleo from '../../../locales/pt-BR/nucleo.json' with { type: 'json' };
 import enNucleo from '../../../locales/en/nucleo.json' with { type: 'json' };
 
@@ -117,6 +118,8 @@ const janelas = new Map<string, BrowserWindow>();
 const versoes = new Map<string, string>();
 /** O Writer (X12-5): o processo principal dele (a pasta, a senha, os textos cifrados, a rede), ligado quando o app fica pronto. */
 let writer: WriterNoMotor | null = null;
+/** A Biblioteca no Desktop: acervo sob demanda na pasta «Biblioteca Ekfrase» (sem livros pré-baixados no pacote). */
+let biblioteca: BibliotecaDesktopLigada | null = null;
 /** O servidor do Desktop e a rede dos outros apps (D5), ligados quando o app fica pronto (depois da herança do Writer). */
 let servidor: ServidorDoDesktop | null = null;
 let contas: ContasDosApps | null = null;
@@ -307,6 +310,15 @@ function sessaoDoApp(id: string): Session | null {
     }
     const pasta = servidas.get(id)?.pasta ?? pastas.get(id);
     if (!pasta) return new Response('', { status: 404 });
+    // A Biblioteca no Desktop serve `/biblioteca/acervo/...` a partir do catálogo da nuvem e da pasta «Biblioteca Ekfrase»
+    if (id === BIBLIOTECA && caminho.startsWith('/biblioteca/acervo/')) {
+      const a = biblioteca ? await biblioteca.servirAcervo(caminho.slice('/biblioteca/acervo/'.length)) : null;
+      if (!a) return new Response('', { status: 404 });
+      return new Response(new Uint8Array(a.corpo), {
+        status: 200,
+        headers: { 'content-type': a.tipo, 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' },
+      });
+    }
     const a = await arquivoDoApp(pasta, baseDoApp(id), caminho);
     if (!a) return new Response('', { status: 404 });
     // `no-cache`: depois de atualizar, o mesmo endereço tem de servir o arquivo da versão nova (o disco é local: perguntar
@@ -422,6 +434,7 @@ async function trocarServidor(base: unknown): Promise<boolean> {
   try {
     await writer?.mudarServidor();
     await redes?.mudarServidor();
+    await biblioteca?.mudarServidor();
   } finally {
     // espera a resposta chegar à página que pediu
     setTimeout(() => {
@@ -950,6 +963,14 @@ void app.whenReady().then(async () => {
     nativo: join(empacotado ? process.resourcesPath : __dirname, 'nativo', 'better_sqlite3.node'),
     env,
     janela: () => janelas.get(WRITER) ?? null,
+  });
+  biblioteca = ligarBiblioteca({
+    userData: app.getPath('userData'),
+    documentos: app.getPath('documents'),
+    servidor,
+    pastaInstalada: () => servidas.get(BIBLIOTECA)?.pasta ?? pastas.get(BIBLIOTECA) ?? null,
+    janela: () => janelas.get(BIBLIOTECA) ?? null,
+    env,
   });
   await gerenciador.abrir();
   if (!empacotado) mkdirSync(pacotes, { recursive: true });

@@ -4,7 +4,7 @@ subtitle: "Myths & Legends of the Celtic Race — Edição Crítica, Bilíngue (
 original_title: "Myths & Legends of the Celtic Race"
 author: "T. W. Rolleston"
 author_dates: "1857 – 1920"
-translator: "Alcy Filho (Editora Ekfrase)"
+translator: "Elaborada com uso de inteligência artificial de ponta, sob concepção, idealização de projeto, direção editorial e engenharia de prompts de Alcy Filho (Editora Ekfrase)"
 publisher: "Editora Ekfrase"
 year: "2026"
 language: "pt-BR"
@@ -20,7 +20,7 @@ source_description: "Texto integral da edição britânica de T. W. Rolleston (L
 
 - **Título Original:** *Myths & Legends of the Celtic Race*
 - **Autor:** T. W. Rolleston (1857 – 1920)
-- **Tradução, Estabelecimento de Texto e Notas:** Alcy Filho (Editora Ekfrase)
+- **Tradução e Direção Editorial:** Elaborada com uso de inteligência artificial de ponta, sob concepção, idealização de projeto, direção editorial e engenharia de prompts de Alcy Filho (Editora Ekfrase)
 - **Edição de Referência:** George G. Harrap & Co., London (1911/1912) / Constable and Company Limited, London (1916)
 - **Fonte Documental:** Texto integral da edição britânica de T. W. Rolleston (Londres: George G. Harrap & Co., 1911 / Constable, 1916; Project Gutenberg eBook #34081), compreendendo Prefácio, 8 Capítulos (353 subseções), 254 Notas Originais e 824 Verbetes do Glossário e Índice Analítico.
 - **Modalidade Editorial:** Edição Crítica, Bilíngue e Didática Comparada em 5 Partes (Tradução Filológica com Notas e Poemas em Dupla Versão + Versão Fácil de Ler para Iniciantes + Versões Lado a Lado + Original Inglês + Glossário Integral)
@@ -36,7 +36,7 @@ Por essa razão, todas as traduções produzidas pela **Editora Ekfrase** na **C
 
 Fiel ao princípio de **Zero Omissões** e de dupla hospitalidade intelectual — servindo simultaneamente ao especialista que exige o cotejo filológico e o aparato crítico e ao leitor que busca uma narrativa fluida e transparente —, esta edição monumental de ***Mitos e Lendas da Raça Celta*** (*Myths & Legends of the Celtic Race*, 1911/1916), de **T. W. Rolleston**, reúne em um único volume cinco partes complementares, além do Guia de Pronúncia, do Glossário e Índice Analítico integralmente traduzidos e dos Cadernos de Leitura Contínua dos poemas bárdicos.
 
-Convidamos você a acessar **www.ekfrase.com** (https://www.ekfrase.com) para conhecer as traduções de outras obras clássicas, filosóficas, literárias, mitológicas e científicas publicadas pela **Editora Ekfrase** sob a licença aberta **CC BY-SA 4.0**.
+Convidamos você a acessar **www.ekfrase.com** para conhecer as traduções de outras obras clássicas, filosóficas, literárias, mitológicas e científicas publicadas pela **Editora Ekfrase** sob a licença aberta **CC BY-SA 4.0**.
 
 ## Prefácio e Nota Editorial sobre a Tradução
 

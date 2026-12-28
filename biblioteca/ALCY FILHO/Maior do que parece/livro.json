@@ -1,0 +1,23 @@
+{
+  "comentario": "A ficha do livro na Biblioteca do Ekfrase (editável pela Administração da Biblioteca: Abrir-Biblioteca-Admin.cmd). ano negativo = antes de Cristo.",
+  "id": "maior-do-que-parece",
+  "titulo": "Maior do que parece",
+  "subtitulo": "Contos",
+  "autor": "Alcy Filho",
+  "ano": 2025,
+  "editora": "Editora Ekfrase",
+  "idioma": "pt-BR",
+  "cdd": "869.3",
+  "generos": [
+    "contos",
+    "literatura-brasileira",
+    "ficcao-contemporanea"
+  ],
+  "licenca": "CC BY-NC 4.0",
+  "descricao": "Coletânea autoral de seis contos contemporâneos de Alcy Filho («Questão de Caráter», «Lábia», «O terceiro “X”», «É pra doação», «O Narrador» e «Dois por um») que exploram o insólito, a ironia, a perda e o peso oculto dos gestos cotidianos.",
+  "capa": {
+    "fundo": "#1c2d42",
+    "detalhe": "#e6c677",
+    "simbolo": "pena"
+  }
+}

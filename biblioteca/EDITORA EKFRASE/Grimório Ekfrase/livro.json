@@ -1,0 +1,30 @@
+{
+  "comentario": "A ficha do livro na Biblioteca do Ekfrase (editável pela Administração da Biblioteca: Abrir-Biblioteca-Admin.cmd). ano negativo = antes de Cristo.",
+  "id": "grimorio-ekfrase",
+  "titulo": "Grimório Ekfrase",
+  "subtitulo": "Coleção Integral de Magia Histórica Bilíngue com Transcrição Fonética AFI/IPA (Volumes I a X)",
+  "autor": "Autores Históricos (63 Obras em Domínio Público)",
+  "traducao": "Alcy Filho",
+  "editora": "Editora Ekfrase",
+  "ano_traducao": 2026,
+  "idioma": "pt-BR",
+  "idioma_original": "multilíngue (26 tradições)",
+  "cdd": "133.43",
+  "generos": [
+    "magia-historica",
+    "grimorios",
+    "bruxaria",
+    "folclore",
+    "bilingue"
+  ],
+  "licenca": "CC BY-SA 4.0",
+  "descricao": "Biblioteca arcana completa em 10 volumes A5 (7.948 páginas) e 63 obras históricas de magia, feitiçaria e encantamentos em domínio público (do Egito faraônico, papiros greco-egípcios e tábuas de defixão ao ciclo salomônico, grimórios ibero-brasileiros e bruxaria europeia), com texto original autêntico, transcrição fonética AFI/IPA verso a verso, tradução direta semântica, impressão estilizada e Livro das Sombras sincronizado.",
+  "capa": {
+    "fundo": "#241122",
+    "detalhe": "#e2b85c",
+    "simbolo": "lua"
+  },
+  "colecao": "grimorio",
+  "capitulos": 63,
+  "palavras": 1987000
+}

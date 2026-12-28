@@ -1,11 +1,25 @@
 ================================================================================
-ARADIA: OU O EVANGELHO DAS BRUXAS DA ITÁLIA
-Autor original: Charles Godfrey Leland (David Nutt, 270–71 Strand, Londres, 1899)
-Edição Crítica Bilíngue com Dupla Tradução Direta do Italiano (Versão Poética Métrica e Rimada & Versão Fiel ao Sentido), Tradução Integral do Texto Inglês e Aparato Filológico de Notas
+ARADIA: OU O EVANGELHO DAS BRUXAS
+Autor original: Charles Godfrey Leland (Edição Histórica em Domínio Público)
+Tradução e Direção Editorial: Elaborada com uso de inteligência artificial de ponta, sob concepção, idealização de projeto, direção editorial e engenharia de prompts de Alcy Filho (Editora Ekfrase)
+Edição Crítica Bilíngue em Português Brasileiro com Dupla Tradução Direta (Versão I: Poética, Métrica e Rimada; Versão II: Semântica / Fiel ao Sentido) e Aparato de Notas de Tradução
 Editora Ekfrase — 2026
+Licença Editorial: CC BY-SA 4.0 — Creative Commons Atribuição-CompartilhaIgual 4.0 Internacional (https://creativecommons.org/licenses/by-sa/4.0/deed.pt-br)
+Acervo Digital e Outras Traduções: Acesse www.ekfrase.com para conhecer as traduções de outras obras.
 ================================================================================
 
-NOTA EDITORIAL E INTRODUTÓRIA DA TRADUÇÃO
+SOBRE AS TRADUÇÕES DA EDITORA EKFRASE
+--------------------------------------------------------------------------------
+Todas as traduções, notas filológicas e edições críticas da Editora Ekfrase (Jataí – GO) são elaboradas com uso de inteligência artificial de ponta, sob concepção, idealização de projeto, direção editorial e engenharia de prompts conduzidas por Alcy Filho.
+
+As traduções e edições críticas da Editora Ekfrase (Jataí – GO) nascem do compromisso inegociável com a democratização do patrimônio literário, filosófico, folclórico, mitológico e histórico da humanidade. Cada volume da Coleção Clássicos Livres busca unir o mais alto rigor filológico — com tradução direta da língua original, notas críticas e aparato documental — à plena acessibilidade de leitura.
+
+Por essa razão, todas as traduções produzidas pela Editora Ekfrase são publicadas sob a licença aberta Creative Commons Atribuição-CompartilhaIgual 4.0 Internacional (CC BY-SA 4.0). Qualquer leitor, estudante, professor ou pesquisador é livre para copiar, redistribuir em qualquer suporte ou formato e criar obras derivadas, desde que atribua o devido crédito à Editora Ekfrase e compartilhe eventuais adaptações sob os mesmos termos livres.
+
+Convidamos você a acessar www.ekfrase.com para conhecer as traduções de outras obras clássicas, filosóficas, literárias, mitológicas e científicas publicadas pela Editora Ekfrase.
+
+
+PREFÁCIO E NOTA EDITORIAL SOBRE A TRADUÇÃO
 --------------------------------------------------------------------------------
 A presente edição oferece, pela primeira vez de maneira sistemática e integral em língua portuguesa, uma dupla tradução direta dos textos italianos que compõem Aradia, or the Gospel of the Witches (Aradia, ou o Evangelho das Bruxas), publicado originalmente em Londres por Charles Godfrey Leland em 1899, acompanhada da tradução completa de todo o texto em língua inglesa (prefácio, narrativas em prosa, comentários etnográficos, notas de rodapé, apêndice e aparato bibliográfico).
 
@@ -169,7 +183,7 @@ TEXTO [1.1] — FALA DE DIANA A ARADIA
 Título/Rubrica no original: [Discorso di Diana ad Aradia]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     E vero che tu sei uno spirito,
     Ma tu sei nata per essere ancora
@@ -223,7 +237,7 @@ Título/Rubrica no original: [Discorso di Diana ad Aradia]
     Nell’ altra mondo voi starete bene,
     E gli altri male.” . . .
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     É certo que tu és puro espírito,
     Mas tu nasceste para ser outrora
@@ -278,7 +292,7 @@ Título/Rubrica no original: [Discorso di Diana ad Aradia]
     No outro mundo estareis em alegria,
     E os outros, na caída.”...
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     É verdade que tu és um espírito,
     Mas tu nasceste para seres ainda
@@ -332,7 +346,7 @@ Título/Rubrica no original: [Discorso di Diana ad Aradia]
     No outro mundo vós passareis bem,
     E os outros, mal.”...
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     É bem verdade que um espírito és,
     Mas nasceste p’ra te tornares outra vez
@@ -381,7 +395,7 @@ Título/Rubrica no original: [Discorso di Diana ad Aradia]
     Sereis felizes lá no outro mundo,
     Mas mau o fado dos que vos fazem mal!”
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Grafia e fonética do manuscrito (E vero, Volentà, inparare, schoo): No original italiano impresso em 1899, faltam diversos acentos gráficos em formas verbais oxítonas (E vero por È vero, sara por sarà, fara por farà, distruggero por distruggerò). Volentà é forma arcaica e dialetal toscana para volontà (vontade), e inparare reflete a grafia fonética popular sem assimilação labial (imparare). Na página 4 da edição inglesa, há um erro tipográfico no fim do quinto verso (in thy schoo por in thy school).
   * 2. Tu non divieni (2.ª estrofe): No italiano, Diana mantém o tratamento na segunda pessoa do singular (Tu non divieni..., “Tu não te tornes...”), dirigindo-se diretamente a Aradia. Leland, na sua adaptação inglesa, mudou o pronome para o plural arcaico (Ye shall not be..., “Vós não sereis”).
@@ -397,7 +411,7 @@ TEXTO [1.2] — INSTRUÇÕES DE ARADIA AOS SEUS DISCÍPULOS
 Título/Rubrica no original: [Istruzioni di Aradia ai suoi discepoli]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Quando io saro partita da questo mondo,
     Qualunque cosa che avrete bisogna,
@@ -421,7 +435,7 @@ Título/Rubrica no original: [Istruzioni di Aradia ai suoi discepoli]
     Di Benevento, e farete poi
     Una cena cosi:
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Quando eu tiver partido deste mundo,
     De qualquer coisa tendo precisão,
@@ -445,7 +459,7 @@ Título/Rubrica no original: [Istruzioni di Aradia ai suoi discepoli]
     De Benevento, e depois celebrareis
     Uma ceia assim traçada:
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Quando eu tiver partido deste mundo,
     Qualquer coisa de que tiverdes necessidade,
@@ -469,7 +483,7 @@ Título/Rubrica no original: [Istruzioni di Aradia ai suoi discepoli]
     De Benevento, e fareis depois
     Uma ceia assim:
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     Quando eu houver partido deste mundo,
     Sempre que tiverdes precisão de algo,
@@ -491,7 +505,7 @@ Título/Rubrica no original: [Istruzioni di Aradia ai suoi discepoli]
     Apagando as luzes, e depois disso
     Realizareis a vossa ceia assim:
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1.Este passo contém a mais célebre passagem litúrgica de Aradia: No século XX, a tradução inglesa de Leland para este trecho (“Whenever ye have need of anything, / Once in the month, and when the moon is full...”) foi incorporada por Gerald Gardner e Doreen Valiente como a base da Charge of the Goddess (A Exortação da Deusa) na Wicca moderna.
   * 2. Tutte insieme vs. tutti liberi: Note-se como o italiano alterna o feminino plural (tutte insieme, dirigindo-se inicialmente às bruxas, le streghe) e o masculino/inclusivo plural (Sarete liberi... uomini e donne / Sarete tutti nudi), integrando homens e mulheres na assembleia noturna.
@@ -519,7 +533,7 @@ TEXTO [2.1] — CONJURAÇÃO À FARINHA
 Título/Rubrica no original: Scongiurazione alla Farina.
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Scongiuro te, o farina!
     Che sei il corpo nostro—senza di te
@@ -561,7 +575,7 @@ Título/Rubrica no original: Scongiurazione alla Farina.
     Quando i segreti della terra io sapró
     Tu sia benedetta ti diro!
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Eu te conjuro, ó farinha!
     Que és o corpo nosso — pois sem ti
@@ -603,7 +617,7 @@ Título/Rubrica no original: Scongiurazione alla Farina.
     Quando os segredos da terra eu conhecer,
     “Bendita sejas tu!”, eu te direi!
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Conjuro-te, ó farinha!
     Que és o nosso corpo — sem ti
@@ -645,7 +659,7 @@ Título/Rubrica no original: Scongiurazione alla Farina.
     Quando os segredos da terra eu souber,
     “Bendita sejas tu!”, te direi!
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     Eu te conjuro, ó Farinha!
     Que és deveras o nosso corpo, pois sem ti
@@ -683,7 +697,7 @@ Título/Rubrica no original: Scongiurazione alla Farina.
     Quando os escuros segredos da Terra me forem conhecidos,
     Minha bênção por fim eu te darei!
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Treguenda (no título do capítulo): Palavra tradicional toscana para o Sabá ou assembleia noturna de bruxas e espíritos (frequentemente grafada tregenda no italiano literário, como em Domenico Cavalca e Giosuè Carducci).
   * 2. Prima di divenire la farina vs. flower: No quarto verso da versão inglesa, Leland escreveu Before becoming flower (“Antes de te tornares flor”), fazendo um jogo de palavras em inglês entre flour (farinha) e flower (flor) — que em inglês são homófonos e têm a mesma raiz etimológica (fior di farina). O italiano, contudo, traz apenas la farina.
@@ -698,7 +712,7 @@ TEXTO [2.2] — CONJURAÇÃO DO SAL
 Título/Rubrica no original: Scongiurazione del Sale.
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Scongiuro il sale suona mezza giòrno,
     In punto in mezza a un fiume,
@@ -712,7 +726,7 @@ Título/Rubrica no original: Scongiurazione del Sale.
     Se cattivo fosse, acqua e sol
     Migliorate il destino mio!
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Conjuro o sal quando o meio-dia soa!
     Em ponto, bem no meio de um rio,
@@ -727,7 +741,7 @@ Título/Rubrica no original: Scongiurazione del Sale.
     Ó água e sol, fazei
     Melhor a minha sorte florescer!
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Conjuro o sal; soa meio-dia
     Em ponto; no meio de um rio
@@ -741,7 +755,7 @@ Título/Rubrica no original: Scongiurazione del Sale.
     Se for ruim, água e sol,
     Melhorai o meu destino!
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     Eu te conjuro, sal, eis! aqui ao meio-dia,
     Exatamente no meio de um riacho
@@ -756,7 +770,7 @@ Título/Rubrica no original: Scongiurazione del Sale.
     Se o bem ou o mal prevalecerá nela.
     Água e sol, sede propícios para comigo!
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Suona mezza giòrno: Na transcrição de 1899 lê-se mezza giòrno (com desinência feminina em mezza antecipando mezza a un fiume no verso seguinte, e acento grave em giòrno), correspondendo a suona mezzogiorno (“soa o meio-dia”).
   * 2. Alloro: Embora em italiano padrão alloro signifique “loureiro”, no contexto sintático deste verso (Che a l’ acqua e al sol, alloro / La mia mente tutta e rivolta) trata-se claramente de grafia fonética para a loro (“a eles”, isto é, à água e ao sol), como o próprio Leland reconheceu ao traduzir to them.
@@ -770,7 +784,7 @@ TEXTO [2.3] — CONJURAÇÃO DE CAIM
 Título/Rubrica no original: Scongiurazione di Caïno.
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Tuo Caïno, tu non possa aver
     Ne pace e ne bene fino che
@@ -786,7 +800,7 @@ Título/Rubrica no original: Scongiurazione di Caïno.
     Se questa grazia o Caïno non mi farai,
     Pace e bene non avrai!
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Tu, ó Caim, que não possas jamais
     Ter paz nem bem algum até que vás
@@ -802,7 +816,7 @@ Título/Rubrica no original: Scongiurazione di Caïno.
     Se esta graça, ó Caim, tu não me derdes,
     Nem paz nem bem terás por minha lei!
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Tu, ó Caim, que tu não possas ter
     Nem paz e nem bem até que
@@ -818,7 +832,7 @@ Título/Rubrica no original: Scongiurazione di Caïno.
     Se esta graça, ó Caim, não me fizeres,
     Paz e bem não terás!
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     Eu te conjuro, ó Caim, pois jamais poderás
     Ter descanso ou paz até que sejas libertado
@@ -833,7 +847,7 @@ Título/Rubrica no original: Scongiurazione di Caïno.
     E, a menos que concedas isto,
     Que jamais conheças paz ou ventura!
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Tuo Caïno: Aglutinação tipográfica de Tu, o Caïno (“Tu, ó Caim”).
   * 2. A questão filológica de Dal sole andate non sarai: Nas notas de rodapé (3 e 4), Leland supôs que Dal sole fosse um erro por Dalla luna (“Da lua”), interpretando andate non sarai como “até que tenhas saído/sido libertado do sol [lua]”. Todavia, em italiano idiomático, a preposição da com verbos de movimento diante de pessoa ou ente personificado significa “ir até / ir à presença de” (andare dal medico, andare dal Sole). Como no folclore toscano (já atestado por Dante na Divina Comédia, Inferno XX, 126 e Paraíso II, 51) Caim habita na Lua, o conjurador — que está dentro do rio ao meio-dia (cf. Scongiurazione del Sale) — ordena que Caim vá correndo até o Sol (dal sole) e bata palmas/mãos para rogar-lhe (pregarlo, pronome masculino referindo-se a il sole) que revele e mude o destino refletido na água ao esplendor do sol (allo splendor del sol). Por isso no verso 8 o verbo passa ao plural (Se questa grazia mi farete, “Se vós [Caim e o Sol] me fizerdes esta graça”). Apresentamos nas notas de rodapé a hipótese de Leland e, nas Versões I e II, a construção italiana exata.
@@ -848,7 +862,7 @@ TEXTO [2.4] — CONJURAÇÃO A DIANA
 Título/Rubrica no original: Scongiurazione a Diana.
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Non cuoco ne il pane ne il sale,
     Non cuoco ne il vino ne il miele,
@@ -869,7 +883,7 @@ Título/Rubrica no original: Scongiurazione a Diana.
     Cosi al l’ amore
     Liberamente la faremo!
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Não cozo nem o pão e nem o sal,
     Não cozo nem o vinho e nem o mel:
@@ -890,7 +904,7 @@ Título/Rubrica no original: Scongiurazione a Diana.
     E assim o amor
     Livremente havemos de gozar!
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Não asso nem o pão nem o sal,
     Não asso nem o vinho nem o mel;
@@ -911,7 +925,7 @@ Título/Rubrica no original: Scongiurazione a Diana.
     E assim o amor
     Livremente o faremos!
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     Eu não asso o pão, nem com ele o sal,
     Nem cozinho o mel com o vinho;
@@ -929,7 +943,7 @@ Título/Rubrica no original: Scongiurazione a Diana.
     Então, quando a dança for mais ardente, todas as lâmpadas
     Se apagarão e amaremos livremente!
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Fórmula mágica Non cuoco... Cuoco...: Esta estrutura negativa-afirmativa (“Não cozo o pão... cozo o corpo, o sangue e a alma...”) é antiquíssima na magia mediterrânea, remontando aos papiros mágicos greco-egípcios, às defixiones latinas e aos conjuros medievais e inquisitoriais italianos, nos quais a operação física sobre os ingredientes (assar, ferver, espetar) atua simpaticamente sobre o espírito invocado.
   * 2. Che glielo chiesta egliela chiedo: Grafia oral aglutinada para Che gliel’ho chiesta e gliela chiedo (“Que lha pedi e lha peço”).
@@ -963,7 +977,7 @@ TEXTO [2.5] — CONJURAÇÃO DE ARADIA
 Título/Rubrica no original: Scongiurazione di Aradia.
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Aradia, Aradia mia!
     Tu che siei figlia del più peggiore
@@ -993,7 +1007,7 @@ Título/Rubrica no original: Scongiurazione di Aradia.
     Che ti obri . . . che tu possa torrnar
     Presto al tuo destino.
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Aradia, Aradia minha!
     Tu que és filha do mais pior que há,
@@ -1023,7 +1037,7 @@ Título/Rubrica no original: Scongiurazione di Aradia.
     Que te apresses... p’ra que possas tornar
     Depressa ao teu destino!
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Aradia, Aradia minha!
     Tu que és filha do pior
@@ -1053,7 +1067,7 @@ Título/Rubrica no original: Scongiurazione di Aradia.
     Que te obrigues... para que possas tornar
     Logo ao teu destino.
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     Aradia! minha Aradia!
     Tu que és filha daquele que foi
@@ -1081,7 +1095,7 @@ Título/Rubrica no original: Scongiurazione di Aradia.
     Depressa, e então poderás retornar outra vez
     Ao teu destino. Com isso, Amém!
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Del più peggiore ... fu discacciata: Più peggiore (“mais pior”) é forma pleonástica popular de superlativo. Em fu discacciata, a vogal final `-a` deve-se à atração fonética da rima com te ha creata no verso seguinte, embora o referente semântico seja Lúcifer (il più peggiore). Já A voluto equivale a Ha voluto (“Quis”).
   * 2. Divergência na tradução de Leland (fare di te uno spirito): O italiano diz claramente Ha voluto di fare di te uno spirito, / Un spirito benigno, / E non maligno! (“Quis fazer de ti um espírito, um espírito benigno e não maligno”). Leland traduziu fare di te como wished to mate thee to a spirit (“desejou casar-te/unir-te a um espírito”), introduzindo uma ideia de consorte espiritual ausente no original italiano.
@@ -1145,7 +1159,7 @@ TEXTO [4.1] — CONJURAÇÃO DA PEDRA FURADA (PEDRA SAGRADA)
 Título/Rubrica no original: Scongiurazione della pietra bucata.
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Una pietra bucata
     L’ ho trovato;
@@ -1190,7 +1204,7 @@ Título/Rubrica no original: Scongiurazione della pietra bucata.
     Fino che la grazia che io ti chiedo
     Non mi farai!
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Uma pedra furada
     Eu encontrei no chão;
@@ -1235,7 +1249,7 @@ Título/Rubrica no original: Scongiurazione della pietra bucata.
     Até que a graça que de ti procuro
     Me faças no meu canto!
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Uma pedra furada
     Eu encontrei;
@@ -1280,7 +1294,7 @@ Título/Rubrica no original: Scongiurazione della pietra bucata.
     Até que a graça que eu te peço
     Me faças!
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     Invocação à Pedra Sagrada. [1]
     
@@ -1326,7 +1340,7 @@ Título/Rubrica no original: Scongiurazione della pietra bucata.
     Em sofrimento até que concedas aquilo
     Que eu requeiro na mais estrita fé de ti!
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Una pietra bucata / L’ ho trovato ... Mi ha portata: Note-se na 1.ª estrofe que o particípio trovato fica invariável, mas logo a seguir o sujeito lírico usa o feminino em Mi ha portata (“Me trouxe/guiou”), revelando tratar-se originalmente da voz de uma mulher (uma strega), ao passo que na 2.ª estrofe o texto oscila para chiuso.
   * 2. Che passa essere e cercarvo: Passa é erro tipográfico ou assimilação vocálica por possa (“Que possa ser o meu bem”). Cercarvo na 2.ª estrofe é cruzamento gráfico entre cercavo (“eu buscava”) e cercando (“buscando”).
@@ -1350,7 +1364,7 @@ TEXTO [4.2] — CONJURAÇÃO DA PEDRA REDONDA
 Título/Rubrica no original: [Scongiurazione del sasso a palla]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Spirito del buono augurio!
     Sei venuto in mio soccorso,
@@ -1407,7 +1421,7 @@ Título/Rubrica no original: [Scongiurazione del sasso a palla]
     Sempre nella tasca mia,
     Che tu non mi vada via.
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Espírito do bom augúrio!
     Vieste em meu socorro agora,
@@ -1464,7 +1478,7 @@ Título/Rubrica no original: [Scongiurazione del sasso a palla]
     Sempre dentro da algibeira minha,
     Para que de mim não fujas mais!
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Espírito do bom augúrio!
     Vieste em meu socorro,
@@ -1521,7 +1535,7 @@ Título/Rubrica no original: [Scongiurazione del sasso a palla]
     Sempre no meu bolso,
     Para que não te vás embora de mim.
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     A Conjuração.
     
@@ -1567,7 +1581,7 @@ Título/Rubrica no original: [Scongiurazione del sasso a palla]
     Assim em meu bolso estarás para sempre,
     E tu e eu jamais nos separaremos!
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Folletino rosso: Diminutivo de folletto (com redução de geminada), o duende de barrete vermelho do folclore toscano e romanhol (equivalente ao Robin Goodfellow inglês mencionado por Leland no Cap. VIII). Seu grito onomatopaico Brié — brié! imita um guincho zombeteiro noturno.
   * 2. Se danari da qualchuno avanzerò: Em italiano, avanzare denari da qualcuno é expressão idiomática comercial que significa “ser credor de alguém / ter dinheiro a receber de alguém”.
@@ -1598,7 +1612,7 @@ TEXTO [5.1] — O ENCANTAMENTO A DIANA (A ESCOLHA DO FRUTO À MEIA-NOITE)
 Título/Rubrica no original: The Incantation to Diana.
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Al punto di mezza notte
     Un limone ho raccolto,
@@ -1623,7 +1637,7 @@ Título/Rubrica no original: The Incantation to Diana.
     Regina delle stelle:
     Fa lo rimanere in mia mano!
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     No bater da meia-noite,
     Um limão eu fui colher,
@@ -1648,7 +1662,7 @@ Título/Rubrica no original: The Incantation to Diana.
     Ó Rainha das estrelas,
     Faze-a firme em minha mão permanecer!”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     No ponto da meia-noite
     Um limão eu colhi,
@@ -1673,7 +1687,7 @@ Título/Rubrica no original: The Incantation to Diana.
     Rainha das estrelas:
     Faze-o permanecer em minha mão!”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     No instante em que a meia-noite chegou,
     Colhi um limão no jardim,
@@ -1693,7 +1707,7 @@ Título/Rubrica no original: The Incantation to Diana.
     Rainha das estrelas!
     Faze então que esse fruto permaneça firme em minha mão.”
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Scongiurazione al Limone appuntato un Spille: No subtítulo do capítulo, un Spille é erro tipográfico ou de leitura do manuscrito por con spille (“cravado com alfinetes”).
   * 2. Lo raccolto: Grafia fonética de L’ho raccolto (“Colhi-o”).
@@ -1715,7 +1729,7 @@ TEXTO [5.2] — CONJURAÇÃO A DIANA PARA O LIMÃO COM ALFINETES PRETOS
 Título/Rubrica no original: [Scongiurazione a Diana per il Limone con Spilli Neri]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Dia Diana, a te scongiuro!
     E te chiamo ad alta voce!
@@ -1749,7 +1763,7 @@ Título/Rubrica no original: [Scongiurazione a Diana per il Limone con Spilli Ne
     Tanto di giorno che di notte,
     Sempre ti tormenterò.
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Deusa Diana, a ti conjuro!
     E em alta voz por ti eu clamo!
@@ -1783,7 +1797,7 @@ Título/Rubrica no original: [Scongiurazione a Diana per il Limone con Spilli Ne
     Tanto de dia quanto de noite,
     Para sempre te atormentarei!
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Deusa Diana, a ti conjuro!
     E te chamo em voz alta!
@@ -1817,7 +1831,7 @@ Título/Rubrica no original: [Scongiurazione a Diana per il Limone con Spilli Ne
     Tanto de dia quanto de noite,
     Sempre te atormentarei.
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     A Invocação a Diana.
     
@@ -1854,7 +1868,7 @@ Título/Rubrica no original: [Scongiurazione a Diana per il Limone con Spilli Ne
     Responde bem à prece que te enviei,
     Ou dia e noite te atormentarei!
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Dia Diana: Grafia dialetal/arcaica para Dea Diana (“Deusa Diana”) ou cruzamento com o latim Dia (“divina/luminosa”).
   * 2. Una piccola lente al occhio: Literalmente, “uma pequena lente ao olho”, usada aqui como lente convergente (vidro ustório, burning-glass) sob o sol a pino do meio-dia para aquecer o vinho com os treze alfinetes negros dentro do copo.
@@ -1887,7 +1901,7 @@ TEXTO [6.1] — CONJURAÇÃO A DIANA (PARA TRAZER A AMADA EM FORMA DE CADELA)
 Título/Rubrica no original: Scongiurazione a Diana.
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Diana, bella Diana!
     Che tanto bella e buona siei,
@@ -1918,7 +1932,7 @@ Título/Rubrica no original: Scongiurazione a Diana.
     Torna una canina
     Come tu eri prima!”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Diana, bela Diana!
     Que tão formosa e boa és,
@@ -1949,7 +1963,7 @@ Título/Rubrica no original: Scongiurazione a Diana.
     Torna a ser uma cadelinha
     Como tu eras dantes!”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Diana, bela Diana!
     Que tão bela e boa és,
@@ -1980,7 +1994,7 @@ Título/Rubrica no original: Scongiurazione a Diana.
     Volta a ser uma cadelinha
     Como tu eras antes!”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     Invocação a Diana.
     
@@ -2006,7 +2020,7 @@ Título/Rubrica no original: Scongiurazione a Diana.
     Que ela seja transformada em cadela outra vez,
     E depois em forma humana como era dantes!
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Sintaxe oral nos versos 3–5 (E tanto ti é piacere / Ti ho fatto, / Anche a te di fare al amore): O texto manuscrito funde duas construções coloquiais: (a) tanto piacere ti ho fatto (“tanto prazer/agrado te fiz [com meu culto]”) e (b) tanto ti è piaciuto anche a te di fare all’amore (“tanto agradou também a ti fazer amor”, aludindo aos amores de Diana com Lúcifer e Endamone).
   * 2. La mandera Aradia (verso 13): Corresponde a la manderai, Aradia (“tu a mandarás, a Aradia”, ao leito da moça).
@@ -2032,7 +2046,7 @@ TEXTO [7.1] — A INVOCAÇÃO (PARA ENCONTRAR UM LIVRO ANTIGO OU MANUSCRITO)
 Título/Rubrica no original: The Invocation.
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Siamo di Martedi e a buon ora
     Mi voglio levare la buona fortuna,
@@ -2083,7 +2097,7 @@ Título/Rubrica no original: The Invocation.
     E cosi per me
     Sara grande fortuna!
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Hoje é terça-feira e bem cedinho
     Quero levantar; a boa sorte
@@ -2134,7 +2148,7 @@ Título/Rubrica no original: The Invocation.
     E assim para mim
     Grande fortuna será!
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Estamos na terça-feira e bem cedo
     Quero levantar-me; a boa sorte
@@ -2185,7 +2199,7 @@ Título/Rubrica no original: The Invocation.
     E assim para mim
     Será grande sorte!
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     A Diana.
     
@@ -2231,7 +2245,7 @@ Título/Rubrica no original: The Invocation.
     Comprarás o que quiseres,
     Pelo auxílio da grande Diana.
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. A encomenda de Leland a Maddalena e a censura na tradução inglesa (3.ª estrofe): Como o próprio Leland confessa no comentário a seguir, este encantamento foi encomendado por ele a Maddalena para ajudá-lo a encontrar livros antigos e manuscritos raros nos sebos e casas da Itália! É fascinante notar, porém, como Maddalena compôs a 3.ª estrofe segundo a mentalidade camponesa toscana (fazendo Diana incutir no cérebro do proprietário o pavor supersticioso de que o livro ou grimório lhe traria a excomunhão, la scomunica, levando-o a vendê-lo a preço de banana ou a jogar o manuscrito na rua para o estudioso pegá-lo de graça: senza nessuna spesa). Na tradução inglesa, Leland suavizou inteiramente essa estrofe, omitindo a palavra scomunica, o ato de jogar o manuscrito na rua (per via lo getterà) e a aquisição gratuita (senza nessuna spesa)!
   * 2. Pontuação dos versos 1–5: No original italiano, o final do segundo verso traz uma vírgula (Mi voglio levare la buona fortuna, / Voglio andare e cercare), mas o sentido sintático divide-se após Mi voglio levare (“Quero levantar-me [cedo]; a boa sorte quero ir procurar”).
@@ -2276,7 +2290,7 @@ TEXTO [8.1] — CONJURAÇÃO PARA A VINDIMA E O VINHO
 Título/Rubrica no original: [Scongiurazione per la Vendemmia e il Vino]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Bevo ma non bevo il vino,
     Bevo il sangue di Diana,
@@ -2325,7 +2339,7 @@ Título/Rubrica no original: [Scongiurazione per la Vendemmia e il Vino]
     E col tuo aiuto bella Diana,
     Io saro salvato.
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Bebo, mas eu não bebo o vinho,
     Bebo o sangue de Diana,
@@ -2374,7 +2388,7 @@ Título/Rubrica no original: [Scongiurazione per la Vendemmia e il Vino]
     Mas, com teu auxílio, ó bela Diana,
     Salvo hei de ficar!
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Bebo, mas não bebo o vinho:
     Bebo o sangue de Diana,
@@ -2423,7 +2437,7 @@ Título/Rubrica no original: [Scongiurazione per la Vendemmia e il Vino]
     E, com o teu auxílio, bela Diana,
     Eu serei salvo.
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     Eu bebo, e contudo não é vinho o que bebo,
     Bebo o sangue de Diana,
@@ -2460,7 +2474,7 @@ Título/Rubrica no original: [Scongiurazione per la Vendemmia e il Vino]
     Pois, se eu as perdesse, estaria perdido eu mesmo,
     Mas com teu auxílio, Diana, serei salvo.
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Transubstanciação dionisíaco-lunar (Bevo ma non bevo il vino, / Bevo il sangue di Diana): Contraparte direta da fórmula dos bolos lunares do Cap. II (Non cuoco ne il pane... Cuoco il corpo... di Diana). Aqui o vinho bebido no corno converte-se no sangue de Diana que fecunda as videiras.
   * 2. Puol / puole: Formas populares toscanas da 3.ª pessoa do singular do presente do indicativo de potere (equivalentes ao padrão può, “pode”).
@@ -2520,7 +2534,7 @@ TEXTO [9.1] — CONJURAÇÃO (O FEITIÇO DA BRUXA CONTRA ENDAMONE)
 Título/Rubrica no original: Scongiurazione.
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Ho formato questo sachetto a Endamone,
     E la mia vendetta per l’ amore,
@@ -2550,7 +2564,7 @@ Título/Rubrica no original: Scongiurazione.
     Che questo Endamone e la mia vendetta,
     E cosi sono contenta.
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Fiz este saquinho para Endamone,
     É minha vingança pelo amor
@@ -2580,7 +2594,7 @@ Título/Rubrica no original: Scongiurazione.
     Que esta, Endamone, é minha vingança,
     E assim fico contente e satisfeita!
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Formei este saquinho para Endamone,
     É a minha vingança pelo amor
@@ -2610,7 +2624,7 @@ Título/Rubrica no original: Scongiurazione.
     Pois esta, Endamone, é a minha vingança,
     E assim estou contente.
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     O Feitiço.
     
@@ -2648,7 +2662,7 @@ Título/Rubrica no original: Scongiurazione.
     Para sempre empenhada em tua tortura,
     Estou vingada, e agora contente.
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Che il tuo cuore ritto sempre possa stare (verso 22): No vocabulário erótico-mágico popular toscano (e como se confirma logo adiante no segundo poema deste capítulo, onde cuore aparece entre parênteses: Il tuo (cuore) lo dimeno), cuore (“coração”) funciona como eufemismo — ou substituição de Maddalena/Leland — para o falo (il cazzo / il membro). O feitiço da bruxa condena Endamone a um estado de paralisia hipnagógica acompanhado de ereção contínua (ritto sempre possa stare) sem possibilidade de consumar o ato (E al amore più non potrai fare). Leland traduziu isso discretamente em inglês por Strong in desire, yet ever weak (“Forte no desejo, mas sempre fraco”).
   * 2. Portata vo e intanto odio (versos 24–25): Portata vo é erro tipográfico de segmentação na edição de 1899 por portavo (“eu te dedicava”, repetindo o Ch’io ti portavo do verso 3). Já intanto odio equivale a in tanto odio (“em tanto ódio”).
@@ -2662,7 +2676,7 @@ TEXTO [9.2] — A CANÇÃO DE DIANA (O CONTRAFEITIÇO DE TANA)
 Título/Rubrica no original: The Song of Diana.
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Endamone, Endamone, Endamone!
     Per l’ amore chi mi porti e che io pure,
@@ -2687,7 +2701,7 @@ Título/Rubrica no original: The Song of Diana.
     Tanto farò e tanto faremmo,
     Che uniti ne veremmo.
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Endamone, Endamone, Endamone!
     Pelo amor que me tens e que eu também
@@ -2712,7 +2726,7 @@ Título/Rubrica no original: The Song of Diana.
     Tanto farei e tanto nós faremos,
     Que unidos ao gozo chegaremos!
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Endamone, Endamone, Endamone!
     Pelo amor que me tens e que eu também
@@ -2737,7 +2751,7 @@ Título/Rubrica no original: The Song of Diana.
     Tanto farei e tanto faremos,
     Que unidos chegaremos ao êxtase [gozaremos].
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     O Contrafeitiço.
     
@@ -2761,7 +2775,7 @@ Título/Rubrica no original: The Song of Diana.
 
     [Nota: A segunda estrofe italiana (“Endamone, Endamone, Endamone! / Sopra te io mi metto al lume...”) foi integralmente omitida por Leland em sua tradução inglesa por pudor vitoriano. Veja as Notas de Tradução abaixo.]
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. A censura vitoriana da 2.ª estrofe por Leland: Este é o caso mais emblemático de autocensura na edição de 1899. No texto italiano da p. 55, Leland imprimiu a 2.ª estrofe completa de sete versos (Endamone, Endamone, Endamone! / Sopra te io mi metto al lume, / Il tuo (cuore) lo dimeno, / E mi dimeno io pure e cosi, / E cosi tanto farò, / Tanto farò e tanto faremmo, / Che uniti ne veremmo), apenas colocando (cuore) entre parênteses no lugar da palavra anatômica original ou como glosa eufemística; porém, ao apresentar The Counter-Charm em inglês, suprimiu completamente a estrofe inteira sem qualquer aviso!
   * 2. O sentido de dimenare e ne veremmo: Em italiano, dimenare significa “sacudir, agitar, menear”, e o reflexivo dimenarsi significa “menear o corpo, rebolar no ato amoroso” (uso clássico desde Boccaccio e Aretino). No último verso, Che uniti ne veremmo (ne verremo, de venire, “vir / chegar ao clímax sexual”, exatamente como em português coloquial “vir-se” ou em italiano venire), descreve o orgasmo simultâneo de Tana e Endamone sob o luar.
@@ -2829,27 +2843,27 @@ TEXTO [10.1] — DÍSTICO DA ADORAÇÃO À LUA
 Título/Rubrica no original: [Detto della Luna]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “Se la Luna adorerai
     Tutto tu otterai.”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “Se a Lua tu adorares,
     Tudo na vida alcançarás.”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “Se adorares a Lua,
     Tudo tu obterás.”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     “Se adorares a Lua, então
     O que desejares tu obterás!”
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Otterai: Grafia com redução de consoante dupla para otterrai (futuro de ottenere, “obterás”), rimando em dístico popular com adorerai (“adorarás”).
 --------------------------------------------------------------------------------
@@ -2861,7 +2875,7 @@ TEXTO [10.2] — INVOCAÇÃO DE RORASA A DIANA (PARA UMAS BELAS NÚPCIAS)
 Título/Rubrica no original: [Invocazione di Rorasa a Diana]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     DIANA, bella Diana!
     Tu che della grande caduta
@@ -2874,7 +2888,7 @@ Título/Rubrica no original: [Invocazione di Rorasa a Diana]
     Sempre il Vangelo delle Strege
     Io asseriro.
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     DIANA, ó bela Diana!
     Tu que da grande queda
@@ -2887,7 +2901,7 @@ Título/Rubrica no original: [Invocazione di Rorasa a Diana]
     Para sempre o Evangelho das Bruxas
     Professo manterei!
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     DIANA, bela Diana!
     Tu que da grande queda
@@ -2900,7 +2914,7 @@ Título/Rubrica no original: [Invocazione di Rorasa a Diana]
     Sempre o Evangelho das Bruxas
     Eu professarei [afirmarei].
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     DIANA, bela Diana!
     Tu que me salvaste de uma morte pavorosa
@@ -2911,7 +2925,7 @@ Título/Rubrica no original: [Invocazione di Rorasa a Diana]
     E, se este favor tu me concederes,
     Fiel ao Evangelho das Bruxas eu serei!
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Cettardo Alto e balza: Cettardo Alto é Certaldo Alto, a célebre vila medieval toscana (terra natal de Boccaccio) situada no Val d’Elsa — a poucos quilômetros de Colle di Val d’Elsa, de onde Maddalena enviou o manuscrito a Leland. A geografia de Certaldo é famosa justamente pelos seus profundos barrancos e precipícios de argila erodida, chamados em toscano de le Balze di Certaldo!
   * 2. Mi ai, ’compagnato e asseriro: Ai = hai; ’compagnato = forma aferética toscana de accompagnato; asseriro = asserirò (“afirmarei / sustentarei / professarei”).
@@ -3089,7 +3103,7 @@ TEXTO [13.1] — INVOCAÇÃO A DIANA (HINO À DEUSA CAÇADORA)
 Título/Rubrica no original: Invocation to Diana.
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Bella dea dell’ arco!
     Bella dea delle freccie!
@@ -3106,7 +3120,7 @@ Título/Rubrica no original: Invocation to Diana.
     Cacciator—ti prego
     Pensa un poco a noi!
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Bela deusa do arco!
     Bela deusa das flechas!
@@ -3123,7 +3137,7 @@ Título/Rubrica no original: Invocation to Diana.
     Caçador — eu te rogo:
     Pensa um pouco em nós!
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Bela deusa do arco!
     Bela deusa das flechas!
@@ -3140,7 +3154,7 @@ Título/Rubrica no original: Invocation to Diana.
     Caçador — eu te rogo,
     Pensa um pouco em nós!
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     A Diana.
     
@@ -3158,7 +3172,7 @@ Título/Rubrica no original: Invocation to Diana.
     Pensa, ainda que por um só instante,
     Em nós que oramos a ti! [2]
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Freccie e più potenti: Freccie é a grafia tradicional oitocentista do plural de freccia (hoje frecce). Em Più potenti di ogni, / Cacciator, a desinência `-i` em potenti é arcaísmo ou oscilação fonética por potente.
   * 2. Estrutura métrica: O hino italiano é composto em versos breves (settenari e ottonari), com ritmo ágil de encantamento clásico que remete diretamente aos hinos órficos e calimaquianos a Ártemis.
@@ -3171,7 +3185,7 @@ TEXTO [13.2] — A CONJURAÇÃO A DIANA
 Título/Rubrica no original: The Conjuration to Diana.
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “Bella dea del arco del cielo!
     Delle stelle e della luna!
@@ -3182,7 +3196,7 @@ Título/Rubrica no original: The Conjuration to Diana.
     Che tu possa darci
     Sempre la buona fortuna!”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “Bela deusa do arco do céu!
     Das estrelas e da lua!
@@ -3193,7 +3207,7 @@ Título/Rubrica no original: The Conjuration to Diana.
     Para que possas dar-nos
     Sempre a boa ventura!”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “Bela deusa do arco do céu!
     Das estrelas e da lua!
@@ -3204,7 +3218,7 @@ Título/Rubrica no original: The Conjuration to Diana.
     Para que tu possas dar-nos
     Sempre a boa sorte!”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     Formosa deusa do arco-íris,
     Das estrelas e da lua!
@@ -3214,7 +3228,7 @@ Título/Rubrica no original: The Conjuration to Diana.
     Para que possas dar a nós
     A melhor sorte para sempre!
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Del arco del cielo: Em italiano popular, arco del cielo pode significar tanto o “arco celeste” (o arco prateado da deusa lunar no firmamento) quanto o “arco-íris” (arcobaleno), acepção adotada por Leland em inglês (rainbow). Na Versão I e na Versão II mantivemos a bela imagem literal “arco do céu”.
 --------------------------------------------------------------------------------
@@ -3226,34 +3240,34 @@ TEXTO [13.3] — CONCLUSÃO DA CONJURAÇÃO (PEDIDO DE SINAL)
 Título/Rubrica no original: [Conclusione della Scongiurazione]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “Se la nostra scongiurazione
     Ascolterai,
     E buona fortuna ci darei,
     Un segnale a noi lo darei!”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “Se a nossa conjuração
     Tu escutares,
     E boa sorte nos deres,
     Um sinal a nós tu darás!”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “Se a nossa conjuração
     Escutares,
     E boa sorte nos deres,
     Um sinal a nós o darás!”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     Se atentares à nossa evocação
     E quiseres dar boa sorte a nós,
     Então em prova dá-nos um sinal! [3]
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Ci darei ... lo darei: No dialeto toscano falado por Maddalena, a desinência `-ei` aparece frequentemente por `-ai` na 2.ª pessoa do singular do futuro (darai -> darei, assim como farei por farai nos Caps. II, IV e VII).
 --------------------------------------------------------------------------------
@@ -3269,31 +3283,31 @@ TEXTO [13.4] — INSULTO DO PADRE À ESTÁTUA DE DIANA
 Título/Rubrica no original: [Insulto del Prete alla Statua di Diana]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “Ecco mala bestia d’ idoli!
     Questo e l’ omaggio che io ti do,
     Gia che il diavolo ti aiuta!”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “Toma, besta má de idolatria!
     Eis a homenagem que te dou agora,
     Já que o diabo te auxilia!”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “Eis aqui, besta má de ídolos!
     Esta é a homenagem que eu te dou,
     Já que o diabo te ajuda!”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     Eis aí, besta vil da idolatria,
     Este é o culto que recebes de mim,
     E que o diabo faça o resto por ti!
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Mala bestia d’idoli: Expressão coloquial de vitupério clerical (“fera maligna dos ídolos”).
 --------------------------------------------------------------------------------
@@ -3305,35 +3319,35 @@ TEXTO [13.5] — RESPOSTA DE DIANA AO PADRE
 Título/Rubrica no original: [Risposta di Diana al Prete]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “Bene, bene! Tu mi hai fatto
     L’ offrando—tu avrai
     La tua porzione
     Della mia caccia. Aspetta!”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “Muito bem, muito bem! Tu me fizeste
     A oferenda — e logo hás de ter
     O teu quinhão
     Da minha caça. Espera p’ra ver!”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “Bem, muito bem! Tu me fizeste
     A oferenda — tu terás
     A tua porção
     Da minha caça. Espera!”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     Está bem! Eu te dou o aviso:
     Já que fizeste a tua oferenda,
     Algo da caça a ti trarei;
     Terás o teu quinhão pela manhã.
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. L’offrando: Forma dialetal/arcaica calcada no galicismo medieval offranda (italiano padrão offerta).
 --------------------------------------------------------------------------------
@@ -3507,7 +3521,7 @@ TEXTO [15.1] — CONJURAÇÃO (DAS ERVAS CONCÓRDIA E PAURA A LAVERNA)
 Título/Rubrica no original: Scongiurazione.
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Fa bollire la mano della concordia,
     Per tenere a me concordo,
@@ -3522,7 +3536,7 @@ Título/Rubrica no original: Scongiurazione.
     Possa essere preso da paura
     E fuggire lontano!
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Ponho a mão da concórdia a ferver,
     P’ra comigo em concórdia manter
@@ -3537,7 +3551,7 @@ Título/Rubrica no original: Scongiurazione.
     Possa ser logo preso de pavor
     E para longe em fuga disparar!
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Faço ferver a mão [raiz palmada] da concórdia,
     Para manter concorde comigo
@@ -3552,7 +3566,7 @@ Título/Rubrica no original: Scongiurazione.
     Que possa ser tomado de medo
     E fugir para longe!
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     Encantamento.
     
@@ -3567,7 +3581,7 @@ Título/Rubrica no original: Scongiurazione.
     (Para espiar o meu rito), que seja acometido
     De medo e em seu terror fuja depressa! [6]
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. La mano della concordia: Detalhe botânico precioso da flora mágica italiana: a erba concordia é a orquídea silvestre Orchis maculata / Dactylorhiza maculata (ou Gymnadenia conopsea), cujos dois tubérculos subterrâneos são digitados ou palmados como duas pequenas mãos entrelaçadas — sendo por isso chamada no folclore italiano de mano della concordia ou manina della Madonna! Enquanto os tubérculos estão unidos, promovem amor e concórdia. Leland traduziu genericamente la mano como the cluster (“o feixe/ramo”), sem notar que mano designa literalmente o tubérculo em forma de mão.
   * 2. Guardarmele e man non bollo: Em Guardarmele, o pronome enclítico composto toscano equivale a guardarmelo (“guardar-mo”). No primeiro verso da 2.ª estrofe, man non bollo é erro tipográfico ou nasalização dialetal por ma non bollo (“mas não fervo”).
@@ -3580,7 +3594,7 @@ TEXTO [15.2] — CONJURAÇÃO DAS QUARENTA CARTAS A LAVERNA
 Título/Rubrica no original: [Scongiurazione delle Quaranta Carte a Laverna]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     Batezzo queste quaranta carte!
     Ma non batezzo le quaranta carte,
@@ -3597,7 +3611,7 @@ Título/Rubrica no original: [Scongiurazione delle Quaranta Carte a Laverna]
     Abbraciare i suoi fighi
     A sua volunta!
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     Batizo estas quarenta cartas!
     Mas não batizo as quarenta cartas:
@@ -3614,7 +3628,7 @@ Título/Rubrica no original: [Scongiurazione delle Quaranta Carte a Laverna]
     Os filhos seus nos braços apertar
     À sua inteira vontade!
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     Batizo estas quarenta cartas!
     Mas não batizo as quarenta cartas:
@@ -3631,7 +3645,7 @@ Título/Rubrica no original: [Scongiurazione delle Quaranta Carte a Laverna]
     Abraçar os seus filhos
     À sua vontade!
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     Encantamento.
     
@@ -3647,7 +3661,7 @@ Título/Rubrica no original: [Scongiurazione delle Quaranta Carte a Laverna]
     Então que deixem Laverna em sua paz,
     Livre para abraçar seus filhos à sua vontade!
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Batezzo queste quaranta carte: O baralho tradicional italiano (carte da gioco regionali, bem como o tarocchino reduzido ou baralho de scopa/briscola) compõe-se exatamente de quarenta cartas. Note-se que o verbo italiano é Battezzo (“Batizo [consagro] estas quarenta cartas”), que Leland traduziu livremente por I spread (“Espalho”).
   * 2. Possino, fiammi e fighi: Possino é forma popular florentina do subjuntivo presente (possano, “possam”). Fiammi está por fiamme (“chamas”). No penúltimo verso, fighi é erro tipográfico da edição de 1899 por figli (“filhos”).
@@ -3801,35 +3815,35 @@ TEXTO [A.2.1] — INVOCAÇÃO À LUA PARA A BOA SORTE
 Título/Rubrica no original: [Invocazione alla Luna per la Buona Fortuna]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “‘Luna mia, bella Luna!
     Più di una altra stella;
     Tu sei sempre bella!
     Portatemi la buona fortuna!’
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “‘Lua minha, ó bela Lua!
     Mais que qualquer outra estrela,
     Tu és para sempre bela:
     Traze-me a boa ventura!’
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “‘Lua minha, bela Lua!
     Mais do que qualquer outra estrela,
     Tu és sempre bela!
     Trazei-me a boa sorte!’
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     “‘Lua, Lua, bela Lua!
     Mais formosa que qualquer estrela;
     Lua, ó Lua, se puder ser,
     Traze a boa sorte para mim!’
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Portatemi: O imperativo passa do singular (Tu sei) para o plural de reverência (Portatemi, “Trazei-me”), ou dirige-se simultaneamente à Lua e às suas fadas-raios.
 --------------------------------------------------------------------------------
@@ -3843,27 +3857,27 @@ TEXTO [A.2.2] — PROVÉRBIO DA MARÉ ALTA E LUA CHEIA
 Título/Rubrica no original: [Proverbio dell’Alta Marea e Luna Piena]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “‘Alta marea, luna piena, sai,
     Grande uomo sicuro tu sarei.’”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “‘Maré alta e lua cheia, bem o sei:
     Grande homem por certo hás de ser!’”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “‘Maré alta, lua cheia, sabes,
     Grande homem seguro tu serás.’”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     “‘Lua cheia, maré alta,
     Grande homem tu serás!’”
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Tu sarei: Mais um exemplo da desinência `-ei` por `-ai` (tu sarai, “tu serás”) no dialeto de Maddalena.
 --------------------------------------------------------------------------------
@@ -3875,27 +3889,27 @@ TEXTO [A.2.3] — SAUDAÇÃO À LUA AO TOCAR A MOEDA
 Título/Rubrica no original: [Saluto alla Luna]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “Luna mia, bella Luna,
     Mia sempre bella Luna!”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “Lua minha, ó bela Lua,
     Minha sempre bela Lua!”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “Lua minha, bela Lua,
     Minha sempre bela Lua!”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     “Lua, Lua, bela Lua,
     Sê para sempre minha adorável Lua!”
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Gesto tradicional: Tocar uma moeda de prata ou cobre na algibeira ao avistar a lua (especialmente a lua nova ou cheia) é um rito popular pan-europeu de magia simpática para multiplicar o dinheiro.
 --------------------------------------------------------------------------------
@@ -3909,35 +3923,35 @@ TEXTO [A.2.4] — QUEIXA DO JOVEM À LUA
 Título/Rubrica no original: [Lamento del Giovane alla Luna]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “Luna mia, Luna bella!
     Che io amo più di altra stella!
     Dimmi perche e fatato
     Che io gnente (niente) ho guadagnato?”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “Lua minha, Lua bela,
     Que amo mais que outra estrela!
     Dize por que foi fadado
     Que eu nada tenha ganhado?”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “Lua minha, Lua bela!
     Que eu amo mais do que outra estrela!
     Dize-me por que está fadado
     Que eu nada tenha ganhado?”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     “Lua, ó Lua, a quem de longe
     Amo acima de outra estrela,
     Dize-me por que foi ordenado
     Que eu neste mês nada tenha ganhado?”
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Gnente (niente): Gnente (com palatalização nasal `/ɲ/`) é pronúncia vernácula toscana e centro-italiana de niente (“nada”).
 --------------------------------------------------------------------------------
@@ -3949,31 +3963,31 @@ TEXTO [A.2.5] — RESPOSTA DO DUENDE LUNAR (I)
 Título/Rubrica no original: [Risposta del Folletto Lunare — I]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “Tu non devi aspettare
     Altro che l’ aiutare,
     Quando fai ben lavorare.”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “Tu não deves esperar
     Mais que ajuda receber
     Quando fores bem trabalhar.”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “Tu não deves esperar
     Outra coisa senão o auxílio,
     Quando trabalhas bem.”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     “O dinheiro não virá a ti,
     Nem socorro ou ajuda verás,
     A menos que trabalhes diligentemente.”
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. L’aiutare ... lavorare: Infinitivos substantivados rimados em terceto monorrimo popular (`-are`).
 --------------------------------------------------------------------------------
@@ -3985,27 +3999,27 @@ TEXTO [A.2.6] — RESPOSTA DO DUENDE LUNAR (II)
 Título/Rubrica no original: [Risposta del Folletto Lunare — II]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “Io non daro mai denaro
     Ma l’ aiuto, mio caro!”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “Dinheiro nunca dou de mão,
     Mas só a ajuda, meu irmão!”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “Eu nunca darei dinheiro,
     Mas o auxílio, meu caro!”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     “Dinheiro jamais dou, é bem claro,
     Apenas ajuda a ti, meu caro!”
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Rima interna e final (denaro / caro): Na Versão II preserva-se inclusive a rima original em `-aro` (denaro / caro).
 --------------------------------------------------------------------------------
@@ -4017,27 +4031,27 @@ TEXTO [A.2.7] — PROVÉRBIO DO APETITE E DO GANHO
 Título/Rubrica no original: [Proverbio del Guadagno]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “Come l’ appetito viene mangiando,
     E viene il guadagno lavorando e risparmiando.”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “Tal como o apetite vem comendo,
     Vem o ganho trabalhando e poupando.”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “Assim como o apetite vem comendo,
     Também vem o ganho trabalhando e economizando.”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     “Assim como o apetite vem comendo e desejando,
     O lucro resulta do trabalho e da poupança.”
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Provérbio toscano: Expansão do célebre adágio L’appetito vien mangiando com a rima gerundiva mangiando / lavorando e risparmiando.
 --------------------------------------------------------------------------------
@@ -4049,27 +4063,27 @@ TEXTO [A.2.8] — PROVÉRBIO DA BARCA (I)
 Título/Rubrica no original: [Proverbio della Barca — I]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “Bisogna anche lavorare
     Per farla bene andare.”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “É preciso também trabalhar
     Para fazê-la bem navegar.”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “É preciso também trabalhar
     Para fazê-la andar bem.”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     “Deves também bravamente remar,
     Se queres que a barca vá andar.”
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Farla bene andare: O pronome feminino -la refere-se a la barca della Fortuna.
 --------------------------------------------------------------------------------
@@ -4079,27 +4093,27 @@ TEXTO [A.2.9] — PROVÉRBIO DA BARCA (II)
 Título/Rubrica no original: [Proverbio della Barca — II]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “Ben faremmo e ben diremmo,
     Mal va la barca senza remo.”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “Bem faremos e bem diremos,
     Mal vai a barca sem ter remos.”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “Bem faríamos e bem diríamos,
     [Mas] mal vai a barca sem remo.”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     “Faze o teu melhor, ou fala, mas além
     P’ra remar o barco precisarás de um remo.”
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Adágio clássico italiano: Registrado por Giuseppe Giusti em sua Raccolta di proverbi toscani (Ben faremo e ben diremo, mal va la barca senza remo: de nada adiantam boas intenções e belas palavras se faltar o instrumento e o esforço prático).
 --------------------------------------------------------------------------------
@@ -4111,35 +4125,35 @@ TEXTO [A.2.10] — QUADRA DA FORTUNA E DOS LABORIOSOS
 Título/Rubrica no original: [Detto della Fortuna]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “La fortuna a chi dà
     A chi toglie cosi sta,
     Qualche volta agli oziosi
     Ma il più ai laboriosi.”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “A fortuna a uns dá,
     De outros tira, e assim está:
     Dá às vezes aos ociosos,
     Mas muito mais aos laboriosos.”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “A sorte a quem dá,
     A quem tira, assim é:
     Algumas vezes [dá] aos ociosos,
     Mas na maioria das vezes aos trabalhadores.”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     “A Fortuna dá e a Fortuna tira,
     E para o homem uma fortuna faz,
     Às vezes aos que do trabalho fogem,
     Mas mais amiúde aos que trabalham.”
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Rima AABB: Quadra popular em ottonari com rima emparelhada (dà/sta, oziosi/laboriosi), perfeitamente espelhada em português.
 --------------------------------------------------------------------------------
@@ -4176,7 +4190,7 @@ TEXTO [A.3.1] — A INVOCAÇÃO DA MÃE DAS SERPENTES A DIANA
 Título/Rubrica no original: The Invocation of the Serpents’ Mother to Diana.
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “Diana! Diana! Diana!
     Regina delle strege!
@@ -4201,7 +4215,7 @@ Título/Rubrica no original: The Invocation of the Serpents’ Mother to Diana.
     Qualunque parlare
     Di qualunque animali!”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “Diana! Diana! Diana!
     Rainha das bruxas,
@@ -4226,7 +4240,7 @@ Título/Rubrica no original: The Invocation of the Serpents’ Mother to Diana.
     Qualquer falar
     De qualquer animal!”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “Diana! Diana! Diana!
     Rainha das bruxas!
@@ -4251,7 +4265,7 @@ Título/Rubrica no original: The Invocation of the Serpents’ Mother to Diana.
     Qualquer fala [linguagem]
     De quaisquer animais!”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     “Diana! Diana! Diana!
     Rainha de todas as feiticeiras
@@ -4273,7 +4287,7 @@ Título/Rubrica no original: The Invocation of the Serpents’ Mother to Diana.
     O grande dom de compreender
     O que dizem todas as criaturas ao falar!”
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Melambo (Melampo): O vidente e curandeiro mítico grego Melampo (Melampous, cf. Apolodoro, Biblioteca I, 9, 11), cujos ouvidos foram lambidos por serpentes que ele havia criado, concedendo-lhe o dom de compreender a língua dos pássaros e de todos os animais.
   * 2. Fai sempre velo in cielo (verso 15): No original italiano, Fai sempre velo [vela] in cielo é a expressão náutica e poética far vela (“abrir vela / velejar”), dando continuidade imediata à metáfora dos quatro versos anteriores (Colla tua barca, fatta, / Fatta à mezza luna, / La tua barca rilucente, / Barca e luna crescente) e preparando os dois versos seguintes (E anche à navigare / Riflettata sulla mare, onde sulla mare tem o artigo feminino por atração de marea/sera ou arcaísmo popular). Leland traduziu livremente Fai sempre velo por Ever smiling high in heaven (“Sempre sorrindo lá no alto do céu”).
@@ -4319,7 +4333,7 @@ TEXTO [A.4.1] — CONJURAÇÃO PARA OS ANIMAIS EXAUSTOS EM NOME DA FADA DIANA
 Título/Rubrica no original: [Scongiurazione per le Bestie Stanche in Nome della Fata Diana]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “‘Fata Diana! Fata Diana! Fata Diana!
     Io vi scongiuro
@@ -4340,7 +4354,7 @@ Título/Rubrica no original: [Scongiurazione per le Bestie Stanche in Nome della
     Di dare pace e bene
     A questo caprone!’
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “‘Fada Diana! Fada Diana! Fada Diana!
     Eu vos conjuro
@@ -4361,7 +4375,7 @@ Título/Rubrica no original: [Scongiurazione per le Bestie Stanche in Nome della
     Que deis paz e bem
     A este bode!’
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “‘Fada Diana! Fada Diana! Fada Diana!
     Eu vos conjuro
@@ -4382,7 +4396,7 @@ Título/Rubrica no original: [Scongiurazione per le Bestie Stanche in Nome della
     A dardes paz e bem
     A este bode!’
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     “‘Fada Diana! Fada Diana! Fada Diana!
     Eu te conjuro que faças algum pequeno bem
@@ -4400,7 +4414,7 @@ Título/Rubrica no original: [Scongiurazione per le Bestie Stanche in Nome della
     ‘Fada Diana, eu te conjuro
     Que dês a este bode alívio e paz!’
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Io vi scongiuro: Aqui Diana é tratada com o pronome de reverência cortês voi (Io vi scongiuro, “Eu vos conjuro”).
   * 2. Una grossa capra, / Ma un vero caprone: A narradora corrige-se oralmente no meio da frase: “uma grande cabra, digo, um verdadeiro bode (caprone)”.
@@ -4415,7 +4429,7 @@ TEXTO [A.4.2] — BÊNÇÃO DA ÉGUA EM NOME DA FADA DIANA
 Título/Rubrica no original: [Benedizione della Cavalla in Nome della Fata Diana]
 --------------------------------------------------------------------------------
 
->>> [A] TEXTO ORIGINAL ITALIANO (Edição de 1899):
+>>> I. TEXTO ORIGINAL:
 
     “In nome della Fata Diana!
     Tu possa divenire
@@ -4423,7 +4437,7 @@ Título/Rubrica no original: [Benedizione della Cavalla in Nome della Fata Diana
     Bianco e rosso!
     Di latte e sangue!”
 
->>> [B] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
+>>> II. TRADUÇÃO DIRETA — VERSÃO I (POÉTICA: MÉTRICA E RIMADA):
 
     “Em nome da Fada Diana!
     Que tu possas te tornar
@@ -4431,7 +4445,7 @@ Título/Rubrica no original: [Benedizione della Cavalla in Nome della Fata Diana
     Branco e rubro de feição,
     Feito de leite e de sangue!”
 
->>> [C] TRADUÇÃO DIRETA DO ITALIANO — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
+>>> III. TRADUÇÃO DIRETA — VERSÃO II (SEMÂNTICA: FIEL AO SENTIDO):
 
     “Em nome da Fada Diana!
     Que tu possas tornar-te
@@ -4439,7 +4453,7 @@ Título/Rubrica no original: [Benedizione della Cavalla in Nome della Fata Diana
     Branco e vermelho!
     De leite e sangue!”
 
->>> [D] VERSÃO DE CHARLES G. LELAND (TRADUZIDA DO INGLÊS):
+>>> IV. ADAPTAÇÃO INTERMEDIÁRIA (TRADUZIDA):
 
     “Em nome da Fada Diana!
     Possas tu por isto tornar-te
@@ -4447,7 +4461,7 @@ Título/Rubrica no original: [Benedizione della Cavalla in Nome della Fata Diana
     Vermelho e branco na tez,
     Semelhante a leite e sangue!”
 
->>> [E] NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
+>>> NOTAS DE TRADUÇÃO E COMENTÁRIO FILOLÓGICO:
 
   * 1. Bianco e rosso! / Di latte e sangue!: Fórmula tradicional dos contos de fadas italianos (célebre no Pentamerone de Giambattista Basile e nas Fiabe Italiane de Italo Calvino) para descrever o ideal de beleza juvenil e saúde radiante: pele alva como o leite e faces coradas como o sangue.
 --------------------------------------------------------------------------------
@@ -4533,10 +4547,10 @@ LONDRES: DAVID NUTT, 270–71 STRAND, W.C.
 ================================================================================
 ANEXO I
 CADERNO CONTÍNUO — VERSÃO I (POÉTICA: MÉTRICA E RIMADA)
-Leitura contínua de todos os textos italianos traduzidos com métrica e rima
+Leitura contínua dos textos poéticos traduzidos com métrica e rima
 ================================================================================
 
-Apresenta-se a seguir, para leitura fluida, declamação ritual ou cópia direta, a sequência integral de todos os textos italianos de Aradia na Versão I (Tradução Direta do Italiano: Poética, Métrica e Rimada).
+Apresenta-se a seguir, para leitura fluida, declamação ou cópia direta, a sequência integral dos textos poéticos na Versão I (Tradução Poética: Métrica e Rimada).
 
 --------------------------------------------------------------------------------
 [1.1] Fala de Diana a Aradia (CAPÍTULO I)
@@ -5377,10 +5391,10 @@ Apresenta-se a seguir, para leitura fluida, declamação ritual ou cópia direta
 ================================================================================
 ANEXO II
 CADERNO CONTÍNUO — VERSÃO II (FIEL AO SENTIDO / SEMÂNTICA)
-Leitura contínua de todos os textos italianos traduzidos priorizando o sentido literal
+Leitura contínua dos textos poéticos traduzidos priorizando o sentido literal
 ================================================================================
 
-Apresenta-se a seguir, para estudo comparativo, consulta semântica ou cópia direta, a sequência integral de todos os textos italianos de Aradia na Versão II (Tradução Direta do Italiano: Semântica / Fiel ao Sentido).
+Apresenta-se a seguir, para estudo comparativo, consulta semântica ou cópia direta, a sequência integral dos textos poéticos na Versão II (Tradução Semântica: Fiel ao Sentido).
 
 --------------------------------------------------------------------------------
 [1.1] Fala de Diana a Aradia (CAPÍTULO I)
@@ -6215,3 +6229,12 @@ Apresenta-se a seguir, para estudo comparativo, consulta semântica ou cópia di
     Branco e vermelho!
     De leite e sangue!”
 
+
+================================================================================
+CONHEÇA OUTRAS TRADUÇÕES DA EDITORA EKFRASE
+================================================================================
+
+Gostou desta edição? Convidamos você a acessar www.ekfrase.com para conhecer as traduções de outras obras publicadas pela Editora Ekfrase sob a licença aberta Creative Commons Atribuição-CompartilhaIgual 4.0 Internacional (CC BY-SA 4.0).
+
+Editora Ekfrase — Jataí – GO – Brasil — 2026
+================================================================================

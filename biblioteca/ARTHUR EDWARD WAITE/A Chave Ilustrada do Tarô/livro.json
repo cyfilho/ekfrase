@@ -1,0 +1,28 @@
+{
+  "comentario": "A ficha do livro na Biblioteca do Ekfrase (editável pela Administração da Biblioteca: Abrir-Biblioteca-Admin.cmd). ano negativo = antes de Cristo.",
+  "id": "a-chave-ilustrada-do-taro",
+  "titulo": "A Chave Ilustrada do Tarô",
+  "subtitulo": "Fragmentos de uma Tradição Secreta sob o Véu da Adivinhação",
+  "autor": "Arthur Edward Waite",
+  "ano": 1911,
+  "titulo_original": "The Pictorial Key to the Tarot",
+  "traducao": "Alcy Filho",
+  "editora": "Editora Ekfrase",
+  "ano_traducao": 2026,
+  "idioma": "pt-BR",
+  "idioma_original": "en",
+  "cdd": "133.32424",
+  "generos": [
+    "taro",
+    "esoterismo",
+    "simbolismo",
+    "adivinhacao"
+  ],
+  "licenca": "CC BY-SA 4.0",
+  "descricao": "Edição integral ilustrada em cores do manual clássico de 1911 de Arthur Edward Waite, acompanhada das 78 pranchas coloridas em domínio público do baralho Rider-Waite-Smith (1909) desenhadas por Pamela Colman Smith: história do Tarô, simbolismo interior dos 22 Arcanos Maiores, significados divinatórios dos 56 Arcanos Menores, método celta da Cruz de dez cartas e bibliografia comentada.",
+  "capa": {
+    "fundo": "#1f1938",
+    "detalhe": "#e8c468",
+    "simbolo": "chave"
+  }
+}

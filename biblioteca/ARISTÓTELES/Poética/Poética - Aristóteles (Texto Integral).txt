@@ -1,13 +1,17 @@
 ================================================================================
 POÉTICA: ΠΕΡῚ ΠΟΙΗΤΙΚΗ͂Σ — EDIÇÃO CRÍTICA, BILÍNGUE (GREGO–PORTUGUÊS) E DIDÁTICA COMPARADA (BEKKER 1447A–1462B)
 Autor original: Aristóteles (Rudolf Kassel, Aristotelis De arte poetica liber, Oxford Classical Texts (Clarendon Press, 1965) / Perseus Digital Library (tlg0086.tlg034.perseus-grc2))
+Tradução e Direção Editorial: Elaborada com uso de inteligência artificial de ponta, sob concepção, idealização de projeto, direção editorial e engenharia de prompts de Alcy Filho (Editora Ekfrase)
 Edição Crítica, Bilíngue (Grego–Português) e Didática Comparada (Tradução Filológica com Notas e Aparato Crítico + Versão Acessível para Iniciantes + Versões Lado a Lado + Original Grego)
 Editora Ekfrase — 2026
 Licença Editorial: CC BY-SA 4.0 — Creative Commons Atribuição-CompartilhaIgual 4.0 Internacional (https://creativecommons.org/licenses/by-sa/4.0/deed.pt-br)
+Acervo Digital e Outras Traduções: Acesse www.ekfrase.com para conhecer as traduções de outras obras.
 ================================================================================
 
 SOBRE AS TRADUÇÕES DA EDITORA EKFRASE
 --------------------------------------------------------------------------------
+Todas as traduções, notas filológicas e edições críticas da Editora Ekfrase (Jataí – GO) são elaboradas com uso de inteligência artificial de ponta, sob concepção, idealização de projeto, direção editorial e engenharia de prompts conduzidas por Alcy Filho.
+
 As traduções e edições críticas da Editora Ekfrase nascem do compromisso inegociável com a democratização do patrimônio intelectual, literário, filosófico e científico da humanidade. Acreditamos que os textos fundamentais da tradição clássica e universal não pertencem a círculos herméticos nem devem permanecer cercados por barreiras econômicas ou linguísticas: eles constituem herança viva de todos os leitores, estudantes, professores, pesquisadores e criadores.
 
 Por essa razão editorial e ética, todas as traduções, introduções, notas filológicas, aparatos críticos e adaptações didáticas produzidas pela Editora Ekfrase são publicadas sob a licença aberta Creative Commons Atribuição-CompartilhaIgual 4.0 Internacional (CC BY-SA 4.0). Isso significa que qualquer pessoa ou instituição é livre para copiar, redistribuir em qualquer suporte ou formato, citar em sala de aula, incorporar em pesquisas e criar obras derivadas — inclusive para fins comerciais — desde que atribua o devido crédito à Editora Ekfrase e licencie as eventuais criações derivadas sob os mesmos termos abertos.
@@ -15,6 +19,8 @@ Por essa razão editorial e ética, todas as traduções, introduções, notas f
 Cada volume do catálogo de traduções da Editora Ekfrase é concebido sob o princípio da hospitalidade filológica integral: unir o mais alto rigor acadêmico — com tradução direta da língua original a partir de edições críticas de referência, preservação integral do texto sem omissões, notas explicativas densas e aparato crítico de variantes manuscritas — à plena acessibilidade pedagógica. Em vez de escolher entre a precisão erudita que serve ao especialista e a fluidez acolhedora que convida o leitor iniciante, nossas edições oferecem ambas as experiências de leitura, lado a lado e em diálogo aberto com o texto original.
 
 Ao retirar barreiras de acesso e entregar ao público brasileiro edições completas, transparentes em suas fontes e duplamente atentas à letra do original e à clareza do pensamento, a Editora Ekfrase reafirma sua vocação: fazer de cada grande livro da história humana uma casa aberta à leitura crítica, ao estudo rigoroso e à formação estética.
+
+Convidamos você a acessar www.ekfrase.com para conhecer as traduções de outras obras clássicas, filosóficas, literárias, mitológicas e científicas publicadas pela Editora Ekfrase sob a licença aberta CC BY-SA 4.0.
 
 
 PREFÁCIO E NOTA EDITORIAL SOBRE A TRADUÇÃO
@@ -9847,3 +9853,12 @@ O texto grego politônico integral reproduzido e traduzido nesta edição da Edi
 
 • PEREIRA, Maria Helena da Rocha. Estudos de História da Cultura Clássica: Vol. I — Cultura Grega. 10ª ed. Lisboa: Fundação Calouste Gulbenkian, 2006.
 
+
+================================================================================
+CONHEÇA OUTRAS TRADUÇÕES DA EDITORA EKFRASE
+================================================================================
+
+Gostou desta edição? Convidamos você a acessar www.ekfrase.com para conhecer as traduções de outras obras publicadas pela Editora Ekfrase sob a licença aberta Creative Commons Atribuição-CompartilhaIgual 4.0 Internacional (CC BY-SA 4.0).
+
+Editora Ekfrase — Jataí – GO – Brasil — 2026
+================================================================================

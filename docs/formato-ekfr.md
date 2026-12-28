@@ -110,5 +110,8 @@ Os arquivos de antes do envelope são reconhecidos pela forma e ganham um envelo
 | App | Tipo | Formato | Conteúdo depois do envelope |
 |---|---|---|---|
 | Maker | `mundo` | 1.0.0 | `manifest.json` (gerador e plugins), `doc.crdt` (Yjs), `preview.png` |
+| Biblioteca | `livro-das-sombras` | 1.0.0 | `sombras.json` (feitiços salvos e rituais próprios do Grimório Ekfrase) |
+| Biblioteca | `grimorio-acervo` | 1.0.0 | `catalogo.json`, `obras/<slug>.json` (pacote de acervo do Grimório Ekfrase) |
+| Biblioteca | `colecao-mil-noites` | 1.0.0 | `pacote.json` (catálogo e contos de As Mil e Uma Noites) |
 
 App novo que grava arquivos entra nesta tabela e no registro.

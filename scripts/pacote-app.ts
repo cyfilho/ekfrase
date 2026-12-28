@@ -21,25 +21,37 @@ import { conferirPacoteApp, entradasDoPacoteApp, envelopeDoPacote, PACOTE_TETOS_
 const RAIZ = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
 /** Todos os arquivos de uma pasta, com o caminho relativo em `/`. */
-export function lerPasta(pasta: string): Record<string, Uint8Array> {
+export function lerPasta(pasta: string, filtro?: (rel: string) => boolean): Record<string, Uint8Array> {
   const saida: Record<string, Uint8Array> = {};
   const andar = (dir: string): void => {
     for (const nome of readdirSync(dir).sort()) {
       const caminho = join(dir, nome);
       const st = lstatSync(caminho); // não segue atalhos: só o que está de fato na pasta da build
       if (st.isDirectory()) andar(caminho);
-      else if (st.isFile()) saida[relative(pasta, caminho).split(sep).join('/')] = new Uint8Array(readFileSync(caminho));
+      else if (st.isFile()) {
+        const rel = relative(pasta, caminho).split(sep).join('/');
+        if (!filtro || filtro(rel)) saida[rel] = new Uint8Array(readFileSync(caminho));
+      }
     }
   };
   andar(pasta);
   return saida;
 }
 
+/**
+ * A Biblioteca no Desktop chega SEM nenhum livro baixado: só o app e o catálogo leve (`acervo/catalogo.json`),
+ * que se atualiza na nuvem escolhida; os livros são baixados sob demanda na pasta «Biblioteca Ekfrase».
+ */
+export function filtroDoPacoteApp(id: string): ((rel: string) => boolean) | undefined {
+  if (id !== 'biblioteca') return undefined;
+  return (rel) => !rel.startsWith('acervo/') || rel === 'acervo/catalogo.json';
+}
+
 /** Monta o pacote de um app a partir do manifesto e da pasta da build; devolve os bytes e o item do catálogo. */
 export function montarPacote(manifesto: unknown, build: string): { bytes: Uint8Array; item: AppDoCatalogo } {
   const m = lerManifestoApp(manifesto);
   if (!m.ok) throw new Error(`manifesto recusado: ${m.erro} em ${m.onde}`);
-  const bytes = gravarEkfr(envelopeDoPacote(m.valor), entradasDoPacoteApp(m.valor, lerPasta(build)));
+  const bytes = gravarEkfr(envelopeDoPacote(m.valor), entradasDoPacoteApp(m.valor, lerPasta(build, filtroDoPacoteApp(m.valor.id))));
   // confere de volta como o Motor confere ao instalar
   const lido = lerEkfr(bytes, PACOTE_TETOS_DO_ZIP);
   const c = conferirPacoteApp(lido.envelope, lido.arquivos);

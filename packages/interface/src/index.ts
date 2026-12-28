@@ -33,7 +33,7 @@ export { MenuDoDesktop, abrirMenuDoDesktop, definirAppsDoDesktop, definirAtualiz
 export * as ponte from './ponte.ts';
 export * as chaves from './chaves.ts';
 export * as acervo from './acervo.ts';
-export type { ClasseCdd, Livro } from './acervo.ts';
+export type { ArquivoOfflineDoLivro, ClasseCdd, ColecaoLivro, FormatoLivro, Livro } from './acervo.ts';
 export type { Avatar, Conta, Documento, ItemInventario, Perfil } from './ponte.ts';
 export * from './icones.tsx';
 export { CHAVE_NAO_CONTAR, marcarNaoContar, naoContarEsteNavegador, paginaDe } from './visitas.ts';

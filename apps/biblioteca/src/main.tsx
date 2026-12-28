@@ -13,6 +13,8 @@ import '@ekfrase/nucleo/estilo/tokens.css';
 import '@ekfrase/nucleo/estilo/base.css';
 import './tema.css';
 import './biblioteca.css';
+import './mil-noites/mil-noites.css';
+import './grimorio/grimorio.css';
 import { aplicarTema, iniciarIdioma, temaAtual } from '@ekfrase/nucleo';
 import { capturarLinks, chegouAgora, definirDetalhesDoFeedback, ligarAppNoCelular, linksDoApp, migrarHashAntigo } from '@ekfrase/interface';
 import { render } from 'preact';

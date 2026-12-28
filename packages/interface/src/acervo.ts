@@ -22,7 +22,22 @@ export type ClasseCdd = (typeof CLASSES_CDD)[number];
  * nos idiomas (`biblioteca.cdd.<código>`). Livro numa subdivisão nova: pôr o código aqui e o nome com
  * `npm run chave` (sem isso, o livro aparece só com a classe).
  */
-export const SUBDIVISOES_CDD = ['290', '299.16', '390', '398.42', '808'] as const;
+export const SUBDIVISOES_CDD = [
+  '130',
+  '133',
+  '133.3',
+  '133.32424',
+  '133.43',
+  '290',
+  '299.16',
+  '390',
+  '398.2',
+  '398.42',
+  '808',
+  '860',
+  '869',
+  '869.3',
+] as const;
 
 /** Um número CDD: três algarismos e, se houver, o ponto e até seis algarismos ("808.2"). */
 export const CDD_VALIDO = /^\d{3}(\.\d{1,6})?$/;
@@ -51,6 +66,23 @@ export function classesComLivros(livros: readonly Pick<Livro, 'cdd'>[]): ClasseC
   return CLASSES_CDD.filter((c) => tem.has(c));
 }
 
+export type ColecaoLivro = 'mil-e-uma-noites' | 'grimorio';
+
+/** Um item do manifesto endereçado por hash para download offline / P2P no Ekfrase Desktop. */
+export interface ArquivoOfflineDoLivro {
+  /** Caminho relativo a `/biblioteca/acervo/` (ex.: `"poetica/poetica.md"` ou `"poetica/01.json"`). */
+  readonly caminho: string;
+  /** SHA-256 em hexadecimal minúsculo (64 caracteres). */
+  readonly sha256: string;
+  /** Tamanho exato em bytes. */
+  readonly bytes: number;
+  /**
+   * Quando definido, o arquivo é salvo sem criptografia diretamente na pasta visível do livro
+   * dentro de `Biblioteca Ekfrase/<Livro>/<salvarComo>` para poder ser aberto tanto pelo app quanto na pasta.
+   */
+  readonly salvarComo?: string;
+}
+
 export interface Livro {
   id: string;
   titulo: string;
@@ -58,7 +90,8 @@ export interface Livro {
   autor: string;
   ano?: number;
   titulo_original?: string;
-  traducao: string;
+  /** Nome de quem concebeu/dirigiu a tradução; ausente em obras originalmente escritas em português. */
+  traducao?: string;
   editora?: string;
   ano_traducao?: number;
   idioma: string;
@@ -69,10 +102,18 @@ export interface Livro {
   licenca: string;
   descricao: string;
   capa: { fundo: string; detalhe: string; simbolo: string };
-  /** Caminhos dentro de /biblioteca/acervo/ (epub, txt, docx, pdf). */
-  arquivos: Partial<Record<'epub' | 'txt' | 'docx' | 'pdf', string>>;
+  /** Quando presente, este livro abre um livro-app subordinado dentro da Biblioteca (`As Mil e Uma Noites`, `Grimório Ekfrase`). */
+  colecao?: ColecaoLivro;
+  /** Caminhos dentro de /biblioteca/acervo/ (epub, pdf, docx, txt, md). */
+  arquivos: Partial<Record<FormatoLivro, string>>;
   capitulos: number;
   palavras: number;
+  /** Hash SHA-256 determinístico da edição atual do livro (para detectar atualizações na nuvem ou via P2P). */
+  versaoHash?: string;
+  /** Soma em bytes de todos os arquivos do livro para download local. */
+  tamanhoTotal?: number;
+  /** Manifesto completo de arquivos verificados por SHA-256 para uso offline no Desktop e futuro P2P. */
+  pacoteOffline?: readonly ArquivoOfflineDoLivro[];
 }
 
 /** Onde o acervo mora no site (a Biblioteca e o castelo são do mesmo endereço). */
@@ -80,8 +121,13 @@ export const ACERVO = '/biblioteca/acervo/';
 
 let catalogo: Promise<Livro[]> | null = null;
 
+/** Limpa o cache em memória do catálogo (usado pelo Desktop quando sincroniza o catálogo com a nuvem). */
+export function invalidarCatalogo(): void {
+  catalogo = null;
+}
+
 export function carregarCatalogo(): Promise<Livro[]> {
-  catalogo ??= fetch(`${ACERVO}catalogo.json`)
+  catalogo ??= fetch(`${ACERVO}catalogo.json`, { cache: 'no-cache' })
     .then((r) => (r.ok ? (r.json() as Promise<{ livros: Livro[] }>) : { livros: [] }))
     .then((c) => c.livros)
     .catch(() => {
@@ -156,7 +202,8 @@ const SIMBOLOS: Readonly<Record<string, readonly string[]>> = {
 
 /** Os símbolos que a capa sabe desenhar e os formatos para baixar (a Administração usa os dois). */
 export const SIMBOLOS_CAPA = Object.keys(SIMBOLOS);
-export const FORMATOS = ['epub', 'pdf', 'docx', 'txt'] as const;
+export const FORMATOS = ['epub', 'pdf', 'docx', 'txt', 'md'] as const;
+export type FormatoLivro = (typeof FORMATOS)[number];
 
 /**
  * Desenha a capa num canvas (`largura` em pixels de tela; a altura é 1,5 × a largura). Pixel art:
