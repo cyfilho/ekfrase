@@ -77,9 +77,9 @@ describe('Biblioteca no Motor Desktop (acervo sob demanda)', () => {
     const nuvem: Record<string, Uint8Array> = {
       ...l1.arquivos,
       ...l2.arquivos,
-      'catalogo.json': utf8(JSON.stringify([l1.livro, l2.livro])),
+      'catalogo.json': utf8(JSON.stringify({ livros: [l1.livro, l2.livro] })),
     };
-    writeFileSync(embutido, JSON.stringify([l1.livro, l2.livro]));
+    writeFileSync(embutido, JSON.stringify({ livros: [l1.livro, l2.livro] }));
 
     const motor = new BibliotecaNoMotor({
       arquivoConfig: join(base, 'userData', 'motor', 'biblioteca.json'),
@@ -140,11 +140,18 @@ describe('Biblioteca no Motor Desktop (acervo sob demanda)', () => {
     const l1v2 = montarLivro('maior-do-que-parece', 'Maior do que parece', '# Maior\nv2', 'Texto v2');
     const l2v2 = montarLivro('aradia', 'Aradia', '# Aradia\nv2', 'Bruxas v2');
     Object.assign(nuvem, l1v2.arquivos, l2v2.arquivos);
-    nuvem['catalogo.json'] = utf8(JSON.stringify([l1v2.livro, l2v2.livro]));
+    nuvem['catalogo.json'] = utf8(JSON.stringify({ livros: [l1v2.livro, l2v2.livro] }));
 
     const sinc = await motor.sincronizarCatalogo();
     expect(sinc.ok).toBe(true);
     expect(sinc.estado?.atualizacoes.map((a) => a.id).sort()).toEqual(['aradia', 'maior-do-que-parece']);
+
+    // o catalogo.json servido pela camada offline mantém o formato `{ livros: [...] }` esperado por acervo.ts
+    const catServido = await motor.servirAcervo('catalogo.json');
+    expect(catServido).not.toBeNull();
+    const catJson = JSON.parse(new TextDecoder().decode(catServido!.corpo)) as { livros?: unknown[] };
+    expect(Array.isArray(catJson.livros)).toBe(true);
+    expect(catJson.livros).toHaveLength(2);
 
     // 1. Atualiza só `maior-do-que-parece` no modo MANTER A VERSÃO ANTIGA JUNTO
     const u1 = await motor.baixarLivros(['maior-do-que-parece'], 'manter-antiga');
