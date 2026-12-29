@@ -195,6 +195,12 @@ if (location.protocol === 'app:' && location.host === 'biblioteca') {
           modo === 'manter-antiga' ? 'manter-antiga' : 'substituir',
           selecao && typeof selecao === 'object' && !Array.isArray(selecao) ? selecao : undefined,
         ),
+      excluirArquivos: (livroId: unknown, selecao: unknown): Promise<unknown> =>
+        ipcRenderer.invoke(
+          CANAIS_BIBLIOTECA.excluirArquivos,
+          typeof livroId === 'string' ? livroId : '',
+          selecao && typeof selecao === 'object' && !Array.isArray(selecao) ? selecao : undefined,
+        ),
       abrirPasta: (livroId?: unknown): Promise<unknown> =>
         ipcRenderer.invoke(CANAIS_BIBLIOTECA.abrirPasta, typeof livroId === 'string' ? livroId : undefined),
       abrirArquivo: (livroId: unknown, formato: unknown): Promise<unknown> =>

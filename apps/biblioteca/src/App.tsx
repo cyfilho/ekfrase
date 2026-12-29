@@ -16,7 +16,7 @@
  *
  * Ler não pede conta; anotar e guardar onde parou pedem o livro no INVENTÁRIO (conta Ekfrase).
  */
-import { AcoesTopo, EntradaApp, computadorDoEkfrase, FormConta, Janela, RodapeEkfrase, acervo, aoMudarEndereco, entradaPedida, irPara, jogo, limparEntradaPedida, noApp, ponte, telaNoApp, useConta, type FormatoLivro, type Livro } from '@ekfrase/interface';
+import { AcoesTopo, EntradaApp, computadorDoEkfrase, FormConta, IconeArquivo, IconeBaixar, IconeLixeira, IconePasta, Janela, RodapeEkfrase, acervo, aoMudarEndereco, entradaPedida, irPara, jogo, limparEntradaPedida, noApp, ponte, telaNoApp, useConta, type FormatoLivro, type Livro } from '@ekfrase/interface';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   fonteDesktop,
@@ -129,6 +129,7 @@ interface ControleDesktop {
   readonly estado: EstadoBibliotecaDesktop | null;
   readonly sincronizando: boolean;
   readonly baixando: boolean;
+  readonly excluindo: boolean;
   readonly andamento: AndamentoDownloadDesktop | null;
   readonly erro: string;
   readonly modalAtualizar: boolean;
@@ -145,6 +146,7 @@ interface ControleDesktop {
     abrirDepois?: string,
     selecao?: Readonly<Record<string, SelecaoArquivosLivro>>,
   ) => Promise<void>;
+  excluirArquivos: (livroId: string, selecao: SelecaoArquivosLivro) => Promise<void>;
   baixarAusentes: (ids?: readonly string[]) => Promise<void>;
   abrirPasta: (id?: string) => Promise<void>;
   abrirArquivo: (livroId: string, formato: FormatoLivro) => Promise<void>;
@@ -164,6 +166,7 @@ function useBibliotecaDesktop(): {
   const [estado, setEstado] = useState<EstadoBibliotecaDesktop | null>(null);
   const [sincronizando, setSincronizando] = useState(false);
   const [baixando, setBaixando] = useState(false);
+  const [excluindo, setExcluindo] = useState(false);
   const [andamento, setAndamento] = useState<AndamentoDownloadDesktop | null>(null);
   const [erro, setErro] = useState('');
   const [modalAtualizar, setModalAtualizar] = useState(false);
@@ -356,6 +359,26 @@ function useBibliotecaDesktop(): {
     [fonte, atualizarEstadoLocal],
   );
 
+  const excluirArquivos = useCallback(
+    async (livroId: string, selecao: SelecaoArquivosLivro) => {
+      if (!fonte?.excluirArquivos) return;
+      setErro('');
+      setExcluindo(true);
+      try {
+        const r = await fonte.excluirArquivos(livroId, selecao);
+        if (r.estado) setEstado(r.estado);
+        if (r.ok) {
+          avisarCatalogoMudou();
+        } else {
+          setErro(t('biblioteca.desktop.erro.excluir', { detalhe: r.erro ?? '' }));
+        }
+      } finally {
+        setExcluindo(false);
+      }
+    },
+    [fonte],
+  );
+
   const baixadosPorId = useMemo(() => new Map((estado?.baixados ?? []).map((b) => [b.id, b])), [estado]);
   const ausentesPorId = useMemo(() => new Map((estado?.ausentesNoDisco ?? []).map((a) => [a.id, a])), [estado]);
 
@@ -365,6 +388,7 @@ function useBibliotecaDesktop(): {
         estado,
         sincronizando,
         baixando,
+        excluindo,
         andamento,
         erro,
         modalAtualizar,
@@ -376,6 +400,7 @@ function useBibliotecaDesktop(): {
         atualizarEstadoLocal,
         trocarPasta,
         baixar,
+        excluirArquivos,
         baixarAusentes,
         abrirPasta,
         abrirArquivo,
@@ -603,38 +628,54 @@ function JanelaEscolherArquivos({
   const leitorPresente = Boolean(reg?.leitorPresente);
   const leitorAusente = Boolean(reg?.leitorAusente || aus?.leitorAusente);
 
+  const leitorBaixavel = temLeitor && !leitorPresente;
+  const formatosBaixaveis = useMemo(
+    () => resumoPacote.formatos.filter((g) => !formatosPresentes.has(g.formato)),
+    [resumoPacote.formatos, formatosPresentes],
+  );
+  const nadaParaBaixar = !leitorBaixavel && formatosBaixaveis.length === 0;
+
   const [incluirLeitor, setIncluirLeitor] = useState<boolean>(() => {
-    if (!temLeitor) return false;
+    if (!leitorBaixavel) return false;
     if (destino) return true;
     if (leitorAusente || formatosAusentes.size > 0) return leitorAusente;
-    if (reg) return !leitorPresente;
     return true;
   });
 
   const [formatosSel, setFormatosSel] = useState<FormatoLivro[]>(() => {
-    const todos = resumoPacote.formatos.map((g) => g.formato);
+    const baixaveis = resumoPacote.formatos.map((g) => g.formato).filter((f) => !formatosPresentes.has(f));
     if (leitorAusente || formatosAusentes.size > 0) {
-      return todos.filter((f) => formatosAusentes.has(f));
+      return baixaveis.filter((f) => formatosAusentes.has(f));
     }
-    if (reg) {
-      const faltando = todos.filter((f) => !formatosPresentes.has(f));
-      return faltando.length > 0 ? faltando : [];
-    }
-    return todos;
+    return baixaveis;
   });
 
+  // nunca manter marcado um item que já passou a estar na pasta
+  useEffect(() => {
+    if (leitorPresente && incluirLeitor) setIncluirLeitor(false);
+    setFormatosSel((s) => s.filter((f) => !formatosPresentes.has(f)));
+  }, [leitorPresente, formatosPresentes]);
+
   const alternarFormato = (f: FormatoLivro) => {
+    if (formatosPresentes.has(f)) return;
     setFormatosSel((s) => (s.includes(f) ? s.filter((x) => x !== f) : [...s, f]));
   };
 
-  const todosMarcados =
-    (!temLeitor || incluirLeitor) && resumoPacote.formatos.every((g) => formatosSel.includes(g.formato));
+  const todosBaixaveisMarcados =
+    !nadaParaBaixar &&
+    (!leitorBaixavel || incluirLeitor) &&
+    formatosBaixaveis.every((g) => formatosSel.includes(g.formato));
 
   const bytesSelecionados =
-    (incluirLeitor ? resumoPacote.leitor.bytes : 0) +
-    resumoPacote.formatos.filter((g) => formatosSel.includes(g.formato)).reduce((s, g) => s + g.bytes, 0);
+    (leitorBaixavel && incluirLeitor ? resumoPacote.leitor.bytes : 0) +
+    formatosBaixaveis.filter((g) => formatosSel.includes(g.formato)).reduce((s, g) => s + g.bytes, 0);
 
-  const nadaMarcado = !incluirLeitor && formatosSel.length === 0;
+  const leitorParaBaixar = leitorBaixavel && incluirLeitor;
+  const formatosParaBaixar = formatosSel.filter((f) => !formatosPresentes.has(f));
+  const nadaMarcado = !leitorParaBaixar && formatosParaBaixar.length === 0;
+  const ocupado = desktop.baixando || desktop.excluindo;
+  const podeExcluir = Boolean(desktop.fonte.excluirArquivos);
+  const rotuloLeitor = t(livro.colecao ? 'biblioteca.desktop.arquivos.leitor_colecao' : 'biblioteca.desktop.arquivos.leitor');
 
   const confirmar = async () => {
     if (nadaMarcado) return;
@@ -642,67 +683,94 @@ function JanelaEscolherArquivos({
     await desktop.baixar(
       [livro.id],
       'substituir',
-      incluirLeitor ? destino : undefined,
-      { [livro.id]: { leitor: incluirLeitor, formatos: formatosSel } },
+      leitorParaBaixar ? destino : undefined,
+      { [livro.id]: { leitor: leitorParaBaixar, formatos: formatosParaBaixar } },
     );
   };
 
   return (
     <Janela titulo={t('biblioteca.desktop.arquivos.titulo', { titulo: livro.titulo })} t={t} fechar={fechar}>
-      <p>{t('biblioteca.desktop.arquivos.texto')}</p>
-      <div class="acoes">
-        <button
-          type="button"
-          class="botao pequeno"
-          onClick={() => {
-            if (todosMarcados) {
-              setIncluirLeitor(false);
-              setFormatosSel([]);
-            } else {
-              setIncluirLeitor(temLeitor);
-              setFormatosSel(resumoPacote.formatos.map((g) => g.formato));
-            }
-          }}
-        >
-          {t(todosMarcados ? 'biblioteca.desktop.atualizacoes.desmarcar_todos' : 'biblioteca.desktop.atualizacoes.marcar_todos')}
-        </button>
-        {temLeitor && (
+      <p>{t(nadaParaBaixar ? 'biblioteca.desktop.arquivos.todos_na_pasta' : 'biblioteca.desktop.arquivos.texto')}</p>
+      {!nadaParaBaixar && (
+        <div class="acoes">
           <button
             type="button"
             class="botao pequeno"
+            disabled={ocupado}
             onClick={() => {
-              setIncluirLeitor(true);
-              setFormatosSel([]);
+              if (todosBaixaveisMarcados) {
+                setIncluirLeitor(false);
+                setFormatosSel([]);
+              } else {
+                setIncluirLeitor(leitorBaixavel);
+                setFormatosSel(formatosBaixaveis.map((g) => g.formato));
+              }
             }}
           >
-            {t('biblioteca.desktop.arquivos.so_leitor')}
+            {t(todosBaixaveisMarcados ? 'biblioteca.desktop.atualizacoes.desmarcar_todos' : 'biblioteca.desktop.atualizacoes.marcar_todos')}
           </button>
-        )}
-      </div>
+          {leitorBaixavel && (
+            <button
+              type="button"
+              class="botao pequeno"
+              disabled={ocupado}
+              onClick={() => {
+                setIncluirLeitor(true);
+                setFormatosSel([]);
+              }}
+            >
+              {t('biblioteca.desktop.arquivos.so_leitor')}
+            </button>
+          )}
+        </div>
+      )}
 
       <ul class="bib-desktop-modal-lista">
         {temLeitor && (
           <li>
-            <label>
-              <input type="checkbox" checked={incluirLeitor} onChange={(e) => setIncluirLeitor(e.currentTarget.checked)} />
+            <label class={leitorPresente ? 'na-pasta' : undefined}>
+              <input
+                type="checkbox"
+                checked={leitorParaBaixar}
+                disabled={leitorPresente || ocupado}
+                onChange={(e) => setIncluirLeitor(e.currentTarget.checked)}
+              />
               <span class="bib-desktop-item-info">
-                <strong>{t(livro.colecao ? 'biblioteca.desktop.arquivos.leitor_colecao' : 'biblioteca.desktop.arquivos.leitor')}</strong>
+                <strong>{rotuloLeitor}</strong>
                 <small>{formatarTamanho(resumoPacote.leitor.bytes)}</small>
                 {leitorPresente && <span class="bib-status-tag ok">{t('biblioteca.desktop.arquivos.na_pasta')}</span>}
                 {leitorAusente && <span class="bib-status-tag aviso">{t('biblioteca.desktop.arquivos.ausente')}</span>}
               </span>
             </label>
+            {leitorPresente && podeExcluir && (
+              <button
+                type="button"
+                class="botao pequeno bib-btn-icone bib-btn-excluir"
+                disabled={ocupado}
+                title={t('biblioteca.desktop.arquivos.excluir_item', { item: rotuloLeitor })}
+                aria-label={t('biblioteca.desktop.arquivos.excluir_item', { item: rotuloLeitor })}
+                onClick={() => void desktop.excluirArquivos(livro.id, { leitor: true })}
+              >
+                <IconeLixeira tamanho={15} />
+              </button>
+            )}
           </li>
         )}
         {resumoPacote.formatos.map((g) => {
           const presente = formatosPresentes.has(g.formato);
           const faltando = formatosAusentes.has(g.formato);
+          const rotuloFmt = t(`biblioteca.formato.${g.formato}`);
           return (
             <li key={g.formato}>
-              <label>
-                <input type="checkbox" checked={formatosSel.includes(g.formato)} onChange={() => alternarFormato(g.formato)} />
+              <label class={presente ? 'na-pasta' : undefined}>
+                <input
+                  type="checkbox"
+                  checked={!presente && formatosSel.includes(g.formato)}
+                  disabled={presente || ocupado}
+                  onChange={() => alternarFormato(g.formato)}
+                />
                 <span class="bib-desktop-item-info">
-                  <strong>{t(`biblioteca.formato.${g.formato}`)}</strong>
+                  <strong>{rotuloFmt}</strong>
                   <small>
                     {g.quantidade > 1
                       ? `${t('biblioteca.desktop.arquivos.quantidade', { count: g.quantidade })} · ${formatarTamanho(g.bytes)}`
@@ -712,13 +780,25 @@ function JanelaEscolherArquivos({
                   {faltando && <span class="bib-status-tag aviso">{t('biblioteca.desktop.arquivos.ausente')}</span>}
                 </span>
               </label>
+              {presente && podeExcluir && (
+                <button
+                  type="button"
+                  class="botao pequeno bib-btn-icone bib-btn-excluir"
+                  disabled={ocupado}
+                  title={t('biblioteca.desktop.arquivos.excluir_item', { item: rotuloFmt })}
+                  aria-label={t('biblioteca.desktop.arquivos.excluir_item', { item: rotuloFmt })}
+                  onClick={() => void desktop.excluirArquivos(livro.id, { formatos: [g.formato] })}
+                >
+                  <IconeLixeira tamanho={15} />
+                </button>
+              )}
             </li>
           );
         })}
       </ul>
 
       <div class="acoes">
-        <button type="button" class="botao principal" disabled={nadaMarcado || desktop.baixando} onClick={() => void confirmar()}>
+        <button type="button" class="botao principal" disabled={nadaMarcado || ocupado} onClick={() => void confirmar()}>
           {t('biblioteca.desktop.arquivos.confirmar', { tamanho: formatarTamanho(bytesSelecionados) })}
         </button>
         <button type="button" class="botao" onClick={fechar}>
@@ -941,6 +1021,8 @@ function CartaoLivro({ livro, desktop, continuar }: { livro: Livro; desktop: Con
   const destino = livro.colecao ? caminhoAbrirLivro(livro) : continuar ? `ler/${livro.id}` : `livro/${livro.id}`;
   const reg = desktop ? desktop.resumo(livro.id) : null;
   const aus = desktop ? desktop.ausente(livro.id) : null;
+  const tam = formatarTamanho(livro.tamanhoTotal);
+  const ocupado = Boolean(desktop && (desktop.baixando || desktop.excluindo));
 
   return (
     <li class="bib-cartao">
@@ -956,25 +1038,49 @@ function CartaoLivro({ livro, desktop, continuar }: { livro: Livro; desktop: Con
           {reg ? (
             <>
               {reg.temAusentes ? (
-                <button type="button" class="botao pequeno principal" disabled={desktop.baixando} onClick={() => void desktop.baixarAusentes([livro.id])}>
-                  {t('biblioteca.desktop.baixar_ausentes')}
+                <button
+                  type="button"
+                  class="botao pequeno principal bib-btn-icone"
+                  disabled={ocupado}
+                  title={t('biblioteca.desktop.baixar_ausentes')}
+                  aria-label={t('biblioteca.desktop.baixar_ausentes')}
+                  onClick={() => void desktop.baixarAusentes([livro.id])}
+                >
+                  <IconeBaixar tamanho={16} />
                 </button>
               ) : reg.formatos.length > 0 ? (
-                <button type="button" class="botao pequeno" onClick={() => void desktop.abrirPasta(livro.id)}>
-                  {t('biblioteca.desktop.abrir_pasta_livro')}
+                <button
+                  type="button"
+                  class="botao pequeno bib-btn-icone"
+                  title={t('biblioteca.desktop.abrir_pasta_livro')}
+                  aria-label={t('biblioteca.desktop.abrir_pasta_livro')}
+                  onClick={() => void desktop.abrirPasta(livro.id)}
+                >
+                  <IconePasta tamanho={16} />
                 </button>
               ) : null}
-              <button type="button" class="botao pequeno" disabled={desktop.baixando} onClick={() => desktop.abrirEscolherArquivos(livro)}>
-                {t('biblioteca.desktop.gerenciar_arquivos')}
+              <button
+                type="button"
+                class="botao pequeno bib-btn-icone"
+                disabled={ocupado}
+                title={t('biblioteca.desktop.escolher_arquivos')}
+                aria-label={t('biblioteca.desktop.escolher_arquivos')}
+                onClick={() => desktop.abrirEscolherArquivos(livro)}
+              >
+                <IconeArquivo tamanho={16} />
               </button>
             </>
-          ) : aus ? (
-            <button type="button" class="botao pequeno principal" disabled={desktop.baixando} onClick={() => desktop.abrirEscolherArquivos(livro)}>
-              {t('biblioteca.desktop.baixar_novamente')}
-            </button>
           ) : (
-            <button type="button" class="botao pequeno" disabled={desktop.baixando} onClick={() => desktop.abrirEscolherArquivos(livro)}>
-              {t('biblioteca.desktop.baixar_livro', { tamanho: formatarTamanho(livro.tamanhoTotal) })}
+            <button
+              type="button"
+              class={`botao pequeno bib-btn-baixar-cartao${aus ? ' principal' : ''}`}
+              disabled={ocupado}
+              title={aus ? t('biblioteca.desktop.baixar_novamente') : t('biblioteca.desktop.baixar_livro', { tamanho: tam })}
+              aria-label={aus ? t('biblioteca.desktop.baixar_novamente') : t('biblioteca.desktop.baixar_livro', { tamanho: tam })}
+              onClick={() => desktop.abrirEscolherArquivos(livro)}
+            >
+              <IconeBaixar tamanho={16} />
+              <span class="bib-btn-tamanho">{tam}</span>
             </button>
           )}
         </div>
@@ -1202,36 +1308,60 @@ function Ficha({ id, desktop }: { id: string; desktop: ControleDesktop | null })
                   ? formatosDesktop.map((f) => {
                       const presente = formatosPresentes.has(f);
                       const faltando = formatosAusentes.has(f);
+                      const rotuloFmt = t(`biblioteca.formato.${f}`);
                       const tam = formatarTamanho(resumoPacote.porFormato[f]?.bytes);
+                      const ocupado = desktop.baixando || desktop.excluindo;
                       if (presente) {
-                        return l.colecao ? (
-                          <button key={f} type="button" class="botao pequeno" onClick={() => void desktop.abrirPasta(l.id)}>
-                            {t('biblioteca.desktop.abrir_arquivo', { formato: t(`biblioteca.formato.${f}`) })}
-                          </button>
-                        ) : (
-                          <button key={f} type="button" class="botao pequeno" onClick={() => void desktop.abrirArquivo(l.id, f)}>
-                            {t('biblioteca.desktop.abrir_arquivo', { formato: t(`biblioteca.formato.${f}`) })}
-                          </button>
+                        return (
+                          <span key={f} class="bib-formato-grupo">
+                            <button
+                              type="button"
+                              class="botao pequeno bib-btn-formato"
+                              title={t('biblioteca.desktop.abrir_arquivo', { formato: rotuloFmt })}
+                              onClick={() => void (l.colecao ? desktop.abrirPasta(l.id) : desktop.abrirArquivo(l.id, f))}
+                            >
+                              <IconePasta tamanho={15} />
+                              <span>{rotuloFmt}</span>
+                            </button>
+                            {desktop.fonte.excluirArquivos && (
+                              <button
+                                type="button"
+                                class="botao pequeno bib-btn-icone bib-btn-excluir"
+                                disabled={ocupado}
+                                title={t('biblioteca.desktop.arquivos.excluir_item', { item: rotuloFmt })}
+                                aria-label={t('biblioteca.desktop.arquivos.excluir_item', { item: rotuloFmt })}
+                                onClick={() => void desktop.excluirArquivos(l.id, { formatos: [f] })}
+                              >
+                                <IconeLixeira tamanho={14} />
+                              </button>
+                            )}
+                          </span>
                         );
                       }
+                      const rotuloBaixar = t(
+                        faltando ? 'biblioteca.desktop.baixar_formato_novamente' : 'biblioteca.desktop.baixar_formato',
+                        { formato: rotuloFmt, tamanho: tam },
+                      );
                       return (
                         <button
                           key={f}
                           type="button"
-                          class={`botao pequeno${faltando ? ' principal' : ''}`}
-                          disabled={desktop.baixando}
+                          class={`botao pequeno bib-btn-formato${faltando ? ' principal' : ''}`}
+                          disabled={ocupado}
+                          title={rotuloBaixar}
+                          aria-label={rotuloBaixar}
                           onClick={() => void desktop.baixar([l.id], 'substituir', undefined, { [l.id]: { leitor: false, formatos: [f] } })}
                         >
-                          {t(faltando ? 'biblioteca.desktop.baixar_formato_novamente' : 'biblioteca.desktop.baixar_formato', {
-                            formato: t(`biblioteca.formato.${f}`),
-                            tamanho: tam,
-                          })}
+                          <IconeBaixar tamanho={15} />
+                          <span>{rotuloFmt}</span>
+                          <small>({tam})</small>
                         </button>
                       );
                     })
                   : formatosDisponiveis.map((f) => (
-                      <a key={f} class="botao pequeno" href={`${acervo.ACERVO}${l.arquivos[f]}`} download={`${l.titulo}.${f}`}>
-                        {t(`biblioteca.formato.${f}`)}
+                      <a key={f} class="botao pequeno bib-btn-formato" href={`${acervo.ACERVO}${l.arquivos[f]}`} download={`${l.titulo}.${f}`}>
+                        <IconeBaixar tamanho={15} />
+                        <span>{t(`biblioteca.formato.${f}`)}</span>
                       </a>
                     ))}
               </div>

@@ -191,5 +191,8 @@
   "desktop.arquivos.na_pasta": "na pasta",
   "desktop.arquivos.ausente": "não encontrado na pasta",
   "desktop.arquivos.confirmar": "Baixar selecionados ({tamanho})",
-  "desktop.baixado_parcial": "Baixado parcialmente neste computador ({resumo})"
+  "desktop.baixado_parcial": "Baixado parcialmente neste computador ({resumo})",
+  "desktop.arquivos.excluir_item": "Excluir {item} da pasta",
+  "desktop.arquivos.todos_na_pasta": "Todos os arquivos deste livro já estão na pasta. Use a lixeira ao lado de qualquer item para excluí-lo do computador.",
+  "desktop.erro.excluir": "Não foi possível excluir os arquivos da pasta ({detalhe})."
 }

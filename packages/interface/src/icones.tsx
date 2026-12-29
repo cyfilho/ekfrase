@@ -152,3 +152,17 @@ const COMPARTILHAR: readonly Px[] = [
   [1, 4, 3, 1], [8, 4, 3, 1], [1, 5, 1, 6], [10, 5, 1, 6], [1, 11, 10, 1],
 ];
 export const IconeCompartilhar = (p: P) => <Pixels px={COMPARTILHAR} {...p} />;
+
+// Pasta, arquivo e lixeira (no mesmo padrão 12×12 do Notas e do Guia de Arte).
+const PASTA: readonly Px[] = [
+  [0, 2, 5, 1], [0, 3, 12, 1], [0, 4, 1, 7], [11, 4, 1, 7], [0, 11, 12, 1], [1, 5, 10, 1],
+];
+const ARQUIVO: readonly Px[] = [
+  [1, 0, 7, 1], [1, 1, 1, 11], [8, 1, 1, 1], [9, 2, 1, 1], [10, 3, 1, 9], [1, 11, 10, 1], [3, 5, 5, 1], [3, 7, 5, 1], [3, 9, 3, 1],
+];
+const LIXEIRA: readonly Px[] = [
+  [4, 0, 4, 1], [1, 2, 10, 1], [2, 3, 1, 9], [9, 3, 1, 9], [2, 11, 8, 1], [4, 5, 1, 5], [7, 5, 1, 5],
+];
+export const IconePasta = (p: P) => <Pixels px={PASTA} {...p} />;
+export const IconeArquivo = (p: P) => <Pixels px={ARQUIVO} {...p} />;
+export const IconeLixeira = (p: P) => <Pixels px={LIXEIRA} {...p} />;
