@@ -29,12 +29,20 @@ export const NOME_PASTA_BIBLIOTECA = 'Biblioteca Ekfrase';
 const MANIFESTO_LOCAL = '.biblioteca-ekfrase.json';
 const PASTA_LEITOR = '.leitor';
 const PASTA_VERSOES_ANTIGAS = 'Versões anteriores';
-const FORMATOS_PERMITIDOS = new Set(['epub', 'pdf', 'docx', 'txt', 'md']);
+const FORMATOS_ORDENADOS = ['epub', 'pdf', 'docx', 'txt', 'md'] as const;
+const FORMATOS_PERMITIDOS = new Set<string>(FORMATOS_ORDENADOS);
 const CAMINHO_ACERVO_OK = /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,240}$/;
 const SHA256_OK = /^[0-9a-f]{64}$/;
 const ID_LIVRO_OK = /^[a-z0-9][a-z0-9-]{0,120}$/;
 
 export type ModoAtualizacaoLivro = 'substituir' | 'manter-antiga';
+
+export interface SelecaoArquivosLivro {
+  /** Incluir os arquivos internos de leitura no aplicativo (capítulos JSON, imagens, dados de livro-app). */
+  readonly leitor?: boolean;
+  /** Formatos legíveis a baixar na pasta do livro (ex.: `['md']`, `['epub', 'pdf', 'txt', 'md']`). */
+  readonly formatos?: readonly string[];
+}
 
 export interface ArquivoPacoteLivro {
   readonly caminho: string;
@@ -88,7 +96,23 @@ export interface LivroBaixadoResumo {
   readonly pastaLivro: string;
   readonly versaoHash: string;
   readonly baixadoEm: string;
+  /** Formatos legíveis cujos arquivos existem no disco neste momento. */
   readonly formatos: readonly string[];
+  /** Formatos que tinham sido baixados, mas cujos arquivos foram removidos ou movidos da pasta. */
+  readonly formatosAusentes: readonly string[];
+  /** Todos os arquivos internos de leitura no aplicativo existem no disco? */
+  readonly leitorPresente: boolean;
+  /** O leitor interno tinha sido baixado, mas algum arquivo sumiu do disco? */
+  readonly leitorAusente: boolean;
+  /** Verdadeiro se algum arquivo já baixado deste livro não foi encontrado no disco. */
+  readonly temAusentes: boolean;
+}
+
+export interface LivroAusenteNoDisco {
+  readonly id: string;
+  readonly titulo: string;
+  readonly formatosAusentes: readonly string[];
+  readonly leitorAusente: boolean;
 }
 
 export interface AtualizacaoDeLivro {
@@ -104,6 +128,7 @@ export interface EstadoBibliotecaDesktop {
   readonly pasta: string | null;
   readonly atualizadoEm: string | null;
   readonly baixados: readonly LivroBaixadoResumo[];
+  readonly ausentesNoDisco: readonly LivroAusenteNoDisco[];
   readonly atualizacoes: readonly AtualizacaoDeLivro[];
 }
 
@@ -127,6 +152,39 @@ export interface ResultadoDownload {
   readonly baixados: readonly string[];
   readonly estado?: EstadoBibliotecaDesktop;
   readonly erro?: string;
+}
+
+/** Extrai o formato legível (`epub`, `pdf`, `docx`, `txt`, `md`) de um item do pacote offline, ou `null` para arquivos do leitor. */
+export function formatoDeArquivoPacote(arq: Pick<ArquivoPacoteLivro, 'salvarComo'>): string | null {
+  if (typeof arq.salvarComo !== 'string' || !caminhoLegivelSeguro(arq.salvarComo)) return null;
+  const ext = extname(arq.salvarComo).slice(1).toLowerCase();
+  return FORMATOS_PERMITIDOS.has(ext) ? ext : null;
+}
+
+function formatoDeRegistroLocal(item: RegistroArquivoLocal): string | null {
+  if (!item.legivel) return null;
+  const ext = extname(item.localRel).slice(1).toLowerCase();
+  return FORMATOS_PERMITIDOS.has(ext) ? ext : null;
+}
+
+/** Sanitiza a seleção granular vinda do IPC/renderer (`{ [livroId]: { leitor?, formatos? } }`). */
+export function sanitizarSelecao(raw: unknown): Record<string, SelecaoArquivosLivro> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, SelecaoArquivosLivro> = {};
+  let temAlgum = false;
+  for (const [id, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!ID_LIVRO_OK.test(id) || !val || typeof val !== 'object' || Array.isArray(val)) continue;
+    const obj = val as Record<string, unknown>;
+    const leitor = typeof obj['leitor'] === 'boolean' ? obj['leitor'] : undefined;
+    const formatos = Array.isArray(obj['formatos'])
+      ? [...new Set(obj['formatos'].filter((f): f is string => typeof f === 'string' && FORMATOS_PERMITIDOS.has(f)))]
+      : undefined;
+    if (leitor !== undefined || formatos !== undefined) {
+      out[id] = { ...(leitor !== undefined ? { leitor } : {}), ...(formatos !== undefined ? { formatos } : {}) };
+      temAlgum = true;
+    }
+  }
+  return temAlgum ? out : undefined;
 }
 
 /** Confere se um caminho relativo do acervo é seguro (sem `..`, sem barra inicial, sem barra invertida). */
@@ -313,38 +371,133 @@ export class BibliotecaNoMotor {
     return { ok: true, pasta: destino, estado: await this.estadoLocal() };
   }
 
-  /** Estado local: pasta escolhida, livros já baixados e lista de livros com versão mais nova na nuvem. */
+  async #arquivoNoDisco(pastaRaiz: string, localRel: string): Promise<boolean> {
+    const abs = join(pastaRaiz, ...localRel.split('/'));
+    if (!dentroDe(pastaRaiz, abs)) return false;
+    try {
+      const st = await stat(abs);
+      return st.isFile();
+    } catch {
+      return false;
+    }
+  }
+
+  async #inspecionarLivroNoDisco(
+    pastaRaiz: string,
+    reg: RegistroLivroLocal,
+    nuvem: LivroCatalogoMotor | undefined,
+  ): Promise<{
+    formatos: string[];
+    formatosAusentes: string[];
+    leitorPresente: boolean;
+    leitorAusente: boolean;
+  }> {
+    let leitorNoManifesto = 0;
+    let leitorNoDisco = 0;
+    const fmtNoManifesto = new Map<string, number>();
+    const fmtNoDisco = new Map<string, number>();
+
+    for (const item of Object.values(reg.arquivos)) {
+      const existe = await this.#arquivoNoDisco(pastaRaiz, item.localRel);
+      const fmt = formatoDeRegistroLocal(item);
+      if (fmt) {
+        fmtNoManifesto.set(fmt, (fmtNoManifesto.get(fmt) ?? 0) + 1);
+        if (existe) fmtNoDisco.set(fmt, (fmtNoDisco.get(fmt) ?? 0) + 1);
+      } else if (!item.legivel) {
+        leitorNoManifesto += 1;
+        if (existe) leitorNoDisco += 1;
+      }
+    }
+
+    const mesmaVersao = Boolean(nuvem && typeof nuvem.versaoHash === 'string' && nuvem.versaoHash === reg.versaoHash && nuvem.pacoteOffline);
+    const leitorEsperados = mesmaVersao ? (nuvem!.pacoteOffline ?? []).filter((a) => formatoDeArquivoPacote(a) === null).length : 0;
+    const fmtEsperados = new Map<string, number>();
+    if (mesmaVersao) {
+      for (const a of nuvem!.pacoteOffline ?? []) {
+        const f = formatoDeArquivoPacote(a);
+        if (f) fmtEsperados.set(f, (fmtEsperados.get(f) ?? 0) + 1);
+      }
+    }
+
+    const leitorPresente = leitorNoManifesto > 0 && leitorNoDisco === leitorNoManifesto && (leitorEsperados === 0 || leitorNoDisco >= leitorEsperados);
+    const leitorAusente = leitorNoManifesto > 0 && !leitorPresente;
+
+    const formatos: string[] = [];
+    const formatosAusentes: string[] = [];
+    for (const f of FORMATOS_ORDENADOS) {
+      const man = fmtNoManifesto.get(f) ?? 0;
+      if (man === 0) continue;
+      const disc = fmtNoDisco.get(f) ?? 0;
+      const esp = fmtEsperados.get(f) ?? 0;
+      if (disc === man && (esp === 0 || disc >= esp)) formatos.push(f);
+      else formatosAusentes.push(f);
+    }
+
+    return { formatos, formatosAusentes, leitorPresente, leitorAusente };
+  }
+
+  /** Estado local: pasta escolhida, livros conferidos no disco, arquivos ausentes e atualizações na nuvem. */
   async estadoLocal(): Promise<EstadoBibliotecaDesktop> {
     const cfg = await this.#carregarConfig();
     const catalogo = await this.#lerCatalogoAtual();
-    const manifesto = cfg.pasta && existsSync(cfg.pasta) ? await this.#lerManifestoPasta(cfg.pasta) : { versao: 1 as const, livros: {} };
+    const pastaExiste = Boolean(cfg.pasta && existsSync(cfg.pasta));
+    const manifesto = cfg.pasta && pastaExiste ? await this.#lerManifestoPasta(cfg.pasta) : { versao: 1 as const, livros: {} };
 
     const baixados: LivroBaixadoResumo[] = [];
+    const ausentesNoDisco: LivroAusenteNoDisco[] = [];
     const atualizacoes: AtualizacaoDeLivro[] = [];
     const porId = new Map(catalogo.map((l) => [l.id, l]));
 
-    for (const reg of Object.values(manifesto.livros)) {
-      baixados.push({
-        id: reg.id,
-        titulo: reg.titulo,
-        pastaLivro: reg.pastaLivro,
-        versaoHash: reg.versaoHash,
-        baixadoEm: reg.baixadoEm,
-        formatos: reg.formatos,
-      });
-      const nuvem = porId.get(reg.id);
-      if (nuvem && typeof nuvem.versaoHash === 'string' && nuvem.versaoHash && nuvem.versaoHash !== reg.versaoHash) {
-        atualizacoes.push({
-          id: reg.id,
-          titulo: nuvem.titulo,
-          versaoLocal: reg.versaoHash,
-          versaoNuvem: nuvem.versaoHash,
-          tamanhoTotal: typeof nuvem.tamanhoTotal === 'number' ? nuvem.tamanhoTotal : 0,
-        });
+    if (cfg.pasta && pastaExiste) {
+      for (const reg of Object.values(manifesto.livros)) {
+        const nuvem = porId.get(reg.id);
+        const insp = await this.#inspecionarLivroNoDisco(cfg.pasta, reg, nuvem);
+        const temAlgum = insp.leitorPresente || insp.formatos.length > 0;
+        const temAusentes = insp.leitorAusente || insp.formatosAusentes.length > 0;
+
+        if (temAlgum) {
+          baixados.push({
+            id: reg.id,
+            titulo: reg.titulo,
+            pastaLivro: reg.pastaLivro,
+            versaoHash: reg.versaoHash,
+            baixadoEm: reg.baixadoEm,
+            formatos: insp.formatos,
+            formatosAusentes: insp.formatosAusentes,
+            leitorPresente: insp.leitorPresente,
+            leitorAusente: insp.leitorAusente,
+            temAusentes,
+          });
+          if (nuvem && typeof nuvem.versaoHash === 'string' && nuvem.versaoHash && nuvem.versaoHash !== reg.versaoHash) {
+            const listaNuvem = nuvem.pacoteOffline ?? [];
+            const fmtsAtuais = new Set(insp.formatos);
+            const tamanhoSelecionado = listaNuvem
+              .filter((a) => {
+                const f = formatoDeArquivoPacote(a);
+                return f ? fmtsAtuais.has(f) : insp.leitorPresente;
+              })
+              .reduce((s, a) => s + a.bytes, 0);
+            atualizacoes.push({
+              id: reg.id,
+              titulo: nuvem.titulo,
+              versaoLocal: reg.versaoHash,
+              versaoNuvem: nuvem.versaoHash,
+              tamanhoTotal: tamanhoSelecionado > 0 ? tamanhoSelecionado : (typeof nuvem.tamanhoTotal === 'number' ? nuvem.tamanhoTotal : 0),
+            });
+          }
+        } else if (temAusentes) {
+          ausentesNoDisco.push({
+            id: reg.id,
+            titulo: reg.titulo,
+            formatosAusentes: insp.formatosAusentes,
+            leitorAusente: insp.leitorAusente,
+          });
+        }
       }
     }
 
     baixados.sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR'));
+    ausentesNoDisco.sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR'));
     atualizacoes.sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR'));
 
     return {
@@ -352,6 +505,7 @@ export class BibliotecaNoMotor {
       pasta: cfg.pasta,
       atualizadoEm: cfg.atualizadoEm,
       baixados,
+      ausentesNoDisco,
       atualizacoes,
     };
   }
@@ -376,15 +530,20 @@ export class BibliotecaNoMotor {
   }
 
   /**
-   * Baixa um ou mais livros para `Biblioteca Ekfrase/<Livro>/` (sem criptografia), conferindo SHA-256 e bytes de
-   * cada arquivo. Se o livro já existia localmente:
-   * - `substituir`: substitui pelos arquivos novos e remove arquivos obsoletos da edição anterior.
-   * - `manter-antiga`: move os arquivos legíveis antigos para `<Livro>/Versões anteriores/<data>/` antes de gravar os novos.
+   * Baixa um ou mais livros (ou apenas os arquivos/formatos escolhidos em `selecaoPorLivro`) para
+   * `Biblioteca Ekfrase/<Livro>/` (sem criptografia), conferindo SHA-256 e bytes de cada arquivo.
+   *
+   * - Se o livro já existia na **mesma edição** (`versaoHash` igual), preserva no disco e no manifesto os
+   *   demais arquivos já presentes (permitindo adicionar formatos ou restaurar arquivos apagados na pasta).
+   * - Se a edição mudou na nuvem (`versaoHash` diferente):
+   *   - `substituir`: substitui pelos arquivos novos e remove arquivos obsoletos da edição anterior.
+   *   - `manter-antiga`: move os arquivos legíveis antigos para `<Livro>/Versões anteriores/<data>/` antes de gravar os novos.
    */
   async baixarLivros(
     idsBrutos: readonly string[],
     modo: ModoAtualizacaoLivro = 'substituir',
     aoAndar?: (a: AndamentoDownloadDesktop) => void,
+    selecaoPorLivro?: Readonly<Record<string, SelecaoArquivosLivro>>,
   ): Promise<ResultadoDownload> {
     const cfg = await this.#carregarConfig();
     if (!cfg.pasta) return { ok: false, baixados: [], erro: 'sem-pasta', estado: await this.estadoLocal() };
@@ -394,6 +553,7 @@ export class BibliotecaNoMotor {
     const ids = [...new Set(idsBrutos.filter((x) => typeof x === 'string' && ID_LIVRO_OK.test(x)))];
     if (ids.length === 0) return { ok: true, baixados: [], estado: await this.estadoLocal() };
 
+    const selecaoLimpa = sanitizarSelecao(selecaoPorLivro);
     const catalogo = await this.#lerCatalogoAtual();
     const porId = new Map(catalogo.map((l) => [l.id, l]));
     const manifesto = await this.#lerManifestoPasta(pastaRaiz);
@@ -401,14 +561,47 @@ export class BibliotecaNoMotor {
     const alvos = ids.map((id) => porId.get(id)).filter((l): l is LivroCatalogoMotor => Boolean(l));
     if (alvos.length === 0) return { ok: false, baixados: [], erro: 'livro-nao-encontrado', estado: await this.estadoLocal() };
 
-    const totalArquivos = alvos.reduce((s, l) => s + (l.pacoteOffline?.length ?? 0), 0);
+    const planos: Array<{ livro: LivroCatalogoMotor; lista: ArquivoPacoteLivro[]; anterior: RegistroLivroLocal | undefined }> = [];
+    for (const livro of alvos) {
+      const todos = livro.pacoteOffline ?? [];
+      if (todos.length === 0) continue;
+      const anterior = manifesto.livros[livro.id];
+      const sel = selecaoLimpa?.[livro.id];
+
+      let lista: ArquivoPacoteLivro[];
+      if (sel) {
+        const incluirLeitor = sel.leitor === true;
+        const fmts = new Set(sel.formatos ?? []);
+        lista = todos.filter((arq) => {
+          const f = formatoDeArquivoPacote(arq);
+          return f ? fmts.has(f) : incluirLeitor;
+        });
+      } else if (anterior && anterior.versaoHash !== livro.versaoHash) {
+        // atualização pela janela de atualizações sem seleção explícita: preserva o que o usuário mantinha no disco
+        const insp = await this.#inspecionarLivroNoDisco(pastaRaiz, anterior, undefined);
+        const fmtsAtuais = new Set(insp.formatos);
+        if (insp.leitorPresente || fmtsAtuais.size > 0) {
+          lista = todos.filter((arq) => {
+            const f = formatoDeArquivoPacote(arq);
+            return f ? fmtsAtuais.has(f) : insp.leitorPresente;
+          });
+        } else {
+          lista = [...todos];
+        }
+      } else {
+        lista = [...todos];
+      }
+
+      if (lista.length > 0) planos.push({ livro, lista, anterior });
+    }
+
+    if (planos.length === 0) return { ok: true, baixados: [], estado: await this.estadoLocal() };
+
+    const totalArquivos = planos.reduce((s, p) => s + p.lista.length, 0);
     let feitos = 0;
     const concluidos: string[] = [];
 
-    for (const livro of alvos) {
-      const lista = livro.pacoteOffline ?? [];
-      if (lista.length === 0) continue;
-
+    for (const { livro, lista, anterior } of planos) {
       const pastaLivro = nomePastaLivroSeguro(livro.titulo, livro.id);
       const dirLivro = join(pastaRaiz, pastaLivro);
       if (!dentroDe(pastaRaiz, dirLivro)) {
@@ -443,9 +636,18 @@ export class BibliotecaNoMotor {
           aoAndar?.({ id: livro.id, titulo: livro.titulo, feitos, total: Math.max(1, totalArquivos), fase: 'baixando' });
         }
 
-        // todos os arquivos deste livro foram baixados e conferidos por SHA-256: aplica na pasta definitiva
-        const anterior = manifesto.livros[livro.id];
-        if (anterior) {
+        // todos os arquivos selecionados deste livro foram baixados e conferidos por SHA-256: aplica na pasta definitiva
+        const mesmaVersao = Boolean(anterior && anterior.versaoHash === livro.versaoHash);
+        const mapaArquivos: Record<string, RegistroArquivoLocal> = {};
+
+        if (anterior && mesmaVersao) {
+          // download aditivo / restauração: preserva no manifesto tudo o que já existe no disco
+          for (const [cam, regArq] of Object.entries(anterior.arquivos)) {
+            if (await this.#arquivoNoDisco(pastaRaiz, regArq.localRel)) {
+              mapaArquivos[cam] = regArq;
+            }
+          }
+        } else if (anterior) {
           if (modo === 'manter-antiga') {
             const dirBackup = join(pastaRaiz, anterior.pastaLivro, PASTA_VERSOES_ANTIGAS, carimboPasta());
             for (const regArq of Object.values(anterior.arquivos)) {
@@ -468,7 +670,6 @@ export class BibliotecaNoMotor {
           }
         }
 
-        const mapaArquivos: Record<string, RegistroArquivoLocal> = {};
         for (const p of preparados) {
           await mkdir(dirname(p.destinoAbs), { recursive: true });
           await rename(p.tmpCaminho, p.destinoAbs);
@@ -480,7 +681,13 @@ export class BibliotecaNoMotor {
           };
         }
 
-        const formatos = Object.keys(livro.arquivos ?? {}).filter((f) => FORMATOS_PERMITIDOS.has(f));
+        const formatosSet = new Set<string>();
+        for (const item of Object.values(mapaArquivos)) {
+          const f = formatoDeRegistroLocal(item);
+          if (f) formatosSet.add(f);
+        }
+        const formatos = FORMATOS_ORDENADOS.filter((f) => formatosSet.has(f));
+
         manifesto.livros[livro.id] = {
           id: livro.id,
           titulo: livro.titulo,
@@ -505,7 +712,8 @@ export class BibliotecaNoMotor {
       }
     }
 
-    aoAndar?.({ id: alvos[alvos.length - 1]!.id, titulo: alvos[alvos.length - 1]!.titulo, feitos, total: Math.max(1, totalArquivos), fase: 'concluido' });
+    const ultimo = planos[planos.length - 1]!.livro;
+    aoAndar?.({ id: ultimo.id, titulo: ultimo.titulo, feitos, total: Math.max(1, totalArquivos), fase: 'concluido' });
     return { ok: true, baixados: concluidos, estado: await this.estadoLocal() };
   }
 

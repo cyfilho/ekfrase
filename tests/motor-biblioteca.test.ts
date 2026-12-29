@@ -13,27 +13,31 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { resumirArquivosDoLivro } from '../apps/biblioteca/src/fonte-acervo.ts';
 import {
   BibliotecaNoMotor,
   NOME_PASTA_BIBLIOTECA,
   caminhoAcervoSeguro,
   caminhoLegivelSeguro,
   resolverPastaBiblioteca,
+  sanitizarSelecao,
   type LivroCatalogoMotor,
 } from '../sistema/motor/src/biblioteca-dados.ts';
 
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 const utf8 = (s: string) => new TextEncoder().encode(s);
 
-function montarLivro(id: string, titulo: string, conteudoMd: string, conteudoTxt: string): { livro: LivroCatalogoMotor; arquivos: Record<string, Uint8Array> } {
+function montarLivro(id: string, titulo: string, conteudoMd: string, conteudoTxt: string, conteudoDocx = 'DOCX-BIN'): { livro: LivroCatalogoMotor; arquivos: Record<string, Uint8Array> } {
   const mdBytes = utf8(conteudoMd);
   const txtBytes = utf8(conteudoTxt);
+  const docxBytes = utf8(conteudoDocx);
   const jsonBytes = utf8(JSON.stringify({ sumario: ['Capítulo 1'] }));
   const capBytes = utf8(JSON.stringify({ titulo: 'Capítulo 1', html: `<p>${conteudoTxt}</p>` }));
 
   const arquivos: Record<string, Uint8Array> = {
     [`${id}/${id}.md`]: mdBytes,
     [`${id}/${id}.txt`]: txtBytes,
+    [`${id}/${id}.docx`]: docxBytes,
     [`${id}/livro.json`]: jsonBytes,
     [`${id}/01.json`]: capBytes,
   };
@@ -41,6 +45,7 @@ function montarLivro(id: string, titulo: string, conteudoMd: string, conteudoTxt
   const pacoteOffline = [
     { caminho: `${id}/${id}.md`, bytes: mdBytes.length, sha256: sha(mdBytes), salvarComo: `${titulo}.md` },
     { caminho: `${id}/${id}.txt`, bytes: txtBytes.length, sha256: sha(txtBytes), salvarComo: `${titulo}.txt` },
+    { caminho: `${id}/${id}.docx`, bytes: docxBytes.length, sha256: sha(docxBytes), salvarComo: `${titulo}.docx` },
     { caminho: `${id}/livro.json`, bytes: jsonBytes.length, sha256: sha(jsonBytes) },
     { caminho: `${id}/01.json`, bytes: capBytes.length, sha256: sha(capBytes) },
   ];
@@ -50,7 +55,7 @@ function montarLivro(id: string, titulo: string, conteudoMd: string, conteudoTxt
   const livro: LivroCatalogoMotor = {
     id,
     titulo,
-    arquivos: { md: `${id}/${id}.md`, txt: `${id}/${id}.txt` },
+    arquivos: { docx: `${id}/${id}.docx`, txt: `${id}/${id}.txt`, md: `${id}/${id}.md` },
     versaoHash,
     tamanhoTotal: pacoteOffline.reduce((s, a) => s + a.bytes, 0),
     pacoteOffline,
@@ -193,5 +198,107 @@ describe('Biblioteca no Motor Desktop (acervo sob demanda)', () => {
     expect(caminhoLegivelSeguro('../fora.epub')).toBe(false);
     expect(await motor.servirAcervo('../biblioteca.json')).toBeNull();
     expect(resolverPastaBiblioteca(join(base, NOME_PASTA_BIBLIOTECA))).toBe(join(base, NOME_PASTA_BIBLIOTECA));
+    expect(sanitizarSelecao({ '../fora': { leitor: true }, aradia: { leitor: false, formatos: ['md', 'exe'] } })).toEqual({
+      aradia: { leitor: false, formatos: ['md'] },
+    });
+  });
+
+  it('permite escolher apenas os formatos desejados (só MD, tudo menos DOCX, aditivo) e preserva escolha ao atualizar', async () => {
+    const { base, nuvem, motor, l1 } = criarAmbiente();
+    const def = await motor.definirPasta(join(base, 'Docs'));
+
+    // resumo de pacote agrupa leitor e formatos com tamanhos exatos
+    const resumo = resumirArquivosDoLivro(l1.livro);
+    expect(resumo.leitor.quantidade).toBe(2);
+    expect(resumo.formatos.map((f) => f.formato)).toEqual(['docx', 'txt', 'md']);
+
+    // 1. Baixa APENAS o Markdown de `maior-do-que-parece` (sem leitor, sem DOCX, sem TXT)
+    const soMd = await motor.baixarLivros(['maior-do-que-parece'], 'substituir', undefined, {
+      'maior-do-que-parece': { leitor: false, formatos: ['md'] },
+    });
+    expect(soMd.ok).toBe(true);
+    const pastaMaior = join(def.pasta!, 'Maior do que parece');
+    expect(existsSync(join(pastaMaior, 'Maior do que parece.md'))).toBe(true);
+    expect(existsSync(join(pastaMaior, 'Maior do que parece.docx'))).toBe(false);
+    expect(existsSync(join(pastaMaior, 'Maior do que parece.txt'))).toBe(false);
+    expect(await motor.servirAcervo('maior-do-que-parece/01.json')).toBeNull();
+
+    const est1 = await motor.estadoLocal();
+    const reg1 = est1.baixados.find((b) => b.id === 'maior-do-que-parece');
+    expect(reg1?.leitorPresente).toBe(false);
+    expect(reg1?.formatos).toEqual(['md']);
+    expect(reg1?.temAusentes).toBe(false);
+
+    // 2. Download aditivo na mesma edição: adiciona TXT e leitor sem apagar o MD
+    const maisTxt = await motor.baixarLivros(['maior-do-que-parece'], 'substituir', undefined, {
+      'maior-do-que-parece': { leitor: true, formatos: ['txt'] },
+    });
+    expect(maisTxt.ok).toBe(true);
+    expect(existsSync(join(pastaMaior, 'Maior do que parece.md'))).toBe(true);
+    expect(existsSync(join(pastaMaior, 'Maior do que parece.txt'))).toBe(true);
+    expect(existsSync(join(pastaMaior, 'Maior do que parece.docx'))).toBe(false);
+    expect(await motor.servirAcervo('maior-do-que-parece/01.json')).not.toBeNull();
+
+    const est2 = await motor.estadoLocal();
+    const reg2 = est2.baixados.find((b) => b.id === 'maior-do-que-parece');
+    expect(reg2?.leitorPresente).toBe(true);
+    expect(reg2?.formatos).toEqual(['txt', 'md']);
+
+    // 3. Nuvem publica versão 2: atualizar sem seleção explícita atualiza só o que a pessoa mantinha (leitor + txt + md, sem baixar docx)
+    const l1v2 = montarLivro('maior-do-que-parece', 'Maior do que parece', '# Maior\nv2', 'Texto v2', 'DOCX-V2');
+    Object.assign(nuvem, l1v2.arquivos);
+    nuvem['catalogo.json'] = utf8(JSON.stringify({ livros: [l1v2.livro] }));
+    await motor.sincronizarCatalogo();
+
+    const upd = await motor.baixarLivros(['maior-do-que-parece'], 'substituir');
+    expect(upd.ok).toBe(true);
+    expect(readFileSync(join(pastaMaior, 'Maior do que parece.md'), 'utf8')).toBe('# Maior\nv2');
+    expect(existsSync(join(pastaMaior, 'Maior do que parece.docx'))).toBe(false);
+    expect((await motor.estadoLocal()).atualizacoes).toEqual([]);
+  });
+
+  it('detecta arquivos apagados manualmente na pasta local e permite baixá-los novamente', async () => {
+    const { base, motor } = criarAmbiente();
+    const def = await motor.definirPasta(join(base, 'Docs'));
+
+    // baixa tudo de `aradia` e só o MD de `maior-do-que-parece`
+    await motor.baixarLivros(['aradia']);
+    await motor.baixarLivros(['maior-do-que-parece'], 'substituir', undefined, {
+      'maior-do-que-parece': { leitor: false, formatos: ['md'] },
+    });
+
+    // pessoa vai na pasta e apaga o DOCX de Aradia e apaga a pasta inteira de Maior do que parece
+    const docxAradia = join(def.pasta!, 'Aradia', 'Aradia.docx');
+    rmSync(docxAradia, { force: true });
+    rmSync(join(def.pasta!, 'Maior do que parece'), { recursive: true, force: true });
+
+    const est = await motor.estadoLocal();
+    const regAradia = est.baixados.find((b) => b.id === 'aradia');
+    expect(regAradia).toBeDefined();
+    expect(regAradia?.formatos).toEqual(['txt', 'md']);
+    expect(regAradia?.formatosAusentes).toEqual(['docx']);
+    expect(regAradia?.temAusentes).toBe(true);
+    expect(await motor.resolverArquivoParaAbrir('aradia', 'docx')).toBeNull();
+
+    // `maior-do-que-parece` (que só tinha o MD) deixou de estar em `baixados` e aparece em `ausentesNoDisco`
+    expect(est.baixados.find((b) => b.id === 'maior-do-que-parece')).toBeUndefined();
+    expect(est.ausentesNoDisco).toEqual([
+      { id: 'maior-do-que-parece', titulo: 'Maior do que parece', formatosAusentes: ['md'], leitorAusente: false },
+    ]);
+
+    // baixa novamente apenas o DOCX ausente de Aradia e o MD ausente de Maior do que parece
+    const rest = await motor.baixarLivros(['aradia', 'maior-do-que-parece'], 'substituir', undefined, {
+      aradia: { leitor: false, formatos: ['docx'] },
+      'maior-do-que-parece': { leitor: false, formatos: ['md'] },
+    });
+    expect(rest.ok).toBe(true);
+    expect(existsSync(docxAradia)).toBe(true);
+    expect(existsSync(join(def.pasta!, 'Maior do que parece', 'Maior do que parece.md'))).toBe(true);
+
+    const estFinal = await motor.estadoLocal();
+    expect(estFinal.ausentesNoDisco).toEqual([]);
+    expect(estFinal.baixados.find((b) => b.id === 'aradia')?.temAusentes).toBe(false);
+    expect(estFinal.baixados.find((b) => b.id === 'aradia')?.formatos).toEqual(['docx', 'txt', 'md']);
+    expect(estFinal.baixados.find((b) => b.id === 'maior-do-que-parece')?.formatos).toEqual(['md']);
   });
 });

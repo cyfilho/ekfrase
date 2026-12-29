@@ -16,15 +16,19 @@
  *
  * Ler não pede conta; anotar e guardar onde parou pedem o livro no INVENTÁRIO (conta Ekfrase).
  */
-import { AcoesTopo, EntradaApp, computadorDoEkfrase, FormConta, Janela, RodapeEkfrase, acervo, aoMudarEndereco, entradaPedida, irPara, jogo, limparEntradaPedida, noApp, ponte, telaNoApp, useConta, type Livro } from '@ekfrase/interface';
+import { AcoesTopo, EntradaApp, computadorDoEkfrase, FormConta, Janela, RodapeEkfrase, acervo, aoMudarEndereco, entradaPedida, irPara, jogo, limparEntradaPedida, noApp, ponte, telaNoApp, useConta, type FormatoLivro, type Livro } from '@ekfrase/interface';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   fonteDesktop,
   formatarTamanho,
+  resumirArquivosDoLivro,
   type AndamentoDownloadDesktop,
   type EstadoBibliotecaDesktop,
   type FonteDeAcervo,
+  type LivroAusenteLocal,
+  type LivroBaixadoLocal,
   type ModoAtualizacaoLivro,
+  type SelecaoArquivosLivro,
 } from './fonte-acervo.ts';
 import { GrimorioApp } from './grimorio/GrimorioApp.tsx';
 import logo from './img/logo-biblioteca.png';
@@ -113,6 +117,13 @@ export function useInventario(): Set<string> | null {
 
 // ---------- gerenciador offline no Ekfrase Desktop ----------
 
+interface PedidoDownloadPendente {
+  readonly ids: readonly string[];
+  readonly modo?: ModoAtualizacaoLivro;
+  readonly abrirDepois?: string;
+  readonly selecao?: Readonly<Record<string, SelecaoArquivosLivro>>;
+}
+
 interface ControleDesktop {
   readonly fonte: FonteDeAcervo;
   readonly estado: EstadoBibliotecaDesktop | null;
@@ -122,14 +133,33 @@ interface ControleDesktop {
   readonly erro: string;
   readonly modalAtualizar: boolean;
   setModalAtualizar: (v: boolean) => void;
+  readonly modalArquivos: { readonly livro: Livro; readonly destino?: string } | null;
+  abrirEscolherArquivos: (livro: Livro, destino?: string) => void;
+  fecharEscolherArquivos: () => void;
   sincronizar: () => Promise<void>;
+  atualizarEstadoLocal: () => Promise<void>;
   trocarPasta: () => Promise<void>;
-  baixar: (ids: readonly string[], modo?: ModoAtualizacaoLivro, abrirDepois?: string) => Promise<void>;
+  baixar: (
+    ids: readonly string[],
+    modo?: ModoAtualizacaoLivro,
+    abrirDepois?: string,
+    selecao?: Readonly<Record<string, SelecaoArquivosLivro>>,
+  ) => Promise<void>;
+  baixarAusentes: (ids?: readonly string[]) => Promise<void>;
   abrirPasta: (id?: string) => Promise<void>;
+  abrirArquivo: (livroId: string, formato: FormatoLivro) => Promise<void>;
   baixado: (id: string) => boolean;
+  leitorDisponivel: (id: string) => boolean;
+  resumo: (id: string) => LivroBaixadoLocal | null;
+  ausente: (id: string) => LivroAusenteLocal | null;
 }
 
-function useBibliotecaDesktop(): { controle: ControleDesktop | null; pedirPasta: { ids: readonly string[]; abrirDepois?: string } | null; cancelarPasta: () => void; confirmarPasta: () => Promise<void> } {
+function useBibliotecaDesktop(): {
+  controle: ControleDesktop | null;
+  pedirPasta: PedidoDownloadPendente | null;
+  cancelarPasta: () => void;
+  confirmarPasta: () => Promise<void>;
+} {
   const fonte = useMemo(() => fonteDesktop(), []);
   const [estado, setEstado] = useState<EstadoBibliotecaDesktop | null>(null);
   const [sincronizando, setSincronizando] = useState(false);
@@ -137,7 +167,14 @@ function useBibliotecaDesktop(): { controle: ControleDesktop | null; pedirPasta:
   const [andamento, setAndamento] = useState<AndamentoDownloadDesktop | null>(null);
   const [erro, setErro] = useState('');
   const [modalAtualizar, setModalAtualizar] = useState(false);
-  const [pedirPasta, setPedirPasta] = useState<{ ids: readonly string[]; abrirDepois?: string } | null>(null);
+  const [modalArquivos, setModalArquivos] = useState<{ readonly livro: Livro; readonly destino?: string } | null>(null);
+  const [pedirPasta, setPedirPasta] = useState<PedidoDownloadPendente | null>(null);
+
+  const atualizarEstadoLocal = useCallback(async () => {
+    if (!fonte) return;
+    const e = await fonte.estadoLocal();
+    setEstado(e);
+  }, [fonte]);
 
   useEffect(() => {
     if (!fonte) return;
@@ -149,6 +186,17 @@ function useBibliotecaDesktop(): { controle: ControleDesktop | null; pedirPasta:
       if (!ativo) return;
       setAndamento(a.fase === 'baixando' ? a : null);
     });
+    // ao voltar da pasta do sistema para a janela da Biblioteca, reconfere os arquivos no disco
+    const aoVoltar = () => {
+      void fonte.estadoLocal().then((e) => {
+        if (ativo) setEstado(e);
+      });
+    };
+    const aoVisibilidade = () => {
+      if (document.visibilityState === 'visible') aoVoltar();
+    };
+    addEventListener('focus', aoVoltar);
+    document.addEventListener('visibilitychange', aoVisibilidade);
     // consulta a nuvem silenciosamente ao abrir no Desktop para atualizar o catálogo e avisar se há livros atualizados
     setSincronizando(true);
     void fonte
@@ -166,16 +214,23 @@ function useBibliotecaDesktop(): { controle: ControleDesktop | null; pedirPasta:
     return () => {
       ativo = false;
       pararAndar();
+      removeEventListener('focus', aoVoltar);
+      document.removeEventListener('visibilitychange', aoVisibilidade);
     };
   }, [fonte]);
 
   const executarDownload = useCallback(
-    async (ids: readonly string[], modo?: ModoAtualizacaoLivro, abrirDepois?: string) => {
+    async (
+      ids: readonly string[],
+      modo?: ModoAtualizacaoLivro,
+      abrirDepois?: string,
+      selecao?: Readonly<Record<string, SelecaoArquivosLivro>>,
+    ) => {
       if (!fonte || ids.length === 0) return;
       setErro('');
       setBaixando(true);
       try {
-        const r = await fonte.baixarLivros(ids, modo);
+        const r = await fonte.baixarLivros(ids, modo, selecao);
         if (r.estado) setEstado(r.estado);
         if (r.ok) {
           avisarCatalogoMudou();
@@ -192,16 +247,56 @@ function useBibliotecaDesktop(): { controle: ControleDesktop | null; pedirPasta:
   );
 
   const baixar = useCallback(
-    async (ids: readonly string[], modo?: ModoAtualizacaoLivro, abrirDepois?: string) => {
+    async (
+      ids: readonly string[],
+      modo?: ModoAtualizacaoLivro,
+      abrirDepois?: string,
+      selecao?: Readonly<Record<string, SelecaoArquivosLivro>>,
+    ) => {
       if (!fonte || ids.length === 0) return;
       const atual = estado ?? (await fonte.estadoLocal());
       if (!atual.pasta) {
-        setPedirPasta({ ids, ...(abrirDepois ? { abrirDepois } : {}) });
+        setPedirPasta({
+          ids,
+          ...(modo ? { modo } : {}),
+          ...(abrirDepois ? { abrirDepois } : {}),
+          ...(selecao ? { selecao } : {}),
+        });
         return;
       }
-      await executarDownload(ids, modo, abrirDepois);
+      await executarDownload(ids, modo, abrirDepois, selecao);
     },
     [fonte, estado, executarDownload],
+  );
+
+  const baixarAusentes = useCallback(
+    async (idsFiltro?: readonly string[]) => {
+      if (!fonte) return;
+      const atual = estado ?? (await fonte.estadoLocal());
+      const filtro = idsFiltro ? new Set(idsFiltro) : null;
+      const selecao: Record<string, SelecaoArquivosLivro> = {};
+      const ids: string[] = [];
+
+      for (const b of atual.baixados) {
+        if (filtro && !filtro.has(b.id)) continue;
+        const fmts = b.formatosAusentes ?? [];
+        const leitorAusente = Boolean(b.leitorAusente);
+        if (leitorAusente || fmts.length > 0) {
+          ids.push(b.id);
+          selecao[b.id] = { leitor: leitorAusente, formatos: fmts };
+        }
+      }
+      for (const a of atual.ausentesNoDisco ?? []) {
+        if (filtro && !filtro.has(a.id)) continue;
+        if (a.leitorAusente || a.formatosAusentes.length > 0) {
+          ids.push(a.id);
+          selecao[a.id] = { leitor: a.leitorAusente, formatos: a.formatosAusentes };
+        }
+      }
+      if (ids.length === 0) return;
+      await baixar(ids, 'substituir', undefined, selecao);
+    },
+    [fonte, estado, baixar],
   );
 
   const confirmarPasta = useCallback(async () => {
@@ -211,7 +306,7 @@ function useBibliotecaDesktop(): { controle: ControleDesktop | null; pedirPasta:
     if (!r.ok || !r.pasta) return;
     if (r.estado) setEstado(r.estado);
     setPedirPasta(null);
-    await executarDownload(pendente.ids, undefined, pendente.abrirDepois);
+    await executarDownload(pendente.ids, pendente.modo, pendente.abrirDepois, pendente.selecao);
   }, [fonte, pedirPasta, executarDownload]);
 
   const sincronizar = useCallback(async () => {
@@ -248,7 +343,21 @@ function useBibliotecaDesktop(): { controle: ControleDesktop | null; pedirPasta:
     [fonte],
   );
 
-  const baixadosSet = useMemo(() => new Set((estado?.baixados ?? []).map((b) => b.id)), [estado]);
+  const abrirArquivo = useCallback(
+    async (livroId: string, formato: FormatoLivro) => {
+      if (!fonte) return;
+      setErro('');
+      const ok = await fonte.abrirArquivo(livroId, formato);
+      if (!ok) {
+        await atualizarEstadoLocal();
+        setErro(t('biblioteca.desktop.erro.arquivo_ausente'));
+      }
+    },
+    [fonte, atualizarEstadoLocal],
+  );
+
+  const baixadosPorId = useMemo(() => new Map((estado?.baixados ?? []).map((b) => [b.id, b])), [estado]);
+  const ausentesPorId = useMemo(() => new Map((estado?.ausentesNoDisco ?? []).map((a) => [a.id, a])), [estado]);
 
   const controle: ControleDesktop | null = fonte
     ? {
@@ -260,11 +369,23 @@ function useBibliotecaDesktop(): { controle: ControleDesktop | null; pedirPasta:
         erro,
         modalAtualizar,
         setModalAtualizar,
+        modalArquivos,
+        abrirEscolherArquivos: (livro: Livro, destino?: string) => setModalArquivos({ livro, ...(destino ? { destino } : {}) }),
+        fecharEscolherArquivos: () => setModalArquivos(null),
         sincronizar,
+        atualizarEstadoLocal,
         trocarPasta,
         baixar,
+        baixarAusentes,
         abrirPasta,
-        baixado: (id: string) => baixadosSet.has(id),
+        abrirArquivo,
+        baixado: (id: string) => baixadosPorId.has(id),
+        leitorDisponivel: (id: string) => {
+          const r = baixadosPorId.get(id);
+          return Boolean(r && (r.leitorPresente ?? true));
+        },
+        resumo: (id: string) => baixadosPorId.get(id) ?? null,
+        ausente: (id: string) => ausentesPorId.get(id) ?? null,
       }
     : null;
 
@@ -305,7 +426,7 @@ export function App() {
   const livroMn = livros?.find((l) => l.id === 'as-mil-e-uma-noites') ?? null;
   const livroGrim = livros?.find((l) => l.id === 'grimorio-ekfrase') ?? null;
 
-  const precisaBaixarColecao = (livro: Livro | null): boolean => Boolean(desktop.controle && livro && !desktop.controle.baixado(livro.id));
+  const precisaBaixarColecao = (livro: Livro | null): boolean => Boolean(desktop.controle && livro && !desktop.controle.leitorDisponivel(livro.id));
 
   let miolo;
   if (rota.tipo === 'livro') {
@@ -355,6 +476,15 @@ export function App() {
       {desktop.controle?.modalAtualizar && desktop.controle.estado && desktop.controle.estado.atualizacoes.length > 0 && (
         <JanelaAtualizacoes desktop={desktop.controle} fechar={() => desktop.controle?.setModalAtualizar(false)} />
       )}
+
+      {desktop.controle?.modalArquivos && (
+        <JanelaEscolherArquivos
+          livro={desktop.controle.modalArquivos.livro}
+          destino={desktop.controle.modalArquivos.destino}
+          desktop={desktop.controle}
+          fechar={desktop.controle.fecharEscolherArquivos}
+        />
+      )}
     </div>
   );
 }
@@ -378,6 +508,8 @@ function PainelDesktop({ desktop, livros }: { desktop: ControleDesktop; livros: 
   const baixadosCount = estado?.baixados.length ?? 0;
   const restantes = livros.filter((l) => !desktop.baixado(l.id));
   const atualizacoes = estado?.atualizacoes ?? [];
+  const totalLivrosAusentes =
+    (estado?.baixados.filter((b) => b.temAusentes).length ?? 0) + (estado?.ausentesNoDisco?.length ?? 0);
 
   return (
     <section class="bib-desktop-barra painel" aria-label={t('biblioteca.desktop.barra.titulo')}>
@@ -425,6 +557,15 @@ function PainelDesktop({ desktop, livros }: { desktop: ControleDesktop; livros: 
         </p>
       )}
 
+      {totalLivrosAusentes > 0 && (
+        <div class="bib-desktop-ausentes" role="status">
+          <p>{t('biblioteca.desktop.ausentes.aviso_geral', { count: totalLivrosAusentes })}</p>
+          <button type="button" class="botao pequeno" disabled={desktop.baixando} onClick={() => void desktop.baixarAusentes()}>
+            {t('biblioteca.desktop.baixar_ausentes_todos', { count: totalLivrosAusentes })}
+          </button>
+        </div>
+      )}
+
       {atualizacoes.length > 0 && (
         <div class="bib-desktop-atualizacoes" role="status">
           <p>{t('biblioteca.desktop.atualizacoes.aviso', { count: atualizacoes.length })}</p>
@@ -436,6 +577,155 @@ function PainelDesktop({ desktop, livros }: { desktop: ControleDesktop; livros: 
 
       {desktop.erro && <p class="erro">{desktop.erro}</p>}
     </section>
+  );
+}
+
+function JanelaEscolherArquivos({
+  livro,
+  destino,
+  desktop,
+  fechar,
+}: {
+  livro: Livro;
+  destino?: string | undefined;
+  desktop: ControleDesktop;
+  fechar: () => void;
+}) {
+  const resumoPacote = useMemo(() => resumirArquivosDoLivro(livro), [livro]);
+  const reg = desktop.resumo(livro.id);
+  const aus = desktop.ausente(livro.id);
+  const temLeitor = resumoPacote.leitor.quantidade > 0;
+  const formatosPresentes = useMemo(() => new Set(reg?.formatos ?? []), [reg]);
+  const formatosAusentes = useMemo(
+    () => new Set([...(reg?.formatosAusentes ?? []), ...(aus?.formatosAusentes ?? [])]),
+    [reg, aus],
+  );
+  const leitorPresente = Boolean(reg?.leitorPresente);
+  const leitorAusente = Boolean(reg?.leitorAusente || aus?.leitorAusente);
+
+  const [incluirLeitor, setIncluirLeitor] = useState<boolean>(() => {
+    if (!temLeitor) return false;
+    if (destino) return true;
+    if (leitorAusente || formatosAusentes.size > 0) return leitorAusente;
+    if (reg) return !leitorPresente;
+    return true;
+  });
+
+  const [formatosSel, setFormatosSel] = useState<FormatoLivro[]>(() => {
+    const todos = resumoPacote.formatos.map((g) => g.formato);
+    if (leitorAusente || formatosAusentes.size > 0) {
+      return todos.filter((f) => formatosAusentes.has(f));
+    }
+    if (reg) {
+      const faltando = todos.filter((f) => !formatosPresentes.has(f));
+      return faltando.length > 0 ? faltando : [];
+    }
+    return todos;
+  });
+
+  const alternarFormato = (f: FormatoLivro) => {
+    setFormatosSel((s) => (s.includes(f) ? s.filter((x) => x !== f) : [...s, f]));
+  };
+
+  const todosMarcados =
+    (!temLeitor || incluirLeitor) && resumoPacote.formatos.every((g) => formatosSel.includes(g.formato));
+
+  const bytesSelecionados =
+    (incluirLeitor ? resumoPacote.leitor.bytes : 0) +
+    resumoPacote.formatos.filter((g) => formatosSel.includes(g.formato)).reduce((s, g) => s + g.bytes, 0);
+
+  const nadaMarcado = !incluirLeitor && formatosSel.length === 0;
+
+  const confirmar = async () => {
+    if (nadaMarcado) return;
+    fechar();
+    await desktop.baixar(
+      [livro.id],
+      'substituir',
+      incluirLeitor ? destino : undefined,
+      { [livro.id]: { leitor: incluirLeitor, formatos: formatosSel } },
+    );
+  };
+
+  return (
+    <Janela titulo={t('biblioteca.desktop.arquivos.titulo', { titulo: livro.titulo })} t={t} fechar={fechar}>
+      <p>{t('biblioteca.desktop.arquivos.texto')}</p>
+      <div class="acoes">
+        <button
+          type="button"
+          class="botao pequeno"
+          onClick={() => {
+            if (todosMarcados) {
+              setIncluirLeitor(false);
+              setFormatosSel([]);
+            } else {
+              setIncluirLeitor(temLeitor);
+              setFormatosSel(resumoPacote.formatos.map((g) => g.formato));
+            }
+          }}
+        >
+          {t(todosMarcados ? 'biblioteca.desktop.atualizacoes.desmarcar_todos' : 'biblioteca.desktop.atualizacoes.marcar_todos')}
+        </button>
+        {temLeitor && (
+          <button
+            type="button"
+            class="botao pequeno"
+            onClick={() => {
+              setIncluirLeitor(true);
+              setFormatosSel([]);
+            }}
+          >
+            {t('biblioteca.desktop.arquivos.so_leitor')}
+          </button>
+        )}
+      </div>
+
+      <ul class="bib-desktop-modal-lista">
+        {temLeitor && (
+          <li>
+            <label>
+              <input type="checkbox" checked={incluirLeitor} onChange={(e) => setIncluirLeitor(e.currentTarget.checked)} />
+              <span class="bib-desktop-item-info">
+                <strong>{t(livro.colecao ? 'biblioteca.desktop.arquivos.leitor_colecao' : 'biblioteca.desktop.arquivos.leitor')}</strong>
+                <small>{formatarTamanho(resumoPacote.leitor.bytes)}</small>
+                {leitorPresente && <span class="bib-status-tag ok">{t('biblioteca.desktop.arquivos.na_pasta')}</span>}
+                {leitorAusente && <span class="bib-status-tag aviso">{t('biblioteca.desktop.arquivos.ausente')}</span>}
+              </span>
+            </label>
+          </li>
+        )}
+        {resumoPacote.formatos.map((g) => {
+          const presente = formatosPresentes.has(g.formato);
+          const faltando = formatosAusentes.has(g.formato);
+          return (
+            <li key={g.formato}>
+              <label>
+                <input type="checkbox" checked={formatosSel.includes(g.formato)} onChange={() => alternarFormato(g.formato)} />
+                <span class="bib-desktop-item-info">
+                  <strong>{t(`biblioteca.formato.${g.formato}`)}</strong>
+                  <small>
+                    {g.quantidade > 1
+                      ? `${t('biblioteca.desktop.arquivos.quantidade', { count: g.quantidade })} · ${formatarTamanho(g.bytes)}`
+                      : formatarTamanho(g.bytes)}
+                  </small>
+                  {presente && <span class="bib-status-tag ok">{t('biblioteca.desktop.arquivos.na_pasta')}</span>}
+                  {faltando && <span class="bib-status-tag aviso">{t('biblioteca.desktop.arquivos.ausente')}</span>}
+                </span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+
+      <div class="acoes">
+        <button type="button" class="botao principal" disabled={nadaMarcado || desktop.baixando} onClick={() => void confirmar()}>
+          {t('biblioteca.desktop.arquivos.confirmar', { tamanho: formatarTamanho(bytesSelecionados) })}
+        </button>
+        <button type="button" class="botao" onClick={fechar}>
+          {t('biblioteca.fechar')}
+        </button>
+      </div>
+    </Janela>
   );
 }
 
@@ -503,6 +793,9 @@ function JanelaAtualizacoes({ desktop, fechar }: { desktop: ControleDesktop; fec
 }
 
 function TelaBaixarLivroDesktop({ livro, desktop, destino }: { livro: Livro; desktop: ControleDesktop; destino: string }) {
+  const resumoPacote = useMemo(() => resumirArquivosDoLivro(livro), [livro]);
+  const jaTemAlgo = desktop.baixado(livro.id);
+
   return (
     <section class="bib-ficha painel">
       <a class="voltar" href={noApp('biblioteca')}>
@@ -521,8 +814,22 @@ function TelaBaixarLivroDesktop({ livro, desktop, destino }: { livro: Livro; des
           )}
           {desktop.erro && <p class="erro">{desktop.erro}</p>}
           <div class="acoes">
-            <button type="button" class="botao principal" disabled={desktop.baixando} onClick={() => void desktop.baixar([livro.id], undefined, destino)}>
-              {t('biblioteca.desktop.baixar_e_ler')} ({formatarTamanho(livro.tamanhoTotal)})
+            {jaTemAlgo ? (
+              <button
+                type="button"
+                class="botao principal"
+                disabled={desktop.baixando}
+                onClick={() => void desktop.baixar([livro.id], 'substituir', destino, { [livro.id]: { leitor: true, formatos: [] } })}
+              >
+                {t('biblioteca.desktop.baixar_leitor_e_abrir', { tamanho: formatarTamanho(resumoPacote.leitor.bytes) })}
+              </button>
+            ) : (
+              <button type="button" class="botao principal" disabled={desktop.baixando} onClick={() => void desktop.baixar([livro.id], undefined, destino)}>
+                {t('biblioteca.desktop.baixar_e_ler')} ({formatarTamanho(livro.tamanhoTotal)})
+              </button>
+            )}
+            <button type="button" class="botao" disabled={desktop.baixando} onClick={() => desktop.abrirEscolherArquivos(livro, destino)}>
+              {t('biblioteca.desktop.escolher_arquivos')}
             </button>
             <a class="botao" href={noApp('biblioteca')}>
               {t('biblioteca.voltar')}
@@ -632,7 +939,8 @@ function Acervo({ desktop }: { desktop: ControleDesktop | null }) {
 
 function CartaoLivro({ livro, desktop, continuar }: { livro: Livro; desktop: ControleDesktop | null; continuar?: boolean }) {
   const destino = livro.colecao ? caminhoAbrirLivro(livro) : continuar ? `ler/${livro.id}` : `livro/${livro.id}`;
-  const estaBaixado = desktop ? desktop.baixado(livro.id) : false;
+  const reg = desktop ? desktop.resumo(livro.id) : null;
+  const aus = desktop ? desktop.ausente(livro.id) : null;
 
   return (
     <li class="bib-cartao">
@@ -645,12 +953,27 @@ function CartaoLivro({ livro, desktop, continuar }: { livro: Livro; desktop: Con
       </a>
       {desktop && (
         <div class="bib-cartao-acoes">
-          {estaBaixado ? (
-            <button type="button" class="botao pequeno" onClick={() => void desktop.abrirPasta(livro.id)}>
-              {t('biblioteca.desktop.abrir_pasta_livro')}
+          {reg ? (
+            <>
+              {reg.temAusentes ? (
+                <button type="button" class="botao pequeno principal" disabled={desktop.baixando} onClick={() => void desktop.baixarAusentes([livro.id])}>
+                  {t('biblioteca.desktop.baixar_ausentes')}
+                </button>
+              ) : reg.formatos.length > 0 ? (
+                <button type="button" class="botao pequeno" onClick={() => void desktop.abrirPasta(livro.id)}>
+                  {t('biblioteca.desktop.abrir_pasta_livro')}
+                </button>
+              ) : null}
+              <button type="button" class="botao pequeno" disabled={desktop.baixando} onClick={() => desktop.abrirEscolherArquivos(livro)}>
+                {t('biblioteca.desktop.gerenciar_arquivos')}
+              </button>
+            </>
+          ) : aus ? (
+            <button type="button" class="botao pequeno principal" disabled={desktop.baixando} onClick={() => desktop.abrirEscolherArquivos(livro)}>
+              {t('biblioteca.desktop.baixar_novamente')}
             </button>
           ) : (
-            <button type="button" class="botao pequeno" disabled={desktop.baixando} onClick={() => void desktop.baixar([livro.id])}>
+            <button type="button" class="botao pequeno" disabled={desktop.baixando} onClick={() => desktop.abrirEscolherArquivos(livro)}>
               {t('biblioteca.desktop.baixar_livro', { tamanho: formatarTamanho(livro.tamanhoTotal) })}
             </button>
           )}
@@ -721,12 +1044,15 @@ function Ficha({ id, desktop }: { id: string; desktop: ControleDesktop | null })
   const [sumario, setSumario] = useState<string[] | null>(null);
   const [leitores, setLeitores] = useState<number | null>(null);
   const l = livros?.find((x) => x.id === id);
-  const estaBaixado = desktop ? desktop.baixado(id) : true;
+  const reg = desktop ? desktop.resumo(id) : null;
+  const aus = desktop ? desktop.ausente(id) : null;
+  const leitorOk = desktop ? desktop.leitorDisponivel(id) : true;
+  const estaBaixado = desktop ? Boolean(reg) : true;
 
   useEffect(() => {
     if (l?.colecao) {
       setSumario([]);
-    } else if (!desktop || estaBaixado) {
+    } else if (!desktop || leitorOk) {
       void fetch(`${acervo.ACERVO}${id}/livro.json`)
         .then((r) => (r.ok ? (r.json() as Promise<{ sumario: string[] }>) : { sumario: [] }))
         .then((dado) => setSumario(dado.sumario))
@@ -735,7 +1061,7 @@ function Ficha({ id, desktop }: { id: string; desktop: ControleDesktop | null })
       setSumario([]);
     }
     void ponte.contagemInventario('livros').then((r) => r.ok && setLeitores(r.contagem[id] ?? 0));
-  }, [id, l?.colecao, desktop !== null, estaBaixado]);
+  }, [id, l?.colecao, desktop !== null, leitorOk]);
 
   if (livros === null) return <p class="carregando">{t('nucleo.carregando')}</p>;
   if (!l)
@@ -747,7 +1073,27 @@ function Ficha({ id, desktop }: { id: string; desktop: ControleDesktop | null })
     );
   const tem = Boolean(inventario?.has(l.id));
   const destinoAbrir = caminhoAbrirLivro(l);
+  const resumoPacote = resumirArquivosDoLivro(l);
   const formatosDisponiveis = acervo.FORMATOS.filter((f) => l.arquivos[f]);
+  const formatosDesktop = formatosDisponiveis.length > 0 ? formatosDisponiveis : resumoPacote.formatos.map((g) => g.formato);
+  const formatosPresentes = new Set(reg?.formatos ?? []);
+  const formatosAusentes = new Set([...(reg?.formatosAusentes ?? []), ...(aus?.formatosAusentes ?? [])]);
+  const leitorAusente = Boolean(reg?.leitorAusente || aus?.leitorAusente);
+  const itensAusentesRotulos: string[] = [
+    ...(leitorAusente ? [t(l.colecao ? 'biblioteca.desktop.arquivos.leitor_colecao' : 'biblioteca.desktop.arquivos.leitor')] : []),
+    ...[...formatosAusentes].map((f) => t(`biblioteca.formato.${f}`)),
+  ];
+  const todosFormatosPresentes = formatosDesktop.every((f) => formatosPresentes.has(f));
+  const baixadoParcial = Boolean(
+    desktop &&
+      reg &&
+      (!leitorOk || !todosFormatosPresentes) &&
+      (leitorOk || reg.formatos.length > 0),
+  );
+  const resumoParcial = [
+    ...(leitorOk ? [t(l.colecao ? 'biblioteca.desktop.arquivos.leitor_colecao' : 'biblioteca.desktop.arquivos.leitor')] : []),
+    ...(reg?.formatos ?? []).map((f) => t(`biblioteca.formato.${f}`)),
+  ].join(', ');
 
   return (
     <article class="bib-ficha">
@@ -786,13 +1132,24 @@ function Ficha({ id, desktop }: { id: string; desktop: ControleDesktop | null })
             {leitores !== null && leitores > 0 && ` · ${t('biblioteca.leitores', { count: leitores })}`}
           </p>
           <div class="acoes">
-            {desktop && !estaBaixado ? (
+            {desktop && !leitorOk ? (
               <>
-                <button type="button" class="botao principal" disabled={desktop.baixando} onClick={() => void desktop.baixar([l.id], undefined, destinoAbrir)}>
-                  {t('biblioteca.desktop.baixar_e_ler')} ({formatarTamanho(l.tamanhoTotal)})
-                </button>
-                <button type="button" class="botao" disabled={desktop.baixando} onClick={() => void desktop.baixar([l.id])}>
-                  {t('biblioteca.desktop.baixar_livro', { tamanho: formatarTamanho(l.tamanhoTotal) })}
+                {estaBaixado ? (
+                  <button
+                    type="button"
+                    class="botao principal"
+                    disabled={desktop.baixando}
+                    onClick={() => void desktop.baixar([l.id], 'substituir', destinoAbrir, { [l.id]: { leitor: true, formatos: [] } })}
+                  >
+                    {t('biblioteca.desktop.baixar_leitor_e_abrir', { tamanho: formatarTamanho(resumoPacote.leitor.bytes) })}
+                  </button>
+                ) : (
+                  <button type="button" class="botao principal" disabled={desktop.baixando} onClick={() => void desktop.baixar([l.id], undefined, destinoAbrir)}>
+                    {t('biblioteca.desktop.baixar_e_ler')} ({formatarTamanho(l.tamanhoTotal)})
+                  </button>
+                )}
+                <button type="button" class="botao" disabled={desktop.baixando} onClick={() => desktop.abrirEscolherArquivos(l, destinoAbrir)}>
+                  {t('biblioteca.desktop.escolher_arquivos')}
                 </button>
               </>
             ) : (
@@ -802,37 +1159,81 @@ function Ficha({ id, desktop }: { id: string; desktop: ControleDesktop | null })
             )}
             <BotaoInventario livro={l} tem={tem} />
             {desktop && estaBaixado && (
-              <button type="button" class="botao" onClick={() => void desktop.abrirPasta(l.id)}>
-                {t('biblioteca.desktop.abrir_pasta_livro')}
-              </button>
+              <>
+                {(reg?.formatos.length ?? 0) > 0 && (
+                  <button type="button" class="botao" onClick={() => void desktop.abrirPasta(l.id)}>
+                    {t('biblioteca.desktop.abrir_pasta_livro')}
+                  </button>
+                )}
+                {leitorOk && (
+                  <button type="button" class="botao" disabled={desktop.baixando} onClick={() => desktop.abrirEscolherArquivos(l)}>
+                    {t('biblioteca.desktop.escolher_arquivos')}
+                  </button>
+                )}
+              </>
             )}
           </div>
-          {desktop && estaBaixado && <p class="bib-baixado-selo">{t('biblioteca.desktop.baixado')}</p>}
-          {desktop && !estaBaixado && <p class="dica">{t('biblioteca.desktop.pedir_baixar')}</p>}
+          {desktop && estaBaixado && (
+            <p class="bib-baixado-selo">
+              {baixadoParcial ? t('biblioteca.desktop.baixado_parcial', { resumo: resumoParcial }) : t('biblioteca.desktop.baixado')}
+            </p>
+          )}
+          {desktop && !estaBaixado && !aus && <p class="dica">{t('biblioteca.desktop.pedir_baixar')}</p>}
+          {desktop && itensAusentesRotulos.length > 0 && (
+            <div class="bib-desktop-ausentes" role="status">
+              <p>{t('biblioteca.desktop.ausentes.aviso_livro', { itens: itensAusentesRotulos.join(', ') })}</p>
+              <button type="button" class="botao pequeno principal" disabled={desktop.baixando} onClick={() => void desktop.baixarAusentes([l.id])}>
+                {t('biblioteca.desktop.baixar_ausentes')}
+              </button>
+            </div>
+          )}
+          {desktop && desktop.baixando && desktop.andamento && (
+            <p class="bib-desktop-andamento" role="status">
+              <strong>{desktop.andamento.titulo}</strong> · {t('biblioteca.desktop.baixando', { feitos: desktop.andamento.feitos, total: desktop.andamento.total })}
+            </p>
+          )}
+          {desktop && desktop.erro && <p class="erro">{desktop.erro}</p>}
           {!tem && <p class="dica">{t('biblioteca.inventario.por_que')}</p>}
-          {formatosDisponiveis.length > 0 && (
+          {(desktop ? formatosDesktop.length > 0 : formatosDisponiveis.length > 0) && (
             <>
               <h2>{t('biblioteca.baixar')}</h2>
               <div class="acoes bib-baixar">
-                {desktop ? (
-                  estaBaixado ? (
-                    formatosDisponiveis.map((f) => (
-                      <button key={f} type="button" class="botao pequeno" onClick={() => void desktop.fonte.abrirArquivo(l.id, f)}>
-                        {t('biblioteca.desktop.abrir_arquivo', { formato: t(`biblioteca.formato.${f}`) })}
-                      </button>
-                    ))
-                  ) : (
-                    <button type="button" class="botao pequeno" disabled={desktop.baixando} onClick={() => void desktop.baixar([l.id])}>
-                      {t('biblioteca.desktop.baixar_livro', { tamanho: formatarTamanho(l.tamanhoTotal) })}
-                    </button>
-                  )
-                ) : (
-                  formatosDisponiveis.map((f) => (
-                    <a key={f} class="botao pequeno" href={`${acervo.ACERVO}${l.arquivos[f]}`} download={`${l.titulo}.${f}`}>
-                      {t(`biblioteca.formato.${f}`)}
-                    </a>
-                  ))
-                )}
+                {desktop
+                  ? formatosDesktop.map((f) => {
+                      const presente = formatosPresentes.has(f);
+                      const faltando = formatosAusentes.has(f);
+                      const tam = formatarTamanho(resumoPacote.porFormato[f]?.bytes);
+                      if (presente) {
+                        return l.colecao ? (
+                          <button key={f} type="button" class="botao pequeno" onClick={() => void desktop.abrirPasta(l.id)}>
+                            {t('biblioteca.desktop.abrir_arquivo', { formato: t(`biblioteca.formato.${f}`) })}
+                          </button>
+                        ) : (
+                          <button key={f} type="button" class="botao pequeno" onClick={() => void desktop.abrirArquivo(l.id, f)}>
+                            {t('biblioteca.desktop.abrir_arquivo', { formato: t(`biblioteca.formato.${f}`) })}
+                          </button>
+                        );
+                      }
+                      return (
+                        <button
+                          key={f}
+                          type="button"
+                          class={`botao pequeno${faltando ? ' principal' : ''}`}
+                          disabled={desktop.baixando}
+                          onClick={() => void desktop.baixar([l.id], 'substituir', undefined, { [l.id]: { leitor: false, formatos: [f] } })}
+                        >
+                          {t(faltando ? 'biblioteca.desktop.baixar_formato_novamente' : 'biblioteca.desktop.baixar_formato', {
+                            formato: t(`biblioteca.formato.${f}`),
+                            tamanho: tam,
+                          })}
+                        </button>
+                      );
+                    })
+                  : formatosDisponiveis.map((f) => (
+                      <a key={f} class="botao pequeno" href={`${acervo.ACERVO}${l.arquivos[f]}`} download={`${l.titulo}.${f}`}>
+                        {t(`biblioteca.formato.${f}`)}
+                      </a>
+                    ))}
               </div>
             </>
           )}
