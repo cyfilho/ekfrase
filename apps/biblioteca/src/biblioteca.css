@@ -1002,7 +1002,8 @@
   border-left: 3px solid var(--destaque);
 }
 
-.bib-desktop-atualizacoes {
+.bib-desktop-atualizacoes,
+.bib-desktop-ausentes {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1014,8 +1015,39 @@
   border-left: 4px solid var(--destaque);
 }
 
-.bib-desktop-atualizacoes p {
+.bib-desktop-ausentes {
+  border-left-color: var(--perigo, var(--destaque));
+}
+
+.bib-desktop-atualizacoes p,
+.bib-desktop-ausentes p {
   margin: 0;
+  font-weight: 700;
+}
+
+.bib-desktop-item-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  flex: 1;
+}
+
+.bib-status-tag {
+  font-size: 0.78rem;
+  padding: 0.08rem 0.45rem;
+  border: var(--px) solid var(--borda);
+  background: var(--papel);
+}
+
+.bib-status-tag.ok {
+  color: var(--destaque);
+  border-color: var(--destaque);
+}
+
+.bib-status-tag.aviso {
+  color: var(--perigo, var(--destaque));
+  border-color: var(--perigo, var(--destaque));
   font-weight: 700;
 }
 
@@ -1025,7 +1057,7 @@
   padding: 0;
   display: grid;
   gap: 0.45rem;
-  max-height: 16rem;
+  max-height: 22rem;
   overflow-y: auto;
 }
 

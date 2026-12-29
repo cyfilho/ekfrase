@@ -20,6 +20,7 @@ import {
   BibliotecaNoMotor,
   CANAIS_BIBLIOTECA,
   caminhoAcervoSeguro,
+  sanitizarSelecao,
   type AndamentoDownloadDesktop,
   type ModoAtualizacaoLivro,
 } from './biblioteca-dados.ts';
@@ -119,11 +120,11 @@ export function ligarBiblioteca(o: OpcoesLigarBiblioteca): BibliotecaDesktopLiga
     return nucleo.definirPasta(r.filePaths[0]);
   });
 
-  ipcMain.handle(CANAIS_BIBLIOTECA.baixar, async (e, ids: unknown, modo: unknown) => {
+  ipcMain.handle(CANAIS_BIBLIOTECA.baixar, async (e, ids: unknown, modo: unknown, selecao: unknown) => {
     if (!daBiblioteca(e)) throw new Error('recusado');
     const lista = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : [];
     const modoLimpo: ModoAtualizacaoLivro = modo === 'manter-antiga' ? 'manter-antiga' : 'substituir';
-    return nucleo.baixarLivros(lista, modoLimpo, enviarAndamento);
+    return nucleo.baixarLivros(lista, modoLimpo, enviarAndamento, sanitizarSelecao(selecao));
   });
 
   ipcMain.handle(CANAIS_BIBLIOTECA.abrirPasta, async (e, livroId: unknown) => {

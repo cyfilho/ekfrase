@@ -188,8 +188,13 @@ if (location.protocol === 'app:' && location.host === 'biblioteca') {
       estadoLocal: (): Promise<unknown> => ipcRenderer.invoke(CANAIS_BIBLIOTECA.estado),
       sincronizarCatalogo: (): Promise<unknown> => ipcRenderer.invoke(CANAIS_BIBLIOTECA.sincronizar),
       escolherPasta: (): Promise<unknown> => ipcRenderer.invoke(CANAIS_BIBLIOTECA.escolherPasta),
-      baixarLivros: (ids: unknown, modo?: unknown): Promise<unknown> =>
-        ipcRenderer.invoke(CANAIS_BIBLIOTECA.baixar, Array.isArray(ids) ? ids.map(String) : [], modo === 'manter-antiga' ? 'manter-antiga' : 'substituir'),
+      baixarLivros: (ids: unknown, modo?: unknown, selecao?: unknown): Promise<unknown> =>
+        ipcRenderer.invoke(
+          CANAIS_BIBLIOTECA.baixar,
+          Array.isArray(ids) ? ids.map(String) : [],
+          modo === 'manter-antiga' ? 'manter-antiga' : 'substituir',
+          selecao && typeof selecao === 'object' && !Array.isArray(selecao) ? selecao : undefined,
+        ),
       abrirPasta: (livroId?: unknown): Promise<unknown> =>
         ipcRenderer.invoke(CANAIS_BIBLIOTECA.abrirPasta, typeof livroId === 'string' ? livroId : undefined),
       abrirArquivo: (livroId: unknown, formato: unknown): Promise<unknown> =>
