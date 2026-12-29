@@ -175,12 +175,15 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
         setPronto(true);
         return;
       }
-      const r = await ponte.dadosDoItem<unknown>('livros', id);
+      // Contos de As Mil e Uma Noites pertencem ao livro-mãe `as-mil-e-uma-noites` no inventário (além de terem `_` no
+      // `book_id`, que a rota `inventario/item` da ponte não usa); cada conto mantém seu próprio documento Yjs `leitura`.
+      const invId = ehMn ? 'as-mil-e-uma-noites' : id;
+      const r = await ponte.dadosDoItem<unknown>('livros', invId);
       if (!ativo) return;
-      if (r.ok) gravarInvLocal(conta.id, id, true);
-      else if (r.erro === 'fora' || r.erro === 'login') gravarInvLocal(conta.id, id, false);
+      if (r.ok) gravarInvLocal(conta.id, invId, true);
+      else if (r.erro === 'fora' || r.erro === 'login') gravarInvLocal(conta.id, invId, false);
 
-      const noInventario = r.ok || (r.erro === 'rede' && lerInvLocal(conta.id, id));
+      const noInventario = r.ok || (r.erro === 'rede' && lerInvLocal(conta.id, invId));
       if (!noInventario) {
         fecharLigada();
         dadosRef.current = null;
@@ -189,14 +192,17 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
         return;
       }
 
-      // `undefined` = a ponte não respondeu (sem internet): o núcleo não marca "migrado" sem migrar (RA-5/S3); com a marca
-      // da migração no item, nada migra (RA-5/S2); o `adicionado_em` diz se o livro saiu e voltou (RA-5/M3)
-      const item = r.ok ? lerItemDaPonte(r.item.dados, r.item.adicionado_em) : undefined;
+      // `undefined` = a ponte não respondeu (sem internet) ou é conto de livro-app (sem migração da ponte): o núcleo não
+      // marca "migrado" sem migrar (RA-5/S3); com a marca da migração no item, nada migra (RA-5/S2); o `adicionado_em` diz
+      // se o livro saiu e voltou (RA-5/M3)
+      const item = !ehMn && r.ok ? lerItemDaPonte(r.item.dados, r.item.adicionado_em) : undefined;
+      const desdeConto = ehMn && r.ok ? r.item.adicionado_em : undefined;
       const aberta = ligada ?? (await abertura.abrir(async () => (await ligarLeituraNoNavegador(id, async () => item))?.leitura ?? null));
       // fechado enquanto abria (saiu do livro, ou o livro saiu do inventário): a abertura já fechou o que abriu
       if (!ativo || aberta === undefined) return;
       if (aberta && !ligada) {
         ligada = aberta;
+        if (desdeConto) ligada.conferirDesde(desdeConto);
         leituraRef.current = ligada;
         const inicial = ligada.ler();
         dadosRef.current = inicial;
@@ -216,6 +222,7 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
         if (item !== undefined && !item.marca && !ligada.jaMigrado()) await migrarNoNavegador(ligada, item);
         if (!ativo) return;
         if (item !== undefined) ligada.conferirDesde(item.adicionadoEm);
+        else if (desdeConto) ligada.conferirDesde(desdeConto);
         const atual = ligada.ler();
         dadosRef.current = atual;
         setDados(atual);
@@ -224,7 +231,9 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
       }
 
       // fallback se as chaves ainda estiverem trancadas: com a marca da migração na ponte, só leitura (RA-5/M1)
-      const sem = semNucleo(item, (d) => void ponte.gravarDadosDoItem('livros', id, d));
+      const sem = semNucleo(item, (d) => {
+        if (!ehMn) void ponte.gravarDadosDoItem('livros', id, d);
+      });
       semNucleoRef.current = sem;
       setSoLer(sem.soLer);
       setAviso(true);

@@ -30,26 +30,11 @@ import { GrimorioApp } from './grimorio/GrimorioApp.tsx';
 import logo from './img/logo-biblioteca.png';
 import { Leitor } from './Leitor.tsx';
 import { MilNoitesApp } from './mil-noites/MilNoitesApp.tsx';
+import { rotaDeSegmentos, type Rota } from './rotas.ts';
 import { t, tr } from './textos.ts';
 
-type Rota =
-  | { tipo: 'acervo' }
-  | { tipo: 'livro'; id: string }
-  | { tipo: 'ler'; id: string; capitulo: number | null }
-  | { tipo: 'mil-noites'; sub: string | undefined }
-  | { tipo: 'grimorio'; partes: string[] };
-
 function rotaDoEndereco(): Rota {
-  const segmentos = telaNoApp('biblioteca') ?? [];
-  const h = segmentos.join('/');
-  const mn = /^mil-e-uma-noites(?:\/([a-z0-9-]+))?$/.exec(h);
-  if (mn) return { tipo: 'mil-noites', sub: mn[1] };
-  if (segmentos[0] === 'grimorio') return { tipo: 'grimorio', partes: segmentos.slice(1) };
-  const livro = /^livro\/([a-z0-9-]+)$/.exec(h);
-  if (livro) return { tipo: 'livro', id: livro[1]! };
-  const ler = /^ler\/([a-z0-9-]+)(?:\/(\d+))?$/.exec(h);
-  if (ler) return { tipo: 'ler', id: ler[1]!, capitulo: ler[2] ? Number(ler[2]) : null };
-  return { tipo: 'acervo' };
+  return rotaDeSegmentos(telaNoApp('biblioteca') ?? []);
 }
 
 function useRota(): Rota {
