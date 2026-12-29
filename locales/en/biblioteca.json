@@ -191,5 +191,8 @@
   "desktop.arquivos.na_pasta": "in folder",
   "desktop.arquivos.ausente": "missing from folder",
   "desktop.arquivos.confirmar": "Download selected ({tamanho})",
-  "desktop.baixado_parcial": "Partially downloaded on this computer ({resumo})"
+  "desktop.baixado_parcial": "Partially downloaded on this computer ({resumo})",
+  "desktop.arquivos.excluir_item": "Delete {item} from folder",
+  "desktop.arquivos.todos_na_pasta": "All files for this book are already in the folder. Use the trash icon next to any item to remove it from this computer.",
+  "desktop.erro.excluir": "Could not delete the files from the folder ({detalhe})."
 }

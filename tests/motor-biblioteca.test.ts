@@ -301,4 +301,30 @@ describe('Biblioteca no Motor Desktop (acervo sob demanda)', () => {
     expect(estFinal.baixados.find((b) => b.id === 'aradia')?.formatos).toEqual(['docx', 'txt', 'md']);
     expect(estFinal.baixados.find((b) => b.id === 'maior-do-que-parece')?.formatos).toEqual(['md']);
   });
+
+  it('permite excluir individualmente um formato ou o leitor da pasta local sem marcar como ausente', async () => {
+    const { base, motor } = criarAmbiente();
+    const def = await motor.definirPasta(join(base, 'Docs'));
+    await motor.baixarLivros(['aradia']);
+
+    const docxAradia = join(def.pasta!, 'Aradia', 'Aradia.docx');
+    expect(existsSync(docxAradia)).toBe(true);
+
+    // exclui só o DOCX pelo ícone de lixeira
+    const ex1 = await motor.excluirArquivos('aradia', { formatos: ['docx'] });
+    expect(ex1.ok).toBe(true);
+    expect(ex1.excluidos).toBe(1);
+    expect(existsSync(docxAradia)).toBe(false);
+    expect(ex1.estado?.baixados.find((b) => b.id === 'aradia')?.formatos).toEqual(['txt', 'md']);
+    expect(ex1.estado?.baixados.find((b) => b.id === 'aradia')?.formatosAusentes).toEqual([]);
+    expect(ex1.estado?.baixados.find((b) => b.id === 'aradia')?.temAusentes).toBe(false);
+
+    // exclui o restante (leitor + txt + md): livro sai de baixados e não fica em ausentesNoDisco
+    const ex2 = await motor.excluirArquivos('aradia', { leitor: true, formatos: ['txt', 'md'] });
+    expect(ex2.ok).toBe(true);
+    expect(ex2.estado?.baixados).toEqual([]);
+    expect(ex2.estado?.ausentesNoDisco).toEqual([]);
+    expect(existsSync(join(def.pasta!, 'Aradia'))).toBe(false);
+    expect(await motor.servirAcervo('aradia/01.json')).toBeNull();
+  });
 });

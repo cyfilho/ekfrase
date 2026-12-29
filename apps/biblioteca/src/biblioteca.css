@@ -964,6 +964,7 @@
 .bib-cartao-acoes {
   display: flex;
   justify-content: center;
+  gap: 0.4rem;
 }
 
 .bib-baixado-selo {
@@ -1061,7 +1062,15 @@
   overflow-y: auto;
 }
 
+.bib-desktop-modal-lista li {
+  display: flex;
+  align-items: stretch;
+  gap: 0.4rem;
+}
+
 .bib-desktop-modal-lista label {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.55rem;
@@ -1069,6 +1078,57 @@
   background: var(--papel-forte);
   border: var(--px) solid var(--borda);
   cursor: pointer;
+}
+
+.bib-desktop-modal-lista label.na-pasta {
+  cursor: default;
+  opacity: 0.88;
+}
+
+.bib-btn-icone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.2rem;
+  min-height: 2.2rem;
+  padding: 0.3rem;
+}
+
+.bib-btn-baixar-cartao {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  padding: 0.35rem 0.7rem;
+  line-height: 1.1;
+}
+
+.bib-btn-tamanho {
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.bib-btn-formato {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.bib-btn-formato small {
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.bib-formato-grupo {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0.25rem;
+}
+
+.bib-btn-excluir:hover:not(:disabled) {
+  border-color: var(--perigo, var(--destaque));
+  color: var(--perigo, var(--destaque));
 }
 
 .bib-desktop-modo {

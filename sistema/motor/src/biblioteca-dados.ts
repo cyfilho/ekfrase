@@ -18,7 +18,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { TIPOS } from '../../writer-os/casca/src/motor/servir.ts';
 import { CANAIS_BIBLIOTECA } from './castelo.ts';
@@ -150,6 +150,13 @@ export interface ResultadoSincronia {
 export interface ResultadoDownload {
   readonly ok: boolean;
   readonly baixados: readonly string[];
+  readonly estado?: EstadoBibliotecaDesktop;
+  readonly erro?: string;
+}
+
+export interface ResultadoExclusao {
+  readonly ok: boolean;
+  readonly excluidos: number;
   readonly estado?: EstadoBibliotecaDesktop;
   readonly erro?: string;
 }
@@ -715,6 +722,84 @@ export class BibliotecaNoMotor {
     const ultimo = planos[planos.length - 1]!.livro;
     aoAndar?.({ id: ultimo.id, titulo: ultimo.titulo, feitos, total: Math.max(1, totalArquivos), fase: 'concluido' });
     return { ok: true, baixados: concluidos, estado: await this.estadoLocal() };
+  }
+
+  async #limparPastasVaziasAte(pastaRaiz: string, dirInicial: string): Promise<void> {
+    let atual = resolve(dirInicial);
+    const limite = resolve(pastaRaiz);
+    while (atual !== limite && dentroDe(limite, atual)) {
+      try {
+        const itens = await readdir(atual);
+        if (itens.length > 0) break;
+        await rmdir(atual);
+        atual = dirname(atual);
+      } catch {
+        break;
+      }
+    }
+  }
+
+  /**
+   * Exclui da pasta local apenas os arquivos selecionados de um livro (ex.: só o DOCX, ou o leitor interno),
+   * removendo-os do disco e do manifesto local para que voltem a aparecer como disponíveis para download.
+   */
+  async excluirArquivos(livroId: string, selecaoBruta: SelecaoArquivosLivro): Promise<ResultadoExclusao> {
+    if (!ID_LIVRO_OK.test(livroId)) return { ok: false, excluidos: 0, erro: 'livro-invalido', estado: await this.estadoLocal() };
+    const cfg = await this.#carregarConfig();
+    if (!cfg.pasta || !existsSync(cfg.pasta)) return { ok: true, excluidos: 0, estado: await this.estadoLocal() };
+    const pastaRaiz = cfg.pasta;
+
+    const limpa = sanitizarSelecao({ [livroId]: selecaoBruta })?.[livroId];
+    const removerLeitor = limpa?.leitor === true;
+    const fmtsRemover = new Set(limpa?.formatos ?? []);
+    if (!removerLeitor && fmtsRemover.size === 0) {
+      return { ok: true, excluidos: 0, estado: await this.estadoLocal() };
+    }
+
+    const manifesto = await this.#lerManifestoPasta(pastaRaiz);
+    const reg = manifesto.livros[livroId];
+    if (!reg) return { ok: true, excluidos: 0, estado: await this.estadoLocal() };
+
+    const novosArquivos: Record<string, RegistroArquivoLocal> = {};
+    let excluidos = 0;
+    const pastasVerificar = new Set<string>();
+
+    for (const [cam, item] of Object.entries(reg.arquivos)) {
+      const fmt = formatoDeRegistroLocal(item);
+      const deveExcluir = (fmt !== null && fmtsRemover.has(fmt)) || (!item.legivel && removerLeitor);
+      if (deveExcluir) {
+        const abs = join(pastaRaiz, ...item.localRel.split('/'));
+        if (dentroDe(pastaRaiz, abs)) {
+          await rm(abs, { force: true }).catch(() => undefined);
+          pastasVerificar.add(dirname(abs));
+        }
+        excluidos += 1;
+      } else {
+        novosArquivos[cam] = item;
+      }
+    }
+
+    for (const dir of pastasVerificar) {
+      await this.#limparPastasVaziasAte(pastaRaiz, dir);
+    }
+
+    if (Object.keys(novosArquivos).length === 0) {
+      delete manifesto.livros[livroId];
+    } else {
+      const formatosSet = new Set<string>();
+      for (const item of Object.values(novosArquivos)) {
+        const f = formatoDeRegistroLocal(item);
+        if (f) formatosSet.add(f);
+      }
+      manifesto.livros[livroId] = {
+        ...reg,
+        formatos: FORMATOS_ORDENADOS.filter((f) => formatosSet.has(f)),
+        arquivos: novosArquivos,
+      };
+    }
+
+    await this.#salvarManifestoPasta(pastaRaiz, manifesto);
+    return { ok: true, excluidos, estado: await this.estadoLocal() };
   }
 
   /**

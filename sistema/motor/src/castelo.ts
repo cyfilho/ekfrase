@@ -94,6 +94,7 @@ export const CANAIS_BIBLIOTECA = {
   sincronizar: 'biblioteca:sincronizar',
   escolherPasta: 'biblioteca:escolher-pasta',
   baixar: 'biblioteca:baixar',
+  excluirArquivos: 'biblioteca:excluir-arquivos',
   abrirPasta: 'biblioteca:abrir-pasta',
   abrirArquivo: 'biblioteca:abrir-arquivo',
   andamento: 'biblioteca:andamento',

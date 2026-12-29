@@ -84,6 +84,13 @@ export interface ResultadoDownloadDesktop {
   readonly erro?: string;
 }
 
+export interface ResultadoExclusaoDesktop {
+  readonly ok: boolean;
+  readonly excluidos: number;
+  readonly estado?: EstadoBibliotecaDesktop;
+  readonly erro?: string;
+}
+
 export interface FonteDeAcervo {
   readonly transporte: 'nuvem' | 'p2p';
   estadoLocal(): Promise<EstadoBibliotecaDesktop>;
@@ -94,6 +101,7 @@ export interface FonteDeAcervo {
     modo?: ModoAtualizacaoLivro,
     selecao?: Readonly<Record<string, SelecaoArquivosLivro>>,
   ): Promise<ResultadoDownloadDesktop>;
+  excluirArquivos?(livroId: string, selecao: SelecaoArquivosLivro): Promise<ResultadoExclusaoDesktop>;
   abrirPasta(livroId?: string): Promise<boolean>;
   abrirArquivo(livroId: string, formato: FormatoLivro): Promise<boolean>;
   aoAndar(f: (a: AndamentoDownloadDesktop) => void): () => void;

@@ -127,6 +127,14 @@ export function ligarBiblioteca(o: OpcoesLigarBiblioteca): BibliotecaDesktopLiga
     return nucleo.baixarLivros(lista, modoLimpo, enviarAndamento, sanitizarSelecao(selecao));
   });
 
+  ipcMain.handle(CANAIS_BIBLIOTECA.excluirArquivos, async (e, livroId: unknown, selecao: unknown) => {
+    if (!daBiblioteca(e)) throw new Error('recusado');
+    if (typeof livroId !== 'string') return { ok: false, excluidos: 0, erro: 'livro-invalido' };
+    const limpa = sanitizarSelecao({ [livroId]: selecao })?.[livroId];
+    if (!limpa) return { ok: true, excluidos: 0, estado: await nucleo.estadoLocal() };
+    return nucleo.excluirArquivos(livroId, limpa);
+  });
+
   ipcMain.handle(CANAIS_BIBLIOTECA.abrirPasta, async (e, livroId: unknown) => {
     if (!daBiblioteca(e)) throw new Error('recusado');
     const alvo = await nucleo.resolverPastaParaAbrir(typeof livroId === 'string' ? livroId : undefined);
