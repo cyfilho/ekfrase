@@ -9,8 +9,8 @@
  * A mídia não é de confiança, como a internet também não é: quem lê passa pelo mesmo caminho do download (`lancamentos`,
  * o lacre do manifesto, o SHA-256 de cada arquivo, nunca para trás). O `buscarDaMidia` só responde no lugar do GitHub.
  */
-import { createReadStream, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { closeSync, createReadStream, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statfsSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { RE_NOME_AVISO } from './aviso.ts';
 import { baixarArquivo, baixarTexto, ErroBaixar, type Buscar } from './baixar.ts';
@@ -37,13 +37,45 @@ function tamanhoDe(caminho: string): number | null {
   }
 }
 
+/**
+ * Uma pasta comum, no lugar onde parece estar. O `lstat` sozinho não basta no Windows: a junção feita pelo nome do volume
+ * (`\\?\Volume{…}`) se diz pasta. Por isso o caminho de verdade tem de ser o da pasta de cima com este nome.
+ */
 const ehPasta = (caminho: string): boolean => {
   try {
-    return lstatSync(caminho).isDirectory();
+    if (!lstatSync(caminho).isDirectory()) return false;
+    const igual = (x: string) => (process.platform === 'win32' ? x.toLowerCase() : x);
+    return igual(realpathSync.native(caminho)) === igual(join(realpathSync.native(dirname(caminho)), basename(caminho)));
   } catch {
     return false;
   }
 };
+
+/**
+ * Apaga da mídia um arquivo ou uma pasta de versão, que só tem arquivos dentro. NUNCA `rmSync(…, { recursive: true })`
+ * aqui: no Electron do Windows ele entra nas junções e apaga o que está do outro lado, neste computador (medido em
+ * 30/12/2026 no Electron 45.5.0; o Node puro não faz isso, e por isso quem confere é o `motor:roteiro`). O `rmdir` e o
+ * `unlink` tiram só a junção. Uma pasta com outra cheia dentro não é nossa: fica, com erro.
+ */
+function apagar(caminho: string): void {
+  const tirarUm = (c: string) => {
+    if (lstatSync(c).isDirectory()) return rmdirSync(c);
+    try {
+      unlinkSync(c);
+    } catch (e) {
+      // a junção, no Windows, sai como pasta
+      if (!lstatSync(c).isSymbolicLink()) throw e;
+      rmdirSync(c);
+    }
+  };
+  try {
+    lstatSync(caminho);
+  } catch {
+    return; // já não existe
+  }
+  if (ehPasta(caminho)) for (const x of readdirSync(caminho)) tirarUm(join(caminho, x));
+  tirarUm(caminho);
+}
 
 /** Das raízes de mídia, as que têm a pasta de atualizações. */
 export const midiasComAtualizacoes = (raizes: readonly string[]): string[] => raizes.filter((r) => ehPasta(join(r, PASTA_NA_MIDIA)));
@@ -104,10 +136,76 @@ export interface LevarParaAMidia {
   buscar: Buscar;
   guarda: GuardaDeChaves;
   api?: string;
+  /** O arquivo de agora e quanto já foi do total (de todos os arquivos). */
   aoAndar?: (nome: string, feito: number, total: number) => void;
+  /** Com a versão já na mídia, olha só os nomes e os tamanhos, sem ler tudo de novo (quem recebe confere o lacre). */
+  rapido?: boolean;
+  /** Parar no meio (a mídia saiu): o que já veio fica no `.parte` e continua na próxima vez. */
+  sinal?: AbortSignal;
+  /** A versão que vai ser levada, assim que se sabe que ela ainda não está lá. */
+  aoComecar?: (versao: string) => void;
 }
 
 const WRITER_OS = { prefixo: 'writer-os-v', app: 'ekfrase-writer-os', nome: 'Ekfrase Writer OS' };
+
+/** As pastas de versões do Writer OS numa mídia, menos a `tag` (as inacabadas também). */
+const outrasVersoes = (base: string, tag: string): string[] => readdirSync(base).filter((x) => x !== tag && x !== `${tag}.parte` && x.startsWith(WRITER_OS.prefixo) && TAG.test(x.replace(/\.parte$/, '')));
+
+function tirarOutras(base: string, tag: string): void {
+  for (const x of outrasVersoes(base, tag)) {
+    try {
+      apagar(join(base, x));
+    } catch {
+      // aberta em outro programa, ou com algo que não é nosso: fica
+    }
+  }
+}
+
+/** A versão que está pronta na mídia tem todos os arquivos, do tamanho certo? (sem ler o conteúdo) */
+function completaNaMidia(l: Lancamento, pasta: string): boolean {
+  let quantos = 0;
+  for (const nome of [nomeDoManifesto(WRITER_OS.app, l.versao), nomeDoManifestoApp(WRITER_OS.app, l.versao)]) {
+    const doRelease = [arquivoDe(l, nome), arquivoDe(l, `${nome}.minisig`)];
+    if (!doRelease[0] || !doRelease[1]) continue;
+    if (doRelease.some((a) => tamanhoDe(join(pasta, a!.nome)) !== a!.tamanho)) return false;
+    try {
+      const { arquivos } = JSON.parse(readFileSync(join(pasta, nome), 'utf8')) as { arquivos: { nome: string; tamanho: number }[] };
+      if (!arquivos.length || arquivos.some((a) => !NOME.test(a.nome) || tamanhoDe(join(pasta, a.nome)) !== a.tamanho)) return false;
+    } catch {
+      return false;
+    }
+    quantos++;
+  }
+  return quantos > 0;
+}
+
+/** O que foi gravado desce de verdade ao disco (sem isto, tirar a mídia logo depois perderia o que ainda está na memória). */
+function descer(caminho: string, pasta = false): void {
+  try {
+    const fd = openSync(caminho, pasta ? 'r' : 'r+');
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  } catch (e) {
+    // o Windows não deixa fazer isso com uma pasta (e lá a mídia que se tira grava na hora)
+    if (!pasta) throw e;
+  }
+}
+
+/** Tira da mídia as atualizações do Writer OS e a pasta, se não sobrar nada nela. `false` = a pasta ficou. */
+export function tirarDaMidia(raiz: string): boolean {
+  const base = join(raiz, PASTA_NA_MIDIA);
+  if (!ehPasta(base)) return true;
+  tirarOutras(base, '');
+  try {
+    rmdirSync(base);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Leva a última versão estável do Writer OS para a mídia (a imagem inteira e o pacote só do app: quem recebe escolhe).
@@ -119,7 +217,15 @@ export async function levarWriterOS(o: LevarParaAMidia): Promise<{ versao: strin
   const base = join(o.raiz, PASTA_NA_MIDIA);
   const pasta = join(base, l.tag);
   const obra = join(base, `${l.tag}.parte`);
-  const jaEstava = ehPasta(pasta);
+  const jaEstava = ehPasta(base) && ehPasta(pasta);
+  if (o.rapido && jaEstava && completaNaMidia(l, pasta)) {
+    tirarOutras(base, l.tag);
+    return { versao: l.versao, pasta, jaEstava };
+  }
+  o.aoComecar?.(l.versao);
+  const parar = () => {
+    if (o.sinal?.aborted) throw new ErroBaixar('cancelado');
+  };
   const destino = jaEstava ? pasta : obra;
   // a mídia pode ter vindo de qualquer lugar: um link no caminho levaria a gravação para outra pasta deste computador
   for (const p of [base, destino]) {
@@ -127,13 +233,15 @@ export async function levarWriterOS(o: LevarParaAMidia): Promise<{ versao: strin
     if (!ehPasta(p)) throw new ErroManifesto('formato', `${p} não é uma pasta comum`);
   }
   const gravar = (nome: string, texto: string) => {
-    rmSync(join(destino, nome), { recursive: true, force: true });
+    apagar(join(destino, nome));
     writeFileSync(join(destino, nome), texto, { flag: 'wx' });
+    descer(join(destino, nome));
   };
   await o.guarda.doLancamento(l, o.buscar);
   // os avisos de chave nova vão sempre: quem está sem internet também precisa aprender a chave
   for (const a of l.arquivos) if (RE_NOME_AVISO.test(a.nome.replace(/\.minisig$/, ''))) gravar(a.nome, await baixarTexto(o.buscar, a.url, { maximo: 65536 }));
-  let quantos = 0;
+  // primeiro os dois manifestos conferidos: daí se sabe o tamanho de tudo
+  const manifestos: { nome: string; texto: string; lacre: string; m: Manifesto }[] = [];
   for (const tipo of ['atualizacao', 'app'] as const) {
     const nome = tipo === 'app' ? nomeDoManifestoApp(WRITER_OS.app, l.versao) : nomeDoManifesto(WRITER_OS.app, l.versao);
     const man = arquivoDe(l, nome);
@@ -141,26 +249,47 @@ export async function levarWriterOS(o: LevarParaAMidia): Promise<{ versao: strin
     if (!man || !sig) continue;
     const texto = await baixarTexto(o.buscar, man.url, { maximo: 65536 });
     const lacre = await baixarTexto(o.buscar, sig.url, { maximo: 4096 });
-    const m: Manifesto = conferirManifesto(texto, lacre, { chaves: o.guarda.chaves(), app: WRITER_OS.app, nome: WRITER_OS.nome, versao: l.versao, tipo });
-    for (const a of m.arquivos) {
-      const url = arquivoDe(l, a.nome)?.url;
-      if (!url) throw new ErroManifesto('formato', `falta ${a.nome} no Release`);
-      const f = join(destino, a.nome);
-      if (tamanhoDe(f) === a.tamanho && (await sha256DoArquivo(f)) === a.sha256) continue;
-      rmSync(f, { recursive: true, force: true });
-      if (tamanhoDe(`${f}.parte`) === null) rmSync(`${f}.parte`, { recursive: true, force: true });
-      await baixarArquivo(o.buscar, url, f, { tamanho: a.tamanho, gravarACada: 16 << 20, aoBaixar: (feito, total) => o.aoAndar?.(a.nome, feito, total) });
+    manifestos.push({ nome, texto, lacre, m: conferirManifesto(texto, lacre, { chaves: o.guarda.chaves(), app: WRITER_OS.app, nome: WRITER_OS.nome, versao: l.versao, tipo }) });
+  }
+  if (!manifestos.length) throw new ErroManifesto('formato', 'o lançamento não traz atualização');
+  const arquivos = manifestos.flatMap((x) => x.m.arquivos);
+  // uma mídia pequena não tem lugar para duas versões: a de antes sai primeiro
+  const livre = () => {
+    const f = statfsSync(o.raiz);
+    return f.bavail * f.bsize;
+  };
+  const falta = arquivos.reduce((n, a) => n + Math.max(0, a.tamanho - (tamanhoDe(join(destino, a.nome)) ?? tamanhoDe(join(destino, `${a.nome}.parte`)) ?? 0)), 0);
+  if (falta > livre()) tirarOutras(base, l.tag);
+  if (falta > livre()) throw new ErroBaixar('sem-espaco', `faltam ${falta - livre()} bytes`);
+  const tudo = arquivos.reduce((n, a) => n + a.tamanho, 0);
+  let prontos = 0;
+  for (const a of arquivos) {
+    parar();
+    const url = arquivoDe(l, a.nome)?.url;
+    if (!url) throw new ErroManifesto('formato', `falta ${a.nome} no Release`);
+    const f = join(destino, a.nome);
+    if (tamanhoDe(f) !== a.tamanho || (await sha256DoArquivo(f)) !== a.sha256) {
+      apagar(f);
+      if (tamanhoDe(`${f}.parte`) === null) apagar(`${f}.parte`);
+      await baixarArquivo(o.buscar, url, f, { tamanho: a.tamanho, gravarACada: 16 << 20, sinal: o.sinal, aoBaixar: (feito) => o.aoAndar?.(a.nome, prontos + feito, tudo) });
       if ((await sha256DoArquivo(f)) !== a.sha256) {
         rmSync(f, { force: true });
         throw new ErroManifesto('lacre', a.nome);
       }
     }
-    gravar(nome, texto);
-    gravar(`${nome}.minisig`, lacre);
-    quantos++;
+    prontos += a.tamanho;
   }
-  if (!quantos) throw new ErroManifesto('formato', 'o lançamento não traz atualização');
-  if (!jaEstava) renameSync(obra, pasta);
-  for (const x of readdirSync(base)) if (x !== l.tag && x.startsWith(WRITER_OS.prefixo) && TAG.test(x.replace(/\.parte$/, ''))) rmSync(join(base, x), { recursive: true, force: true });
+  for (const x of manifestos) {
+    gravar(x.nome, x.texto);
+    gravar(`${x.nome}.minisig`, x.lacre);
+  }
+  parar();
+  if (!jaEstava) {
+    descer(destino, true);
+    renameSync(obra, pasta);
+  }
+  descer(base, true);
+  tirarOutras(base, l.tag);
+  apagar(obra);
   return { versao: l.versao, pasta, jaEstava };
 }

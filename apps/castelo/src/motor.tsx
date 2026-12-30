@@ -69,6 +69,26 @@ export interface PonteDoMotor {
   aoRecado?(f: () => void): () => void;
   /** D5: a barra de instalar, atualizar e desinstalar (`Andamento` do Motor). */
   aoAndar?(f: (a: unknown) => void): () => void;
+  /** 30/12/2026: as mídias USB que recebem as atualizações do Writer OS (`MidiaNaTela` do Motor). */
+  midias?(reler: boolean): Promise<unknown>;
+  escolherMidia?(id: string): Promise<unknown>;
+  largarMidia?(id: string): Promise<unknown>;
+  aoMudarMidias?(f: (m: unknown) => void): () => void;
+}
+
+export type SituacaoDaMidia = 'livre' | 'esperando' | 'levando' | 'em-dia' | 'erro';
+const SITUACOES_DA_MIDIA: readonly SituacaoDaMidia[] = ['livre', 'esperando', 'levando', 'em-dia', 'erro'];
+export type ErroDaMidia = 'sem-rede' | 'lacre' | 'sem-espaco' | 'falhou';
+
+/** Uma mídia USB ligada (`sistema/motor/src/midia.ts`). */
+export interface MidiaNaTela {
+  readonly id: string;
+  readonly nome: string;
+  readonly situacao: SituacaoDaMidia;
+  readonly versao: string | null;
+  readonly feito: number;
+  readonly total: number;
+  readonly erro: ErroDaMidia | null;
 }
 
 export type FaseDoAndamento = 'baixando' | 'conferindo' | 'instalando' | 'tirando' | 'fim' | 'erro';
@@ -215,12 +235,36 @@ export function lerAndamento(x: unknown): Andamento | null {
   return { id: o['id'], fase: o['fase'] as FaseDoAndamento, pct: Math.floor(num(o['pct'], 100)), feito: num(o['feito'], Number.MAX_SAFE_INTEGER), total: num(o['total'], Number.MAX_SAFE_INTEGER) };
 }
 
+/** As mídias que chegaram do Motor, conferidas (a que não tem a forma certa fica de fora). */
+export function lerMidias(x: unknown): MidiaNaTela[] {
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+  return (Array.isArray(x) ? (x as Record<string, unknown>[]) : [])
+    .filter((m) => !!m && typeof m['id'] === 'string' && /^[0-9a-f]{16}$/.test(m['id']) && typeof m['nome'] === 'string' && (SITUACOES_DA_MIDIA as readonly unknown[]).includes(m['situacao']))
+    .map((m) => ({
+      id: m['id'] as string,
+      nome: (m['nome'] as string).slice(0, 200),
+      situacao: m['situacao'] as SituacaoDaMidia,
+      versao: versao(m['versao']) ? m['versao'] : null,
+      feito: num(m['feito']),
+      total: num(m['total']),
+      erro: typeof m['erro'] === 'string' && Object.hasOwn(ERROS_DA_MIDIA, m['erro']) ? (m['erro'] as ErroDaMidia) : null,
+    }));
+}
+
+const ERROS_DA_MIDIA: Readonly<Record<ErroDaMidia, string>> = {
+  'sem-rede': 'castelo.motor.midia.erro.sem_rede',
+  lacre: 'castelo.motor.midia.erro.lacre',
+  'sem-espaco': 'castelo.motor.midia.erro.sem_espaco',
+  falhou: 'castelo.motor.midia.erro.falhou',
+};
+
 // ---------- o estado (um só, para a casca inteira) ----------
 
 let ponte: PonteDoMotor | null = null;
 let lista: ListaDoMotor = { instalados: [], oferecidos: [], apps: [] };
 /** O balcão aberto: o app pedido e a tela onde abrir depois de instalar. */
 let balcao: { id: string; caminho: string } | null = null;
+let midias: MidiaNaTela[] = [];
 const ouvintes = new Set<() => void>();
 const mudou = () => {
   for (const f of ouvintes) f();
@@ -278,6 +322,12 @@ export function ligarMotor(ids: () => Iterable<string>): boolean {
   void lerDoMotor();
   ponte.aoMudar(() => void lerDoMotor());
   ponte.aoAndar?.(andou);
+  const chegaramMidias = (m: unknown) => {
+    midias = lerMidias(m);
+    mudou();
+  };
+  ponte.aoMudarMidias?.(chegaramMidias);
+  void ponte.midias?.(false).then(chegaramMidias, () => undefined);
   // D2: as atualizações ficam no menu do Desktop; outro app as pede (aviso) ou o castelo abre já com elas (`?atualizacoes`)
   ponte.aoMostrarAtualizacoes?.((parte) => abrirMenuDoDesktop(parte === 'apps' ? 'apps' : 'atualizacoes'));
   const busca = new URLSearchParams(location.search);
@@ -608,7 +658,127 @@ export function AtualizacoesNoMotor({ t, nome, idioma }: { t: T; nome: (id: stri
           {t('castelo.motor.atualizacoes.voltou', { nome: nome(v.id), falhou: v.falhou, versao: v.versao })}
         </p>
       ))}
+      {p.midias && p.escolherMidia && <MidiasNoMotor t={t} idioma={idioma} manual={e.modo === 'manual'} />}
     </section>
+  );
+}
+
+/** O que está acontecendo com uma mídia, em palavras, e a barra enquanto grava. */
+function SituacaoNaMidia({ t, m, idioma }: { t: T; m: MidiaNaTela; idioma: string }) {
+  const v = { versao: m.versao ?? '' };
+  if (m.situacao === 'livre') return null;
+  if (m.situacao === 'erro') {
+    return (
+      <p class="erro" role="alert">
+        {t(ERROS_DA_MIDIA[m.erro ?? 'falhou'])}
+      </p>
+    );
+  }
+  if (m.situacao !== 'levando') {
+    return (
+      <p class={m.situacao === 'em-dia' ? 'aviso-ok' : 'dica'} role="status">
+        {t(m.situacao === 'em-dia' ? 'castelo.motor.midia.em_dia' : 'castelo.motor.midia.esperando', v)}
+      </p>
+    );
+  }
+  const pct = m.total > 0 ? Math.min(100, Math.floor((m.feito / m.total) * 100)) : 0;
+  const texto = m.total > 0 ? t('castelo.motor.midia.levando', { ...v, feito: tamanhoEmMB(m.feito, idioma) ?? '', total: tamanhoEmMB(m.total, idioma) ?? '' }) : t('castelo.motor.midia.comecando', v);
+  return (
+    <div class="andamento-motor">
+      <span>{texto}</span>
+      <span aria-hidden="true">{pct}%</span>
+      <div class="ekf-barra" role="progressbar" aria-label={m.nome} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-valuetext={`${pct}%. ${texto}`}>
+        <span style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * As atualizações do Writer OS numa mídia USB (30/12/2026; docs/ATUALIZACOES.md §9): a pessoa escolhe a mídia uma vez e o
+ * Desktop a mantém em dia sozinho. O caminho no disco nunca chega aqui, só o nome e um id.
+ */
+function MidiasNoMotor({ t, idioma, manual }: { t: T; idioma: string; manual: boolean }) {
+  const p = ponte!;
+  const [olhando, setOlhando] = useState(true);
+  const [ocupada, setOcupada] = useState<string | null>(null);
+  const [perguntando, setPerguntando] = useState<string | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    void p.midias!(true)
+      .then((m) => {
+        midias = lerMidias(m);
+        mudou();
+      }, () => undefined)
+      .finally(() => vivo && setOlhando(false));
+    return () => {
+      vivo = false;
+    };
+  }, []);
+  const fazer = async (id: string, f: ((id: string) => Promise<unknown>) | undefined) => {
+    setPerguntando(null);
+    setOcupada(id);
+    try {
+      await f?.(id);
+    } catch {
+      // o que aconteceu vem no estado da mídia
+    } finally {
+      setOcupada(null);
+    }
+  };
+  return (
+    <div class="midias-motor" aria-busy={olhando} data-teste="midias-motor">
+      <h3>{t('castelo.motor.midia.titulo')}</h3>
+      <p>{t('castelo.motor.midia.texto')}</p>
+      <p class="dica">{t('castelo.motor.midia.pasta')}</p>
+      {manual && <p class="dica">{t('castelo.motor.midia.manual')}</p>}
+      {midias.length === 0 && (
+        <p class="dica" role="status" data-teste="midias-nenhuma">
+          {t(olhando ? 'castelo.motor.midia.olhando' : 'castelo.motor.midia.nenhuma')}
+        </p>
+      )}
+      {midias.length > 0 && (
+        <ul class="atualizacoes-lista">
+          {midias.map((m) => (
+            <li key={m.id} data-teste="midia" data-situacao={m.situacao}>
+              <strong>{m.nome}</strong>
+              <span class="midias-botoes">
+                {m.situacao === 'livre' && (
+                  <button type="button" class="botao pequeno principal" data-teste="midia-usar" disabled={ocupada !== null} onClick={() => void fazer(m.id, p.escolherMidia)}>
+                    {t('castelo.motor.midia.usar')}
+                  </button>
+                )}
+                {m.situacao === 'erro' && (
+                  <button type="button" class="botao pequeno" disabled={ocupada !== null} onClick={() => void fazer(m.id, p.escolherMidia)}>
+                    {t('castelo.motor.andamento.tentar')}
+                  </button>
+                )}
+                {m.situacao !== 'livre' && perguntando !== m.id && (
+                  <button type="button" class="botao pequeno" data-teste="midia-parar" disabled={ocupada !== null} onClick={() => setPerguntando(m.id)}>
+                    {t('castelo.motor.midia.parar')}
+                  </button>
+                )}
+              </span>
+              <div class="midias-situacao">
+                {perguntando === m.id ? (
+                  <div class="andamento-motor-erro" role="group" aria-label={t('castelo.motor.midia.parar')}>
+                    <p>{t('castelo.motor.midia.parar.pergunta')}</p>
+                    <button type="button" class="botao pequeno" data-teste="midia-parar-sim" onClick={() => void fazer(m.id, p.largarMidia)}>
+                      {t('castelo.motor.midia.parar.sim')}
+                    </button>
+                    <button type="button" class="botao pequeno" onClick={() => setPerguntando(null)}>
+                      {t('nucleo.cancelar')}
+                    </button>
+                  </div>
+                ) : (
+                  <SituacaoNaMidia t={t} m={m} idioma={idioma} />
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 /**
@@ -742,6 +912,14 @@ export function AppsNoMotor({ t, nome, idioma }: { t: T; nome: (id: string) => s
           </button>
         </div>
       )}
+      {midias
+        .filter((m) => m.situacao === 'levando' || m.situacao === 'em-dia')
+        .map((m) => (
+          <div key={m.id} class="apps-motor-faixa faixa-midia" data-teste="faixa-midia">
+            <strong>{m.nome}</strong>
+            <SituacaoNaMidia t={t} m={m} idioma={idioma} />
+          </div>
+        ))}
       {semLista === 'procurando' && (
         <p class="dica apps-motor-procurando" role="status" data-teste="apps-motor-procurando">
           <span class="apps-motor-roda" aria-hidden="true" />

@@ -36,16 +36,18 @@
  *                                  sem ela, nenhum atalho se cria (o computador de quem desenvolve fica como está)
  *   EKFRASE_MOTOR_SERVIDOR=<url>   o servidor padrão dos apps, no lugar do ekfrase.com (ou, o nome de antes,
  *                                  EKFRASE_MOTOR_WRITER_SERVIDOR)
+ *   EKFRASE_MOTOR_MIDIAS=<arquivo> as mídias USB de mentira (`[{ nome, raiz }]` em JSON, relido a cada vez); no roteiro, sem
+ *                                  ela, nenhuma: ele nunca olha as mídias de verdade
  *   EKFRASE_MOTOR_DEVTOOLS=1       DevTools
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, safeStorage, session, shell, type IpcMainEvent, type IpcMainInvokeEvent, type Session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, safeStorage, session, shell, type IpcMainEvent, type IpcMainInvokeEvent, type Session } from 'electron';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { EXTENSAO, EXTENSOES_ANTIGAS, identificar, MAX_ENTRADA, quemAbre } from '@ekfrase/arquivo';
-import { GuardaDeChaves } from '@ekfrase/atualizacoes';
+import { GuardaDeChaves, levarWriterOS } from '@ekfrase/atualizacoes';
 import { baseDoServidor } from '@ekfrase/writer-nucleo';
 import { ID_APP, lerChaveMinisign, type ChaveMinisign } from '@ekfrase/motor';
 import { anotar, criarJanela, CSP, registrarEsquema, travarApp, travarPermissoes, travas } from '../../writer-os/casca/src/motor/janela.ts';
@@ -61,6 +63,8 @@ import { AtualizacoesDoMotor, esperaDaBusca, haAvisoDeAtualizacao, type EstadoDa
 import { appDosArgumentos, arquivoDesktop, ARG_APP, AtalhosDosApps, idDoModeloDoApp, nomeDoAtalho, type PastasDosAtalhos } from './atalhos.ts';
 import { arquivoDosArgumentos } from './arquivo-do-sistema.ts';
 import { montarLista } from './lista.ts';
+import { listarDiscos } from '../../writer-os/gravador/src/nucleo/discos.ts';
+import { AtualizacoesNaMidia, midiasDosDiscos, type MidiaLigada, type MidiaNaTela } from './midia.ts';
 import { FiosDosApps } from './fio.ts';
 import { configurarProgramaDoMotor } from './programa.ts';
 import { RedeDosApps, type ServidorConferido } from './rede-dos-apps.ts';
@@ -257,6 +261,67 @@ const atualizacoes = new AtualizacoesDoMotor({
   ...(env('EKFRASE_MOTOR_API') ? { api: env('EKFRASE_MOTOR_API') as string } : {}),
 });
 
+/** As mídias USB ligadas agora (a mesma lista que o Gravador usa; não pede administrador). */
+async function midiasLigadas(): Promise<readonly MidiaLigada[]> {
+  const deMentira = env('EKFRASE_MOTOR_MIDIAS');
+  if (deMentira) return JSON.parse(await readFile(deMentira, 'utf8')) as MidiaLigada[];
+  if (teste) return [];
+  return midiasDosDiscos(await listarDiscos({ caminhosProtegidos: [] }), process.platform);
+}
+
+/** As versões do Writer OS que chegaram inteiras a uma mídia nesta sessão (o roteiro confere). */
+const levadas: string[] = [];
+
+/** As atualizações do Writer OS numa mídia, sozinhas (30/12/2026; `midia.ts`). */
+const midias = new AtualizacoesNaMidia({
+  listar: midiasLigadas,
+  levar: (o) => levarWriterOS({ ...o, buscar: (url, init) => fetch(url, init), guarda, ...(env('EKFRASE_MOTOR_API') ? { api: env('EKFRASE_MOTOR_API') as string } : {}) }),
+  sozinho: () => atualizacoes.estado().modo !== 'manual' && (!teste || buscaNoTeste),
+  aoMudar: (m) => {
+    const c = janelas.get(CASA);
+    if (c && !c.isDestroyed()) c.webContents.send(CANAIS.midiasMudaram, m);
+  },
+  aoTerminar: (nome, versao) => {
+    levadas.push(`${nome} ${versao}`);
+    if (teste || !Notification.isSupported()) return;
+    // a pessoa pode estar noutro app: o aviso é do sistema
+    const msgs = app.getLocale().toLowerCase().startsWith('pt') ? ptNucleo : enNucleo;
+    // o nome vem da mídia, e alguns avisos do Linux leem marcas como as do HTML
+    const limpo = nome.replace(/[<>&]/g, '');
+    new Notification({ title: msgs['desktop.midia.pronta'].replace('{versao}', versao), body: msgs['desktop.midia.pode_tirar'].replace('{nome}', () => limpo) }).show();
+  },
+});
+
+/**
+ * Uma mídia entrou ou saiu: relê a lista. No Windows quem avisa é o próprio sistema (`WM_DEVICECHANGE`, que toda janela
+ * recebe); no Linux, a lista das montagens. Espera assentar: o disco se anuncia antes de a pasta dele existir.
+ */
+let assentar: ReturnType<typeof setTimeout> | null = null;
+function mudouUmaMidia(): void {
+  if (teste && !env('EKFRASE_MOTOR_MIDIAS')) return;
+  if (assentar) clearTimeout(assentar);
+  assentar = setTimeout(() => void midias.ler(), 3_000);
+}
+const WM_DEVICECHANGE = 0x0219;
+function vigiarMidias(): void {
+  if (teste) return;
+  if (process.platform === 'linux') {
+    let antes = '';
+    const olhar = () =>
+      void readFile('/proc/self/mounts', 'utf8').then(
+        (agora) => {
+          if (antes && agora !== antes) mudouUmaMidia();
+          antes = agora;
+        },
+        () => undefined,
+      );
+    olhar();
+    setInterval(olhar, 5_000).unref();
+  }
+  // a janela primeiro
+  setTimeout(() => void midias.ler(), 15_000).unref();
+}
+
 /**
  * A vigia da versão nova (X12-4): o app que abre numa versão pendente tem alguns segundos para desenhar (o preload avisa,
  * `motor:abriu`); se não desenhar, volta à anterior, que abre no lugar, e aquela versão não se tenta mais neste
@@ -374,6 +439,7 @@ function abrirApp(id: string, caminho?: unknown): BrowserWindow | null {
     }
   }
   comoWriter?.ligarJanela(janela);
+  if (process.platform === 'win32') janela.hookWindowMessage(WM_DEVICECHANGE, mudouUmaMidia);
   const vigiar = () => {
     if (pendentes.has(id)) vigia.vigiar(id, versoes.get(id) ?? '');
   };
@@ -533,7 +599,18 @@ ipcMain.handle(CANAIS.desinstalar, async (e, id: unknown, guardar: unknown): Pro
   }
 });
 ipcMain.handle(CANAIS.atualizacoes, (e): EstadoDasAtualizacoes | null => (doCastelo(e) ? atualizacoes.estado() : null));
-ipcMain.handle(CANAIS.procurar, async (e): Promise<EstadoDasAtualizacoes | null> => (doCastelo(e) ? atualizacoes.procurar() : null));
+ipcMain.handle(CANAIS.procurar, async (e): Promise<EstadoDasAtualizacoes | null> => {
+  if (!doCastelo(e)) return null;
+  void midias.conferir(true);
+  return atualizacoes.procurar();
+});
+ipcMain.handle(CANAIS.midias, async (e, reler: unknown): Promise<MidiaNaTela[]> => {
+  if (!doCastelo(e)) return [];
+  if (reler === true) await midias.ler();
+  return midias.estado();
+});
+ipcMain.handle(CANAIS.escolherMidia, (e, id: unknown): boolean => doCastelo(e) && midias.escolher(id));
+ipcMain.handle(CANAIS.largarMidia, async (e, id: unknown): Promise<boolean> => doCastelo(e) && midias.largar(id));
 ipcMain.handle(CANAIS.atualizar, async (e, id: unknown): Promise<ResultadoParaOCastelo> => {
   if (!doCastelo(e) || typeof id !== 'string' || !ID_APP.test(id)) return { ok: false, motivo: 'id' };
   const r = await atualizacoes.atualizar(id);
@@ -543,7 +620,10 @@ ipcMain.handle(CANAIS.atualizar, async (e, id: unknown): Promise<ResultadoParaOC
 ipcMain.handle(CANAIS.modo, async (e, m: unknown): Promise<boolean> => {
   if (!doCastelo(e)) return false;
   const ok = await atualizacoes.usarModo(m);
-  if (ok) agendar();
+  if (ok) {
+    agendar();
+    void midias.conferir();
+  }
   return ok;
 });
 ipcMain.handle(CANAIS.atualizarPrograma, async (e): Promise<{ readonly ok: boolean; readonly motivo?: string }> => {
@@ -803,7 +883,7 @@ function agendar(): void {
   const em = atualizacoes.proximaEm();
   if (em === null) return;
   // com a lista, espera ao menos 15 s ao ligar (a janela primeiro); sem ela, procura assim que o castelo desenhar (D4)
-  relogio = setTimeout(() => void atualizacoes.ciclo().then(lerPastas).finally(agendar), esperaDaBusca(em, !atualizacoes.temLista(), casteloDesenhou));
+  relogio = setTimeout(() => void atualizacoes.ciclo().then(lerPastas).finally(agendar).then(() => midias.conferir()), esperaDaBusca(em, !atualizacoes.temLista(), casteloDesenhou));
 }
 
 /** Tira um app: fecha a janela dele, sai do registro, apaga a pasta. Os dados da sessão dele ficam (são da pessoa). */
@@ -900,6 +980,8 @@ async function reiniciarParaAtualizar(): Promise<boolean> {
   return true;
 }
 
+app.on('will-quit', () => midias.fechar());
+
 app.on('window-all-closed', () => {
   if (reiniciando) {
     app.quit();
@@ -993,6 +1075,7 @@ void app.whenReady().then(async () => {
   await atualizacoes.abrir();
   atualizacoes.aoMudar(avisarOCastelo);
   agendar();
+  vigiarMidias();
   const pronto = { travas, instalados: () => gerenciador.instalados(), naPasta: (p: string) => gerenciador.naPasta(p) };
   (globalThis as { ekfraseMotor?: unknown }).ekfraseMotor = teste
     ? {
@@ -1005,6 +1088,8 @@ void app.whenReady().then(async () => {
         atualizarPrograma: () => atualizacoes.atualizarPrograma(),
         prontaDoPrograma: () => atualizacoes.prontaDoPrograma(),
         ciclo: () => atualizacoes.ciclo(),
+        lerMidias: () => midias.ler(),
+        levadas,
         atalhosDe: (id: string) => atalhos?.deApp(id) ?? [],
         janelas,
         writer: () => writer,

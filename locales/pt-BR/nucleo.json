@@ -439,5 +439,7 @@
   "conta.erro.kit_conta": "Nenhuma conta deste servidor abre com essas 12 palavras. Confira se o kit é o desta conta.",
   "conta.codigo_servidor": "Código do servidor",
   "conta.codigo_servidor.ajuda": "8 letras e números, como KQ7M-3XPA. Peça a quem cuida deste servidor.",
-  "conta.erro.codigo_servidor": "O código do servidor não confere. Confira com quem cuida deste servidor e digite de novo."
+  "conta.erro.codigo_servidor": "O código do servidor não confere. Confira com quem cuida deste servidor e digite de novo.",
+  "desktop.midia.pronta": "Writer OS {versao} guardado na mídia",
+  "desktop.midia.pode_tirar": "{nome}. Já pode tirar e usar no computador sem internet."
 }

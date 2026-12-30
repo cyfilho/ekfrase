@@ -7,7 +7,8 @@
  * caminho; a versão que não ligou não volta; sem a partição de dados. O `ekfrase-atualizar.sh` e o GRUB de verdade são
  * conferidos no QEMU (`tests/writer-os/qemu.py`, teste_atualizar e teste_voltar).
  */
-import { aindaConfere, API_DA_MIDIA, Atualizador, baixarArquivo, buscarDaMidia, canalAceita, compararVersoes, conferirManifesto, ErroManifesto, GuardaDeChaves, lancamentos, lancamentosDaMidia, lerManifesto, levarWriterOS, limparVelho, maisNova, nomeDoManifesto, nomeDoManifestoApp, proximaBusca, trocarNoLugar, type Buscar } from '@ekfrase/atualizacoes';
+import { aindaConfere, API_DA_MIDIA, Atualizador, baixarArquivo, buscarDaMidia, canalAceita, compararVersoes, conferirManifesto, ErroManifesto, GuardaDeChaves, lancamentos, lancamentosDaMidia, lerManifesto, levarWriterOS, limparVelho, maisNova, midiasComAtualizacoes, nomeDoManifesto, nomeDoManifestoApp, proximaBusca, tirarDaMidia, trocarNoLugar, type Buscar } from '@ekfrase/atualizacoes';
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -385,11 +386,67 @@ describe('o Writer OS se atualiza (atualizacoes-os.ts, sistema simulado, "GitHub
     symlinkSync(fora, join(falsa, 'Ekfrase-Atualizacoes'), 'junction');
     await expect(levarWriterOS({ raiz: falsa, buscar, guarda, api: base })).rejects.toThrow();
     expect(readdirSync(fora)).toEqual([]);
+    if (process.platform === 'win32') {
+      // a junção pelo nome do volume: o `lstat` diz que é uma pasta comum
+      const outra = mkdtempSync(join(tmpdir(), 'ekfrase-levar-'));
+      pastas.push(outra);
+      const volume = execFileSync('mountvol', [`${fora.slice(0, 2)}\\`, '/L'], { encoding: 'utf8' }).trim();
+      execFileSync('cmd.exe', ['/c', 'mklink', '/J', join(outra, 'Ekfrase-Atualizacoes'), `${volume}${fora.slice(3)}`]);
+      expect(midiasComAtualizacoes([outra])).toEqual([]);
+      await expect(levarWriterOS({ raiz: outra, buscar, guarda, api: base })).rejects.toThrow();
+      expect(readdirSync(fora)).toEqual([]);
+    }
     // sem o lacre certo, a pasta nem ganha o nome da versão
     publicar('0.2.3', true);
     oferta = [{ versao: '0.2.3' }];
     await expect(levarWriterOS({ raiz, buscar, guarda, api: base })).rejects.toThrow();
     expect(existsSync(join(raiz, 'Ekfrase-Atualizacoes', 'writer-os-v0.2.3'))).toBe(false);
+  });
+
+  it('levar de novo: com tudo lá, o modo rápido não baixa nada; o arquivo cortado se refaz; tirar só tira o que é nosso', async () => {
+    publicar('0.2.1');
+    oferta = [{ versao: '0.2.1' }];
+    const raiz = mkdtempSync(join(tmpdir(), 'ekfrase-levar-'));
+    pastas.push(raiz);
+    const guarda = new GuardaDeChaves({ extras: [ass.chave] });
+    const pedidos: string[] = [];
+    const contar: Buscar = (u, i) => {
+      pedidos.push(u);
+      return buscar(u, i);
+    };
+    const andamento: [number, number][] = [];
+    await levarWriterOS({ raiz, buscar: contar, guarda, api: base, aoAndar: (_n, feito, total) => andamento.push([feito, total]) });
+    // a barra é uma só para todos os arquivos e nunca volta
+    expect(new Set(andamento.map(([, t]) => t)).size).toBe(1);
+    expect(andamento.every(([f], i) => i === 0 || f >= andamento[i - 1]![0])).toBe(true);
+    expect(andamento.at(-1)![0]).toBe(andamento.at(-1)![1]);
+    pedidos.length = 0;
+    let comecou = 0;
+    const rapido = () => levarWriterOS({ raiz, buscar: contar, guarda, api: base, rapido: true, aoComecar: () => comecou++ });
+    expect(await rapido()).toMatchObject({ versao: '0.2.1', jaEstava: true });
+    expect(pedidos).toHaveLength(1);
+    expect(comecou).toBe(0);
+    // a mídia tirada no meio de uma gravação de antes: um arquivo menor do que devia
+    const sq = join(raiz, 'Ekfrase-Atualizacoes', 'writer-os-v0.2.1', 'ekfrase-writer-os-0.2.1.squashfs');
+    const inteiro = readFileSync(sq);
+    writeFileSync(sq, inteiro.subarray(0, 1000));
+    await rapido();
+    expect(comecou).toBe(1);
+    expect(readFileSync(sq).equals(inteiro)).toBe(true);
+    // parar no meio não dá nome de pronto
+    publicar('0.2.2');
+    oferta = [{ versao: '0.2.2' }];
+    const parar = new AbortController();
+    await expect(levarWriterOS({ raiz, buscar, guarda, api: base, sinal: parar.signal, aoAndar: () => parar.abort() })).rejects.toThrow();
+    expect(existsSync(join(raiz, 'Ekfrase-Atualizacoes', 'writer-os-v0.2.2'))).toBe(false);
+    expect(existsSync(sq)).toBe(true);
+    // o que não é nosso fica, e a pasta com ele
+    writeFileSync(join(raiz, 'Ekfrase-Atualizacoes', 'nota.txt'), 'x');
+    expect(tirarDaMidia(raiz)).toBe(false);
+    expect(readdirSync(join(raiz, 'Ekfrase-Atualizacoes'))).toEqual(['nota.txt']);
+    rmSync(join(raiz, 'Ekfrase-Atualizacoes', 'nota.txt'));
+    expect(tirarDaMidia(raiz)).toBe(true);
+    expect(existsSync(join(raiz, 'Ekfrase-Atualizacoes'))).toBe(false);
   });
 
   it('perguntar: achou = "disponível"; só baixa e grava no Instalar', async () => {
