@@ -12,7 +12,7 @@
  */
 import { chaveiroDaPessoa, indiceDaPessoa, type Identidade } from '@ekfrase/identidade';
 import { Documento, nomeDasAbas, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
-import { nomeDoEspaco, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type Resumo, type Transporte } from '@ekfrase/transporte';
+import { appDeUmSincronizador, nomeDoEspaco, Sincronizador, TransporteAparelho, type AppNaMidia, type Espaco, type EstadoDaRede, type Resumo, type Transporte } from '@ekfrase/transporte';
 
 export const TIPO_PESSOAL = 'pessoal';
 
@@ -294,6 +294,19 @@ export class PessoalNoNucleo {
   async sincronizarAgora(): Promise<void> {
     await this.descarregar();
     await this.#sinc?.abrirEspaco(this.espaco.nome, async () => [this.doc.id], this.espaco.sal);
+  }
+
+  /** As preferências da pessoa numa mídia (M1, `docs/ARQUITETURA.md` §7.6.1). */
+  paraAMidia(): AppNaMidia {
+    return appDeUmSincronizador({ app: 'castelo', armazem: this.#d.armazem, sinc: () => (this.#fechado ? null : this.#sinc), descarregar: () => this.descarregar() });
+  }
+
+  get temNuvem(): boolean {
+    return this.#sinc?.temNuvem ?? false;
+  }
+
+  trocarDeNovo(): void {
+    this.#sinc?.trocarDeNovo();
   }
 
   async descarregar(): Promise<void> {

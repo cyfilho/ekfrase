@@ -368,8 +368,11 @@ export async function marcarLevados(local: LocalDoAparelho, registros: readonly 
  * nova esperava, outra aba). Chamado de novo, o "por cima" leva só os registros que mudaram desde a vez anterior (a versão
  * difere da que foi levada; ou, num aparelho que passou antes deste conserto, os escritos depois da marca), sem pedir a rede:
  * o núcleo já tinha tudo na primeira. `ja` = nada de novo.
+ *
+ * `porMidia`: o aparelho entrou na conta por uma mídia e o servidor não responde. O que nasceu aqui e nunca subiu (`base` nula) não existe em
+ * outro lugar e entra sem baixar nada. Se um só registro já tinha ido ao servidor, tudo espera a internet, como sempre.
  */
-export async function porCima(o: { readonly escrita: EscritaNoNucleo; readonly v1: Armazem; readonly local: LocalDoAparelho; readonly espera?: number }): Promise<ResultadoDoPorCima> {
+export async function porCima(o: { readonly escrita: EscritaNoNucleo; readonly v1: Armazem; readonly local: LocalDoAparelho; readonly espera?: number; readonly porMidia?: boolean }): Promise<ResultadoDoPorCima> {
   const w = o.escrita;
   if (!w.pronta) throw new Error('sem-migracao');
   if (w.pos) {
@@ -389,7 +392,8 @@ export async function porCima(o: { readonly escrita: EscritaNoNucleo; readonly v
     await marcarLevados(o.local, todos, levados);
     return { feito: true, aplicado };
   }
-  if (!(await baixarTudo(w, o.espera))) return { feito: false, motivo: 'sem-rede' };
+  const soDaqui = async () => (await o.v1.pendentesComBase()).every((r) => r.base === null);
+  if (!(o.porMidia && (await soDaqui())) && !(await baixarTudo(w, o.espera))) return { feito: false, motivo: 'sem-rede' };
   const pendentes = (await o.v1.pendentesComBase()).filter(registroBemFormado);
   const versoes = await todasAsVersoes(o.v1);
   const aplicado = await w.aplicarRegistros(pendentes, { modo: 'porCima', versoes });
@@ -421,17 +425,18 @@ async function todasAsVersoes(a: Armazem): Promise<VersaoCena[]> {
  * RA-3/M3: do núcleo, só o que é da pessoa de `de` (`lerTudo({ soDaPessoa })`: ao sair da conta, as histórias
  * compartilhadas por outras pessoas ficam só no armazém da conta); `o.deixar` (histórias e ideias soltas, `origem.ts`)
  * fica fora; e nenhuma história que `para` tem como de outra pessoa é mexida (uma cópia antiga ao conserto não vira dela).
- * `o.aoLevar` recebe as histórias e ideias soltas que foram.
+ * `o.aoLevar` recebe as histórias e ideias soltas que foram. `o.semBaixar`: quem chama sabe que nada disto já esteve numa conta (os ids só
+ * existem aqui) e que o servidor não responde, porque o aparelho entrou por uma mídia.
  */
 export async function levarParaAConta(
   de: Armazem | EscritaNoNucleo,
   para: EscritaNoNucleo,
   local?: { readonly de: LocalDoAparelho | Armazem; readonly para: LocalDoAparelho },
   espera?: number,
-  o?: { readonly deixar?: ReadonlySet<string>; readonly aoLevar?: (topo: readonly string[]) => void | Promise<void> },
+  o?: { readonly deixar?: ReadonlySet<string>; readonly aoLevar?: (topo: readonly string[]) => void | Promise<void>; readonly semBaixar?: boolean },
 ): Promise<ResultadoDoPorCima> {
   if (!para.pronta) throw new Error('sem-migracao');
-  if (!(await baixarTudo(para, espera))) return { feito: false, motivo: 'sem-rede' };
+  if (!o?.semBaixar && !(await baixarTudo(para, espera))) return { feito: false, motivo: 'sem-rede' };
   let registros: Registro[];
   let versoes: VersaoCena[];
   if ('despejar' in de) {

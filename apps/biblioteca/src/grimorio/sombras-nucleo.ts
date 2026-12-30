@@ -41,7 +41,8 @@ import {
   type Lider,
   type Porteiro,
 } from '@ekfrase/sincronia';
-import { esperarBaixar, foiRevogado, nomeDoEspaco, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type ResumoDaNuvem, type Transporte } from '@ekfrase/transporte';
+import { paraATroca, type AppDaTroca } from '@ekfrase/interface/troca-por-midia.ts';
+import { appDeUmSincronizador, esperarBaixar, foiRevogado, nomeDoEspaco, Sincronizador, TransporteAparelho, type AppNaMidia, type Espaco, type EstadoDaRede, type ResumoDaNuvem, type Transporte } from '@ekfrase/transporte';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 import { chaveCaderno } from './dados.ts';
 import { lerLivroSombrasLegado, limparLivroSombrasLegado, sanitizarProprio, type FeiticoPessoal, type FeiticoSalvo, type LivroSombras } from './sombras.ts';
@@ -507,6 +508,19 @@ export class SombrasNoNucleo {
     ]);
   }
 
+  /** O grimório inteiro numa mídia (M1, `docs/ARQUITETURA.md` §7.6.1). */
+  paraAMidia(): AppNaMidia {
+    return appDeUmSincronizador({ app: 'biblioteca', armazem: this.#d.armazem, sinc: () => (this.#fechado ? null : this.#sinc), descarregar: () => this.descarregar() });
+  }
+
+  get temNuvem(): boolean {
+    return this.#sinc?.temNuvem ?? false;
+  }
+
+  trocarDeNovo(): void {
+    this.#sinc?.trocarDeNovo();
+  }
+
   async fechar(): Promise<void> {
     if (this.#fechado) return;
     this.#fechado = true;
@@ -718,6 +732,8 @@ export type OndeSombras = 'nuvem' | 'aparelho' | 'sem-conta';
 export interface SombrasLigadas {
   readonly sombras: SombrasNoNucleo;
   readonly onde: OndeSombras;
+  /** O grimório inteiro, para a sincronia por uma mídia (só com a conta). */
+  readonly troca?: AppDaTroca;
 }
 
 const GRAVOU = 'ekfrase.sombras.grava.';
@@ -785,7 +801,7 @@ export async function ligarSombrasNoNavegador(o: OpcoesSemConta = {}): Promise<S
         await migrarLegadoSeHouver(sombras).catch(() => undefined);
         await levarSombrasParaAConta(sombras, o).catch(() => 0);
       }
-      return { sombras, onde: grava ? 'nuvem' : 'aparelho' };
+      return { sombras, onde: grava ? 'nuvem' : 'aparelho', troca: paraATroca(sombras, nav) };
     }
   } catch {
     // sem chaves da conta abertas: cai no modo offline sem conta abaixo

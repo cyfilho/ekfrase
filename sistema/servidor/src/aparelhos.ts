@@ -5,7 +5,9 @@ import {
   canonico,
   conferirCertificado,
   conferirDeclaracaoDeCaixa,
+  conferirFicha,
   conferirPedido,
+  conferirPorCompletar,
   conferirRevogacao,
   contextoDeGeracao,
   enderecoValido,
@@ -46,16 +48,46 @@ export function listar(p: Pedido): Corpo {
       visto_em: l['visto_em'],
       este: l['endereco'] === p.s.aparelho,
     })),
+    // à parte, para o app de antes não tropeçar num certificado que ainda não vale
+    esperando: p.b
+      .linhas(
+        `SELECT endereco, nome, criado, revogacao, ${DE_BRASILIA('revogado_em')}, ${DE_BRASILIA('registrado_em')}
+           FROM id_entradas e WHERE conta_id = ? ORDER BY e.revogado_em IS NOT NULL, e.registrado_em DESC, endereco`,
+        conta,
+      )
+      .map((l) => ({
+        endereco: l['endereco'],
+        nome: l['nome'],
+        criado: l['criado'],
+        revogacao: l['revogacao'] === null ? null : JSON.parse(String(l['revogacao'])),
+        revogado_em: l['revogado_em'],
+        registrado_em: l['registrado_em'],
+      })),
   };
+}
+
+/** O aparelho saiu desta conta (revogado ou tirado), já registrado ou ainda esperando voltar pela mídia? */
+const saiuDaConta = (b: Banco, conta: number, e: string): boolean =>
+  b.linha('SELECT 1 FROM id_aparelhos WHERE conta_id = ? AND endereco = ? AND (revogado_em IS NOT NULL OR tirado_em IS NOT NULL)', conta, e) !== null ||
+  b.linha('SELECT 1 FROM id_entradas WHERE conta_id = ? AND endereco = ? AND revogado_em IS NOT NULL', conta, e) !== null;
+
+const registrado = (b: Banco, conta: number, e: string): boolean => b.linha('SELECT 1 FROM id_aparelhos WHERE conta_id = ? AND endereco = ?', conta, e) !== null;
+
+/** Cabe mais um aparelho na conta? Os que esperam voltar pela mídia também contam; `menos` é o que está entrando. */
+function exigirLugar(b: Banco, conta: number, menos: string): void {
+  const quantos = (tabela: 'id_aparelhos' | 'id_entradas') => Number(b.valor(`SELECT COUNT(*) FROM ${tabela} WHERE conta_id = ? AND endereco <> ? AND revogado_em IS NULL`, conta, menos));
+  if (quantos('id_aparelhos') + quantos('id_entradas') >= APARELHOS_MAXIMO) throw new Recusa('muitos', 409);
 }
 
 /** Põe um aparelho na conta ou atualiza o que já está nela. */
 function gravar(b: Banco, conta: number, c: Certificado, json: string, guarda: string | null): void {
   if (b.linha('SELECT 1 FROM id_aparelhos WHERE endereco = ? AND conta_id <> ?', c.aparelho, conta) !== null) throw new Recusa('aparelho_alheio', 409);
   const antes = b.linha('SELECT certificado FROM id_aparelhos WHERE conta_id = ? AND endereco = ?', conta, c.aparelho);
+  // sem a prova de posse, o certificado é de um app de antes: só vale para o aparelho que já está aqui
+  if (!antes && !c.posse) throw new Recusa('versao');
+  // quem entrou por uma mídia já não está esperando (M1)
+  b.executar('DELETE FROM id_entradas WHERE conta_id = ? AND endereco = ? AND revogado_em IS NULL', conta, c.aparelho);
   if (!antes) {
-    // sem a prova de posse, o certificado é de um app de antes: só vale para o aparelho que já está aqui
-    if (!c.posse) throw new Recusa('versao');
     b.executar(
       'INSERT INTO id_aparelhos (conta_id, endereco, pessoa, certificado, nome, criado, guarda) VALUES (?, ?, ?, ?, ?, ?, ?)',
       conta,
@@ -85,12 +117,55 @@ export function apresentar(p: Pedido): Corpo {
   if (!provaDaSessao(s, c.publicas.assinar, corpo['prova'])) throw new Recusa('prova', 403);
   const guarda = corpo['guarda'] ?? null;
   if (guarda !== null && !base64urlCom(guarda, 32)) throw new Recusa('chaves');
-  const antes = b.linha('SELECT revogado_em IS NOT NULL OR tirado_em IS NOT NULL AS saiu FROM id_aparelhos WHERE conta_id = ? AND endereco = ?', conta, c.aparelho);
-  if (antes?.['saiu'] === 1) throw new Recusa('revogado', 409);
-  if (!antes && Number(b.valor('SELECT COUNT(*) FROM id_aparelhos WHERE conta_id = ? AND revogado_em IS NULL', conta)) >= APARELHOS_MAXIMO) throw new Recusa('muitos', 409);
+  if (saiuDaConta(b, conta, c.aparelho)) throw new Recusa('revogado', 409);
+  if (!registrado(b, conta, c.aparelho)) exigirLugar(b, conta, c.aparelho);
   gravar(b, conta, c, canonico(corpo['certificado'] as ValorCanonico), guarda as string | null);
   s.ligarAparelho(c.aparelho);
   return { chaves: estadoDasChaves(b, s, conta) };
+}
+
+/**
+ * POST chaves/aparelhos/esperar {ficha, certificado}: outro aparelho da conta aprovou um pedido que veio numa mídia (M1, identidade
+ * §16). O aprovado aparece na lista como "esperando voltar" e já pode ser revogado; os envelopes dele só são aceitos depois do `trazer`.
+ */
+export function esperar(p: Pedido): Corpo {
+  const { b, corpo } = p;
+  const conta = exigirConta(p);
+  const ficha = conferirFicha(corpo['ficha']);
+  const c = conferirPorCompletar(corpo['certificado']);
+  if (!ficha || !c || ficha.aparelho !== c.aparelho || ficha.nome !== c.nome || ficha.criado !== c.criado) throw new Recusa('chaves');
+  if (c.pessoa !== pessoaDa(b, conta).endereco) throw new Recusa('outra_pessoa', 403);
+  if (saiuDaConta(b, conta, c.aparelho)) throw new Recusa('revogado', 409);
+  if (registrado(b, conta, c.aparelho)) return {};
+  exigirLugar(b, conta, c.aparelho);
+  b.executar(
+    `INSERT INTO id_entradas (conta_id, endereco, certificado, nome, criado) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (conta_id, endereco) DO UPDATE SET certificado = excluded.certificado, nome = excluded.nome, criado = excluded.criado`,
+    conta,
+    c.aparelho,
+    canonico(corpo['certificado'] as ValorCanonico),
+    c.nome,
+    c.criado,
+  );
+  return {};
+}
+
+/**
+ * POST chaves/aparelhos/trazer {certificado}: o certificado inteiro de um aparelho da pessoa que nunca fala com o servidor, trazido
+ * por outro da conta (M1). Vale pelas duas assinaturas, a da pessoa e a do aparelho. A sessão continua sendo de quem trouxe.
+ * Repetir só marca que o aparelho foi visto.
+ */
+export function trazer(p: Pedido): Corpo {
+  const { b, corpo } = p;
+  const conta = exigirConta(p);
+  const c = conferirCertificado(corpo['certificado']);
+  if (!c.ok) throw new Recusa('chaves');
+  if (!c.posse) throw new Recusa('versao');
+  if (c.pessoa !== pessoaDa(b, conta).endereco) throw new Recusa('outra_pessoa', 403);
+  if (saiuDaConta(b, conta, c.aparelho)) throw new Recusa('revogado', 409);
+  if (!registrado(b, conta, c.aparelho)) exigirLugar(b, conta, c.aparelho);
+  gravar(b, conta, c, canonico(corpo['certificado'] as ValorCanonico), null);
+  return {};
 }
 
 /**
@@ -104,7 +179,9 @@ export function revogar(p: Pedido): Corpo {
   const revogacao = conferirRevogacao(corpo['revogacao']);
   if (!revogacao) throw new Recusa('chaves');
   if (revogacao.pessoa !== pessoa.endereco) throw new Recusa('outra_pessoa', 403);
-  const alvo = b.linha('SELECT revogado_em FROM id_aparelhos WHERE conta_id = ? AND endereco = ?', conta, revogacao.aparelho);
+  const alvo =
+    b.linha('SELECT revogado_em FROM id_aparelhos WHERE conta_id = ? AND endereco = ?', conta, revogacao.aparelho) ??
+    b.linha('SELECT revogado_em FROM id_entradas WHERE conta_id = ? AND endereco = ?', conta, revogacao.aparelho);
   if (!alvo) throw new Recusa('nao_existe', 404);
   if (alvo['revogado_em'] !== null) throw new Recusa('revogado', 409);
   const caixa = conferirDeclaracaoDeCaixa(corpo['caixa']);
@@ -126,6 +203,12 @@ export function revogar(p: Pedido): Corpo {
     const declaracao = canonico(corpo['caixa'] as ValorCanonico);
     b.executar(
       `UPDATE id_aparelhos SET revogado_em = datetime('now'), revogacao = ?, guarda = NULL WHERE conta_id = ? AND endereco = ?`,
+      canonico(corpo['revogacao'] as ValorCanonico),
+      conta,
+      revogacao.aparelho,
+    );
+    b.executar(
+      `UPDATE id_entradas SET revogado_em = datetime('now'), revogacao = ? WHERE conta_id = ? AND endereco = ?`,
       canonico(corpo['revogacao'] as ValorCanonico),
       conta,
       revogacao.aparelho,

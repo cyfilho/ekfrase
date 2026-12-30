@@ -704,6 +704,7 @@ function LinhaDoAparelho({ t, idioma, a, trancado, aoTirar }: { t: T; idioma: st
         <strong>{nome}</strong>
         {a.este && <span class="ekf-etiqueta">{t('nucleo.chaves.aparelhos.este')}</span>}
         {a.tirado && <span class="ekf-etiqueta">{t('nucleo.chaves.aparelhos.tirado_etiqueta')}</span>}
+        {a.esperando && !a.tirado && <span class="ekf-etiqueta">{t('nucleo.chaves.aparelhos.esperando')}</span>}
       </span>
       <small>
         {[a.criado ? t('nucleo.chaves.aparelhos.desde', { data: quando(idioma, a.criado) }) : '', a.vistoEm ? t('nucleo.chaves.aparelhos.visto', { data: quando(idioma, a.vistoEm, true) }) : '']
@@ -713,7 +714,8 @@ function LinhaDoAparelho({ t, idioma, a, trancado, aoTirar }: { t: T; idioma: st
       {sumido && (
         <p class="ekf-aviso">{t('nucleo.chaves.aparelhos.sumido', { nome, data: quando(idioma, a.vistoEm ?? a.criado) })}</p>
       )}
-      {!a.confere && <small class="ekf-alerta">{t('nucleo.chaves.aparelhos.nao_confere')}</small>}
+      {a.esperando && !a.tirado && <small>{t('nucleo.chaves.aparelhos.esperando.texto')}</small>}
+      {!a.confere && !a.esperando && <small class="ekf-alerta">{t('nucleo.chaves.aparelhos.nao_confere')}</small>}
       {!a.este && trancado && !a.tirado && <TirarSemSenha t={t} nome={nome} endereco={a.endereco} botao={botao} aoTirar={aoTirar} />}
       {!a.este &&
         !trancado &&

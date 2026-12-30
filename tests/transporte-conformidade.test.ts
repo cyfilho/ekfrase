@@ -14,9 +14,9 @@ import { inflateSync, unzipSync } from 'fflate';
 import { x25519 } from '@noble/curves/ed25519.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { concatBytes } from '@noble/hashes/utils.js';
-import { assinar, bytesCanonicos, chaveDeDocumento, Chaveiro, doBase64url, emitirCertificado, identidadeDaSemente, novoAparelho, paraBase64url, type CertificadoDeAparelho, type Identidade } from '../packages/identidade/src/index.ts';
-import { ArmazemMemoria, Documento, PorteiroSimples } from '../packages/sincronia/src/index.ts';
-import { ApertoDeMao, bytesDaLista, CONTEXTO_PACOTE, escreverRecado, faltaAqui, FioCifrado, juntarResumos, lerMensagem, lerPacote, lerRecado, lerResumo, listaDosBytes, mensagemEnvelopes, mensagemMinhaLista, mensagemTenho, mensagemTenhoPedaco, mensagensLista, montarPacote, nomeDoEspaco, pontaDaLista, resumoDoArmazem, resumoDoServidor, type ListaDoEspaco, type PadraoDoNoise, type ParX25519, type PontaDaLista, type Recado, type Resumo } from '../packages/transporte/src/index.ts';
+import { abrirCaixa, abrirCaixaComSegredo, assinar, bytesCanonicos, chaveDeCaixa, chaveDeDocumento, Chaveiro, contextoDeGeracao, declararCaixa, doBase64url, emitirCertificado, fecharCaixa, identidadeDaSemente, novoAparelho, paraBase64url, revogarAparelho, type CertificadoDeAparelho, type Identidade, type Revogacao } from '../packages/identidade/src/index.ts';
+import { ArmazemMemoria, Documento, PorteiroSimples, type Armazem } from '../packages/sincronia/src/index.ts';
+import { ApertoDeMao, bytesDaLista, CAIXA_DA_CONTA, CONTEXTO_PACOTE, escreverRecado, faltaAqui, FioCifrado, juntarResumos, lerMensagem, lerPacote, lerRecado, lerResumo, listaDosBytes, mensagemEnvelopes, mensagemMinhaLista, mensagemTenho, mensagemTenhoPedaco, mensagensLista, montarPacote, nomeDoEspaco, pontaDaLista, resumoDoArmazem, resumoDoServidor, type CaixasDoPacote, type ContaNoPacote, type ListaDoEspaco, type PadraoDoNoise, type ParX25519, type PontaDaLista, type Recado, type Resumo } from '../packages/transporte/src/index.ts';
 import { gravarEkfr } from '../packages/arquivo/src/ekfr.ts';
 import { soquetesNaMemoria } from './apoio-fio.ts';
 
@@ -61,6 +61,16 @@ interface Casos {
   };
   /** Os recados dentro do fio (§5.11), em hex; `recado: null` = ignorado. */
   recados: Array<{ nome: string; bytes: string; recado: Recado | null }>;
+  /** O pacote de um aparelho da pessoa para outro (M1; §3). A semente do `outro` e a geração 2, em hex. */
+  daPessoa: {
+    outro: { semente: string; endereco: string };
+    tirado: string;
+    levou: { certificados: CertificadoDeAparelho[]; revogacoes: Revogacao[]; caixas: CaixasDoPacote; conta: ContaNoPacote };
+    geracao2: string;
+    dados: unknown;
+    pacote: { ekfr: string; sha256: string; arquivos: string[]; para: string[]; definitivos: unknown };
+    recusados: Array<{ nome: string; ekfr: string; erro: string }>;
+  };
   /** A lista de membros pelo pendrive e pelo fio (X13-6; §3 e §4.2). */
   listas: {
     espaco: string;
@@ -180,21 +190,79 @@ async function gerarFio(aparelho: ReturnType<typeof identidadeDaSemente>): Promi
   };
 }
 
+/** O mesmo pacote com um arquivo (ou o manifesto) trocado e assinado de novo: a assinatura vale, e só aquilo está errado. */
+function assinarDeNovo(aparelho: Identidade, ekfr: Uint8Array, trocar: (arquivos: Record<string, Uint8Array>) => void, noManifesto: object = {}): string {
+  const { mimetype: _m, 'ekfr.json': _j, 'pacote.json': antes, 'pacote.sig': _s, ...arquivos } = unzipSync(ekfr);
+  trocar(arquivos);
+  const manifesto = JSON.parse(new TextDecoder().decode(antes)) as object;
+  const corpo = bytesCanonicos({ ...manifesto, arquivos: Object.fromEntries(Object.keys(arquivos).sort().map((n) => [n, paraBase64url(sha256(arquivos[n]!))])), ...noManifesto } as never);
+  return paraBase64url(gravarEkfr({ app: 'nucleo', tipo: 'pacote', formato: '2.0.0', gravadoPor: 'casos@1.0.0' }, { ...arquivos, 'pacote.json': corpo, 'pacote.sig': assinar(aparelho, CONTEXTO_PACOTE, corpo) }));
+}
+
+/** O que é da pessoa (M1): os aparelhos dela, um deles tirado, a geração 2 para quem ficou, a conta e um fim definitivo. */
+async function gerarDaPessoa(aparelho: Identidade, certificado: CertificadoDeAparelho, armazem: Armazem): Promise<Casos['daPessoa']> {
+  const semente = hex(PESSOA);
+  const pessoa = identidadeDaSemente(semente);
+  const [outro, tirado] = [identidadeDaSemente(seguidos(0xa0)), identidadeDaSemente(seguidos(0xc0))];
+  const g2 = chaveDeCaixa(semente, 2);
+  const dados = { v: 1, conta: { id: 7, nome: 'Pessoa dos casos' } };
+  // a caixa tem uma chave sorteada dentro: as congeladas ficam as mesmas
+  const antes = existsSync(ARQUIVO) ? (JSON.parse(readFileSync(ARQUIVO, 'utf8')) as Partial<Casos>).daPessoa : undefined;
+  const caixas: CaixasDoPacote = antes?.levou.caixas ?? {
+    tem: [1, 2],
+    declaracoes: { 2: declararCaixa(semente, 2, CRIADO) },
+    para: { [outro.endereco]: { 2: paraBase64url(fecharCaixa(outro.publicas.cifrar, contextoDeGeracao(2), g2.segredo)) } },
+  };
+  const conta: ContaNoPacote = antes?.levou.conta ?? { geracao: 2, caixa: paraBase64url(fecharCaixa(g2.publica, CAIXA_DA_CONTA, new TextEncoder().encode(JSON.stringify(dados)))) };
+  const levou = {
+    certificados: [certificado, emitirCertificado(pessoa, outro, 'O que fica', APRESENTADO), emitirCertificado(pessoa, tirado, 'O que saiu', APRESENTADO)],
+    revogacoes: [revogarAparelho(pessoa, tirado.endereco, CRIADO)],
+    caixas,
+    conta,
+  };
+  const { doc } = ENVELOPES.chave;
+  const fim = paraBase64url(sha256(new TextEncoder().encode('um fim')));
+  await armazem.anotarCiclo(doc, { definitivo: fim });
+  const jaTem = { [outro.endereco]: { [ESPACO]: await resumoDoArmazem(armazem, [doc]) } };
+  const ekfr = await montarPacote({ app: 'writer', identidade: aparelho, certificado, armazem, espacos: [{ espaco: ESPACO, docs: [doc] }], jaTem, daPessoa: levou, temNuvem: true, gravadoPor: 'casos@1.0.0', agora: CRIADO });
+  const canonico = (x: unknown) => bytesCanonicos(x as never);
+  const trocar = (nome: string, x: unknown, novo = nome) => assinarDeNovo(aparelho, ekfr, (a) => (delete a[nome], (a[novo] = canonico(x))));
+  const alheia = identidadeDaSemente(new Uint8Array(16).fill(9));
+  const revogacao = `revogacoes/${tirado.endereco}.json`;
+  const decl2 = caixas.declaracoes['2'];
+  return {
+    outro: { semente: emHex(seguidos(0xa0)), endereco: outro.endereco },
+    tirado: tirado.endereco,
+    levou,
+    geracao2: emHex(g2.segredo),
+    dados,
+    pacote: { ekfr: paraBase64url(ekfr), sha256: paraBase64url(sha256(ekfr)), arquivos: Object.keys(unzipSync(ekfr)).sort(), para: [outro.endereco], definitivos: { [ESPACO]: { [doc]: [fim] } } },
+    recusados: [
+      { nome: 'a revogação assinada por outra pessoa', ekfr: trocar(revogacao, revogarAparelho(alheia, tirado.endereco, CRIADO)), erro: 'formato' },
+      { nome: 'a revogação com o nome de outro aparelho', ekfr: trocar(revogacao, levou.revogacoes[0], `revogacoes/${outro.endereco}.json`), erro: 'formato' },
+      { nome: 'a declaração de outra pessoa', ekfr: trocar('caixas.json', { v: 2, ...caixas, declaracoes: { 2: declararCaixa(new Uint8Array(16).fill(9), 2, CRIADO) } }), erro: 'formato' },
+      { nome: 'a declaração com o número de outra geração', ekfr: trocar('caixas.json', { v: 2, tem: [1, 2], declaracoes: { 3: decl2 }, para: {} }), erro: 'formato' },
+      { nome: 'a caixa de uma geração sem declaração', ekfr: trocar('caixas.json', { v: 2, ...caixas, declaracoes: {} }), erro: 'formato' },
+      { nome: 'a conta sem a geração', ekfr: trocar('conta.json', { v: 2, caixa: conta.caixa }), erro: 'formato' },
+      { nome: 'o fim definitivo que não é um id', ekfr: trocar('definitivos.json', { v: 2, espacos: { [ESPACO]: { [doc]: ['curto'] } } }), erro: 'formato' },
+      { nome: 'sem dizer o app', ekfr: assinarDeNovo(aparelho, ekfr, () => undefined, { app: 'Writer' }), erro: 'formato' },
+      { nome: 'o destino que não é um aparelho', ekfr: assinarDeNovo(aparelho, ekfr, () => undefined, { para: ['eu'] }), erro: 'formato' },
+      { nome: 'o manifesto da versão 1', ekfr: assinarDeNovo(aparelho, ekfr, () => undefined, { v: 1 }), erro: 'formato' },
+      { nome: 'o manifesto de uma versão maior', ekfr: assinarDeNovo(aparelho, ekfr, () => undefined, { v: 3 }), erro: 'versao-nova' },
+    ],
+  };
+}
+
 /** A lista de membros congelada (as três primeiras entradas dela), pelo pacote e pelo fio. */
 async function gerarListas(aparelho: Identidade, certificado: CertificadoDeAparelho): Promise<Casos['listas']> {
   const membros = JSON.parse(readFileSync(new URL('../docs/protocolo/membros/casos.json', import.meta.url), 'utf8')) as { espaco: string; registro: unknown[] };
   const lista: ListaDoEspaco = { registro: membros.registro.slice(0, 3) as ListaDoEspaco['registro'], aparelhos: [{ certificado, revogacao: null }], declaracoes: [] };
   const { espaco } = membros;
-  const ekfr = await montarPacote({ identidade: aparelho, certificado, armazem: new ArmazemMemoria(), espacos: [{ espaco, docs: [], lista }], gravadoPor: 'casos@1.0.0', agora: CRIADO });
+  const ekfr = await montarPacote({ app: 'notas', identidade: aparelho, certificado, armazem: new ArmazemMemoria(), espacos: [{ espaco, docs: [], lista }], gravadoPor: 'casos@1.0.0', agora: CRIADO });
   const arquivo = `membros/${espaco}.json`;
   const utf8 = (x: string) => new TextEncoder().encode(x);
   /** O mesmo pacote com outro arquivo da lista, assinado de novo: só a lista está errada. */
-  const assinado = (nome: string, conteudo: Uint8Array) => {
-    const { mimetype: _m, 'ekfr.json': _j, 'pacote.json': _p, 'pacote.sig': _s, [arquivo]: _l, ...resto } = unzipSync(ekfr);
-    const arquivos: Record<string, Uint8Array> = { ...resto, [nome]: conteudo };
-    const corpo = bytesCanonicos({ v: 1, certificado, criado: CRIADO, arquivos: Object.fromEntries(Object.keys(arquivos).sort().map((n) => [n, paraBase64url(sha256(arquivos[n]!))])) } as never);
-    return paraBase64url(gravarEkfr({ app: 'nucleo', tipo: 'pacote', formato: '1.0.0', gravadoPor: 'casos@1.0.0' }, { ...arquivos, 'pacote.json': corpo, 'pacote.sig': assinar(aparelho, CONTEXTO_PACOTE, corpo) }));
-  };
+  const assinado = (nome: string, conteudo: Uint8Array) => assinarDeNovo(aparelho, ekfr, (a) => (delete a[arquivo], (a[nome] = conteudo)));
   const outra = (x: object) => utf8(JSON.stringify({ ...(JSON.parse(new TextDecoder().decode(bytesDaLista(lista))) as object), ...x }));
   const inteira = mensagensLista(espaco, lista);
   const cabeca = inteira[0]!.subarray(0, 3 + espaco.length);
@@ -246,7 +314,7 @@ async function gerar(): Promise<Casos> {
   const rs = await d.receber(ENVELOPES.casos.filter((c) => c.tipo !== 'presenca').map((c) => bytes(c.envelope)));
   expect(rs.every((r) => r.r === 'aceito')).toBe(true);
   await d.fechar();
-  const ekfr = await montarPacote({ identidade: aparelho, certificado, armazem, espacos: [{ espaco: ESPACO, docs: [ENVELOPES.chave.doc] }], certificados: [certificado], gravadoPor: 'casos@1.0.0', agora: CRIADO });
+  const ekfr = await montarPacote({ app: 'notas', identidade: aparelho, certificado, armazem, espacos: [{ espaco: ESPACO, docs: [ENVELOPES.chave.doc] }], certificados: [certificado], gravadoPor: 'casos@1.0.0', agora: CRIADO });
   const lido = lerPacote(ekfr);
   if (!lido.ok) throw new Error(lido.erro);
   const z = unzipSync(ekfr);
@@ -254,7 +322,7 @@ async function gerar(): Promise<Casos> {
   const remontar = (troca: (e: Record<string, Uint8Array>) => void) => {
     const { mimetype: _m, 'ekfr.json': _j, ...resto } = z;
     troca(resto);
-    return paraBase64url(gravarEkfr({ app: 'nucleo', tipo: 'pacote', formato: '1.0.0', gravadoPor: 'casos@1.0.0' }, resto));
+    return paraBase64url(gravarEkfr({ app: 'nucleo', tipo: 'pacote', formato: '2.0.0', gravadoPor: 'casos@1.0.0' }, resto));
   };
   const umEnvelope = Object.keys(z).find((n) => n.startsWith('envelopes/')) as string;
   const sig = (z['pacote.sig'] as Uint8Array).slice();
@@ -266,7 +334,7 @@ async function gerar(): Promise<Casos> {
     { nome: 'a assinatura mexida', ekfr: remontar((e) => (e['pacote.sig'] = sig)), erro: 'assinatura' },
     { nome: 'sem a assinatura', ekfr: remontar((e) => delete e['pacote.sig']), erro: 'formato' },
     { nome: 'um .ekfr de outro tipo', ekfr: paraBase64url(gravarEkfr({ app: 'maker', tipo: 'mundo', formato: '1.0.0', gravadoPor: 'casos@1.0.0' }, { 'doc.crdt': new Uint8Array(1) })), erro: 'nao-e-pacote' },
-    { nome: 'de uma versão maior do pacote', ekfr: paraBase64url(gravarEkfr({ app: 'nucleo', tipo: 'pacote', formato: '2.0.0', gravadoPor: 'casos@1.0.0' }, {})), erro: 'versao-nova' },
+    { nome: 'de uma versão maior do pacote', ekfr: paraBase64url(gravarEkfr({ app: 'nucleo', tipo: 'pacote', formato: '3.0.0', gravadoPor: 'casos@1.0.0' }, {})), erro: 'versao-nova' },
   ];
   const resumo = await resumoDoArmazem(armazem, [ENVELOPES.chave.doc]);
   const envs = ENVELOPES.casos.slice(0, 2).map((c) => bytes(c.envelope));
@@ -317,6 +385,7 @@ async function gerar(): Promise<Casos> {
     fio: await gerarFio(aparelho),
     recados: [...RECADOS.map(([nome, recado]) => ({ nome, bytes: emHex(escreverRecado(recado)), recado })), ...RECADOS_IGNORADOS.map(([nome, b]) => ({ nome, bytes: emHex(b), recado: null }))],
     listas: await gerarListas(aparelho, certificado),
+    daPessoa: await gerarDaPessoa(aparelho, certificado, armazem),
   };
 }
 
@@ -342,6 +411,7 @@ describe('os casos congelados do transporte (docs/protocolo/transporte/casos.jso
     expect(novo.fio).toEqual(casos.fio);
     expect(novo.recados).toEqual(casos.recados);
     expect(novo.listas).toEqual(casos.listas);
+    expect(novo.daPessoa).toEqual(casos.daPessoa);
   });
 
   it('o nome do espaço sai da pessoa e do sal (§5.1)', () => {
@@ -379,6 +449,21 @@ describe('os casos congelados do transporte (docs/protocolo/transporte/casos.jso
       if (l?.tipo === 'envelopes') expect(l.envelopes.map(paraBase64url)).toEqual(m.envelopes);
       if (l?.tipo === 'tenho-pedaco') expect({ resumo: l.resumo, i: l.i, total: l.total }).toEqual({ resumo: m.resumo, i: m.i, total: m.total });
     }
+  });
+
+  it('o que é da pessoa vai no pacote: os aparelhos, o tirado, a geração para quem ficou, a conta e os fins definitivos (§3)', () => {
+    const { daPessoa: p } = JSON.parse(readFileSync(ARQUIVO, 'utf8')) as Casos;
+    const r = lerPacote(bytes(p.pacote.ekfr));
+    if (!r.ok) throw new Error(r.erro);
+    expect(r.pacote).toMatchObject({ app: 'writer', para: p.pacote.para, revogacoes: p.levou.revogacoes, caixas: p.levou.caixas, conta: p.levou.conta, definitivos: p.pacote.definitivos });
+    expect(r.pacote.certificados).toHaveLength(3);
+    // o destino já tinha tudo: nenhum envelope vai, e o resto vai igual
+    expect(r.pacote.envelopes).toEqual([]);
+    const outro = identidadeDaSemente(hex(p.outro.semente));
+    expect(emHex(abrirCaixa(outro, contextoDeGeracao(2), bytes(p.levou.caixas.para[outro.endereco]!['2']!))!)).toBe(p.geracao2);
+    expect(JSON.parse(new TextDecoder().decode(abrirCaixaComSegredo(hex(p.geracao2), CAIXA_DA_CONTA, bytes(p.levou.conta.caixa))!))).toEqual(p.dados);
+    expect(p.levou.caixas.para[p.tirado]).toBeUndefined();
+    for (const c of p.recusados) expect(lerPacote(bytes(c.ekfr)), c.nome).toEqual({ ok: false, erro: c.erro });
   });
 
   it('a lista de membros pelo pacote e pelo fio (§3 e §4.2)', () => {

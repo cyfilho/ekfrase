@@ -45,7 +45,7 @@ import {
   type Porteiro,
   type Registro,
 } from '@ekfrase/sincronia';
-import { esperarBaixar, foiRevogado, nomeDoEspaco, Sincronizador, TransporteAparelho, type EstadoDaRede, type Espaco, type Resumo, type Transporte } from '@ekfrase/transporte';
+import { appDeUmSincronizador, esperarBaixar, foiRevogado, nomeDoEspaco, Sincronizador, TransporteAparelho, type AppNaMidia, type EstadoDaRede, type Espaco, type Resumo, type Transporte } from '@ekfrase/transporte';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 import { lerNotasDoEkfr, notasParaEkfr, type NotaNoArquivo, type PastaNoArquivo } from './arquivo.ts';
@@ -1322,6 +1322,21 @@ export class NotasNoNucleo {
   /** Grava agora o que estava esperando (sair da página). */
   async descarregar(): Promise<void> {
     await Promise.all([this.caderno, this.indiceDoCiclo.documento, ...[...this.#abertas.values()].map((a) => a.doc)].map((d) => d.descarregar().catch(() => undefined)));
+  }
+
+  /** O caderno inteiro numa mídia (M1, `docs/ARQUITETURA.md` §7.6.1): o índice do ciclo e todas as notas. */
+  paraAMidia(): AppNaMidia {
+    return appDeUmSincronizador({ app: 'notas', armazem: this.#d.armazem, sinc: () => (this.#fechado ? null : this.#sinc), descarregar: () => this.descarregar() });
+  }
+
+  /** Este aparelho sabe pela nuvem os fins definitivos? */
+  get temNuvem(): boolean {
+    return this.#sinc?.temNuvem ?? false;
+  }
+
+  /** O servidor passou a conhecer um aparelho que ele recusava: a troca de novo. */
+  trocarDeNovo(): void {
+    this.#sinc?.trocarDeNovo();
   }
 
   async fechar(): Promise<void> {

@@ -20,7 +20,8 @@ import '@fontsource/atkinson-hyperlegible-next/latin-400.css';
 import '@fontsource/atkinson-hyperlegible-next/latin-700.css';
 import '@ekfrase/nucleo/estilo/tokens.css';
 import { aplicarTema, criarTradutor, iniciarIdioma, montarCatalogo, temaAtual } from '@ekfrase/nucleo';
-import { AcoesTopo, ApagarEspaco, ChavesNesteAparelho, EntradaApp, FaixaDeConflitos, Janela, Lixeira, RedeEAparelhos, RodapeEkfrase, chaves, jogo, entradaPedida, limparEntradaPedida, noApp, pluginsInstalados, ponte, site, telaNoApp, type Documento } from '@ekfrase/interface';
+import { AcoesTopo, ApagarEspaco, ChavesNesteAparelho, EntradaApp, FaixaDeConflitos, Janela, Lixeira, RedeEAparelhos, RodapeEkfrase, chaves, jogo, entradaPedida, ligarSincroniaPorMidia, limparEntradaPedida, noApp, pluginsInstalados, ponte, site, telaNoApp, type Documento } from '@ekfrase/interface';
+import { oferecerApp, sempreAberto } from '@ekfrase/interface/troca-por-midia.ts';
 import { DocStore, loadFile, missingPlugins } from '@ekfrase/maker-doc';
 import type { Documento as DocDoNucleo, Papel } from '@ekfrase/sincronia';
 import type { EstadoDaRede } from '@ekfrase/transporte';
@@ -181,6 +182,7 @@ export async function iniciarCasca(e: Editor): Promise<void> {
   } catch (x) {
     e.erro(x);
   }
+  ligarSincroniaPorMidia(tn);
   render(<Topo />, document.getElementById('acoes-topo')!);
   render(<Rodape />, document.getElementById('rodape')!);
   const capa = document.getElementById('entrada')!;
@@ -239,7 +241,10 @@ async function restaurar(conta: number | null, nuvem: boolean): Promise<void> {
   if (nuvem && conta !== null) {
     // X6: com as chaves aqui e a ponte gravando, o mundo passa a ser um documento do núcleo
     nucleo = await ligarNoNavegador();
-    if (nucleo) return restaurarNoNucleo(conta);
+    if (nucleo) {
+      oferecerApp(sempreAberto(nucleo.troca));
+      return restaurarNoNucleo(conta);
+    }
   }
   // o convite de um mundo compartilhado precisa do núcleo (a conta com chaves aqui)
   if (tirarConviteGuardado()) e.aviso(t('share.error.core'));

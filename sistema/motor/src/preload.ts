@@ -6,6 +6,7 @@
  * - Em todo app, um aviso só, sem nada para a página: quando ela desenha alguma coisa (o `#app` com conteúdo, ou outro
  *   elemento visível no `body`), o preload diz ao processo principal que abriu (`motor:abriu`). É por ele que a vigia
  *   confirma uma versão nova; a que não desenha volta à anterior (X12-4).
+ * - Em todo app (M1), `window.ekfraseMidia`: os arquivos da sincronia numa mídia USB (`ponte-dos-textos.ts` da casca).
  * - No castelo (`app://castelo/`), a casa do Motor, também `window.ekfraseMotor`: a lista dos apps, abrir um app
  *   instalado, instalar um da pasta de pacotes, as atualizações (o estado, procurar, atualizar um app, o modo) e o aviso
  *   de que algo mudou. O processo principal confere de novo quem pede (`doCastelo` no `main.ts`): esta conferência aqui só
@@ -20,6 +21,7 @@
  */
 import { contextBridge, ipcRenderer } from 'electron';
 import { montarPonte, segurarArrastar, type Transporte } from '../../writer-os/casca/src/writer/ponte-comum.ts';
+import { montarPonteDosTextos } from '../../writer-os/casca/src/motor/ponte-dos-textos.ts';
 import { CANAIS, CANAIS_BIBLIOTECA, CHAVE_DA_ENTREGA, ehDoCastelo } from './castelo.ts';
 
 const NAO_CONTA = new Set(['SCRIPT', 'NOSCRIPT', 'TEMPLATE', 'STYLE', 'LINK', 'META']);
@@ -104,6 +106,14 @@ if (location.protocol === 'app:') {
         return () => void ipcRenderer.removeListener(CANAIS.avisoAtualizacao, ouvir);
       },
     }),
+  );
+  // M1: os textos por uma mídia USB (a pasta dela; a página é que cifra e confere)
+  contextBridge.exposeInMainWorld(
+    'ekfraseMidia',
+    montarPonteDosTextos(
+      (canal, ...a) => ipcRenderer.invoke(canal, ...a),
+      (canal, f) => void ipcRenderer.on(canal, (_e, ...a: unknown[]) => f(...a)),
+    ),
   );
   ipcRenderer.on(CANAIS.entrega, (_e, chave: unknown) => {
     if (typeof chave !== 'string' || !CHAVE_DA_ENTREGA.test(chave)) return;

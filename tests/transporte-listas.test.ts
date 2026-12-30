@@ -161,7 +161,7 @@ class Aparelho {
     this.sinc.vigiar(await this.doc());
     return this;
   }
-  levar = () => this.sinc.levar({ identidade: this.quem.ap, certificado: this.quem.cert, gravadoPor: 'teste@0.0.0' });
+  levar = () => this.sinc.levar({ app: 'notas', identidade: this.quem.ap, certificado: this.quem.cert, gravadoPor: 'teste@0.0.0' });
   async fechar(): Promise<void> {
     await this.sinc?.fechar();
     await this.#doc?.fechar().catch(() => undefined);

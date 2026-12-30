@@ -15,7 +15,7 @@
  * padrão: Enter segue em frente (o CI digita pelo QMP do QEMU).
  */
 import { INSTALAR_MAXIMO, INSTALAR_MINIMO, nomeConfere, nomeDoDisco, tipoDaParte, type Bateria, type Cabo, type Conectividade, type DiscoInterno, type DiscoUSB, type EscolhaNumLock, type InfoInstalacao, type MarcaComputador, type PassoInstalar, type PonteSistema, type RedeWifi, type RespostaCasca, type SobreOS, type TravasDoTeclado } from '@ekfrase/writer-nucleo';
-import { FormConta, IconeEngrenagem, Janela, ponte, useConta } from '@ekfrase/interface';
+import { abrirPorMidia, FormConta, IconeEngrenagem, Janela, ponte, useConta } from '@ekfrase/interface';
 import type { ComponentChildren, TargetedKeyboardEvent } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { IconeLigar } from '../icones.tsx';
@@ -1161,9 +1161,24 @@ export function MenuSistema({ fechar, semAjustes = false, secaoInicial = null }:
             <div class="menu-sistema-conta" role="group" aria-label={t('writer.os.menu.conta-titulo')} data-teste="os-menu-conta">
               <p>{conta ? t('writer.os.menu.conta', { nome: conta.nome }) : t('writer.os.menu.sem-conta')}</p>
               {conta ? (
-                <button type="button" role="menuitem" class="item-menu-os" onClick={() => void sairDaContaOS(setRecado)} {...foco('os-conta-sair')} data-teste="os-conta-sair">
-                  <span>{t('nucleo.conta.sair')}</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="item-menu-os"
+                    onClick={() => {
+                      fechar();
+                      abrirPorMidia(t);
+                    }}
+                    {...foco('os-conta-midia')}
+                    data-teste="os-conta-midia"
+                  >
+                    <span>{t('nucleo.midia.menu')}</span>
+                  </button>
+                  <button type="button" role="menuitem" class="item-menu-os" onClick={() => void sairDaContaOS(setRecado)} {...foco('os-conta-sair')} data-teste="os-conta-sair">
+                    <span>{t('nucleo.conta.sair')}</span>
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"

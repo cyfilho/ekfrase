@@ -13,13 +13,13 @@ import '@ekfrase/nucleo/estilo/base.css';
 import './tema.css';
 import './writer.css';
 import { aplicarTema, definirTemaPadrao, iniciarIdioma, temaAtual } from '@ekfrase/nucleo';
-import { ponte, capturarLinks, chegouAgora, definirDetalhesDoFeedback, entradaDoApp, entradaPedida, ligarAppNoCelular, linksDoApp, migrarHashAntigo, noApp, paginaDoApp, partesDoEndereco } from '@ekfrase/interface';
+import { ponte, capturarLinks, chegouAgora, definirDetalhesDoFeedback, entradaDoApp, entradaPedida, ligarAppNoCelular, ligarSincroniaPorMidia, linksDoApp, migrarHashAntigo, noApp, paginaDoApp, partesDoEndereco } from '@ekfrase/interface';
 import { render } from 'preact';
 import { App } from './App.tsx';
-import { naCasca, noOS, sistemaOS } from './computador/casca.ts';
+import { docsDaCasca, naCasca, noOS, sistemaOS } from './computador/casca.ts';
 import { textoDoDiagnostico } from './diagnostico.ts';
 import { guardarConviteDoEndereco } from './nucleo.ts';
-import { tr } from './textos.ts';
+import { t, tr } from './textos.ts';
 
 // instalar no celular e abrir sem internet (DEC-P092): antes de tudo, porque aberto pelo ícone na entrada ele vai direto ao
 // app; o service worker só existe no build
@@ -54,4 +54,6 @@ if (sistemaOS) {
 }
 if (noOS) definirTemaPadrao('escuro'); // Writer OS: sempre começa no noturno (pedido do Alcy, 20/11/2026)
 aplicarTema(temaAtual());
+// a casca de antes (sem os documentos do núcleo) não tem o que trocar
+if (!naCasca || docsDaCasca) ligarSincroniaPorMidia(t);
 render(<App />, document.getElementById('app')!);

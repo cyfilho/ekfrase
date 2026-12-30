@@ -51,7 +51,7 @@ import type { CertificadoDeAparelho } from '@ekfrase/identidade';
 import type { TransporteAparelho } from './aparelho.ts';
 import type { Espaco } from './espaco.ts';
 import type { ListaDoEspaco } from './lista.ts';
-import { lerPacote, montarPacote, type ErroDoPacote, type PacoteLido } from './pacote.ts';
+import { lerPacote, montarPacote, type DaPessoaNoPacote, type ErroDoPacote, type EspacoNoPacote, type PacoteLido, type Vetores } from './pacote.ts';
 import { esperarBaixar, faltaNoOutro, foiRevogado, resumoDoArmazem, type Resumo } from './troca.ts';
 import { cabe, desligado, type Capacidade, type Chegada, type Definitivo, type Fonte, type Limite, type Recusa, type Transporte } from './transporte.ts';
 import type { Identidade } from '@ekfrase/identidade';
@@ -151,20 +151,38 @@ export interface EstadoDaRede {
 }
 
 export interface Levar {
+  readonly app: string;
   readonly identidade: Identidade;
   readonly certificado: CertificadoDeAparelho;
   readonly certificados?: readonly CertificadoDeAparelho[];
   readonly gravadoPor: string;
-  /** O que o destino tinha (os `vetores` do último pacote que veio dele). */
-  readonly jaTem?: Readonly<Record<string, Resumo>>;
+  /** O que cada destino tinha (os `vetores` do último pacote que veio dele), por aparelho. */
+  readonly jaTem?: Readonly<Record<string, Vetores>>;
+  readonly daPessoa?: DaPessoaNoPacote;
   readonly limite?: Limite;
 }
 
+/** O que entrou de um pacote. */
+export interface Aplicado {
+  readonly aceitos: number;
+  readonly repetidos: number;
+  readonly recusados: number;
+}
+
+export interface OpcoesDoAplicar {
+  /** Só estes espaços (os outros esperam a vez deles); sem isto, todos os abertos. */
+  readonly espacos?: readonly string[];
+  /** Quem fez o pacote é outro aparelho desta mesma pessoa, que vale: a palavra dele sobre o que a nuvem deu por definitivo conta (M1). */
+  readonly daPessoa?: boolean;
+}
+
 export type Trouxe =
-  | { readonly ok: true; readonly pacote: PacoteLido; readonly aceitos: number; readonly repetidos: number; readonly recusados: number }
+  | ({ readonly ok: true; readonly pacote: PacoteLido } & Aplicado)
   | { readonly ok: false; readonly erro: ErroDoPacote };
 
 const MEMORIA_DE_IDS = 20_000;
+/** As recusas que o resto do mesmo pacote pode resolver: falta o certificado ou a chave, que vêm noutro documento. */
+const PODE_PASSAR: ReadonlySet<string> = new Set(['desconhecido', 'sem-chave']);
 /** De quanto em quanto tempo se pergunta ao porteiro por um aparelho que ele não conhecia (ms); depois da última, desiste. */
 const ESPERAS_DO_DESCONHECIDO: readonly number[] = [500, 1000, 2000, 4000, 8000, 15_000, 30_000];
 
@@ -381,34 +399,68 @@ export class Sincronizador {
     return () => void this.#ouvintes.delete(f);
   }
 
-  /** "Levar para o pendrive": o pacote dos espaços abertos (só o que falta ao destino, se se sabe). */
-  async levar(l: Levar): Promise<Uint8Array> {
-    const espacos = [];
+  /** Os espaços abertos aqui, como vão num pacote. */
+  async espacosParaLevar(): Promise<EspacoNoPacote[]> {
+    const espacos: EspacoNoPacote[] = [];
     for (const espaco of this.#espacos.keys()) espacos.push({ espaco, docs: await this.#docs(espaco), lista: (await this.fonte.lista?.(espaco)) ?? null });
-    return montarPacote({ ...l, armazem: this.#o.armazem, espacos });
+    return espacos;
   }
 
-  /** "Trazer do pendrive": confere o pacote, aplica o que é dos espaços abertos e leva adiante o que era novo. */
-  async trazer(bytes: Uint8Array): Promise<Trouxe> {
+  /** O pacote dos espaços ABERTOS (só o que falta aos destinos, se se sabe). O app inteiro vai pelo `levarTudo` (`midia.ts`). */
+  async levar(l: Levar): Promise<Uint8Array> {
+    return montarPacote({ ...l, armazem: this.#o.armazem, espacos: await this.espacosParaLevar(), temNuvem: this.temNuvem });
+  }
+
+  /** Confere um pacote e aplica o que é dos espaços ABERTOS. O app inteiro traz pelo `trazerTudo` (`midia.ts`). */
+  async trazer(bytes: Uint8Array, o: OpcoesDoAplicar = {}): Promise<Trouxe> {
     const r = lerPacote(bytes);
-    if (!r.ok) return r;
-    if (r.pacote.certificados.length > 0) this.#o.aoConhecer?.(r.pacote.certificados);
+    return r.ok ? { ok: true, pacote: r.pacote, ...(await this.aplicar(r.pacote, o)) } : r;
+  }
+
+  /** Aplica o que um pacote já lido tem dos espaços abertos e leva adiante o que era novo. */
+  async aplicar(pacote: PacoteLido, o: OpcoesDoAplicar = {}): Promise<Aplicado> {
+    if (pacote.certificados.length > 0) this.#o.aoConhecer?.(pacote.certificados);
+    const meu = (espaco: string) => this.#espacos.has(espaco) && (o.espacos?.includes(espaco) ?? true);
     // (os avisos: os conflitos dos certificados que chegaram e as provas do que entrou; olhados no fim)
-    let aceitos = 0;
-    let repetidos = 0;
-    let recusados = 0;
+    const soma = { aceitos: 0, repetidos: 0, recusados: 0 };
     const porEspaco = new Map<string, Uint8Array[]>();
-    for (const [espaco, lista] of Object.entries(r.pacote.listas)) if (this.#espacos.has(espaco)) await this.fonte.chegouLista?.(espaco, lista);
-    for (const e of r.pacote.envelopes) if (this.#espacos.has(e.espaco)) porEspaco.set(e.espaco, [...(porEspaco.get(e.espaco) ?? []), e.bytes]);
-    for (const [espaco, envelopes] of porEspaco) {
-      for (const x of await this.#receber(null, espaco, envelopes)) {
-        if (x.r === 'aceito') aceitos++;
-        else if (x.r === 'repetido') repetidos++;
-        else recusados++;
+    for (const [espaco, lista] of Object.entries(pacote.listas)) if (meu(espaco)) await this.fonte.chegouLista?.(espaco, lista);
+    for (const e of pacote.envelopes) {
+      if (!meu(e.espaco)) continue;
+      const deste = porEspaco.get(e.espaco);
+      if (deste) deste.push(e.bytes);
+      else porEspaco.set(e.espaco, [e.bytes]);
+    }
+    for (const [espaco, todos] of porEspaco) {
+      // no pacote os documentos vêm em qualquer ordem: a cena pode vir antes da história que diz que ela existe. O que sobrou
+      // tenta de novo enquanto cada volta deixar menos
+      for (let faltam = todos; ; ) {
+        const sobrou: Uint8Array[] = [];
+        const rs = await this.#receber(null, espaco, faltam, sobrou);
+        const ultima = sobrou.length === 0 || sobrou.length === faltam.length;
+        for (const x of rs) {
+          if (x.r === 'aceito') soma.aceitos++;
+          else if (x.r === 'repetido') soma.repetidos++;
+          else if (ultima || !PODE_PASSAR.has(x.motivo)) soma.recusados++;
+        }
+        if (ultima) break;
+        faltam = sobrou;
+      }
+    }
+    if (o.daPessoa && pacote.definitivos) {
+      for (const t of this.#o.transportes) t.soubeDaNuvem?.();
+      for (const [espaco, docs] of Object.entries(pacote.definitivos)) {
+        if (!meu(espaco)) continue;
+        for (const [doc, fins] of Object.entries(docs)) for (const fim of fins) await this.#definitivo({ espaco, doc, fim });
       }
     }
     await this.olharAvisos();
-    return { ok: true, pacote: r.pacote, aceitos, repetidos, recusados };
+    return soma;
+  }
+
+  /** A troca com cada caminho de novo, em todo espaço aberto (o servidor passou a conhecer um aparelho que ele recusava). */
+  trocarDeNovo(): void {
+    if (this.#ligado) for (const espaco of this.#espacos.keys()) for (const t of this.#o.transportes) t.trocarDeNovo?.(espaco);
   }
 
   async fechar(): Promise<void> {
@@ -684,7 +736,8 @@ export class Sincronizador {
     if (rs.some((x) => x.r === 'recusado' || x.tipo !== 'presenca')) await this.olharAvisos();
   }
 
-  async #receber(de: Transporte | null, espaco: string, envelopes: readonly Uint8Array[]): Promise<Recebido[]> {
+  /** `sobrou` recebe os envelopes que não tinham onde entrar ainda (o app não abriu o documento) ou caíram num `PODE_PASSAR`. */
+  async #receber(de: Transporte | null, espaco: string, envelopes: readonly Uint8Array[], sobrou?: Uint8Array[]): Promise<Recebido[]> {
     const porDoc = new Map<string, Uint8Array[]>();
     for (const b of [...envelopes.filter(ehEnvelopeDeVolta), ...envelopes.filter((x) => !ehEnvelopeDeVolta(x))]) {
       const e = lerEnvelope(b);
@@ -708,7 +761,10 @@ export class Sincronizador {
       let rs: Recebido[];
       try {
         const d = doc === ciclo?.doc ? ciclo.reservado : await this.#o.abrir(doc, espaco);
-        if (!d) continue;
+        if (!d) {
+          sobrou?.push(...lista);
+          continue;
+        }
         rs = await d.receber(lista);
         // o documento novo fica deste espaço só depois de um envelope aceito
         if (dono === null && !this.#donos.has(doc) && rs.some((x) => x.r === 'aceito' && x.tipo !== 'presenca')) this.#donos.set(doc, espaco);
@@ -717,6 +773,7 @@ export class Sincronizador {
       }
       saida.push(...rs);
       rs.forEach((x, i) => {
+        if (x.r === 'recusado' && PODE_PASSAR.has(x.motivo)) sobrou?.push(lista[i] as Uint8Array);
         const e = x.r === 'recusado' && x.motivo === 'desconhecido' ? lerEnvelope(lista[i] as Uint8Array) : null;
         if (e && e.tipo !== 'presenca') this.#chegouCedo(espaco, e.aparelho);
       });

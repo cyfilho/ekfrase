@@ -10,7 +10,7 @@
  * app e o castelo veem a mesma coisa, e entrar num lugar vale para todos.
  */
 
-import { esquecerChavesDesteAparelho } from './aparelho.ts';
+import { contaQueEntrouPorMidia, esquecerChavesDesteAparelho } from './aparelho.ts';
 import { ponteDoDesktop } from './motor.ts';
 import { servidorDeAgora } from './servidor-de-agora.ts';
 
@@ -116,7 +116,8 @@ export function aoMudarServicos(f: () => void): () => void {
 
 // ---------- a conta, num lugar só ----------
 
-type EstadoConta = { carregando: true } | { carregando: false; conta: Conta | null; erro?: string };
+/** `semServidor` (M1): ninguém entrou no servidor, e a conta é a de quem entrou neste aparelho por uma mídia. */
+type EstadoConta = { carregando: true } | { carregando: false; conta: Conta | null; erro?: string; semServidor?: true };
 let estado: EstadoConta = { carregando: true };
 let pedido: Promise<EstadoConta> | null = null;
 const ouvintes = new Set<() => void>();
@@ -139,7 +140,9 @@ export function aoMudarConta(f: () => void): () => void {
 export function eu(forcar = false): Promise<EstadoConta> {
   if (!pedido || forcar) {
     pedido = bruto<{ conta: Conta | null }>('GET', 'conta/eu').then((r) => {
-      const novo: EstadoConta = r.ok ? { carregando: false, conta: r.conta } : { carregando: false, conta: null, erro: r.erro };
+      const daMidia = r.ok && r.conta ? null : contaQueEntrouPorMidia();
+      const conta = r.ok && r.conta ? r.conta : daMidia ? { ...daMidia, papeis: [...daMidia.papeis], organizacoes: [], equipe: false } : null;
+      const novo: EstadoConta = { carregando: false, conta, ...(r.ok ? {} : { erro: r.erro }), ...(daMidia ? { semServidor: true as const } : {}) };
       mudar(novo);
       if (r.ok && r.conta) avisarAppAberto(r.conta.id);
       return novo;

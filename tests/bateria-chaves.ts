@@ -17,7 +17,10 @@ import {
   declararCaixa,
   derivarDaSenha,
   doBase64url,
+  completarCertificado,
   emitirCertificado,
+  emitirPorCompletar,
+  fazerFicha,
   fecharCaixa,
   fecharCofre,
   guardarSemente,
@@ -41,6 +44,9 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { esquecerChavesDesteAparelho, usarArmazem } from '../packages/interface/src/aparelho.ts';
 import * as app from '../packages/interface/src/chaves.ts';
 import { contaAtual } from '../packages/interface/src/ponte.ts';
+import * as midia from '../packages/interface/src/por-midia.ts';
+import { ArmazemMemoria } from '../packages/sincronia/src/index.ts';
+import { oQueEh } from '../packages/transporte/src/index.ts';
 import { Cliente, entrarComSenha, fazerChaves, type Chaves, type Resposta } from './apoio-protocolo.ts';
 import type { Alvo } from './bateria-conta.ts';
 
@@ -296,6 +302,94 @@ export function bateriaDasChaves(alvo: () => AlvoDasChaves): void {
     const lista = (await biaA.pedir('GET', 'chaves/aparelhos')).dados['aparelhos'] as { endereco: string; revogacao: unknown }[];
     expect(lista.find((a) => a.endereco === biaB.ap.endereco)?.revogacao).toEqual(revogacao);
   }, 30_000);
+
+  describe('M1: o aparelho que entra por uma mídia', () => {
+    const lista = async (c: Cliente) => (await c.pedir('GET', 'chaves/aparelhos')).dados as { aparelhos: { endereco: string; este: boolean }[]; esperando: Record<string, unknown>[] };
+    const AGORA = 1_798_600_000_000;
+    const aprovado = (pessoa: Identidade, ap: Identidade, nome = 'Notebook') => ({ ficha: fazerFicha(ap, nome, AGORA), certificado: emitirPorCompletar(pessoa, ap.publicas, nome, AGORA) });
+
+    it('fica esperando voltar, e o certificado inteiro o registra sem mexer na sessão de quem trouxe', async () => {
+      const { c, k } = await criar('Mídia', 'midia@exemplo.local', 'senha-da-midia');
+      const pessoa = identidadeDaSemente(k.semente);
+      const { identidade: notebook } = novoAparelho();
+      const p = aprovado(pessoa, notebook);
+      expect((await c.pedir('POST', 'chaves/aparelhos/esperar', p)).dados).toEqual({ ok: true });
+      expect((await c.pedir('POST', 'chaves/aparelhos/esperar', p)).dados).toEqual({ ok: true }); // de novo, tanto faz
+      let l = await lista(c);
+      expect(l.aparelhos).toHaveLength(1);
+      expect(l.esperando).toMatchObject([{ endereco: notebook.endereco, nome: 'Notebook', criado: AGORA, revogado_em: null, revogacao: null }]);
+      // o que está esperando não vale como certificado em rota nenhuma
+      expect((await c.pedir('POST', 'chaves/aparelhos/trazer', { certificado: p.certificado })).dados).toMatchObject({ erro: 'chaves' });
+      expect((await c.pedir('POST', 'chaves/aparelhos', { certificado: p.certificado, prova: provarSessao(notebook, c.desafio) })).dados).toMatchObject({ erro: 'chaves' });
+
+      const inteiro = completarCertificado(p.certificado, notebook);
+      expect((await c.pedir('POST', 'chaves/aparelhos/trazer', { certificado: inteiro })).dados).toEqual({ ok: true });
+      expect((await c.pedir('POST', 'chaves/aparelhos/trazer', { certificado: inteiro })).dados).toEqual({ ok: true });
+      l = await lista(c);
+      expect(l.esperando).toEqual([]);
+      expect(l.aparelhos).toHaveLength(2);
+      expect(l.aparelhos.find((a) => a.este)?.endereco).not.toBe(notebook.endereco);
+      // aprovar de novo quem já voltou não o põe para esperar
+      expect((await c.pedir('POST', 'chaves/aparelhos/esperar', p)).dados).toEqual({ ok: true });
+      expect((await lista(c)).esperando).toEqual([]);
+      // o que entrou pelo kit chega com o certificado inteiro, sem ter esperado
+      const { identidade: peloKit } = novoAparelho();
+      expect((await c.pedir('POST', 'chaves/aparelhos/trazer', { certificado: apresentarAparelho(pessoa, peloKit, 'Pelo kit') })).dados).toEqual({ ok: true });
+      expect((await lista(c)).aparelhos).toHaveLength(3);
+    });
+
+    it('tirado antes de voltar: nasce a geração nova e o certificado dele não entra mais', async () => {
+      const { c, k } = await criar('Mídia 2', 'midia2@exemplo.local', 'senha-da-midia');
+      const pessoa = identidadeDaSemente(k.semente);
+      const { identidade: notebook } = novoAparelho();
+      const p = aprovado(pessoa, notebook);
+      await c.pedir('POST', 'chaves/aparelhos/esperar', p);
+      const revogar = { revogacao: revogarAparelho(pessoa, notebook.endereco), caixa: declararCaixa(k.semente, 2), entregas: [] };
+      const r = await c.pedir('POST', 'chaves/aparelhos/revogar', revogar);
+      expect(r.dados, JSON.stringify(r.dados)).toMatchObject({ ok: true, chaves: { geracao: 2 } });
+      expect((await lista(c)).esperando).toMatchObject([{ endereco: notebook.endereco, revogacao: { aparelho: notebook.endereco } }]);
+      const inteiro = completarCertificado(p.certificado, notebook);
+      expect((await c.pedir('POST', 'chaves/aparelhos/trazer', { certificado: inteiro })).dados).toMatchObject({ erro: 'revogado' });
+      expect((await c.pedir('POST', 'chaves/aparelhos/esperar', p)).dados).toMatchObject({ erro: 'revogado' });
+      expect((await c.pedir('POST', 'chaves/aparelhos', { certificado: inteiro, prova: provarSessao(notebook, c.desafio) })).dados).toMatchObject({ erro: 'revogado' });
+      expect((await lista(c)).aparelhos).toHaveLength(1);
+    });
+
+    it('recusa a ficha de outro aparelho, a pessoa de outra conta e quem não entrou; a ficha achada na mídia não toma o aparelho do dono', async () => {
+      const { c, k } = await criar('Mídia 3', 'midia3@exemplo.local', 'senha-da-midia');
+      const { c: c2, k: k2 } = await criar('Mídia 4', 'midia4@exemplo.local', 'senha-da-midia');
+      const pessoa = identidadeDaSemente(k.semente);
+      const { identidade: notebook } = novoAparelho();
+      const { identidade: outro } = novoAparelho();
+      const p = aprovado(pessoa, notebook);
+      const esperar = async (x: unknown, quem = c) => (await quem.pedir('POST', 'chaves/aparelhos/esperar', x as Record<string, unknown>)).dados['erro'];
+      expect(await esperar({ ...p, ficha: fazerFicha(outro, 'Notebook', AGORA) })).toBe('chaves');
+      expect(await esperar({ ...p, ficha: fazerFicha(notebook, 'Outro nome', AGORA) })).toBe('chaves');
+      expect(await esperar({ ...p, ficha: { ...p.ficha, criado: AGORA + 1 } })).toBe('chaves');
+      expect(await esperar({ ...p, certificado: { ...p.certificado, nome: 'Outro nome' } })).toBe('chaves');
+      expect(await esperar({ certificado: p.certificado })).toBe('chaves');
+      expect(await esperar(p, c2)).toBe('outra_pessoa');
+      expect(await esperar(p, await cliente())).toBe('login');
+      const inteiro = completarCertificado(p.certificado, notebook);
+      expect((await c2.pedir('POST', 'chaves/aparelhos/trazer', { certificado: inteiro })).dados).toMatchObject({ erro: 'outra_pessoa' });
+      expect((await (await cliente()).pedir('POST', 'chaves/aparelhos/trazer', { certificado: inteiro })).dados).toMatchObject({ erro: 'login' });
+      expect((await c.pedir('POST', 'chaves/aparelhos/trazer', { certificado: emitirCertificado(pessoa, notebook.publicas, 'Notebook', AGORA) })).dados).toMatchObject({ erro: 'versao' });
+      // quem achou a mídia aprova a ficha na conta dele, e o dono registra o aparelho do mesmo jeito
+      expect(await esperar({ ficha: p.ficha, certificado: emitirPorCompletar(identidadeDaSemente(k2.semente), notebook.publicas, 'Notebook', AGORA) }, c2)).toBeUndefined();
+      expect((await c.pedir('POST', 'chaves/aparelhos/trazer', { certificado: inteiro })).dados).toEqual({ ok: true });
+    });
+
+    it('quem espera também conta no limite de 30', async () => {
+      const { c, k } = await criar('Mídia 5', 'midia5@exemplo.local', 'senha-da-midia');
+      const pessoa = identidadeDaSemente(k.semente);
+      const esperando = Array.from({ length: 30 }, () => aprovado(pessoa, novoAparelho().identidade));
+      const erros: unknown[] = [];
+      for (const p of esperando) erros.push((await c.pedir('POST', 'chaves/aparelhos/esperar', p)).dados['erro']);
+      expect(erros).toEqual([...Array.from({ length: 29 }, () => undefined), 'muitos']);
+      expect((await c.pedir('POST', 'chaves/aparelhos/trazer', { certificado: apresentarAparelho(pessoa, novoAparelho().identidade, 'Mais um') })).dados).toMatchObject({ erro: 'muitos' });
+      expect((await c.pedir('POST', 'chaves/aparelhos/esperar', esperando[0]!)).dados).toEqual({ ok: true });
+    });
+  });
 
   it('a caixa de entrada: só para aparelhos da conta, com contexto e tamanho conferidos', async () => {
     const caixa = b64(fecharCaixa(bia.aparelho.publicas.cifrar, 'x', new Uint8Array(4)));
@@ -681,6 +775,78 @@ export function bateriaDasChaves(alvo: () => AlvoDasChaves): void {
       expect(await app.entrar('eva-app@exemplo.local', 'senha da Eva 1')).toMatchObject({ ok: false, erro: 'dados' });
       expect((await app.entrar('eva-app@exemplo.local', 'senha nova da Eva')).ok).toBe(true);
     }, 30_000);
+
+    it('M1: aprovar quem nunca vê a internet, tirá-lo e deixá-lo voltar (por-midia.ts)', async () => {
+      const pc = await aparelho();
+      await em(pc);
+      const conta = await criarPeloApp('Mídia App', 'midia-app@exemplo.local', 'senha da mídia');
+      expect(conta.ok).toBe(true);
+      const { pessoa, aparelho: eu } = app.estadoDasChaves()!;
+      const semRede = (async () => ({ ok: false, erro: 'rede' })) as unknown as app.Pedir;
+      /** Senta na frente do que não tem internet. */
+      const noOutro = (a: Aparelho) => {
+        usarArmazem({ getItem: (k) => a.m.get(k) ?? null, setItem: (k, v) => void a.m.set(k, v), removeItem: (k) => void a.m.delete(k) });
+        app.usarPonte(semRede);
+        app.paraAMidia.mudar(null);
+        midia.abrirSemInternet();
+      };
+      const pedir = async (nome: string) => {
+        const a: Aparelho = { c: pc.c, m: new Map() };
+        noOutro(a);
+        const p = await midia.pedirEntrada({ nome });
+        const lido = p.ok ? oQueEh(p.pedido.arquivo.bytes) : null;
+        if (!p.ok || lido?.tipo !== 'pedido') throw new Error('o pedido');
+        return { a, codigo: p.pedido.codigo, pedido: lido.pedido };
+      };
+      const [notebook, perdido] = [await pedir('Notebook'), await pedir('Perdido')];
+      await em(pc);
+      const passos: number[] = [];
+      const r = await midia.aprovarEntrada(notebook.pedido, notebook.codigo, 'senha da mídia', { aoProgredir: (f) => passos.push(f) });
+      if (!r.ok) throw new Error(r.erro);
+      expect(passos.length).toBeGreaterThan(2);
+      const p = await midia.aprovarEntrada(perdido.pedido, perdido.codigo, 'senha da mídia');
+      if (!p.ok) throw new Error(p.erro);
+      const lista = async () => {
+        const l = await app.listarAparelhos();
+        return l.ok ? l.aparelhos.map((x) => [x.nome, x.esperando, x.revogado]) : [];
+      };
+      expect((await lista()).filter((x) => x[1])).toEqual(expect.arrayContaining([['Notebook', true, false], ['Perdido', true, false]]));
+
+      // a mídia do segundo se perdeu: ele sai antes de voltar, e nenhuma entrega vai para quem espera
+      const saida = await app.revogar(p.aparelho, 'senha da mídia');
+      expect(saida.ok && saida.chaves.geracao).toBe(2);
+      expect((await lista()).find((x) => x[0] === 'Perdido')).toEqual(['Perdido', true, true]);
+      expect((await app.aparelhosDaConta(pessoa!.endereco)).revogacoes).toHaveLength(1);
+
+      noOutro(notebook.a);
+      const resposta = oQueEh(r.arquivo.bytes);
+      const entrou = await midia.receberEntrada(resposta.tipo === 'resposta' ? resposta.resposta : null);
+      expect(entrou).toMatchObject({ ok: true, pessoa: pessoa!.endereco, dados: { conta: { nome: 'Mídia App', email: 'midia-app@exemplo.local' } } });
+      expect([...app.geracoesDesteAparelho().keys()]).toEqual([1]);
+
+      // a volta: um app sem documentos basta para levar as chaves de um lado ao outro
+      const vazio: midia.AppDaMidia = { app: 'notas', armazem: new ArmazemMemoria(), espacos: async () => [], comEspaco: async () => true, conhecer: () => undefined };
+      const levar = async () => {
+        const l = await midia.levarParaAMidia(vazio, { gravadoPor: 'teste@0.0.0', temNuvem: false });
+        if (!l.ok) throw new Error(l.erro);
+        return l.arquivo.bytes;
+      };
+      const ida = await levar();
+      await em(pc);
+      expect(await midia.trazerDaMidia(ida, vazio)).toMatchObject({ ok: true, entregue: true, de: { aparelho: r.aparelho } });
+      expect((await lista()).find((x) => x[0] === 'Notebook')).toEqual(['Notebook', false, false]);
+      const volta = await levar();
+      noOutro(notebook.a);
+      expect(await midia.trazerDaMidia(volta, vazio)).toMatchObject({ ok: true, de: { aparelho: eu } });
+      expect([...app.geracoesDesteAparelho().keys()]).toEqual([1, 2]);
+
+      // um dia ele vê a internet: entra com a senha, continua o mesmo aparelho e ganha a cópia da semente
+      const online: Aparelho = { c: await cliente(), m: notebook.a.m };
+      await em(online);
+      expect((await app.entrar('midia-app@exemplo.local', 'senha da mídia')).ok).toBe(true);
+      expect(app.estadoDasChaves()?.aparelho).toBe(r.aparelho);
+      expect(app.temCopiaDesteAparelho()).toBe(true);
+    }, 60_000);
 
     it('esqueci a senha num aparelho novo: trancado; o kit abre (e o kit de outra pessoa não)', async () => {
       const codigo = await codigoDeEsqueci('eva-app@exemplo.local');

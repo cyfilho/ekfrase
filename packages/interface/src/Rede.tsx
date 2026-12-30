@@ -15,6 +15,7 @@
  */
 import type { AvisoDaRede, EstadoDaRede, PorqueDoTransporte } from '@ekfrase/transporte';
 import { useEffect, useState } from 'preact/hooks';
+import { SecaoDaMidia } from './abrir-por-midia.tsx';
 import { aoMudarConta, contaAtual, noServidorEkfrase, pedir } from './ponte.ts';
 import type { T } from './tipos.ts';
 
@@ -37,7 +38,7 @@ export async function conferirRede(): Promise<Caminho[]> {
     const nao = (porque: PorqueDoTransporte): Caminho => ({ id, disponivel: false, porque });
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return nao('sem-internet');
     const conta = contaAtual();
-    if (conta.carregando || !conta.conta) return nao('sem-conta');
+    if (conta.carregando || !conta.conta || conta.semServidor) return nao('sem-conta');
     const saude = await pedir<{ sodium?: boolean }>('GET', 'saude');
     if (!saude.ok) return nao(saude.erro === 'rede' ? 'sem-internet' : 'erro');
     if (saude.sodium === false) return nao('sem-sodium');
@@ -161,6 +162,7 @@ export function RedeEAparelhos({ t, classe = 'ekf-secao', estado, aparelhos, est
             </ul>
           </div>
         )}
+        <SecaoDaMidia t={t} {...(idioma ? { idioma } : {})} />
       </div>
     </section>
   );

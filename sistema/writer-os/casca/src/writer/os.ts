@@ -42,6 +42,7 @@ import { gravarInteiro } from '../motor/pastas.ts';
 import type { Conectividade } from '../motor/portal-regras.ts';
 import { abrirSelado, novoPar, publicaDaPrivada, selar } from '../motor/selo.ts';
 import { FUSOS, TECLADOS, type Sistema } from '../motor/sistema.ts';
+import type { MidiaMontada } from '../motor/textos-na-midia.ts';
 import {
   codigoValido,
   filtrarVpn,
@@ -305,6 +306,52 @@ export class WriterOS {
     }
     if (this.motivo === null) saida.push(this.sistema.caminhos.dados);
     return saida;
+  }
+
+  /** Os discos que já se tentou montar para procurar os textos: o que a pessoa ejetou não volta sozinho. */
+  readonly #tentados = new Set<string>();
+
+  /** As mídias dos textos (M1): as USB de fora, montadas se ainda não estão. A de onde o Writer OS ligou não entra. */
+  async midiasDosTextos(): Promise<MidiaMontada[]> {
+    const saida: MidiaMontada[] = [];
+    const discos = await this.sistema.discos();
+    for (const id of this.#tentados) if (!discos.some((d) => d.id === id)) this.#tentados.delete(id);
+    for (const d of discos) {
+      let raiz = d.montado;
+      if (!raiz && !this.#tentados.has(d.id)) raiz = await this.sistema.montar(d.id);
+      this.#tentados.add(d.id);
+      const limpo = (t: string) => t.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, 60);
+      if (raiz) saida.push({ nome: `${limpo(d.nome) || 'USB'}${limpo(d.rotulo) ? ` (${limpo(d.rotulo)})` : ''}`, raiz });
+    }
+    return saida;
+  }
+
+  /** Avisa quando um disco entra, sai ou é desmontado. Olha dois arquivos do sistema: não acorda disco nenhum. */
+  vigiarDiscos(f: () => void): void {
+    const ler = async (): Promise<string> => {
+      if (this.sistema.simulado) return JSON.stringify((await this.sistema.discos()).map((d) => [d.id, d.montado]));
+      const texto = (c: string) => {
+        try {
+          return readFileSync(c, 'utf8');
+        } catch {
+          return '';
+        }
+      };
+      return texto('/proc/partitions') + texto('/proc/self/mounts');
+    };
+    let antes: string | null = null;
+    let andando = false;
+    setInterval(() => {
+      if (andando) return;
+      andando = true;
+      void ler()
+        .then((agora) => {
+          if (antes !== null && agora !== antes) f();
+          antes = agora;
+        })
+        .catch(() => undefined)
+        .finally(() => (andando = false));
+    }, 2_000).unref();
   }
 
   /** O diagnóstico dos últimos 3 boots (o `ekfrase-diagnostico.sh` já o limpa de nomes de rede) para uma mídia. */

@@ -1357,6 +1357,66 @@ try {
     ok(await ateQue(() => escola.s.aoVivo() === 1), 'de volta ao primeiro, a conta e o ao vivo voltam');
     await app.close();
     ok(await ateQue(() => escola.s.aoVivo() === 0, 5000), 'fechar o Desktop fecha tudo');
+
+    // ⑯ M1: um computador que nunca fala com o servidor entra na conta da Ana e troca com o dela só por uma mídia
+    const midiaDosTextos = join(trab, 'midia-dos-textos');
+    mkdirSync(midiaDosTextos);
+    const listaDosTextos = join(trab, 'midias-dos-textos.json');
+    writeFileSync(listaDosTextos, JSON.stringify([{ nome: 'Pendrive (G:)', raiz: midiaDosTextos }]));
+    const naSincronia = () => (existsSync(join(midiaDosTextos, 'Ekfrase', 'sincronia')) ? readdirSync(join(midiaDosTextos, 'Ekfrase', 'sincronia')).sort() : []);
+    const comTextos = async (perfilDele: string, servidor: string) => {
+      app = await abrirMotor({ perfil: join(trab, perfilDele), pacotes: pacotesDoCastelo, env: { EKFRASE_MOTOR_SERVIDOR: servidor, EKFRASE_MOTOR_MIDIAS: listaDosTextos } });
+      app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+      const p = await app.firstWindow();
+      await p.waitForSelector('.castelo', { timeout: 20_000 });
+      await pronto();
+      await irPara(p, '/conta');
+      return p;
+    };
+    const retrato = async (p: Page, nome: string) => void (pastaDosPrints && (await p.screenshot({ path: join(pastaDosPrints, `textos-${nome}.png`) })));
+    let isolado = await comTextos('perfil-isolado', SEM_SERVIDOR);
+    await isolado.locator('[data-teste="entrar-por-midia"]').first().click();
+    await isolado.locator('[data-midia-parte="pedir"] button').click();
+    const codigoDele = ((await isolado.locator('[data-teste="midia-codigo"]').textContent({ timeout: 10_000 })) ?? '').trim();
+    ok(naSincronia().length === 0, 'antes de a pessoa mandar, nada é gravado na mídia');
+    await isolado.locator('[data-midia-parte="pedido"] .principal').click();
+    await isolado.waitForSelector('[data-ekf-secao="midia"] .ekf-ok', { timeout: 10_000 });
+    await retrato(isolado, 'pedido');
+    ok(naSincronia().length === 1 && /^ekfrase-pedido-/.test(naSincronia()[0] ?? ''), `sem servidor, o pedido para entrar vai para a mídia (${naSincronia().join()})`);
+    await app.close();
+
+    const daAna = await comTextos('perfil-ao-vivo', `http://127.0.0.1:${escola.porta}`);
+    // sem a cifra do sistema (o Linux do CI) a conta não fica no disco: ela entra de novo, no aparelho que já era dela
+    if (!cifra) {
+      await daAna.waitForSelector('form input[name="senha"]', { timeout: 15_000 });
+      await daAna.fill('form input[name="email"]', 'ana.aovivo@exemplo.com');
+      await daAna.fill('form input[name="senha"]', 'uma senha comprida 1');
+      await daAna.click('form button[type="submit"]');
+    }
+    // antes de a conta aparecer, o último menu do topo é outro
+    await daAna.waitForFunction(() => document.body.innerText.includes('Ana ao Vivo'), null, { timeout: 30_000 });
+    await daAna.locator('.ekf-acoes button[aria-haspopup="menu"]').last().click();
+    await daAna.click('[data-teste="menu-midia"]');
+    await daAna.locator('.ekf-janela [data-ekf-secao="midia"] .ekf-aviso button').click({ timeout: 20_000 });
+    await daAna.fill('.ekf-janela form[data-midia-parte="aprovar"] input[name="codigo"]', codigoDele);
+    await daAna.fill('.ekf-janela form[data-midia-parte="aprovar"] input[name="senha"]', 'uma senha comprida 1');
+    await retrato(daAna, 'aprovar');
+    await daAna.click('.ekf-janela form[data-midia-parte="aprovar"] button[type="submit"]');
+    // a fase "pronta" sozinha não basta: a troca automática do castelo pode acabar antes da aprovação. O recado só vem depois de tudo gravado
+    await daAna.waitForSelector('.ekf-janela [data-ekf-secao="midia"] .ekf-ok', { timeout: 60_000 });
+    await daAna.waitForSelector('.ekf-janela [data-fase="pronta"]', { timeout: 30_000 });
+    await retrato(daAna, 'pronta');
+    ok(naSincronia().length === 2 && naSincronia()[0]?.startsWith('ekfrase-castelo-') === true && naSincronia()[1]?.startsWith('ekfrase-resposta-') === true, `aprovado com o código e a senha, a resposta e os textos já estão na mídia (${naSincronia().join()})`);
+    await app.close();
+
+    isolado = await comTextos('perfil-isolado', SEM_SERVIDOR);
+    ok(await ateQue(() => naSincronia().filter((n) => n.startsWith('ekfrase-castelo-')).length === 2, 30_000), `de volta, o computador sem servidor entra e troca sozinho (${naSincronia().join()})`);
+    ok(!naSincronia().some((n) => n.startsWith('ekfrase-resposta-')), 'e a resposta usada sai da mídia');
+    const nomeDaConta = await isolado.waitForFunction(() => document.body.innerText.includes('Ana ao Vivo'), null, { timeout: 15_000 }).then(() => true, () => false);
+    await retrato(isolado, 'entrou');
+    ok(nomeDaConta, 'com o nome da conta na tela, sem nunca ter falado com o servidor');
+    ok(await isolado.evaluate(() => Object.keys((window as unknown as { ekfraseMidia: object }).ekfraseMidia).every((k) => !/raiz|caminho/.test(k))) && !(await isolado.content()).includes('midia-dos-textos'), 'e o caminho da mídia não chega à página');
+    await app.close();
     ok(doServidor.length === 0, `sem nenhum erro nos servidores${doServidor.length ? `: ${doServidor.join('; ')}` : ''}`);
   } finally {
     await Promise.all([escola.s.desligar(), clube.s.desligar()]);

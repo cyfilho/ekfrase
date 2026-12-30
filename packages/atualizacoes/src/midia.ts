@@ -41,7 +41,7 @@ function tamanhoDe(caminho: string): number | null {
  * Uma pasta comum, no lugar onde parece estar. O `lstat` sozinho não basta no Windows: a junção feita pelo nome do volume
  * (`\\?\Volume{…}`) se diz pasta. Por isso o caminho de verdade tem de ser o da pasta de cima com este nome.
  */
-const ehPasta = (caminho: string): boolean => {
+export const ehPastaComum = (caminho: string): boolean => {
   try {
     if (!lstatSync(caminho).isDirectory()) return false;
     const igual = (x: string) => (process.platform === 'win32' ? x.toLowerCase() : x);
@@ -73,12 +73,12 @@ function apagar(caminho: string): void {
   } catch {
     return; // já não existe
   }
-  if (ehPasta(caminho)) for (const x of readdirSync(caminho)) tirarUm(join(caminho, x));
+  if (ehPastaComum(caminho)) for (const x of readdirSync(caminho)) tirarUm(join(caminho, x));
   tirarUm(caminho);
 }
 
 /** Das raízes de mídia, as que têm a pasta de atualizações. */
-export const midiasComAtualizacoes = (raizes: readonly string[]): string[] => raizes.filter((r) => ehPasta(join(r, PASTA_NA_MIDIA)));
+export const midiasComAtualizacoes = (raizes: readonly string[]): string[] => raizes.filter((r) => ehPastaComum(join(r, PASTA_NA_MIDIA)));
 
 /** Responde como o GitHub (a lista dos Releases e os arquivos, com `Range`) a partir das pastas das mídias. */
 export function buscarDaMidia(raizes: readonly string[]): Buscar {
@@ -88,13 +88,13 @@ export function buscarDaMidia(raizes: readonly string[]): Buscar {
       const pasta = join(raiz, PASTA_NA_MIDIA);
       let tags: string[];
       try {
-        tags = ehPasta(pasta) ? readdirSync(pasta) : [];
+        tags = ehPastaComum(pasta) ? readdirSync(pasta) : [];
       } catch {
         return;
       }
       for (const tag of tags) {
         const versao = TAG.exec(tag)?.[1];
-        if (!versao || !ehVersao(versao) || !ehPasta(join(pasta, tag))) continue;
+        if (!versao || !ehVersao(versao) || !ehPastaComum(join(pasta, tag))) continue;
         let nomes: string[];
         try {
           nomes = readdirSync(join(pasta, tag));
@@ -180,7 +180,7 @@ function completaNaMidia(l: Lancamento, pasta: string): boolean {
 }
 
 /** O que foi gravado desce de verdade ao disco (sem isto, tirar a mídia logo depois perderia o que ainda está na memória). */
-function descer(caminho: string, pasta = false): void {
+export function descerAoDisco(caminho: string, pasta = false): void {
   try {
     const fd = openSync(caminho, pasta ? 'r' : 'r+');
     try {
@@ -197,7 +197,7 @@ function descer(caminho: string, pasta = false): void {
 /** Tira da mídia as atualizações do Writer OS e a pasta, se não sobrar nada nela. `false` = a pasta ficou. */
 export function tirarDaMidia(raiz: string): boolean {
   const base = join(raiz, PASTA_NA_MIDIA);
-  if (!ehPasta(base)) return true;
+  if (!ehPastaComum(base)) return true;
   tirarOutras(base, '');
   try {
     rmdirSync(base);
@@ -217,7 +217,7 @@ export async function levarWriterOS(o: LevarParaAMidia): Promise<{ versao: strin
   const base = join(o.raiz, PASTA_NA_MIDIA);
   const pasta = join(base, l.tag);
   const obra = join(base, `${l.tag}.parte`);
-  const jaEstava = ehPasta(base) && ehPasta(pasta);
+  const jaEstava = ehPastaComum(base) && ehPastaComum(pasta);
   if (o.rapido && jaEstava && completaNaMidia(l, pasta)) {
     tirarOutras(base, l.tag);
     return { versao: l.versao, pasta, jaEstava };
@@ -230,12 +230,12 @@ export async function levarWriterOS(o: LevarParaAMidia): Promise<{ versao: strin
   // a mídia pode ter vindo de qualquer lugar: um link no caminho levaria a gravação para outra pasta deste computador
   for (const p of [base, destino]) {
     mkdirSync(p, { recursive: true });
-    if (!ehPasta(p)) throw new ErroManifesto('formato', `${p} não é uma pasta comum`);
+    if (!ehPastaComum(p)) throw new ErroManifesto('formato', `${p} não é uma pasta comum`);
   }
   const gravar = (nome: string, texto: string) => {
     apagar(join(destino, nome));
     writeFileSync(join(destino, nome), texto, { flag: 'wx' });
-    descer(join(destino, nome));
+    descerAoDisco(join(destino, nome));
   };
   await o.guarda.doLancamento(l, o.buscar);
   // os avisos de chave nova vão sempre: quem está sem internet também precisa aprender a chave
@@ -285,10 +285,10 @@ export async function levarWriterOS(o: LevarParaAMidia): Promise<{ versao: strin
   }
   parar();
   if (!jaEstava) {
-    descer(destino, true);
+    descerAoDisco(destino, true);
     renameSync(obra, pasta);
   }
-  descer(base, true);
+  descerAoDisco(base, true);
   tirarOutras(base, l.tag);
   apagar(obra);
   return { versao: l.versao, pasta, jaEstava };

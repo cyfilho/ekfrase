@@ -40,6 +40,7 @@ import type { Cofre } from '../motor/cofre.ts';
 import { abrirPortal } from '../motor/portal.ts';
 import { origemDe, Rede } from '../motor/rede.ts';
 import { SistemaLinux, SistemaSimulado, type Sistema } from '../motor/sistema.ts';
+import { CANAIS_DOS_TEXTOS, pedidosDosTextos, TextosNaMidia } from '../motor/textos-na-midia.ts';
 import { ligarAgente } from './agente-teste.ts';
 import { AtualizacoesOS } from './atualizacoes-os.ts';
 import { atualizacoesDoPC } from './atualizacoes-pc.ts';
@@ -317,6 +318,22 @@ void app.whenReady().then(async () => {
       if (!daPagina(e)) throw new Error('recusado');
       return chamarCanal(f, a);
     });
+  if (writerOS) {
+    // os textos por uma mídia (M1): a página troca, aqui só os arquivos da pasta `Ekfrase/sincronia/`
+    const w = writerOS;
+    const textos = new TextosNaMidia({ listar: () => w.midiasDosTextos(), aoMudar: (m) => pagina.enviar(CANAIS_DOS_TEXTOS.mudou, m) });
+    let olhando = false;
+    for (const [canal, f] of Object.entries(pedidosDosTextos(textos)))
+      ipcMain.handle(canal, (e, ...a: unknown[]) => {
+        if (!daPagina(e)) throw new Error('recusado');
+        // só depois de a página perguntar uma vez: antes da senha ninguém monta mídia nenhuma
+        if (!olhando) {
+          olhando = true;
+          w.vigiarDiscos(() => void textos.ler());
+        }
+        return f(...a);
+      });
+  }
   // o rascunho de emergência é SÍNCRONO (a página está fechando)
   for (const [canal, f] of Object.entries(canais.sincronos)) ipcMain.on(canal, (e, ...a: unknown[]) => (e.returnValue = daPagina(e) ? chamarCanal(f, a) : canal === 'rascunho:todos' ? {} : false));
   for (const [canal, f] of Object.entries(canais.avisos)) ipcMain.on(canal, (e, ...a: unknown[]) => void (daPagina(e) && chamarCanal(f, a)));

@@ -32,6 +32,8 @@ import { nuvemDoEspaco, TransportePonte, type Lembranca, type PedirAPonte, type 
 import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils.js';
 import * as chaves from './chaves.ts';
 import { ligacaoAoVivo } from './fio-no-navegador.ts';
+import { lerLembrado } from './lembrado-da-midia.ts';
+import { abrirSemInternet } from './por-midia.ts';
 import * as ponte from './ponte.ts';
 
 const pedir = ponte.pedir as PedirAPonte;
@@ -72,7 +74,8 @@ export interface ChavesAbertas {
 
 /** As chaves da conta abertas neste aparelho, ou `null` (sem conta, trancadas, ou o aparelho ainda não é dela). */
 export async function chavesDaConta(): Promise<ChavesAbertas | null> {
-  if ((await chaves.verChaves()).ok === false && !chaves.estadoDasChaves()) return null;
+  // quem entrou por uma mídia abre as chaves daqui, sem o servidor (M1)
+  if ((await chaves.verChaves()).ok === false && !abrirSemInternet()) return null;
   return chavesDeAgora();
 }
 
@@ -91,7 +94,9 @@ export function chavesDeAgora(): ChavesAbertas | null {
 export async function contaGrava(marca: string, pessoa: string): Promise<{ readonly grava: boolean; readonly antes: boolean }> {
   if (guardaDoNavegador.ler(marca + pessoa) !== null) return { grava: true, antes: true };
   const r = await ponte.pedir<{ grava?: boolean }>('GET', 'docs/espacos');
-  return { grava: r.ok && r.grava === true, antes: false };
+  // quem entrou por uma mídia (M1) não tem a quem perguntar: vale o que ela trouxe
+  const daMidia = r.ok ? null : lerLembrado(pessoa);
+  return { grava: r.ok ? r.grava === true : daMidia?.entrou != null && daMidia.dados?.grava === true, antes: false };
 }
 
 export const lembrarQueGrava = (marca: string, pessoa: string): void => guardaDoNavegador.gravar(marca + pessoa, String(Date.now()));
@@ -113,7 +118,7 @@ export function caminhoDaPonte(o: {
     ...(aoVivo ? { aoVivo } : {}),
     temConta: () => {
       const c = ponte.contaAtual();
-      return !c.carregando && c.conta !== null;
+      return !c.carregando && c.conta !== null && !c.semServidor;
     },
     online: () => navigator.onLine !== false,
     lembranca: o.lembranca,
@@ -164,6 +169,8 @@ export interface NucleoDoNavegador {
    * de novo, porque o que veio antes foi recusado como `desconhecido`. Se isso aconteceu antes de o app chegar aqui, chama na hora.
    */
   readonly aoAprender: (f: () => void) => void;
+  /** Os aparelhos que uma mídia trouxe (M1): passam a valer aqui, e o app é avisado como no `aoAprender`. */
+  readonly conhecer: (a: { readonly certificados: readonly unknown[]; readonly revogacoes: readonly unknown[] }) => void;
 }
 
 /** Monta as dependências do núcleo com a conta. Lança se o armazém não abre. */
@@ -185,7 +192,14 @@ export async function ligarNucleoNoNavegador({ ap }: ChavesAbertas, o: OpcoesDoN
     ultimaVez = Date.now();
     const novo = await chaves.aparelhosDaConta(ap.pessoa);
     Object.assign(nomes, novo.nomes);
-    if (!aprenderDe(simples, novo)) return;
+    conhecer(novo);
+  };
+  const conhecer: NucleoDoNavegador['conhecer'] = (a) => {
+    for (const c of a.certificados) {
+      const x = conferirCertificado(c);
+      if (x.ok && x.pessoa === ap.pessoa) nomes[x.aparelho] ??= x.nome;
+    }
+    if (!aprenderDe(simples, a)) return;
     if (avisar) avisar();
     else aprendeuCedo = true;
   };
@@ -218,6 +232,7 @@ export async function ligarNucleoNoNavegador({ ap }: ChavesAbertas, o: OpcoesDoN
       ...(o.grava ? { nuvem: nuvemPelaPonte } : {}),
     },
     nomes,
+    conhecer,
     aoAprender: (f) => {
       avisar = f;
       if (aprendeuCedo) {

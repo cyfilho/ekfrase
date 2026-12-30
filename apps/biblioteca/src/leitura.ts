@@ -15,7 +15,7 @@
  */
 import { chaveiroDaPessoa, indiceDaPessoa, type Identidade } from '@ekfrase/identidade';
 import { Documento, nomeDasAbas, Y, type Armazem, type CanalDeAbas, type ConflitoDeAparelho, type Lider, type Porteiro } from '@ekfrase/sincronia';
-import { nomeDoEspaco, resumoDoArmazem, Sincronizador, subiuTudo, TransporteAparelho, type Espaco, type EstadoDaRede, type ResumoDaNuvem, type Transporte } from '@ekfrase/transporte';
+import { appDeUmSincronizador, nomeDoEspaco, resumoDoArmazem, Sincronizador, subiuTudo, TransporteAparelho, type AppNaMidia, type Espaco, type EstadoDaRede, type ResumoDaNuvem, type Transporte } from '@ekfrase/transporte';
 import { lerDados, type Anotacao, type DadosLivro } from './anotacoes.ts';
 
 export const TIPO_LEITURA = 'leitura';
@@ -761,6 +761,19 @@ export class BibliotecaNoNucleo {
   async sincronizarAgora(): Promise<void> {
     await this.descarregar();
     await this.#sinc?.abrirEspaco(this.espaco.nome, () => this.#documentos(), this.espaco.sal);
+  }
+
+  /** Todos os livros da pessoa numa mídia: onde parou e as anotações (M1, `docs/ARQUITETURA.md` §7.6.1). */
+  paraAMidia(): AppNaMidia {
+    return appDeUmSincronizador({ app: 'biblioteca', armazem: this.#d.armazem, sinc: () => (this.#fechado ? null : this.#sinc), descarregar: () => this.descarregar() });
+  }
+
+  get temNuvem(): boolean {
+    return this.#sinc?.temNuvem ?? false;
+  }
+
+  trocarDeNovo(): void {
+    this.#sinc?.trocarDeNovo();
   }
 
   async descarregar(): Promise<void> {

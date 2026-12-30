@@ -11,6 +11,7 @@
  * "Sair" saber o que apagar). `ekfrase.contas-com-chaves` = o SHA-256 dos e-mails que já entraram com chaves neste
  * navegador (um servidor não rebaixa o login deles para a senha em claro); só o hash, nunca o e-mail.
  * `ekfrase.aparelho-servidor` = em qual servidor o aparelho de cada pessoa se abriu (só no computador, X13-5).
+ * `ekfrase.midia.<endereço da pessoa>` = o que se sabe pelas mídias (`lembrado-da-midia.ts`, M1).
  */
 
 export interface AparelhoGuardado {
@@ -19,7 +20,7 @@ export interface AparelhoGuardado {
   readonly semente: string;
   /** O certificado que a pessoa assinou para este aparelho (como foi à ponte). */
   readonly certificado: unknown;
-  /** A cópia cifrada da semente da pessoa (a guarda fica só na ponte). */
+  /** A cópia cifrada da semente da pessoa (a guarda fica só na ponte); `null` = entrou por uma mídia e ainda não falou com a ponte. */
   readonly guardado: unknown;
   /** As gerações da chave de caixa que este aparelho tem: geração → segredo (base64url). */
   readonly caixas: Readonly<Record<string, string>>;
@@ -33,6 +34,11 @@ const ATUAL = 'ekfrase.aparelho.atual';
 const LEMBRADOS = 'ekfrase.contas-com-chaves';
 const SERVIDORES = 'ekfrase.aparelho-servidor';
 const ENDERECO = /^[0-9a-f]{32}$/;
+
+/** O que se sabe da conta pelas mídias (M1), por pessoa. */
+export const DA_MIDIA = 'ekfrase.midia.';
+/** A conta que o Writer abre sem internet (`apps/writer/src/conta.ts`). */
+export const CONTA_DO_WRITER = 'ekfrase.writer.conta';
 
 let armazem: Armazem | null | undefined;
 
@@ -76,6 +82,8 @@ function tirar(chave: string): void {
     // nada a fazer
   }
 }
+
+export { gravar as gravarTexto, ler as lerTexto, tirar as tirarTexto };
 
 /** As chaves deste aparelho para a pessoa, ou `null`. Nunca lança com dado estragado. */
 export function lerAparelho(pessoa: string): AparelhoGuardado | null {
@@ -212,6 +220,28 @@ export function pessoaDesteAparelho(): string | null {
   return p && ENDERECO.test(p) ? p : null;
 }
 
+/** A conta de quem entrou por uma mídia, sem o servidor (M1). `id: -1` = pelas 12 palavras, e nenhum arquivo contou ainda qual é a conta. */
+export interface ContaDaMidia {
+  readonly id: number;
+  readonly nome: string;
+  readonly email: string;
+  readonly papeis: readonly string[];
+  readonly equipe: boolean;
+}
+
+/** O que o `ponte.ts` precisa saber sem carregar a cifra: quem escreveu isto foi o `por-midia.ts`, que já conferiu. */
+export function contaQueEntrouPorMidia(): ContaDaMidia | null {
+  const p = pessoaDesteAparelho();
+  if (!p || !lerAparelho(p)) return null;
+  try {
+    const l = JSON.parse(ler(DA_MIDIA + p) ?? 'null') as { entrou?: unknown; dados?: { conta?: ContaDaMidia } | null } | null;
+    if (!l?.entrou) return null;
+    return l.dados?.conta ?? { id: -1, nome: p.slice(0, 8), email: '', papeis: [], equipe: false };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Sair (ou excluir a conta): as chaves da pessoa que estava aqui somem do navegador, e com elas os documentos do núcleo
  * guardados aqui (X6: o banco `ekfrase-docs:<pessoa>` do `ArmazemIndexedDB`, com o estado em claro) e a lista dos
@@ -228,6 +258,9 @@ export function esquecerChavesDesteAparelho(base: string | null = null): void {
     esquecerServidores(p);
     tirar(PENDENTE + p);
     tirar(`ekfrase.certificados.${p}`);
+    // a conta que chegou por uma mídia (M1) foi posta no Writer por aqui: sem as chaves, ela não abre nada
+    if (ler(DA_MIDIA + p)?.includes('"entrou":"')) tirar(CONTA_DO_WRITER);
+    tirar(DA_MIDIA + p);
     try {
       globalThis.indexedDB?.deleteDatabase(`ekfrase-docs:${p}`);
     } catch {

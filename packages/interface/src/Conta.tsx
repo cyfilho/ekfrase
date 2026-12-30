@@ -7,12 +7,14 @@
  */
 import type { VNode } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { abrirPorMidia, sincroniaPorMidia } from './abrir-por-midia.tsx';
 import { ambienteFechado } from './ambiente.ts';
 import { site } from './enderecos.ts';
 import { PassosDoCadastro } from './Cadastro.tsx';
+import * as chaves from './chaves.ts';
 import { criarConta, entrar, modoDoCadastro, pedirCadastro, redefinir, redefinirComKit, type ModoDoCadastro } from './chaves.ts';
 import { mostrarSituacao } from './Chaves.tsx';
-import { esqueciSenha, type Conta } from './ponte.ts';
+import { contaAtual, esqueciSenha, type Conta } from './ponte.ts';
 import { ErroDeRede, EscolhaDoServidor, lerServidorDoDesktop } from './ServidorDoDesktop.tsx';
 import type { T } from './tipos.ts';
 
@@ -303,6 +305,24 @@ export function FormConta({
         <p class="ekf-trocar">
           {modo === 'entrar' && (
             <>
+              {sincroniaPorMidia() && chaves.aparelhoParaDocumentos() === null && (
+                <button
+                  type="button"
+                  class="ekf-link"
+                  data-teste="entrar-por-midia"
+                  onClick={() =>
+                    abrirPorMidia(t, {
+                      idioma,
+                      aoEntrar: () => {
+                        const c = contaAtual();
+                        if (!c.carregando && c.conta) aoEntrar(c.conta);
+                      },
+                    })
+                  }
+                >
+                  {t('nucleo.midia.entrar.link')}
+                </button>
+              )}
               <button type="button" class="ekf-link" onClick={() => trocar('esqueci')}>
                 {t('nucleo.conta.esqueci.link')}
               </button>
