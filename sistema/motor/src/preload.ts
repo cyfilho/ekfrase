@@ -150,6 +150,16 @@ if (ehDoCastelo(location.href)) {
         ipcRenderer.on(CANAIS.andamento, ouvir);
         return () => void ipcRenderer.removeListener(CANAIS.andamento, ouvir);
       },
+      // as atualizações do Writer OS numa mídia USB
+      midias: (reler: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.midias, reler === true),
+      escolherMidia: (id: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.escolherMidia, String(id)),
+      largarMidia: (id: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.largarMidia, String(id)),
+      aoMudarMidias: (f: unknown): (() => void) => {
+        if (typeof f !== 'function') return () => undefined;
+        const ouvir = (_e: unknown, m: unknown) => void (f as (m: unknown) => void)(m);
+        ipcRenderer.on(CANAIS.midiasMudaram, ouvir);
+        return () => void ipcRenderer.removeListener(CANAIS.midiasMudaram, ouvir);
+      },
       aoMudar: (f: unknown): (() => void) => {
         if (typeof f !== 'function') return () => undefined;
         const ouvir = () => void (f as () => void)();

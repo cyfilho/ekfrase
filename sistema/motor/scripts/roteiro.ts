@@ -31,7 +31,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -90,6 +90,8 @@ if (!args.includes('--sem-montar')) {
 if (!existsSync(join(CASTELO, 'dist', 'index.html'))) throw new Error('apps/castelo/dist não existe: rode sem --sem-montar');
 if (!existsSync(join(WRITER, 'dist', 'index.html'))) throw new Error('apps/writer/dist não existe: rode sem --sem-montar');
 const trab = mkdtempSync(join(tmpdir(), 'motor-roteiro-'));
+/** Onde guardar prints das telas (`EKFRASE_MOTOR_PRINTS=<pasta>`), para ver como ficou. */
+const pastaDosPrints = process.env['EKFRASE_MOTOR_PRINTS'] ?? '';
 const assinador = assinadorTeste();
 writeFileSync(join(trab, 'chave.pub'), assinador.chave);
 
@@ -343,10 +345,10 @@ try {
   ok((await castelo.locator('.inicio').count()) === 0, 'e não tem as seções que contam o site');
   const temPonte = await castelo.evaluate(() => {
     const m = (window as unknown as { ekfraseMotor?: Record<string, unknown> }).ekfraseMotor;
-    const funcoes = ['apps', 'abrir', 'instalar', 'desinstalar', 'atualizacoes', 'procurar', 'atualizar', 'atualizarPrograma', 'reiniciarPrograma', 'usarModo', 'aoMudar', 'abrirArquivo', 'aoMostrarAtualizacoes', 'recadoDoArquivo', 'aoRecado', 'aoAndar'];
+    const funcoes = ['apps', 'abrir', 'instalar', 'desinstalar', 'atualizacoes', 'procurar', 'atualizar', 'atualizarPrograma', 'reiniciarPrograma', 'usarModo', 'aoMudar', 'abrirArquivo', 'aoMostrarAtualizacoes', 'recadoDoArquivo', 'aoRecado', 'aoAndar', 'midias', 'escolherMidia', 'largarMidia', 'aoMudarMidias'];
     return !!m && Object.isFrozen(m) && funcoes.every((k) => typeof m[k] === 'function') && Object.keys(m).length === funcoes.length;
   });
-  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 16 funções da lista, dos apps, das atualizações e do arquivo, congelado)');
+  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 20 funções da lista, dos apps, das atualizações, do arquivo e das mídias, congelado)');
   type Lista = { instalados: Array<{ id: string; versao: string; nome?: string }>; oferecidos: Array<{ id: string; versao: string; naPasta: boolean }> };
   const lista = await castelo.evaluate(() => (window as unknown as { ekfraseMotor: { apps(): Promise<unknown> } }).ekfraseMotor.apps()) as Lista;
   ok(lista.instalados.map((m) => `${m.id}@${m.versao}`).join() === `castelo@${casteloDeVerdade.manifesto.versao}` && lista.instalados[0]?.nome === 'nucleo.app.castelo', 'a lista traz o manifesto do castelo instalado');
@@ -1032,6 +1034,154 @@ try {
   const idsSemRede = await casteloSemRede.$$eval('[data-teste="apps-motor"] li', (l) => l.map((x) => (x.getAttribute('data-teste') ?? '').replace('app-motor-', '')));
   ok(idsSemRede.join() === 'castelo,notas', `e oferece o que a pasta de pacotes tem (${idsSemRede.join()})`);
   ok((await casteloSemRede.locator('[data-teste="apps-motor-procurar"]').count()) === 1, 'com o botão para procurar de novo');
+
+  await app.close();
+
+  // (e) 30/12/2026: as atualizações do Writer OS numa mídia USB. A pessoa escolhe a mídia uma vez na tela Atualizações; daí em
+  // diante a versão nova vai para ela sozinha. As mídias são pastas de mentira: o roteiro nunca olha as de verdade.
+  const midia = join(trab, 'midia-ssd');
+  const outraMidia = join(trab, 'midia-pendrive');
+  mkdirSync(midia);
+  mkdirSync(outraMidia);
+  writeFileSync(join(midia, 'meu-texto.txt'), 'da pessoa');
+  const listaDeMidias = join(trab, 'midias.json');
+  const ligadas = (...m: Array<[string, string]>) => writeFileSync(listaDeMidias, JSON.stringify(m.map(([nome, raiz]) => ({ nome, raiz }))));
+  ligadas(['SSD (E:)', midia], ['Pendrive (F:)', outraMidia]);
+  const arquivosDoOS = new Map<string, Buffer>();
+  let versaoDoOS = '';
+  const lancarOS = (v: string) => {
+    versaoDoOS = v;
+    const imagem = randomBytes(2_000_000);
+    const nome = `ekfrase-writer-os-${v}.squashfs`;
+    const m = Buffer.from(JSON.stringify({ app: 'ekfrase-writer-os', versao: v, canal: 'estavel', arquivos: [{ papel: 'squashfs', nome, tamanho: imagem.length, sha256: createHash('sha256').update(imagem).digest('hex') }] }));
+    arquivosDoOS.clear();
+    arquivosDoOS.set(nome, imagem);
+    arquivosDoOS.set(`ekfrase-writer-os-${v}.atualizacao.json`, m);
+    arquivosDoOS.set(`ekfrase-writer-os-${v}.atualizacao.json.minisig`, Buffer.from(assinador.assinar(m, `Ekfrase Writer OS ${v} atualizacao`)));
+  };
+  lancarOS('0.9.1');
+  const ghOS = createServer((req, res) => {
+    const porta = (ghOS.address() as { port: number }).port;
+    if (req.url?.startsWith('/repos/cyfilho/ekfrase/releases')) {
+      res.setHeader('content-type', 'application/json');
+      const assets = [...arquivosDoOS].map(([name, b]) => ({ name, browser_download_url: `http://127.0.0.1:${porta}/os/${name}`, size: b.length }));
+      return res.end(JSON.stringify([{ tag_name: `writer-os-v${versaoDoOS}`, draft: false, prerelease: false, assets }]));
+    }
+    const b = arquivosDoOS.get((req.url ?? '').replace('/os/', ''));
+    if (!b) {
+      res.statusCode = 404;
+      return res.end();
+    }
+    res.setHeader('content-length', String(b.length));
+    if (b.length < 100_000) return res.end(b);
+    // devagar, para dar tempo de ver a barra
+    let i = 0;
+    const pingar = () => {
+      const pedaco = b.subarray(i, (i += 200_000));
+      if (!pedaco.length) return res.end();
+      res.write(pedaco);
+      setTimeout(pingar, 150);
+    };
+    pingar();
+  });
+  await new Promise<void>((r) => ghOS.listen(0, '127.0.0.1', r));
+  const comMidia = {
+    perfil: join(trab, 'perfil-midia'),
+    pacotes: pacotesDoCastelo,
+    env: { EKFRASE_MOTOR_API: `http://127.0.0.1:${(ghOS.address() as { port: number }).port}`, EKFRASE_MOTOR_BUSCA: '1', EKFRASE_MOTOR_MIDIAS: listaDeMidias },
+  };
+  app = await abrirMotor(comMidia);
+  app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+  let casteloM = await app.firstWindow();
+  await casteloM.waitForSelector('.castelo', { timeout: 20_000 });
+  await pronto();
+  await casteloM.click('[data-teste="menu-desktop"]');
+  await casteloM.click('[data-teste="desktop-atualizacoes"]');
+  await casteloM.waitForSelector('[data-teste="midia"]', { timeout: 10_000 });
+  const nasMidias = () => casteloM.$$eval('[data-teste="midia"]', (l) => l.map((x) => `${x.querySelector('strong')?.textContent} ${x.getAttribute('data-situacao')}`));
+  ok((await nasMidias()).join() === 'SSD (E:) livre,Pendrive (F:) livre', `a tela Atualizações mostra as mídias ligadas (${(await nasMidias()).join(', ')})`);
+  ok(!(await casteloM.content()).includes('midia-ssd'), 'sem o caminho delas na página');
+  const antesDeEscolher = existsSync(join(midia, 'Ekfrase-Atualizacoes')) || existsSync(join(outraMidia, 'Ekfrase-Atualizacoes'));
+  ok(!antesDeEscolher, 'e nada é gravado numa mídia que ninguém escolheu');
+  await casteloM.locator('[data-teste="midia"]').first().locator('[data-teste="midia-usar"]').click();
+  ok(await casteloM.waitForSelector('[data-teste="midia"][data-situacao="levando"] [role="progressbar"]', { timeout: 10_000 }).then(() => true, () => false), 'escolhida, a versão nova começa a ir, com a barra');
+  if (pastaDosPrints) await casteloM.screenshot({ path: join(pastaDosPrints, 'midia-levando.png'), fullPage: true });
+  ok(await casteloM.waitForSelector('[data-teste="midia"][data-situacao="em-dia"]', { timeout: 20_000 }).then(() => true, () => false), 'e a tela diz quando já dá para tirar');
+  if (pastaDosPrints) await casteloM.screenshot({ path: join(pastaDosPrints, 'midia-em-dia.png'), fullPage: true });
+  const naMidia = () => readdirSync(join(midia, 'Ekfrase-Atualizacoes')).join();
+  ok(naMidia() === 'writer-os-v0.9.1', `a versão está inteira na mídia (${naMidia()})`);
+  ok(!existsSync(join(outraMidia, 'Ekfrase-Atualizacoes')), 'a outra mídia continua sem nada');
+  // uma mídia preparada para apagar arquivos deste computador: as "versões velhas" são atalhos para uma pasta daqui. O apagar
+  // recursivo do Node entra neles quando roda no Electron do Windows (e só nele), por isso isto se confere aqui
+  const daqui = join(trab, 'pasta-deste-computador');
+  mkdirSync(daqui);
+  writeFileSync(join(daqui, 'precioso.txt'), 'não apague');
+  const armadilha = join(trab, 'midia-armadilha');
+  const dentro = join(armadilha, 'Ekfrase-Atualizacoes');
+  mkdirSync(join(dentro, 'writer-os-v0.0.2'), { recursive: true });
+  symlinkSync(daqui, join(dentro, 'writer-os-v0.0.1'), 'junction');
+  symlinkSync(daqui, join(dentro, 'writer-os-v0.0.2', 'x'), 'junction');
+  if (process.platform === 'win32') {
+    // a junção pelo nome do volume, que se diz uma pasta comum
+    const volume = spawnSync('mountvol', [`${daqui.slice(0, 2)}\\`, '/L'], { encoding: 'utf8' }).stdout.trim();
+    spawnSync('cmd.exe', ['/c', 'mklink', '/J', join(dentro, 'writer-os-v0.0.3'), `${volume}${daqui.slice(3)}`]);
+    ok(existsSync(join(dentro, 'writer-os-v0.0.3', 'precioso.txt')), 'a armadilha está armada');
+  }
+  ligadas(['SSD (E:)', midia], ['Armadilha (G:)', armadilha]);
+  await motor('lerMidias');
+  const emDia = await casteloM.waitForFunction(() => document.querySelectorAll('[data-teste="midia"][data-situacao="em-dia"]').length === 2, null, { timeout: 20_000 }).then(() => true, () => false);
+  ok(emDia && readdirSync(dentro).join() === 'writer-os-v0.9.1', `os atalhos saem da mídia (${readdirSync(dentro).join()})`);
+  ok(existsSync(join(daqui, 'precioso.txt')), 'e a pasta deste computador, do outro lado deles, fica inteira');
+  const pedirM = (f: string, ...a: unknown[]) => casteloM.evaluate(([g, x]) => (window as unknown as { ekfraseMotor: Record<string, (...y: unknown[]) => Promise<unknown>> }).ekfraseMotor[g as string]!(...(x as unknown[])), [f, a] as const);
+  ok((await pedirM('escolherMidia', outraMidia)) === false && (await pedirM('largarMidia', '../x')) === false && !existsSync(join(outraMidia, 'Ekfrase-Atualizacoes')), 'um caminho no lugar do id é recusado');
+  // a mídia sai, sai uma versão nova, e ela volta: vai sozinha
+  ligadas();
+  await motor('lerMidias');
+  ok(await casteloM.waitForSelector('[data-teste="midias-nenhuma"]', { timeout: 5_000 }).then(() => true, () => false), 'tirada a mídia, ela some da tela');
+  lancarOS('0.9.2');
+  ligadas(['SSD (E:)', midia]);
+  await motor('lerMidias');
+  const sozinha = await casteloM.waitForSelector('[data-teste="midia"][data-situacao="em-dia"]', { timeout: 20_000 }).then(() => true, () => false);
+  ok(sozinha && naMidia() === 'writer-os-v0.9.2', `ligada de novo, recebe a versão nova sozinha, no lugar da de antes (${naMidia()})`);
+  if (process.platform === 'win32') {
+    // o aviso que o Windows manda a toda janela quando um disco entra ou sai (WM_DEVICECHANGE, DBT_DEVNODES_CHANGED)
+    ligadas(['SSD (E:)', midia], ['Pendrive (F:)', outraMidia]);
+    const alca = await app.evaluate(({ BrowserWindow }) => String(BrowserWindow.getAllWindows()[0]!.getNativeWindowHandle().readBigUInt64LE()));
+    const avisar = `Add-Type -Name U -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'; [W.U]::PostMessage([IntPtr]${alca}, 0x0219, [IntPtr]7, [IntPtr]::Zero)`;
+    spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', avisar], { windowsHide: true, timeout: 60_000 });
+    ok(await casteloM.waitForFunction(() => document.querySelectorAll('[data-teste="midia"]').length === 2, null, { timeout: 15_000 }).then(() => true, () => false), 'o aviso do Windows de que um disco entrou faz o Desktop reler as mídias');
+    ligadas(['SSD (E:)', midia]);
+  }
+  await app.close();
+  // com a mídia já ligada ao abrir o Desktop, e a pessoa só na tela dos apps
+  lancarOS('0.9.3');
+  app = await abrirMotor(comMidia);
+  app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+  casteloM = await app.firstWindow();
+  await casteloM.waitForSelector('.castelo', { timeout: 20_000 });
+  await pronto();
+  await irParaApps(casteloM);
+  await motor('lerMidias');
+  ok(await casteloM.waitForSelector('[data-teste="faixa-midia"] [role="progressbar"]', { timeout: 10_000 }).then(() => true, () => false), 'ao abrir o Desktop com a mídia ligada, a tela dos apps mostra a versão nova indo');
+  ok(await casteloM.waitForSelector('[data-teste="faixa-midia"] .aviso-ok', { timeout: 20_000 }).then(() => naMidia() === 'writer-os-v0.9.3', () => false), 'e diz quando terminou');
+  // no "Só quando eu mandar", nada vai sozinho
+  await pedirM('usarModo', 'manual');
+  lancarOS('0.9.4');
+  ligadas();
+  await motor('lerMidias');
+  ligadas(['SSD (E:)', midia]);
+  await motor('lerMidias');
+  await new Promise((r) => setTimeout(r, 1_500));
+  ok(naMidia() === 'writer-os-v0.9.3', 'no "Só quando eu mandar", nada vai sozinho');
+  // parar de usar: sai o que o Desktop pôs, e só isso
+  await casteloM.click('[data-teste="menu-desktop"]');
+  await casteloM.click('[data-teste="desktop-atualizacoes"]');
+  await casteloM.click('[data-teste="midia-parar"]');
+  await casteloM.click('[data-teste="midia-parar-sim"]');
+  ok(await casteloM.waitForSelector('[data-teste="midia"][data-situacao="livre"]', { timeout: 10_000 }).then(() => true, () => false), '"Parar de usar" pergunta antes e solta a mídia');
+  ok(!existsSync(join(midia, 'Ekfrase-Atualizacoes')) && readFileSync(join(midia, 'meu-texto.txt'), 'utf8') === 'da pessoa', 'a pasta das atualizações sai e o arquivo da pessoa fica');
+  ghOS.closeAllConnections();
+  ghOS.close();
 
   // ⑭ D5: a rede em todo app, com um servidor só para o Desktop inteiro. (a) O servidor que não responde: o erro diz qual e
   // deixa trocar; a troca confere o endereço, recarrega os apps abertos e vale para todos; cada app tem os seus cookies.

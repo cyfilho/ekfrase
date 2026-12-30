@@ -439,5 +439,7 @@
   "conta.erro.kit_conta": "No account on this server opens with those 12 words. Check that the kit belongs to this account.",
   "conta.codigo_servidor": "Server code",
   "conta.codigo_servidor.ajuda": "8 letters and numbers, like KQ7M-3XPA. Ask whoever runs this server.",
-  "conta.erro.codigo_servidor": "That server code isn't right. Check it with whoever runs this server and type it again."
+  "conta.erro.codigo_servidor": "That server code isn't right. Check it with whoever runs this server and type it again.",
+  "desktop.midia.pronta": "Writer OS {versao} saved to the drive",
+  "desktop.midia.pode_tirar": "{nome}. You can remove it now and use it on the computer without internet."
 }

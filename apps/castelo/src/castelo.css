@@ -1875,6 +1875,36 @@ ul.livros-conversa {
   align-items: center;
   justify-content: space-between;
 }
+/* As atualizações do Writer OS numa mídia USB (30/12/2026) */
+.midias-motor {
+  margin-top: 1.2rem;
+  padding-top: 1rem;
+  border-top: var(--px) solid var(--borda);
+}
+
+.midias-motor h3 {
+  margin: 0 0 0.5rem;
+}
+
+.midias-motor strong,
+.faixa-midia strong {
+  overflow-wrap: anywhere;
+}
+
+.midias-botoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.midias-situacao {
+  flex: 1 1 100%;
+}
+
+.midias-situacao p,
+.faixa-midia p {
+  margin: 0;
+}
 /* A lista dos apps do Ekfrase Desktop (D2b): no menu do Desktop e na /apps do modo normal */
 .apps-motor {
   max-width: 44rem;

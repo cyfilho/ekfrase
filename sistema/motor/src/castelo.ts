@@ -86,6 +86,14 @@ export const CANAIS = {
   fio: 'motor:fio',
   /** aviso do processo principal ao app dono do fio (X13-5): `AvisoDoFio` */
   avisoDoFio: 'motor:aviso-do-fio',
+  /** pedido do castelo (30/12/2026; `midia.ts`): as mídias USB ligadas → `MidiaNaTela[]`; com `true`, relê antes o que está ligado */
+  midias: 'motor:midias',
+  /** pedido do castelo: levar as atualizações do Writer OS a uma mídia (`id` da lista) → `boolean` */
+  escolherMidia: 'motor:escolher-midia',
+  /** pedido do castelo: parar de levar e tirar da mídia o que o Desktop pôs nela (`id`) → `boolean` */
+  largarMidia: 'motor:largar-midia',
+  /** aviso do processo principal ao castelo: a lista das mídias mudou (`MidiaNaTela[]`) */
+  midiasMudaram: 'motor:midias-mudaram',
 } as const;
 
 /** Canais IPC exclusivos da janela da Biblioteca (`app://biblioteca/`): acervo sob demanda na pasta «Biblioteca Ekfrase». */
