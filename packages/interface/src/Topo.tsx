@@ -8,6 +8,7 @@ import { BotaoTema } from './BotaoTema.tsx';
 import { BotaoFeedback } from './Feedback.tsx';
 import { IconePasseio, IconePessoa } from './icones.tsx';
 import { Menu } from './Menu.tsx';
+import { abrirPorMidia, sincroniaPorMidia } from './abrir-por-midia.tsx';
 import { avisarSeRedefinida } from './Chaves.tsx';
 import { FormConta } from './Conta.tsx';
 import { Janela } from './Janela.tsx';
@@ -20,8 +21,8 @@ import { aoMudarConta, aoMudarPerfil, aoMudarServicos, contaAtual, eu, oferece, 
 import { SeletorIdioma } from './SeletorIdioma.tsx';
 import type { T } from './tipos.ts';
 
-/** A conta de quem está usando, sempre atual (a mesma em todo o site). */
-export function useConta(): { carregando: boolean; conta: Conta | null } {
+/** A conta de quem está usando, sempre atual (a mesma em todo o site). `semServidor` = entrou neste aparelho por uma mídia, e no servidor ninguém entrou. */
+export function useConta(): { carregando: boolean; conta: Conta | null; semServidor?: true } {
   const [, setV] = useState(0);
   useEffect(() => {
     const parar = aoMudarConta(() => setV((n) => n + 1));
@@ -29,7 +30,7 @@ export function useConta(): { carregando: boolean; conta: Conta | null } {
     return parar;
   }, []);
   const e = contaAtual();
-  return e.carregando ? { carregando: true, conta: null } : { carregando: false, conta: e.conta };
+  return e.carregando ? { carregando: true, conta: null } : { carregando: false, conta: e.conta, ...(e.semServidor ? { semServidor: true as const } : {}) };
 }
 
 /** O servidor de agora tem esta rota? Muda sozinho quando ele responde (X13-4). */
@@ -80,13 +81,19 @@ export function useFoto(): string | null {
  * (a conta Ekfrase é opcional: passear e baixar não pedem conta, DEC-P050).
  */
 export function BotaoConta({ t, aoSair, comEntrar }: { t: T; aoSair?: () => void; comEntrar?: boolean }) {
-  const { conta, carregando } = useConta();
+  const { conta, carregando, semServidor } = useConta();
   const foto = useFoto();
   const [entrando, setEntrando] = useState(false);
   // X2c-4: um aparelho da pessoa que ficou sem sessão (a senha foi redefinida pelo e-mail) mostra o aviso
   useEffect(() => {
     if (!carregando && !conta) avisarSeRedefinida(t);
   }, [carregando, conta]);
+  const janela = entrando && (
+    <Janela titulo={t('nucleo.conta.titulo')} t={t} fechar={() => setEntrando(false)}>
+      <p>{t('nucleo.conta.ekfrase.explicacao')}</p>
+      <FormConta t={t} app="ekfrase" idioma={document.documentElement.lang || 'pt-BR'} podeCriar={!semServidor} emailInicial={conta?.email ?? ''} aoEntrar={() => setEntrando(false)} />
+    </Janela>
+  );
   if (!conta) {
     if (!comEntrar || carregando) return null;
     const rotulo = t('nucleo.conta.entrar.ekfrase');
@@ -95,16 +102,12 @@ export function BotaoConta({ t, aoSair, comEntrar }: { t: T; aoSair?: () => void
         <button type="button" class="ekf-icone" title={rotulo} aria-label={rotulo} onClick={() => setEntrando(true)}>
           <IconePessoa />
         </button>
-        {entrando && (
-          <Janela titulo={t('nucleo.conta.titulo')} t={t} fechar={() => setEntrando(false)}>
-            <p>{t('nucleo.conta.ekfrase.explicacao')}</p>
-            <FormConta t={t} app="ekfrase" idioma={document.documentElement.lang || 'pt-BR'} podeCriar aoEntrar={() => setEntrando(false)} />
-          </Janela>
-        )}
+        {janela}
       </>
     );
   }
   return (
+    <>
     <Menu rotulo={t('nucleo.conta.menu', { nome: conta.nome })} icone={foto ? <img class="ekf-foto" src={foto} alt="" width={20} height={20} /> : <IconePessoa />}>
       {(fechar) => (
         <>
@@ -113,6 +116,14 @@ export function BotaoConta({ t, aoSair, comEntrar }: { t: T; aoSair?: () => void
             <strong>{conta.nome}</strong>
             <small>{conta.email}</small>
           </p>
+          {semServidor && (
+            <>
+              <p class="ekf-dica">{t('nucleo.midia.sem_servidor')}</p>
+              <button type="button" role="menuitem" onClick={() => (fechar(), setEntrando(true))}>
+                {t('nucleo.midia.sem_servidor.entrar')}
+              </button>
+            </>
+          )}
           {!ambienteFechado() && (
             <>
               <a role="menuitem" href={site.conta}>
@@ -128,11 +139,17 @@ export function BotaoConta({ t, aoSair, comEntrar }: { t: T; aoSair?: () => void
               )}
             </>
           )}
+          {sincroniaPorMidia() && (
+            <button type="button" role="menuitem" data-teste="menu-midia" onClick={() => (fechar(), abrirPorMidia(t))}>
+              {t('nucleo.midia.menu')}
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"
             onClick={() => {
               fechar();
+              if (semServidor && !confirm(t('nucleo.midia.sair.confirmar'))) return;
               // o Writer confere antes se a nuvem tem tudo (X8-2); se a pessoa preferir esperar, fica
               void podeSair().then((ok) => (ok ? sair().then(() => aoSair?.()) : undefined));
             }}
@@ -142,6 +159,8 @@ export function BotaoConta({ t, aoSair, comEntrar }: { t: T; aoSair?: () => void
         </>
       )}
     </Menu>
+    {janela}
+    </>
   );
 }
 

@@ -25,7 +25,7 @@ canônico (os bits de sobra do último caractere são zero; quem lê recusa qual
 - `assinatura = Ed25519.sign(segredo_assinar, utf8("ekfrase/" + contexto) ‖ 0x00 ‖ mensagem)`, 64 bytes.
 - O contexto casa com `^[a-z][a-z0-9-]{0,62}$`. Os de hoje: `certificado-aparelho`, `certificado-aparelho-posse` (a prova de
   posse, §4), `revogacao-aparelho`,
-  `caixa-da-pessoa` (§9), `cofre-da-pessoa` (§10), `sessao-aparelho` (§12), `pedido-aparelho` (§13), `senha-pelo-kit` (§15) e `envelope-doc` (os envelopes dos documentos,
+  `caixa-da-pessoa` (§9), `cofre-da-pessoa` (§10), `sessao-aparelho` (§12), `pedido-aparelho` (§13), `senha-pelo-kit` (§15), `ficha-de-entrada` (§16) e `envelope-doc` (os envelopes dos documentos,
   `../envelopes/README.md`) `membros-espaco` (as entradas da lista de membros, `../membros/README.md`) (o próximo: os pacotes).
 - **Conferir é estrito** (RFC 8032 §5.1.7, sem as folgas do ZIP-215): `S < L`, a pública e o `R` na codificação
   canônica, nada de ponto de ordem pequena, como no `crypto_sign_verify_detached` do libsodium. Ao ler as públicas
@@ -231,3 +231,42 @@ assina com ela a senha nova:
   dá-lo a quem usa o kit e levar para lá a senha assinada. Antes disso, a versão 2 deste pedido tem de trazer o endereço
   do servidor.
 - Casos: `geracoes.json` (`senha_pelo_kit`: a pessoa do mesmo arquivo, com o cofre e a chave de entrar de `cofre.json`).
+
+## 16. Entrar na conta por uma mídia (M1)
+Um aparelho que nunca fala com o servidor pede para entrar na conta por um arquivo, um aparelho da pessoa com internet aprova e a resposta
+volta por outro arquivo. Nem a senha, nem o código, nem a semente da pessoa vão na mídia.
+
+**O código** tem 10 letras do alfabeto `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, sorteadas com a mesma chance, e aparece só na tela do aparelho
+novo (`KQ7M3-XPA4R`). Para ler o que a pessoa digitou: maiúsculas, sem espaços nem traços, e exatamente 10 letras do alfabeto.
+- `K = Argon2id(código, sal, m = 65536, t = 3, p = 1)` e, do `K`, a chave do cofre como no §8. O `kdf` do pedido tem de ter exatamente estes
+  parâmetros: outro é recusado, mais leve ou mais pesado.
+- Dessa chave, por HKDF-SHA256 sem sal, 32 bytes cada: `ekfrase/midia/pedido` (a prova do pedido) e `ekfrase/midia/resposta` (a da resposta).
+- As duas provas são HMAC-SHA256 do JSON canônico (§3) do objeto **sem** o campo `prova`.
+
+**A ficha** diz quem pede, assinada pelo próprio aparelho (§2, contexto `ficha-de-entrada`) sobre o objeto sem `assinatura`:
+```json
+{ "v": 1, "aparelho": { "assinar": "…", "cifrar": "…" }, "nome": "<como no §4>", "criado": 0, "assinatura": "<b64u>" }
+```
+**O pedido:** `{ "v": 1, "ficha": {…}, "kdf": {…}, "prova": "<b64u, 32 bytes>" }`.
+
+**A resposta:**
+```json
+{ "v": 1, "pedido": "<b64u(SHA-256(JSON canônico do pedido inteiro))>", "certificado": {…}, "caixa": "<b64u>", "prova": "<b64u>" }
+```
+- `certificado` é o da versão 2 (§4) **sem** o campo `posse`: a pessoa assina o mesmo corpo de sempre, com o `nome` e o `criado` da ficha. O
+  aparelho novo, ao receber, faz a `posse` e o completa. O resultado é igual ao de quem entrou pela internet. Sem a `posse`, ele não vale
+  como certificado em lugar nenhum.
+- `caixa` é a do §5 para o aparelho novo, contexto `entrada-por-midia`, com
+  `{ "v": 1, "geracoes": { "1": "<b64u, 32 bytes>", … }, "declaracao": {…}, "dados": … }`: os segredos da chave de caixa (§9) de 1 até a geração
+  de agora, a declaração assinada da de agora e o que o app precisar (a conta). A semente não vai, nem uma geração futura: com ela, o aparelho
+  tirado da conta continuaria lendo.
+
+**Quem aprova confere** a forma do pedido, a assinatura da ficha e a prova com o código digitado. **O aparelho novo confere**, nesta ordem: a
+forma; que `pedido` é o do pedido dele (`outro-pedido`); a assinatura da pessoa no certificado (`certificado`); a prova (`prova`); que o
+certificado é deste aparelho, com o nome e a data do pedido (`certificado`); a caixa; que a declaração é da mesma pessoa; e que o segredo da
+geração de agora dá a pública declarada.
+
+**Por que 10 letras:** quem acha a mídia testa códigos sem limite no próprio computador. São 31¹⁰ (uns 49 bits) com um Argon2id de 64 MiB em cada
+tentativa. O código barra as duas trocas: um pedido de outro aparelho no lugar do verdadeiro, e uma resposta que poria o aparelho na conta de
+outra pessoa.
+- Casos: `por-midia.json`.

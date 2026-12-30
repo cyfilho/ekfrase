@@ -11,6 +11,7 @@
  * "Virar ideia" vai pelo Correio (`correio.ts`) ao Writer, dono das ideias; a ideia guarda `de_nota`.
  */
 import { lerNotasDoEkfr, tituloDe, type NotasNoNucleo } from '@ekfrase/notas';
+import type { AppOferecido } from '@ekfrase/interface/troca-por-midia.ts';
 import { levarParaAConta, ligarDaConta, ligarSemConta, temNotasSemConta, type NotasLigadas, type OpcoesDoNavegador } from '@ekfrase/notas/navegador';
 import { TelaDasNotas, caminhoDaVista, vistaDoCaminho, type AcoesDaNota, type Vista } from '@ekfrase/notas/tela';
 import { ChavesNesteAparelho, chaves, noApp } from '@ekfrase/interface';
@@ -63,6 +64,12 @@ function cadernoDe(s: Sessao): Caderno {
   fila = c.pronto;
   caderno = c;
   return c;
+}
+
+/** O caderno, para a sincronia por uma mídia (M1): abre se ainda não abriu. */
+export async function notasNaTroca(s: Sessao): ReturnType<AppOferecido['abrir']> {
+  const troca = (await cadernoDe(s).pronto)?.troca;
+  return troca ? { troca, soltar: async () => undefined } : null;
 }
 
 /** Fecha o caderno aberto (a sessão do Writer acabou: saiu da conta, trocou de pasta). */

@@ -59,6 +59,7 @@ import {
   separarPalavras,
   type ChavesDaSenha,
   type ChavesPublicas,
+  type DeclaracaoDeCaixa,
   type Identidade,
   type IdiomaDoKit,
   type ParametrosDaSenha,
@@ -70,11 +71,13 @@ import {
   apagarPendente,
   estadoLembrado,
   gravarAparelho,
+  gravarTexto,
   guardarPendente,
   lembrarContaComChaves,
   lembrarEstadoDasChaves,
   lerAparelho,
   lerPendente,
+  lerTexto,
   marcarPessoaAtual,
   marcarServidorDoAparelho,
   pessoaDesteAparelho,
@@ -82,6 +85,7 @@ import {
   servidoresDoAparelho,
   type AparelhoGuardado,
 } from './aparelho.ts';
+import { aparelhoDo, aparelhoTirado, juntarPor, lembrarDeclaracoes, lerLembrado } from './lembrado-da-midia.ts';
 import { contaAtual, mudarConta, pedir as pedirNaPonte, type Conta, type Resposta } from './ponte.ts';
 import { servidorDeAgora } from './servidor-de-agora.ts';
 
@@ -472,6 +476,14 @@ function comGeracoes(a: AparelhoGuardado, semente: Uint8Array, ate: number): Apa
   return { ...a, caixas };
 }
 
+/** Com a semente aberta: as declarações de todas as gerações, para as mídias (M1). Só quem tem a semente as assina. */
+function declararPara(pessoa: string, semente: Uint8Array, ate: number): void {
+  const tem = lerLembrado(pessoa).declaracoes;
+  const novas: DeclaracaoDeCaixa[] = [];
+  for (let g = Math.max(1, ate - GERACOES_GUARDADAS + 1); g <= ate; g++) if (!tem[String(g)]) novas.push(declararCaixa(semente, g));
+  lembrarDeclaracoes(pessoa, novas);
+}
+
 /**
  * O pacote que a ponte confere ao nascer uma pessoa (criar conta, a conta de antes que troca, redefinir a de antes,
  * a pessoa nova): o cofre com a senha, assinado; a geração 1; este aparelho apresentado, com a guarda e a prova.
@@ -518,6 +530,8 @@ async function ligarAparelho(semente: Uint8Array, e: EstadoDasChaves, novaGuarda
   if (!cert?.ok || cert.aparelho !== ap?.endereco) local = null; // estragado ou de outro par: começa de novo
   // X4c-3 (R2e M4): o certificado de antes (a versão 1, sem a prova de posse) vira a 2 agora que a semente está aberta
   const v2 = local && ap && cert?.ok && !cert.posse ? apresentarAparelho(pessoa, ap, cert.nome) : null;
+  // quem entrou por uma mídia (M1) não tem a cópia da semente: nasce agora, na primeira vez que fala com a ponte
+  if (local && !local.guardado) novaGuarda = true;
   if (local && ap && (estado.aparelho !== ap.endereco || novaGuarda || v2)) {
     const g = novaGuarda ? guardarSemente(semente, ap.endereco) : null;
     const r = await pedir<{ chaves: unknown }>('POST', 'chaves/aparelhos', {
@@ -560,6 +574,7 @@ async function ligarAparelho(semente: Uint8Array, e: EstadoDasChaves, novaGuarda
   }
   local = comGeracoes(local, semente, Math.max(1, estado.geracao));
   gravarAparelho(pessoa.endereco, local);
+  declararPara(pessoa.endereco, semente, Math.max(1, estado.geracao));
   mudar(estado);
   await lerCaixaDeEntrada();
   return { ok: true, chaves: estado };
@@ -595,6 +610,7 @@ export async function lerCaixaDeEntrada(): Promise<void> {
     const publica = publicaDaGeracao(segredo);
     if (d && d.pessoa === pessoa && String(d.geracao) === g && publica && iguais(publica, d.cifrar)) {
       caixas[g] = b64(segredo);
+      lembrarDeclaracoes(pessoa, [r.declaracoes?.[g] as DeclaracaoDeCaixa]);
       if (Number.isSafeInteger(x.id)) lidas.push(x.id);
     }
     apagar(segredo);
@@ -920,7 +936,7 @@ export function precisaDaSenha(): boolean {
 export function temCopiaDesteAparelho(): boolean {
   const p = estadoAtual?.pessoa?.endereco;
   const local = p ? lerAparelho(p) : null;
-  return local !== null && sementeDoAparelho(local) !== null;
+  return !!local?.guardado && sementeDoAparelho(local) !== null;
 }
 
 /** O código de erro do kit lido (`kit_quantidade`, `kit_palavra` com as posições, `kit_conferencia`). */
@@ -1218,13 +1234,15 @@ export interface Aparelho {
   /** O certificado confere (assinado pela pessoa da conta). Um aparelho que não confere não recebe nada. */
   readonly confere: boolean;
   readonly publicas: ChavesPublicas | null;
+  /** Aprovado por uma mídia (M1), e ela ainda não voltou: já pode ser tirado, e o servidor não lhe entrega nada (`publicas: null`). */
+  readonly esperando: boolean;
 }
 
 export async function listarAparelhos(): Promise<Resposta<{ aparelhos: Aparelho[] }>> {
   const v = estadoAtual?.pessoa ? { ok: true as const, chaves: estadoAtual } : await verChaves();
   if (!v.ok) return v;
   const pessoa = v.chaves.pessoa?.endereco;
-  const r = await pedir<{ aparelhos: Record<string, unknown>[] }>('GET', 'chaves/aparelhos');
+  const r = await pedir<{ aparelhos: Record<string, unknown>[]; esperando?: Record<string, unknown>[] }>('GET', 'chaves/aparelhos');
   if (!r.ok) return r;
   const aparelhos = (Array.isArray(r.aparelhos) ? r.aparelhos : []).map((a): Aparelho => {
     const c = pessoa ? conferirAparelho(a['certificado'], { pessoa }) : null;
@@ -1239,9 +1257,24 @@ export async function listarAparelhos(): Promise<Resposta<{ aparelhos: Aparelho[
       este: a['este'] === true,
       confere,
       publicas: confere && c?.ok ? c.publicas : null,
+      esperando: false,
     };
   });
-  return { ok: true, aparelhos };
+  const esperando = (Array.isArray(r.esperando) ? r.esperando : []).map(
+    (a): Aparelho => ({
+      endereco: String(a['endereco'] ?? ''),
+      nome: String(a['nome'] ?? ''),
+      criado: Number(a['criado'] ?? 0),
+      vistoEm: null,
+      revogado: a['revogacao'] !== null && a['revogacao'] !== undefined,
+      tirado: false,
+      este: false,
+      confere: false,
+      publicas: null,
+      esperando: true,
+    }),
+  );
+  return { ok: true, aparelhos: [...aparelhos, ...esperando] };
 }
 
 /**
@@ -1293,6 +1326,7 @@ async function revogarComSemente(semente: Uint8Array, estado: EstadoDasChaves, e
   mudar(est);
   const local = lerAparelho(pessoa.endereco);
   if (local) gravarAparelho(pessoa.endereco, comGeracoes(local, semente, est.geracao));
+  declararPara(pessoa.endereco, semente, est.geracao);
   await lerCaixaDeEntrada();
   return { ok: true, chaves: est };
 }
@@ -1505,22 +1539,38 @@ export interface AparelhosDaConta {
 
 const CERTIFICADOS = 'ekfrase.certificados.';
 
+/** Os aparelhos da conta que o servidor disse da última vez, sem os das mídias. */
+export function aparelhosDoServidor(pessoa: string): AparelhosDaConta {
+  try {
+    const j = JSON.parse(lerTexto(CERTIFICADOS + pessoa) ?? 'null') as AparelhosDaConta | null;
+    if (j && Array.isArray(j.certificados) && Array.isArray(j.revogacoes) && j.nomes && typeof j.nomes === 'object') return j;
+  } catch {
+    // estragado: como se ele não tivesse dito
+  }
+  return { certificados: [], revogacoes: [], nomes: {} };
+}
+
+/** O que este aparelho sabe agora, sem perguntar a ninguém: o que o servidor disse e o que veio pelas mídias (M1). */
+export const aparelhosGuardados = (pessoa: string): AparelhosDaConta => comOsDasMidias(pessoa, aparelhosDoServidor(pessoa));
+
+function comOsDasMidias(pessoa: string, s: AparelhosDaConta): AparelhosDaConta {
+  const m = lerLembrado(pessoa);
+  if (m.certificados.length === 0 && m.revogacoes.length === 0) return s;
+  const nomes: Record<string, string> = {};
+  for (const c of m.certificados) {
+    const x = conferirAparelho(c, { pessoa });
+    if (x.ok) nomes[x.aparelho] = x.nome;
+  }
+  return { certificados: juntarPor(aparelhoDo(pessoa), s.certificados, m.certificados), revogacoes: juntarPor(aparelhoTirado(pessoa), s.revogacoes, m.revogacoes), nomes: { ...nomes, ...s.nomes } };
+}
+
 /**
  * Os aparelhos da conta para o porteiro dos documentos (X6): da ponte (`chaves/aparelhos`) e guardados neste navegador
  * para quando não houver internet. Quem confere cada certificado é o porteiro (`PorteiroSimples.apresentar`), nunca isto.
  */
 export async function aparelhosDaConta(pessoa: string): Promise<AparelhosDaConta> {
-  const vazio: AparelhosDaConta = { certificados: [], revogacoes: [], nomes: {} };
-  const chave = CERTIFICADOS + pessoa;
-  let guardado = vazio;
-  try {
-    const j = JSON.parse(localStorage.getItem(chave) ?? 'null') as AparelhosDaConta | null;
-    if (j && Array.isArray(j.certificados) && Array.isArray(j.revogacoes) && j.nomes && typeof j.nomes === 'object') guardado = j;
-  } catch {
-    // sem armazenamento: só a ponte
-  }
-  const r = await pedir<{ aparelhos: Record<string, unknown>[] }>('GET', 'chaves/aparelhos');
-  if (!r.ok || !Array.isArray(r.aparelhos)) return guardado;
+  const r = await pedir<{ aparelhos: Record<string, unknown>[]; esperando?: Record<string, unknown>[] }>('GET', 'chaves/aparelhos');
+  if (!r.ok || !Array.isArray(r.aparelhos)) return aparelhosGuardados(pessoa);
   const certificados: unknown[] = [];
   const revogacoes: unknown[] = [];
   const nomes: Record<string, string> = {};
@@ -1529,13 +1579,11 @@ export async function aparelhosDaConta(pessoa: string): Promise<AparelhosDaConta
     if (a['revogacao']) revogacoes.push(a['revogacao']);
     if (typeof a['endereco'] === 'string') nomes[a['endereco']] = String(a['nome'] ?? '').slice(0, 60);
   }
+  // quem foi tirado antes de voltar (M1): o que ele ainda trouxer por uma mídia não entra
+  for (const a of Array.isArray(r.esperando) ? r.esperando : []) if (a['revogacao']) revogacoes.push(a['revogacao']);
   const novo = { certificados, revogacoes, nomes };
-  try {
-    localStorage.setItem(chave, JSON.stringify(novo));
-  } catch {
-    // cheio ou barrado
-  }
-  return novo;
+  gravarTexto(CERTIFICADOS + pessoa, JSON.stringify(novo));
+  return comOsDasMidias(pessoa, novo);
 }
 
 /** As gerações da chave de caixa que este aparelho tem (para abrir as entregas, X4). */
@@ -1549,3 +1597,14 @@ export function geracoesDesteAparelho(): ReadonlyMap<number, Uint8Array> {
   }
   return m;
 }
+
+/** Só para o `por-midia.ts` (M1): o que ele precisa daqui de dentro. */
+export const paraAMidia = {
+  abrirComSenhaAtual,
+  comGeracoes,
+  declararPara,
+  erroDoKit,
+  mudar,
+  sementeDoAparelho,
+  pedir: ((metodo, rota, corpo) => pedir(metodo, rota, corpo)) as Pedir,
+};

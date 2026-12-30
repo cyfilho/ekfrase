@@ -6,7 +6,8 @@
  * "Nova história" e "Entrar com convite"; as ideias soltas num painel ao lado; os avisos das cópias de conflito e das cenas que ficaram
  * de um capítulo fechado (X13-6).
  */
-import { noApp } from '@ekfrase/interface';
+import { abrirPorMidia, noApp } from '@ekfrase/interface';
+import { entrouPorMidia } from '@ekfrase/interface/por-midia.ts';
 import { partesHlc, type Cena, type Historia, type Ideia } from '@ekfrase/writer-nucleo';
 import type { CopiaDeCapitulo, ResumoCompartilhamento } from '@ekfrase/writer-nucleo/nucleo';
 import type { TargetedKeyboardEvent } from 'preact';
@@ -171,6 +172,16 @@ export function Estante() {
           </p>
         )}
         <ChavesDaNuvem />
+        {s.conta && !s.nucleo && entrouPorMidia() && (
+          <div class="aviso-caixa suave" role="note" data-teste="aviso-esperando-midia">
+            <p>{t('writer.midia.esperando')}</p>
+            <div class="aviso-recuperar-acoes">
+              <button type="button" class="botao principal" onClick={() => abrirPorMidia(t)}>
+                {t('nucleo.midia.menu')}
+              </button>
+            </div>
+          </div>
+        )}
         {s.conta && (s.motivoEspera === 'aparelho-revogado' || faltaram > 0) && (
           <div class="aviso-caixa" role="alert" data-teste="aviso-recuperar-nuvem">
             {confirmandoRecuperar ? (

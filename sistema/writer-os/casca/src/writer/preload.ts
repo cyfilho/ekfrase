@@ -9,6 +9,7 @@
  * E segura o arrastar: um arquivo solto na janela (fora de um campo de arquivo) não abre nada.
  */
 import { contextBridge, ipcRenderer } from 'electron';
+import { montarPonteDosTextos } from '../motor/ponte-dos-textos.ts';
 import { montarPonte, segurarArrastar, type Transporte } from './ponte-comum.ts';
 
 const transporte: Transporte = {
@@ -30,5 +31,8 @@ contextBridge.exposeInMainWorld(
     atualizacoes: process.argv.includes('--ekfrase-atualizacoes=1'),
   }),
 );
+
+// M1: os textos por uma mídia USB, só no Writer OS (no computador, quem faz isso é o Ekfrase Desktop)
+if (process.argv.includes('--ekfrase-os=1')) contextBridge.exposeInMainWorld('ekfraseMidia', montarPonteDosTextos(transporte.pedir, transporte.ouvir));
 
 segurarArrastar();

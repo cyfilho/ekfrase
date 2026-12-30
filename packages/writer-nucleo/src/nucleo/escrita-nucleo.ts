@@ -106,6 +106,7 @@ import {
   type Espaco,
   type EstadoDaRede,
   type ListaDoEspaco,
+  type AppNaMidia,
   type ResumoDaNuvem,
   type Sentido,
   type Transporte,
@@ -2564,8 +2565,74 @@ export class EscritaNoNucleo {
     try {
       return await this.#esperarEmDia(h.espaco, docs, sentidos, espera, sinal);
     } finally {
-      if (this.#ligada !== id) await this.#desligar(l);
+      if (this.#ligada !== id && !this.#naMidia.has(id)) await this.#desligar(l);
     }
+  }
+
+  /** As histórias que estão recebendo o que veio numa mídia: a visita que acaba no meio não as desliga. */
+  readonly #naMidia = new Set<string>();
+
+  /**
+   * O Writer inteiro numa mídia (M1, `docs/ARQUITETURA.md` §7.6.1): a estante primeiro, que é quem conta das histórias, e cada história, também as
+   * fechadas e as que acabaram (o fim ainda tem de andar). Uma história de que a pessoa saiu não vai.
+   */
+  paraAMidia(): AppNaMidia {
+    const daEstante = async () => (await this.#indice?.sinc.espacosParaLevar()) ?? [];
+    return {
+      app: 'writer',
+      armazem: this.#d.armazem,
+      descarregar: () => this.descarregar(),
+      espacos: async () => {
+        const saida = await daEstante();
+        for (const e of this.#aVisitar()) {
+          const h = await this.#historia(e.id).catch(() => null);
+          if (!h || h.fora) continue;
+          const { lista } = h;
+          saida.push({
+            espaco: h.espaco.nome,
+            docs: [...new Set([...this.#docsDaHistoria(h), h.ciclo.doc, ...h.ciclo.documentosDoCiclo()])],
+            lista: h.estado && lista ? { registro: lista.registro as EntradaDeMembros[], aparelhos: lista.aparelhos, declaracoes: lista.declaracoes } : null,
+          });
+        }
+        return saida;
+      },
+      comEspaco: async (espaco, f) => {
+        if (this.#fechado) return false;
+        if ((await daEstante()).some((e) => e.espaco === espaco)) {
+          if (!this.#indice) return false;
+          await f(this.#indice.sinc);
+          await this.descarregar();
+          return true;
+        }
+        const e = this.#aVisitar().find((x) => x.espaco.nome === espaco);
+        const h = e ? await this.#historia(e.id).catch(() => null) : null;
+        if (!h) return false;
+        this.#naMidia.add(h.id);
+        try {
+          const l = await this.#ligarDaHistoria(h);
+          await f(l.sinc);
+          await this.descarregar();
+        } finally {
+          this.#naMidia.delete(h.id);
+          if (this.#ligada !== h.id) {
+            await this.#desligar(this.#ligacoes.get(h.espaco.nome) ?? null);
+            // com uma nuvem, o que a mídia trouxe sobe logo
+            this.#agendarVisita(h.id);
+          }
+        }
+        return true;
+      },
+    };
+  }
+
+  /** Este aparelho sabe pela nuvem os fins definitivos? */
+  get temNuvem(): boolean {
+    return this.#indice?.sinc.temNuvem ?? false;
+  }
+
+  /** O servidor passou a conhecer um aparelho que ele recusava: a troca de novo, no que está ligado. */
+  trocarDeNovo(): void {
+    for (const l of this.#ligacoes.values()) l.sinc.trocarDeNovo();
   }
 
   /** Uma história mexida sem estar ligada: o que mudou sobe logo (numa visita curta, uma de cada vez). */

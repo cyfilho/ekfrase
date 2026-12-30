@@ -224,6 +224,47 @@ final class Cripto
         return ['pessoa' => $pessoa, 'aparelho' => $aparelho, 'nome' => $c['nome'], 'criado' => $c['criado'], 'posse' => $v === 2];
     }
 
+    /**
+     * A ficha de quem entra por uma mídia (§16), assinada pelo próprio aparelho.
+     * @return array{aparelho: array, nome: string, criado: int}|null
+     */
+    public static function ficha(mixed $f): ?array
+    {
+        if (!self::soEstes($f, ['v', 'aparelho', 'nome', 'criado', 'assinatura']) || $f['v'] !== 1) {
+            return null;
+        }
+        $aparelho = self::publicas($f['aparelho']);
+        if ($aparelho === null || !self::nomeValido($f['nome']) || !self::quandoValido($f['criado'])) {
+            return null;
+        }
+        $corpo = self::corpo($f);
+        if ($corpo === null || !self::conferir($aparelho['assinar'], 'ficha-de-entrada', $corpo, $f['assinatura'])) {
+            return null;
+        }
+        return ['aparelho' => $aparelho, 'nome' => $f['nome'], 'criado' => $f['criado']];
+    }
+
+    /**
+     * O certificado da versão 2 ainda sem a `posse` (§16): a pessoa assinou, falta o aparelho. Não vale como certificado.
+     * @return array{pessoa: array, aparelho: array, nome: string, criado: int}|null
+     */
+    public static function porCompletar(mixed $c): ?array
+    {
+        if (!self::soEstes($c, ['v', 'pessoa', 'aparelho', 'nome', 'criado', 'assinatura']) || $c['v'] !== 2) {
+            return null;
+        }
+        $pessoa = self::publicas($c['pessoa']);
+        $aparelho = self::publicas($c['aparelho']);
+        if ($pessoa === null || $aparelho === null || !self::nomeValido($c['nome']) || !self::quandoValido($c['criado'])) {
+            return null;
+        }
+        $corpo = self::corpo($c);
+        if ($corpo === null || !self::conferir($pessoa['assinar'], 'certificado-aparelho', $corpo, $c['assinatura'])) {
+            return null;
+        }
+        return ['pessoa' => $pessoa, 'aparelho' => $aparelho, 'nome' => $c['nome'], 'criado' => $c['criado']];
+    }
+
     /** A revogação (§4); devolve `[endereço da pessoa, endereço do aparelho]` ou `null`. */
     public static function revogacao(mixed $r): ?array
     {
@@ -559,11 +600,11 @@ final class Chaves
     }
 
     /**
-     * Põe (ou atualiza) o aparelho e liga esta sessão a ele. X4c-3 (R2e M4): um aparelho, uma conta (o endereço é único no
+     * Põe (ou atualiza) o aparelho e, com `$ligar`, liga esta sessão a ele. X4c-3 (R2e M4): um aparelho, uma conta (o endereço é único no
      * banco inteiro: de outra conta, `aparelho_alheio` 409); aparelho novo só com a prova de posse (`versao`); a versão 1
      * só vale para a linha que já existe e nunca troca um certificado que tem a posse; a versão 2 troca o guardado.
      */
-    private static function gravarAparelho(int $conta, array $cert, string $json, ?string $guarda): void
+    private static function gravarAparelho(int $conta, array $cert, string $json, ?string $guarda, bool $ligar = true): void
     {
         $e = $cert['aparelho']['endereco'];
         if (Banco::valor('SELECT 1 FROM id_aparelhos WHERE endereco = :e AND conta_id <> :c', ['e' => $e, 'c' => $conta]) !== null) {
@@ -601,7 +642,30 @@ final class Chaves
                 Banco::executar('UPDATE id_aparelhos SET guarda = COALESCE(:g, guarda), visto_em = NOW() WHERE conta_id = :c AND endereco = :e', ['c' => $conta, 'e' => $e, 'g' => $guarda]);
             }
         }
-        Sessao::ligarAparelho($e);
+        // quem entrou por uma mídia já não está esperando (M1)
+        Banco::executar('DELETE FROM id_entradas WHERE conta_id = :c AND endereco = :e AND revogado_em IS NULL', ['c' => $conta, 'e' => $e]);
+        if ($ligar) {
+            Sessao::ligarAparelho($e);
+        }
+    }
+
+    /** O aparelho saiu desta conta (revogado ou tirado), já registrado ou ainda esperando voltar pela mídia? */
+    private static function saiuDaConta(int $conta, string $e): bool
+    {
+        $p = ['c' => $conta, 'e' => $e];
+        return Banco::valor('SELECT 1 FROM id_aparelhos WHERE conta_id = :c AND endereco = :e AND (revogado_em IS NOT NULL OR tirado_em IS NOT NULL)', $p) !== null
+            || Banco::valor('SELECT 1 FROM id_entradas WHERE conta_id = :c AND endereco = :e AND revogado_em IS NOT NULL', $p) !== null;
+    }
+
+    /** Cabe mais um aparelho na conta? Os que esperam voltar pela mídia também contam; `$menos` é o que está entrando. */
+    private static function exigirLugar(int $conta, string $menos): void
+    {
+        $p = ['c' => $conta, 'e' => $menos];
+        $quantos = (int) Banco::valor('SELECT COUNT(*) FROM id_aparelhos WHERE conta_id = :c AND endereco <> :e AND revogado_em IS NULL', $p)
+            + (int) Banco::valor('SELECT COUNT(*) FROM id_entradas WHERE conta_id = :c AND endereco <> :e AND revogado_em IS NULL', $p);
+        if ($quantos >= self::APARELHOS_MAXIMO) {
+            Resposta::erro('muitos', 409);
+        }
     }
 
     /** O pedido trouxe o pacote? Sem ele, `versao` (um app de antes, que ainda manda a senha). */
@@ -685,6 +749,7 @@ final class Chaves
             // a presença é por aparelho: sai antes dos aparelhos (B7-2b)
             Banco::executar('DELETE FROM doc_presenca WHERE aparelho IN (SELECT endereco FROM id_aparelhos WHERE conta_id = :c)', ['c' => $conta]);
             Banco::executar('DELETE FROM id_aparelhos WHERE conta_id = :c', ['c' => $conta]);
+            Banco::executar('DELETE FROM id_entradas WHERE conta_id = :c', ['c' => $conta]);
             Banco::executar('DELETE FROM id_caixa_chaves WHERE conta_id = :c', ['c' => $conta]);
             Banco::executar('DELETE FROM id_pedidos WHERE conta_id = :c', ['c' => $conta]);
             self::gravarPacote($conta, $k);
@@ -751,7 +816,19 @@ final class Chaves
                 'este' => $este === (string) $l['endereco'],
             ];
         }
-        Resposta::ok(['aparelhos' => $lista]);
+        // à parte, para o app de antes não tropeçar num certificado que ainda não vale
+        $esperando = [];
+        foreach (Banco::linhas('SELECT endereco, nome, criado, revogacao, revogado_em, registrado_em FROM id_entradas WHERE conta_id = :c ORDER BY revogado_em IS NOT NULL, registrado_em DESC, endereco', ['c' => $conta]) as $l) {
+            $esperando[] = [
+                'endereco' => (string) $l['endereco'],
+                'nome' => (string) $l['nome'],
+                'criado' => (int) $l['criado'],
+                'revogacao' => $l['revogacao'] === null ? null : json_decode((string) $l['revogacao'], true),
+                'revogado_em' => $l['revogado_em'],
+                'registrado_em' => $l['registrado_em'],
+            ];
+        }
+        Resposta::ok(['aparelhos' => $lista, 'esperando' => $esperando]);
     }
 
     /**
@@ -778,16 +855,80 @@ final class Chaves
             Resposta::erro('chaves');
         }
         $e = $cert['aparelho']['endereco'];
-        $antes = Banco::linha('SELECT revogado_em, tirado_em FROM id_aparelhos WHERE conta_id = :c AND endereco = :e', ['c' => $conta, 'e' => $e]);
-        if ($antes !== null && ($antes['revogado_em'] !== null || $antes['tirado_em'] !== null)) {
+        if (self::saiuDaConta($conta, $e)) {
             Resposta::erro('revogado', 409);
         }
-        if ($antes === null && (int) Banco::valor('SELECT COUNT(*) FROM id_aparelhos WHERE conta_id = :c AND revogado_em IS NULL', ['c' => $conta]) >= self::APARELHOS_MAXIMO) {
-            Resposta::erro('muitos', 409);
+        if (!self::aparelhoRegistrado($conta, $e)) {
+            self::exigirLugar($conta, $e);
         }
         self::gravarAparelho($conta, $cert, (string) Cripto::canonico($j['certificado']), is_string($guarda) ? $guarda : null);
         Sessao::lembrarAparelho();
         Resposta::ok(['chaves' => self::estado($conta)]);
+    }
+
+    /**
+     * POST chaves/aparelhos/esperar {ficha, certificado}: outro aparelho da conta aprovou um pedido que veio numa mídia (M1,
+     * identidade §16). O aprovado aparece na lista como "esperando voltar" e já pode ser revogado; os envelopes dele só são
+     * aceitos depois do `trazer`.
+     */
+    public static function esperar(): void
+    {
+        Sessao::exigirCsrf();
+        self::exigirSodium();
+        $conta = Sessao::contaId() ?? Resposta::erro('login', 401);
+        $p = self::pessoaDa($conta) ?? Resposta::erro('antiga', 409);
+        $j = Entrada::json();
+        $ficha = Cripto::ficha($j['ficha'] ?? null) ?? Resposta::erro('chaves');
+        $cert = Cripto::porCompletar($j['certificado'] ?? null) ?? Resposta::erro('chaves');
+        $e = $cert['aparelho']['endereco'];
+        if ($ficha['aparelho']['endereco'] !== $e || $ficha['nome'] !== $cert['nome'] || $ficha['criado'] !== $cert['criado']) {
+            Resposta::erro('chaves');
+        }
+        if ($cert['pessoa']['endereco'] !== $p['endereco']) {
+            Resposta::erro('outra_pessoa', 403);
+        }
+        if (self::saiuDaConta($conta, $e)) {
+            Resposta::erro('revogado', 409);
+        }
+        if (!self::aparelhoRegistrado($conta, $e)) {
+            self::exigirLugar($conta, $e);
+            Banco::executar(
+                'INSERT INTO id_entradas (conta_id, endereco, certificado, nome, criado) VALUES (:c, :e, :j, :n, :t)
+                 ON DUPLICATE KEY UPDATE certificado = VALUES(certificado), nome = VALUES(nome), criado = VALUES(criado)',
+                ['c' => $conta, 'e' => $e, 'j' => Cripto::canonico($j['certificado']), 'n' => $cert['nome'], 't' => $cert['criado']]
+            );
+        }
+        Resposta::ok();
+    }
+
+    /**
+     * POST chaves/aparelhos/trazer {certificado}: o certificado inteiro de um aparelho da pessoa que nunca fala com o servidor,
+     * trazido por outro da conta (M1). Vale pelas duas assinaturas, a da pessoa e a do aparelho. A sessão continua sendo de
+     * quem trouxe. Repetir só marca que o aparelho foi visto.
+     */
+    public static function trazer(): void
+    {
+        Sessao::exigirCsrf();
+        self::exigirSodium();
+        $conta = Sessao::contaId() ?? Resposta::erro('login', 401);
+        $p = self::pessoaDa($conta) ?? Resposta::erro('antiga', 409);
+        $j = Entrada::json();
+        $cert = Cripto::certificado($j['certificado'] ?? null) ?? Resposta::erro('chaves');
+        if (!$cert['posse']) {
+            Resposta::erro('versao');
+        }
+        if ($cert['pessoa']['endereco'] !== $p['endereco']) {
+            Resposta::erro('outra_pessoa', 403);
+        }
+        $e = $cert['aparelho']['endereco'];
+        if (self::saiuDaConta($conta, $e)) {
+            Resposta::erro('revogado', 409);
+        }
+        if (!self::aparelhoRegistrado($conta, $e)) {
+            self::exigirLugar($conta, $e);
+        }
+        self::gravarAparelho($conta, $cert, (string) Cripto::canonico($j['certificado']), null, false);
+        Resposta::ok();
     }
 
     /**
@@ -807,7 +948,8 @@ final class Chaves
         if ($pessoa !== $p['endereco']) {
             Resposta::erro('outra_pessoa', 403);
         }
-        $ap = Banco::linha('SELECT revogado_em FROM id_aparelhos WHERE conta_id = :c AND endereco = :e', ['c' => $conta, 'e' => $alvo]);
+        $ap = Banco::linha('SELECT revogado_em FROM id_aparelhos WHERE conta_id = :c AND endereco = :e', ['c' => $conta, 'e' => $alvo])
+            ?? Banco::linha('SELECT revogado_em FROM id_entradas WHERE conta_id = :c AND endereco = :e', ['c' => $conta, 'e' => $alvo]);
         if ($ap === null) {
             Resposta::erro('nao_existe', 404);
         }
@@ -836,6 +978,7 @@ final class Chaves
                 'UPDATE id_aparelhos SET revogado_em = NOW(), revogacao = :r, guarda = NULL WHERE conta_id = :c AND endereco = :e',
                 ['r' => Cripto::canonico($j['revogacao']), 'c' => $conta, 'e' => $alvo]
             );
+            Banco::executar('UPDATE id_entradas SET revogado_em = NOW(), revogacao = :r WHERE conta_id = :c AND endereco = :e', ['r' => Cripto::canonico($j['revogacao']), 'c' => $conta, 'e' => $alvo]);
             Banco::executar('UPDATE id_pessoas SET caixa = :x, geracao = :g WHERE conta_id = :c', ['x' => Cripto::canonico($j['caixa']), 'g' => $nova, 'c' => $conta]);
             self::guardarDeclaracao($conta, $nova, (string) Cripto::canonico($j['caixa']));
             Banco::executar('DELETE FROM id_caixa_chaves WHERE conta_id = :c AND para = :e', ['c' => $conta, 'e' => $alvo]);

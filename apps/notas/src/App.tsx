@@ -10,6 +10,7 @@
  */
 import { AcoesTopo, ChavesNesteAparelho, EntradaApp, computadorDoEkfrase, RodapeEkfrase, aoMudarEndereco, chaves, definirDetalhesDoFeedback, entradaPedida, irPara, jogo, limparEntradaPedida, noApp, telaNoApp, useConta } from '@ekfrase/interface';
 import { IconeNotaNova, TelaDasNotas, caminhoDaVista, vistaDoCaminho, type Vista } from '@ekfrase/notas/tela';
+import { oferecerApp, sempreAberto } from '@ekfrase/interface/troca-por-midia.ts';
 import { useEffect, useState } from 'preact/hooks';
 import logo from './img/logo-notas.png';
 import { diagnosticoDasNotas, levarParaAConta, ligarDaConta, ligarSemConta, semChave, temNotasSemConta, type NotasLigadas } from '@ekfrase/notas/navegador';
@@ -108,6 +109,9 @@ export function App() {
     definirDetalhesDoFeedback(() => diagnosticoDasNotas(ligado));
     return () => definirDetalhesDoFeedback(null);
   }, [ligado]);
+
+  // a sincronia por uma mídia (só com a conta)
+  useEffect(() => (ligado?.troca ? oferecerApp(sempreAberto(ligado.troca)) : undefined), [ligado]);
 
   // grava o que estava esperando ao sair da página
   useEffect(() => {

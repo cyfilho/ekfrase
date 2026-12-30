@@ -353,11 +353,15 @@ export class TransportePonte implements Transporte {
   }
 
   /**
-   * A nuvem conta as 48 h (a ponte 0.25.0 em diante)? Fica lembrado para valer também sem internet; sem conta, quem conta é
-   * o aparelho.
+   * A nuvem conta as 48 h (a ponte 0.25.0 em diante)? Fica lembrado, por aparelho, para valer também sem internet: quem abre o app
+   * sem rede não sabe se está com a conta (`temConta`), e o aparelho que só troca por uma mídia nunca sabe. Sem conta não há este caminho.
    */
   contaAsHoras(): boolean {
-    return this.#o.temConta() && this.#lembranca.ler(this.#chaveDoCiclo()) === '1';
+    return this.#lembranca.ler(this.#chaveDoCiclo()) === '1';
+  }
+
+  soubeDaNuvem(): void {
+    this.#soubeDoCiclo(true);
   }
 
   /** O espaço recomeça como se tivesse sido aberto agora: nada do que foi recusado (aqui ou lá) fica lembrado. */

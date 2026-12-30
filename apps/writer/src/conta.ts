@@ -8,7 +8,7 @@ import { useEffect, useState } from 'preact/hooks';
  * responde; aqui isso abriria o armazém errado (o `local`) e os textos da conta sumiriam da tela.
  * Então o Writer lembra neste aparelho a última conta que entrou: sem rede (ou com o servidor fora),
  * abre o armazém dela e escreve normalmente; a fila sobe quando a rede volta. Sair de verdade (a
- * ponte responde "ninguém") esquece a conta.
+ * ponte responde "ninguém") esquece a conta. Quem entrou por uma mídia tem a conta que o `ponte.eu` devolve sem o servidor.
  */
 const CHAVE = 'ekfrase.writer.conta';
 
@@ -53,8 +53,9 @@ export function useContaDoWriter(): ContaDoWriter {
   const e = ponte.contaAtual();
   if (e.carregando) return { carregando: true, conta: null, semRede: false };
   if (e.conta) {
-    lembrar(e.conta);
-    return { carregando: false, conta: e.conta, semRede: false };
+    // quem entrou por uma mídia (M1) não perde a conta porque o servidor diz que ninguém entrou nele
+    if (!e.semServidor) lembrar(e.conta);
+    return { carregando: false, conta: e.conta, semRede: e.semServidor === true };
   }
   if (e.erro === 'rede' || e.erro === 'servidor') {
     const c = lembrada();

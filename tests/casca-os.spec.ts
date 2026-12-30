@@ -32,7 +32,7 @@
  * Os prints de cada tela vão para `EKFRASE_PRINTS_OS` (se houver). Roda por `npm run teclado -- --so-os`.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -301,6 +301,38 @@ export async function percorrerCascaOS(abrir: Abrir, falar: (linha: string) => v
     r.ok(!(await p.$('[data-teste="menu-sistema"]')), 'Esc no menu fecha');
   }
   r.ok(existsSync(join(raiz1, 'run', 'sessao', 'pronta')), 'a casca avisou que a sessão abriu (o Num Lock da imagem)');
+  // M1: sem internet nenhuma, o pedido para entrar na conta vai para a mídia ligada, e só quando a pessoa manda
+  await p.keyboard.press('Control+Alt+S');
+  if (await r.esperar('os-conta-entrar', 5000)) {
+    const ativar = async (alvo: string) => {
+      await p.waitForSelector(alvo, { timeout: 10_000 });
+      await p.focus(alvo);
+      await p.keyboard.press('Enter');
+    };
+    const sincronia = join(raiz1, 'media', 'OUTRO', 'Ekfrase', 'sincronia');
+    await ativar('[data-teste="os-conta-entrar"]');
+    await ativar('[data-teste="entrar-por-midia"]');
+    await ativar('[data-midia-parte="pedir"] button');
+    r.ok(await r.esperar('midia-codigo', 15000), 'o Writer OS mostra o código do pedido');
+    r.ok(!existsSync(sincronia), 'e nada vai para a mídia sem a pessoa mandar');
+    await ativar('[data-midia-parte="pedido"] .principal');
+    const ali = () => existsSync(sincronia) && readdirSync(sincronia).some((n) => /^ekfrase-pedido-[0-9a-f]{8}[.]ekfr$/.test(n));
+    for (let i = 0; i < 80 && !ali(); i++) await p.waitForTimeout(100);
+    r.ok(ali(), 'o pedido fica em Ekfrase/sincronia na mídia');
+    await p.waitForSelector('[data-midia-parte="pedido"] .ekf-botao:not(.principal):enabled', { timeout: 10_000 });
+    await p.focus('[data-midia-parte="pedido"] .ekf-botao:not(.principal)');
+    await p.keyboard.press('Enter');
+    for (let i = 0; i < 50 && ali(); i++) await p.waitForTimeout(100);
+    r.ok(!ali(), 'desistir tira o pedido da mídia');
+    // os passos seguintes contam com a mídia sem pasta nenhuma
+    rmdirSync(sincronia);
+    rmdirSync(join(sincronia, '..'));
+    for (let i = 0; i < 4 && (await p.$('.ekf-janela')); i++) {
+      await p.keyboard.press('Escape');
+      await p.waitForTimeout(200);
+    }
+    r.ok(!(await p.$('.ekf-janela')), 'Esc fecha a janela da mídia e a da conta');
+  } else r.ok(false, 'o menu do sistema oferece Entrar');
 
   // ---- tudo Ekfrase (§6.5): nenhum link para fora, importar e salvar pela tela dos pendrives
   // o menu do sistema: a engrenagem, só com o ícone, à vista; sem o botão da conta nem o dos Ajustes no topo

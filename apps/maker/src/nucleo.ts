@@ -120,6 +120,7 @@ import {
   subiuTudo,
   TransporteAparelho,
   Visitas,
+  type AppNaMidia,
   type EmDia,
   type EstadoDaRede,
   type Espaco,
@@ -1355,7 +1356,10 @@ export class MakerNoNucleo {
   /** A visita de um mundo (quem a chama é o `Visitas`, uma por vez). O da tela já está ligado: só troca de novo. */
   async #visitar(id: string, sinal: AbortSignal): Promise<boolean> {
     if (this.#fechado || this.#abrindo === id) return false;
+    const daMidia = this.#daMidia.get(id);
+    this.#daMidia.delete(id);
     if (this.#mundo?.id === id) {
+      if (this.#mundo.ligacao) await daMidia?.(this.#mundo.ligacao.sinc);
       await this.#trocar(this.#mundo);
       return true;
     }
@@ -1365,13 +1369,20 @@ export class MakerNoNucleo {
     if (sinal.aborted) return false;
     // quem foi tirado do mundo não recebe nem manda mais nada
     if (m.fora) return true;
-    const antes = await this.#emDia(m);
-    if (antes === 'sem-resposta') return false;
-    // vivo e igual ao da nuvem: não há o que fazer, e nem é preciso abrir o mundo
-    if (antes === 'sim' && this.#d.nuvem && m.ciclo.estadoDoEspaco().estado === 'vivo') return true;
+    if (!daMidia) {
+      const antes = await this.#emDia(m);
+      if (antes === 'sem-resposta') return false;
+      // vivo e igual ao da nuvem: não há o que fazer, e nem é preciso abrir o mundo
+      if (antes === 'sim' && this.#d.nuvem && m.ciclo.estadoDoEspaco().estado === 'vivo') return true;
+    }
     try {
       const doc = await this.#abrirDoc(m);
       await this.#ligar(m, doc);
+      if (daMidia && m.ligacao) {
+        await daMidia(m.ligacao.sinc);
+        await doc.descarregar();
+        this.#nomear(m, doc);
+      }
       const emDia = await ficarEmDia({
         antes: async () => {
           // a líder decide o que chegou (outra aba pode ter a vez); o que ela escrever ainda tem de subir
@@ -1390,6 +1401,67 @@ export class MakerNoNucleo {
     } finally {
       await this.#desligarMundo(m);
     }
+  }
+
+  /** O que veio numa mídia para cada mundo: entra na visita dele, que é uma por vez e já sabe abrir e fechar. */
+  readonly #daMidia = new Map<string, (s: Sincronizador) => Promise<void>>();
+
+  /** O Maker inteiro numa mídia (M1, `docs/ARQUITETURA.md` §7.6.1): os índices primeiro e cada mundo, também os que acabaram. */
+  paraAMidia(): AppNaMidia {
+    const dosIndices = async () => (await this.#ligacaoDoIndice?.sinc.espacosParaLevar()) ?? [];
+    return {
+      app: 'maker',
+      armazem: this.#d.armazem,
+      descarregar: () => this.descarregar(),
+      espacos: async () => {
+        const saida = await dosIndices();
+        for (const w of this.#entradas()) {
+          if (w.saiu) continue;
+          const m = await this.#montar(w.id).catch(() => null);
+          if (!m || m.fora) continue;
+          const { lista } = m;
+          saida.push({
+            espaco: m.espaco.nome,
+            docs: [...new Set([m.id, m.ciclo.doc, ...m.ciclo.documentosDoCiclo()])],
+            lista: m.estado && lista ? { registro: lista.registro as EntradaDeMembros[], aparelhos: lista.aparelhos, declaracoes: lista.declaracoes } : null,
+          });
+        }
+        return saida;
+      },
+      comEspaco: async (espaco, f) => {
+        if ((await dosIndices()).some((e) => e.espaco === espaco)) {
+          if (!this.#ligacaoDoIndice) return false;
+          await f(this.#ligacaoDoIndice.sinc);
+          await this.descarregar();
+          return true;
+        }
+        const w = this.#entradas().find((x) => x.espaco.nome === espaco);
+        if (!w || this.#fechado) return false;
+        let feito = false;
+        const receber = async (s: Sincronizador) => {
+          await f(s);
+          feito = true;
+        };
+        // a pessoa está abrindo este mundo, e ele pode estar esperando justamente o que a mídia trouxe
+        for (let vez = 0; this.#abrindo === w.id && vez < 100; vez++) {
+          const l = this.#mundo?.id === w.id ? this.#mundo.ligacao : null;
+          if (l) {
+            await receber(l.sinc);
+            return true;
+          }
+          await dormir(100);
+        }
+        this.#daMidia.set(w.id, receber);
+        await this.#visitas.visitar(w.id);
+        this.#daMidia.delete(w.id);
+        return feito;
+      },
+    };
+  }
+
+  /** Este aparelho sabe pela nuvem os fins definitivos? */
+  get temNuvem(): boolean {
+    return this.#ligacaoDoIndice?.sinc.temNuvem ?? false;
   }
 
   /** O mundo que está no índice sem nome (o que voltou depois do toco) o ganha de volta do conteúdo. */

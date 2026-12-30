@@ -1139,5 +1139,6 @@
   "atualizacoes.erro.sem-midia": "No internet, and no drive connected to this computer has updates.",
   "atualizacoes.erro.midia": "Could not finish reading the drive. Plug it in again and try once more.",
   "os.luz.num": "Num Lock on",
-  "os.luz.caps": "Caps Lock on"
+  "os.luz.caps": "Caps Lock on",
+  "midia.esperando": "Your stories arrive when you bring in the file from another device. Whatever you write now is merged with them."
 }

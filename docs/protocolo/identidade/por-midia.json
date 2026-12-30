@@ -1,0 +1,78 @@
+{
+  "semente_da_pessoa": "AAECAwQFBgcICQoLDA0ODw",
+  "semente_do_aparelho": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+  "codigo": "M3XV3-FE4RA",
+  "chaves": {
+    "pedido": "n9rqEOMK6ANR0RFH6ja3hD7OLt0C7PRRLQUJcQXoz4g",
+    "resposta": "VnrySIQmNyyZavrTF5tW-NKIVjNBxx0ehvWLyEPuCaA"
+  },
+  "pedido": {
+    "v": 1,
+    "ficha": {
+      "v": 1,
+      "aparelho": {
+        "assinar": "-fhy3p_BDTDhmIVu__FiGV8IiBR59qBexAP3fyidsec",
+        "cifrar": "Sqqjla7MalVpdwM-GDKUyusJxLIQ_qV3IdYH2afpm2w"
+      },
+      "nome": "Notebook da Ana",
+      "criado": 1798600000000,
+      "assinatura": "cmFIVgUt2Focm-qCkU7sNelDSAFfUfBsBSaa0kxksGhM25TxJBcz_sm0biROyxaljeRJCnRh85hnrX6eNMQmDQ"
+    },
+    "kdf": {
+      "alg": "argon2id",
+      "m": 65536,
+      "t": 3,
+      "p": 1,
+      "sal": "9XM5VLjLi23A2mEjIzMObg"
+    },
+    "prova": "I8R4TOJl_GRNznBpHGTBRo7PXuDnuB2cZ79qRmb46eY"
+  },
+  "resposta": {
+    "v": 1,
+    "pedido": "w_1avaQGlYVuhUm3IXfCiuG7N9KqqyhiJOH_siyZ2Wo",
+    "certificado": {
+      "v": 2,
+      "pessoa": {
+        "assinar": "kEPeECKnOlErtNbShFgfqN4f1gk2x7QDMyeocP7RFCU",
+        "cifrar": "ISQWuu6kGbwf09gCUTSXPsQ4lDpqH5BCcdGbxqxDvic"
+      },
+      "aparelho": {
+        "assinar": "-fhy3p_BDTDhmIVu__FiGV8IiBR59qBexAP3fyidsec",
+        "cifrar": "Sqqjla7MalVpdwM-GDKUyusJxLIQ_qV3IdYH2afpm2w"
+      },
+      "nome": "Notebook da Ana",
+      "criado": 1798600000000,
+      "assinatura": "jCxPi0LRMXIf27_9j5VjdrG1_TFv3upD9TAYdeMnXIJjgYL-h68qT5rcDw9vMZzq8mET5ShCoOIBHvCXFd7hCw"
+    },
+    "caixa": "KYGMFci1G-OzNBI9NW9rIzOdkePrLqQceqZRP1pcjmOOTGfqBaymPyQBlA_lYinNFIVSyloMBUt_XXRoqFgGCrchydQoQZxoVMAVD4TgGQzEbG2lQbDwJnuteyKHXk2auWcffF7XMcPBcEuOJnGSl_4J-4ihucM5S9L1ljlTkzZPFi8AR22TyAAgG503seKyUdW4Omt5W5qCxTNtEmQ316bIQ3sYMjdQUrQ5rg25KEWaEOyO17CU3XLWojOGldVj9bhTVNBUxsCgXwXG0S76kE4dLMRqvRnVq1ItrGw7rsEeEOf3nHFLqHSQ8NtcrEsMYbeWOX3RZTC4yZReqr0QEGgGcAjhzhQm4DmyziDzGnobG5QIZ04BkiCtqy8a9v3-8mpGyYLUPAUDjUuNe9XK7uDfD5QP7ehMnQAsA17G_Jsana_Gq0ekxC29JOswkggg0mkeG-Q1Uv-R2OzCqyfiielnYNvS-jiJBM2hPUpBDe2TGx68PEUqLGEZHrmYLnnstV2HX4FMTMO0G1F3xiYHXWWhIGv4HIUEpUl_UF70UCFGkfZD6VOMvBRymzkJUFKQ5plygR9VPx6FzirPtDJScTumcrxGCbeEX6wJR8Uuwbwn68HFwV05hTeMGIqmEgBhQXo_axzOUzaJBC5IWBrnZKq1BCSLg1VHsGKJzMI1aUDE9JXFE4r7x7E1NR6Kcqi7pYgkZkBevRs99yjxWk6jS7Mt2Ia8ZT-y2y8RAP1_z0MaStKkeP_5QFD6n_5FFxcH5AcuqOEBARvyBJn9bMr5qGDSuHlGSHDTSGCHlbraUzdE4vayYqgEMiRvEv4j4FBbW0rV4xMXp-VT-ACTVQ1a_d3YLuuHZoZvBOcjoinUi4902Z19gQ_R6hfREDri",
+    "prova": "ex0tvNCHk4HFDKjzr9WyAPYWcSyCN41bkb4tSN7rLkg"
+  },
+  "certificado": {
+    "v": 2,
+    "pessoa": {
+      "assinar": "kEPeECKnOlErtNbShFgfqN4f1gk2x7QDMyeocP7RFCU",
+      "cifrar": "ISQWuu6kGbwf09gCUTSXPsQ4lDpqH5BCcdGbxqxDvic"
+    },
+    "aparelho": {
+      "assinar": "-fhy3p_BDTDhmIVu__FiGV8IiBR59qBexAP3fyidsec",
+      "cifrar": "Sqqjla7MalVpdwM-GDKUyusJxLIQ_qV3IdYH2afpm2w"
+    },
+    "nome": "Notebook da Ana",
+    "criado": 1798600000000,
+    "posse": "qC1L1_zcs5i2pYPxdX_J01kAtaheDSegabgfM8BzTe3XczkKyhh-9tVzXj2dVYoefOX5PkFLnYP8y4t8wT5ABQ",
+    "assinatura": "jCxPi0LRMXIf27_9j5VjdrG1_TFv3upD9TAYdeMnXIJjgYL-h68qT5rcDw9vMZzq8mET5ShCoOIBHvCXFd7hCw"
+  },
+  "geracoes": {
+    "1": "a6NLAL0OmrmhH3haPuZ8LHYXxTyLuk96EvQLEit2pXw",
+    "2": "fsirqVQsAhwnHLEI0iomoPKlG5L5P6uv7YV6hyafqTo",
+    "3": "hpLY5JnM15qsMD639yYdkv2_7YOqF02iNoH9MouKUEI"
+  },
+  "dados": {
+    "conta": {
+      "id": 12,
+      "nome": "Ana Lúcia",
+      "email": "ana@exemplo.local"
+    },
+    "servidor": "https://ekfrase.com/api/v1"
+  }
+}

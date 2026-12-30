@@ -34,7 +34,7 @@ require_once $base . '/src/Membros.php';
 require_once $base . '/src/Painel.php';
 require_once $base . '/src/Visitas.php';
 
-const VERSAO = '0.26.0';
+const VERSAO = '0.27.0';
 
 ini_set('display_errors', '0');
 date_default_timezone_set('America/Sao_Paulo');
@@ -68,6 +68,8 @@ $rotas = [
     'GET chaves/aparelhos' => [Chaves::class, 'aparelhos'],
     'POST chaves/aparelhos' => [Chaves::class, 'apresentar'],
     'POST chaves/aparelhos/revogar' => [Chaves::class, 'revogar'],
+    'POST chaves/aparelhos/esperar' => [Chaves::class, 'esperar'],
+    'POST chaves/aparelhos/trazer' => [Chaves::class, 'trazer'],
     'GET chaves/caixa' => [Chaves::class, 'caixas'],
     'POST chaves/caixa' => [Chaves::class, 'deixarCaixa'],
     'POST chaves/caixa/apagar' => [Chaves::class, 'apagarCaixas'],

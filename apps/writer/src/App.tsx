@@ -13,6 +13,8 @@
  * aberta, quem manda é ela.
  */
 import { AcoesTopo, EntradaApp, RodapeEkfrase, computadorDoEkfrase, chaves, definirAmbienteFechado, entradaDoApp, jogo, noApp, voltarAoModoDoApp } from '@ekfrase/interface';
+import { entrouPorMidia } from '@ekfrase/interface/por-midia.ts';
+import { oferecerApp, sempreAberto } from '@ekfrase/interface/troca-por-midia.ts';
 import { DONO_LOCAL } from '@ekfrase/writer-nucleo';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { Ajustes } from './Ajustes.tsx';
@@ -46,6 +48,7 @@ import { BaixarOS } from './computador/BaixarOS.tsx';
 import { IrParaOComputador, PortaoDaCasca } from './computador/Telas.tsx';
 import { Hall, passeioDoComputador } from './Hall.tsx';
 import { AvisoDoNovoEkfrase } from './computador/NovoEkfrase.tsx';
+import { trocaDoWriter, writerQueEspera } from './nucleo.ts';
 import { carregarNotas, fecharNotasSeAbertas } from './sob-demanda.ts';
 
 // No Writer OS nada leva para fora do app (PLANO §6.5): as peças comuns (rodapé, marca, menu da conta) tiram os links do site
@@ -158,6 +161,15 @@ function AppDoWriter() {
       fecharNotasSeAbertas();
     };
   }, [dono]);
+
+  // a sincronia por uma mídia (M1) leva o Writer e as notas, cada um no arquivo dele
+  useEffect(() => {
+    if (!sessao?.conta) return;
+    const troca = sessao.nucleo ? trocaDoWriter(sessao.nucleo) : null;
+    if (!troca && !entrouPorMidia()) return;
+    const parar = [oferecerApp(troca ? sempreAberto(troca) : writerQueEspera(sessao.dono, tentarNuvemAgora)), oferecerApp({ app: 'notas', abrir: async () => (await carregarNotas()).notasNaTroca(sessao) })];
+    return () => parar.forEach((f) => f());
+  }, [sessao]);
 
   // "Recuperar textos da nuvem" (FB-0058) vale enquanto houver conta, também depois que a sessão já abriu no núcleo: as
   // histórias que a recuperação deixou fora de dia a Estante oferece de novo (RA-3/B3). Com a estante em dia, o aparelho já

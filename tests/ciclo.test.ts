@@ -91,6 +91,7 @@ import {
   TransportePar,
   TransportePonte,
   faltaAqui,
+  montarPacote,
   type PedirAPonte,
   type Recusa,
 } from '../packages/transporte/src/index.ts';
@@ -1969,7 +1970,7 @@ describe('pelo pendrive, pelo par e entre as abas', () => {
     await pc.escrever(outra, 'Outra.');
     await ligarNaRede(pc, [new TransportePacote()]);
     await ligarNaRede(cel, [new TransportePacote()]);
-    const pacote = (a: Aparelho, nome: Nome) => (a.sinc as Sincronizador).levar({ identidade: a.identidade, certificado: CERTS[nome], certificados: Object.values(CERTS), gravadoPor: 'teste@0.0.0' });
+    const pacote = (a: Aparelho, nome: Nome) => (a.sinc as Sincronizador).levar({ app: 'notas', identidade: a.identidade, certificado: CERTS[nome], certificados: Object.values(CERTS), gravadoPor: 'teste@0.0.0' });
     await cel.sinc?.trazer(await pacote(pc, 'pc'));
     await cel.escrever(nota, ' Do celular.');
     await pc.ciclo.apagar([{ doc: nota, nome: 'N' }]);
@@ -1994,6 +1995,29 @@ describe('pelo pendrive, pelo par e entre as abas', () => {
     await tab.sinc?.trazer(await pacote(pc, 'pc'));
     expect(await tab.armazem.registros(RESERVADO)).toEqual([]);
     expect(await tab.guardado(outra)).toBe('Outra.');
+  });
+
+  it('o fim que a nuvem deu por definitivo chega pelo pacote, só de um aparelho da pessoa, e quem nunca vê a nuvem passa a esperar por ela', async () => {
+    const [pc, cel] = [await aparelho('pc', { temNuvem: true }), await aparelho('cel')];
+    const nota = novoId();
+    await pc.escrever(nota, 'Um.');
+    await ligarNaRede(pc, [new TransportePacote()]);
+    // o caminho da nuvem existe no celular, mas nunca respondeu: quem conta as 48 h, até aqui, é o relógio dele
+    const semRede = new TransportePonte({ pedir: (async () => ({ ok: false, erro: 'rede' })) as unknown as PedirAPonte, eu: cel.identidade.endereco, temConta: () => false, sozinho: 60_000, acompanhado: 60_000, depoisDoErro: 60_000 });
+    await ligarNaRede(cel, [new TransportePacote(), semRede]);
+    await pc.ciclo.apagar([{ doc: nota, nome: 'N' }]);
+    const fim = (await pc.armazem.registros(nota)).at(-1)?.id as string;
+    const pacote = async (temNuvem: boolean) =>
+      montarPacote({ app: 'notas', identidade: pc.identidade, certificado: CERTS.pc, certificados: [CERTS.pc], armazem: pc.armazem, espacos: await (pc.sinc as Sincronizador).espacosParaLevar(), temNuvem, gravadoPor: 't@0' });
+    await cel.sinc?.trazer(await pacote(false), { daPessoa: true });
+    expect([cel.ciclo.estado(nota).estado, cel.sinc?.temNuvem]).toEqual(['lixeira', false]);
+    await pc.ciclo.nuvemDisse(nota, fim);
+    const definitivo = await pacote(true);
+    // de outra pessoa, a palavra não vale
+    await cel.sinc?.trazer(definitivo);
+    expect([cel.ciclo.estado(nota).estado, cel.sinc?.temNuvem]).toEqual(['lixeira', false]);
+    await cel.sinc?.trazer(definitivo, { daPessoa: true });
+    expect([cel.ciclo.estado(nota).estado, cel.sinc?.temNuvem]).toEqual(['definitivo', true]);
   });
 
   it('o par: o fim chega ao vivo, e a volta faz a troca de novo com o que foi recusado', async () => {

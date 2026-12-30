@@ -19,6 +19,7 @@
  */
 import { chaves } from '@ekfrase/interface';
 import { chavesDaConta, contaGrava, lembrarQueGrava, ligarNucleoNoNavegador, semConta } from '@ekfrase/interface/nucleo-no-navegador.ts';
+import { paraATroca, type AppDaTroca } from '@ekfrase/interface/troca-por-midia.ts';
 import { NotasNoNucleo } from '@ekfrase/notas';
 import type { Armazem, GuardaDeTextos } from '@ekfrase/sincronia';
 
@@ -33,6 +34,8 @@ export interface NotasLigadas {
    * aqui chaves mais novas: o que os outros aparelhos escreveram não abre (o app avisa e pede a senha).
    */
   readonly recusados?: () => Readonly<Record<string, number>>;
+  /** O caderno inteiro, para a sincronia por uma mídia (só com a conta). */
+  readonly troca?: AppDaTroca;
   /** Avisa quando uma recusa nova chega (a tela olha os `recusados` de novo). */
   readonly aoRecusar?: (f: () => void) => () => void;
 }
@@ -110,6 +113,7 @@ export async function ligarDaConta(o: OpcoesDoNavegador = {}): Promise<NotasLiga
     return {
       notas,
       onde: grava ? 'nuvem' : 'aparelho',
+      troca: paraATroca(notas, nav),
       recusados: () => ({ ...recusados }),
       aoRecusar: (f) => {
         aoRecusar.add(f);

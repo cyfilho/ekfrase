@@ -145,6 +145,8 @@ export interface Transporte {
   aoDefinitivo?(f: (d: Definitivo) => void): () => void;
   /** As 48 h são contadas do outro lado (a ponte nova), e não pelo relógio deste aparelho? Vale também sem internet. */
   contaAsHoras?(): boolean;
+  /** Outro aparelho da pessoa disse, por uma mídia, que há uma nuvem que conta as 48 h: vale como se ela mesma tivesse dito (M1). */
+  soubeDaNuvem?(): void;
   /**
    * Faz de novo a troca "o que eu tenho" deste espaço, esquecendo o que foi recusado: um documento voltou, e o que o fim
    * barrou (daqui para lá e de lá para cá) vale outra vez.
