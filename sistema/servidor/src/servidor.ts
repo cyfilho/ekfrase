@@ -27,7 +27,7 @@ import * as redefinir from './redefinir.ts';
 import { SERVICOS } from './servicos.ts';
 import { Sessao, Sessoes } from './sessao.ts';
 
-export const VERSAO = '0.6.0';
+export const VERSAO = '0.7.0';
 /** A mesma `VERSAO_PROTOCOLO` do `packages/writer-nucleo` (o teste confere). */
 export const VERSAO_PROTOCOLO = 1;
 const PREFIXO = '/api/v1/';
@@ -113,6 +113,8 @@ const COM_SESSAO: ReadonlyMap<string, RotaComSessao> = new Map<string, RotaComSe
   ['GET chaves/aparelhos', aparelhos.listar],
   ['POST chaves/aparelhos', aparelhos.apresentar],
   ['POST chaves/aparelhos/revogar', aparelhos.revogar],
+  ['POST chaves/aparelhos/esperar', aparelhos.esperar],
+  ['POST chaves/aparelhos/trazer', aparelhos.trazer],
   ['POST chaves/desafio', aparelhos.desafio],
   ['POST chaves/assinado', aparelhos.assinado],
   ['GET chaves/caixa', caixas.esperando],

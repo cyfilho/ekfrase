@@ -633,6 +633,81 @@ Ekfrase na mesma máquina): pelas consultas curtas, a palavra leva 1,7 s no caso
   - "Levar para o pendrive" e "Trazer do pendrive" na tela Arquivos de todo app e na "Rede e aparelhos";
   - no Writer OS, ao pôr um pendrive (a pergunta do espelho já existe), a sincronia é oferecida também.
 
+#### 7.6.1 Um aparelho que nunca vê a internet (M1, desenho de 30/12/2026; respondido no mesmo dia, DEC-P104)
+O caso é o notebook com o Writer OS (ASUS S400CA) que fica sem internet, com os textos indo e voltando num SSD. O pacote do §7.6 já
+leva os envelopes nos dois sentidos (`levar` e `trazer` do `Sincronizador`), mas nenhuma tela o usa. E hoje um aparelho só entra na conta
+falando com o servidor.
+
+**Feito sem tela na M1-1 e na M1-2 (30/12/2026):** `packages/identidade/src/por-midia.ts`, as duas rotas, o pacote na versão 2 (`docs/protocolo/transporte/README.md` §3) e
+`packages/interface/src/por-midia.ts`. **As telas e a troca sozinha saíram na M1-3 (30/12/2026)**, no fim desta seção.
+
+**O que faltava, conferido no código em 30/12/2026:**
+- **O certificado do aparelho** leva a assinatura da pessoa e a do próprio aparelho, sobre um corpo que diz quem é a pessoa
+  (identidade §4). O notebook ainda não sabe de quem é a conta quando faz o pedido.
+- **O servidor só registra um aparelho** pela sessão dele mesmo (`chaves/aparelhos`). Sem registro, os envelopes dele são recusados
+  como `desconhecido`, também quando outro aparelho os leva.
+- **O Writer só abre uma conta no formato novo** depois de o servidor dizer que ela já passou (`docs/espacos`, `escrita/migracao`).
+- **O pacote só leva os espaços abertos** e não leva revogações, gerações novas da chave de caixa nem os fins que a nuvem já deu por definitivos.
+
+**Entrar na conta, em uma ida e uma volta:**
+1. **O pedido.** O notebook cria o par dele, sorteia um código de 10 letras e mostra o código na tela. Na mídia vai o arquivo do pedido, com as
+   chaves públicas, o nome do aparelho e uma prova feita com o código (Argon2id e HMAC). O código não vai no arquivo.
+2. **A aprovação.** Num aparelho da conta com internet, "Trazer de uma mídia" reconhece o pedido. A pessoa digita o código do notebook e a senha
+   da conta. A senha abre o cofre por instantes, como ao entrar num aparelho novo, e a chave da pessoa assina o certificado.
+3. **A resposta.** Vão para a mídia o certificado, as gerações da chave de caixa e os dados da conta, numa caixa que só o notebook
+   abre (HPKE, identidade §5), com outra prova feita com o mesmo código. Vai junto o primeiro pacote com os textos.
+4. **A volta.** O notebook confere a prova, abre a caixa, completa o certificado com a assinatura dele e recebe os textos. O que foi escrito
+   nele sem conta entra na conta, como já acontece ao entrar pela internet (`levarParaAConta`).
+
+**O que a mídia mostra a quem a achar:** o nome dos aparelhos, os endereços, quantos documentos há, os tamanhos e as datas. Nenhum texto, nenhum
+título, nem a senha, nem as 12 palavras, nem a chave da pessoa.
+
+**Por que 10 letras, e não os 6 algarismos do "confirme no outro aparelho".** Lá o servidor limita as tentativas. Quem tem a mídia na mão pode testar
+códigos sem limite no próprio computador, e um milhão de combinações acaba depressa. O código serve aos dois lados: impede que alguém troque o
+pedido por outro e impede que uma resposta falsa ponha o notebook na conta de outra pessoa.
+
+**No servidor (ponte 0.27.0 e Servidor Ekfrase 0.7.0), duas rotas:**
+- `POST chaves/aparelhos/esperar {ficha, certificado}`: quem aprovou registra o aparelho novo, com a ficha assinada por ele e o certificado assinado
+  pela pessoa. Ele aparece na hora no `esperando` do `GET chaves/aparelhos`, conta no limite de 30 e já pode ser tirado, o que faz nascer a geração
+  seguinte da chave de caixa, como com qualquer outro.
+- `POST chaves/aparelhos/trazer {certificado}`: quando a mídia volta, quem a trouxe entrega o certificado inteiro. Só então os envelopes do aparelho são
+  aceitos. Serve também ao que entrou pelo kit, que nunca esperou. Repetir a cada volta marca que o aparelho foi visto.
+
+Quem espera fica na tabela `id_entradas`, fora da `id_aparelhos`. A ficha não diz de qual conta o aparelho é, e lá o endereço é único no banco inteiro: quem
+achasse a mídia poderia registrar o aparelho na própria conta e deixar o dono de fora.
+
+**O que cada pacote passa a levar, além dos envelopes:** os certificados e as revogações dos aparelhos da pessoa, as gerações novas da chave de caixa
+fechadas para cada aparelho que continua na conta, e os fins definitivos. Sem isso, tirar outro aparelho deixaria o notebook sem abrir o que vem depois.
+
+**Se algo der errado:**
+- A mídia se perdeu no caminho: nada some. Cada aparelho guarda o que é dele, e a diferença é calculada pelo que o outro provou que tem, não pelo que
+  já foi mandado.
+- Os dois escreveram na mesma cena: os textos se juntam, como já acontece pela internet.
+- O notebook foi tirado da conta: ele só descobre quando receber uma mídia nova. Os textos que já tem continuam nele, como cópia sem conta, e nada
+  mais entra na conta por ele. Quem o roubar só passa pela senha da pasta do Writer.
+
+**O que não funciona sem internet:** compartilhar, criar e aceitar convite, trocar a senha e aprovar o pedido (o cofre está no servidor). O notebook também
+não serve para o "confirme no outro aparelho" enquanto não falar com o servidor uma vez.
+
+**As respostas do Alcy (30/12/2026, DEC-P104):**
+- **Como entrar:** os dois jeitos. O pedido com o código, ou as 12 palavras do kit digitadas no notebook, que entra na hora.
+- **O que vai para o notebook:** tudo o que é da conta naquele app, também o que foi compartilhado com ela.
+- **Depois da primeira vez:** sozinho. A pessoa escolhe a mídia uma vez e, toda vez que ela é ligada no Desktop ou no Writer OS, os textos são
+  trazidos e levados, e a tela avisa quando já pode tirar. Os botões "Levar" e "Trazer" continuam. No site é sempre pelo botão, porque o
+  navegador não alcança a mídia.
+
+**A tela e a troca sozinha (M1-3, 30/12/2026):**
+- **Onde fica:** "Sincronizar por uma mídia", no menu da conta de todo app e em Rede e aparelhos. Quem ainda não entrou acha "Entrar sem internet, por uma mídia" embaixo do
+  formulário de entrar.
+- **Na mídia:** `Ekfrase/sincronia/`, com um arquivo fixo por app e por aparelho (`ekfrase-<app>-<8 letras do endereço>.ekfr`), trocado inteiro a cada vez. Escolher a mídia é criar essa pasta, e
+  por isso a escolha vale em qualquer computador. O pedido e a resposta ficam na mesma pasta e saem quando não servem mais.
+- **Quem mexe nos arquivos** é o processo principal do Desktop e da casca (`TextosNaMidia`). A página recebe só o nome da mídia, um id e a lista dos arquivos, e nunca um caminho. As chaves
+  continuam só na página.
+- **Cada app troca o seu, com ele aberto.** No Desktop cada app é um aparelho da conta, com as chaves dele. O Notas só leva e traz as notas enquanto está aberto, e pede a entrada dele.
+- **Quando troca:** ao ligar a mídia, ao abrir o app, ao mudar alguma coisa (na conferência de 60 em 60 segundos) e ao fechar o Writer (espera até 4 segundos). Nada mudou, nada se grava.
+- **O Writer que entrou por uma mídia** abre no formato de antes até a estante chegar, porque quem diz qual passagem ao núcleo vale é ela. O que se escreve nesse tempo, ou o que já
+  estava aqui sem conta, entra na conta sem internet só se nunca esteve num servidor. Se já esteve, os ids podem existir lá com outra versão, e aí espera a internet.
+- **Quem entrou pelas 12 palavras sem nenhum arquivo por perto** fica com uma conta provisória (o nome é o começo do endereço) até trazer o primeiro.
 ### 7.7 Banda estreita (rádio, LoRa)
 - Envelopes pequenos (binários e comprimidos). Arquivos grandes não vão, só a referência deles. A presença fica desligada e
   as bases nunca vão (só as mudanças). Cada adaptador tem um limite configurável. O teste simula 1,2 kbit/s com 5 s de atraso

@@ -437,6 +437,22 @@ CREATE TABLE IF NOT EXISTS id_aparelhos (
   CONSTRAINT fk_id_aparelhos_conta FOREIGN KEY (conta_id) REFERENCES contas (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Os aparelhos que entraram na conta por uma mídia e ainda não voltaram (M1): a ficha assinada por eles e o certificado sem a
+-- assinatura deles. Ficam fora da id_aparelhos porque a ficha não diz a conta: com o endereço único de lá, quem achasse a mídia
+-- poderia registrar o aparelho primeiro e deixar o dono de fora.
+CREATE TABLE IF NOT EXISTS id_entradas (
+  conta_id INT UNSIGNED NOT NULL,
+  endereco CHAR(32) NOT NULL,
+  certificado TEXT NOT NULL,
+  nome VARCHAR(255) NOT NULL,
+  criado BIGINT UNSIGNED NOT NULL,
+  revogacao TEXT NULL,
+  revogado_em DATETIME NULL,
+  registrado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (conta_id, endereco),
+  CONSTRAINT fk_id_entradas_conta FOREIGN KEY (conta_id) REFERENCES contas (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- A caixa de entrada de chaves: caixas (cifradas para um aparelho) que esperam por ele. Hoje, de um aparelho da
 -- pessoa para outro (a geração nova da chave de caixa, a semente do "confirme no outro aparelho"); na X4, as
 -- chaves de documento dos convites.

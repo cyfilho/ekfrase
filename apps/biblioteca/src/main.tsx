@@ -16,11 +16,11 @@ import './biblioteca.css';
 import './mil-noites/mil-noites.css';
 import './grimorio/grimorio.css';
 import { aplicarTema, iniciarIdioma, temaAtual } from '@ekfrase/nucleo';
-import { capturarLinks, chegouAgora, definirDetalhesDoFeedback, ligarAppNoCelular, linksDoApp, migrarHashAntigo } from '@ekfrase/interface';
+import { capturarLinks, chegouAgora, definirDetalhesDoFeedback, ligarAppNoCelular, ligarSincroniaPorMidia, linksDoApp, migrarHashAntigo } from '@ekfrase/interface';
 import { render } from 'preact';
 import { App } from './App.tsx';
 import { textoDoDiagnostico } from './diagnostico.ts';
-import { tr } from './textos.ts';
+import { t, tr } from './textos.ts';
 
 // marca a visita já ao abrir (ir do castelo para cá não conta como chegar por link direto)
 // instalar no celular (DEC-P092): antes de tudo, porque aberto pelo ícone na entrada ele vai direto ao app
@@ -32,4 +32,5 @@ chegouAgora();
 definirDetalhesDoFeedback(textoDoDiagnostico);
 iniciarIdioma(tr);
 aplicarTema(temaAtual());
+ligarSincroniaPorMidia(t);
 render(<App />, document.getElementById('app')!);

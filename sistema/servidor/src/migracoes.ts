@@ -319,4 +319,20 @@ export const MIGRACOES: readonly string[] = [
   `
   ALTER TABLE id_aparelhos ADD COLUMN sessao_versao INTEGER NOT NULL DEFAULT -1;
   `,
+
+  // 6 (M1): os aparelhos que entraram na conta por uma mídia e ainda não voltaram. Ficam fora da id_aparelhos porque a ficha não
+  // diz a conta: com o endereço único de lá, quem achasse a mídia poderia registrar o aparelho primeiro e deixar o dono de fora.
+  `
+  CREATE TABLE id_entradas (
+    conta_id INTEGER NOT NULL REFERENCES contas (id) ON DELETE CASCADE,
+    endereco TEXT NOT NULL,
+    certificado TEXT NOT NULL,
+    nome TEXT NOT NULL,
+    criado INTEGER NOT NULL,
+    revogacao TEXT NULL,
+    revogado_em TEXT NULL,
+    registrado_em TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (conta_id, endereco)
+  ) STRICT;
+  `,
 ];

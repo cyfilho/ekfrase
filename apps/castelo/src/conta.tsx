@@ -343,7 +343,7 @@ function ExcluirConta({ t, aoExcluir }: { t: T; aoExcluir: (ate: string) => void
 }
 
 export function PaginaConta({ t, idioma, inventario }: { t: T; idioma: string; inventario: boolean }) {
-  const { conta, carregando } = useConta();
+  const { conta, carregando, semServidor } = useConta();
   const [excluida, setExcluida] = useState('');
   useEffect(() => {
     if (inventario && conta) setTimeout(() => document.getElementById('inventario')?.scrollIntoView({ block: 'start' }), 300);
@@ -362,6 +362,15 @@ export function PaginaConta({ t, idioma, inventario }: { t: T; idioma: string; i
         <section class="painel entrar">
           <FormConta t={t} app="ekfrase" idioma={idioma} podeCriar aoEntrar={() => undefined} />
         </section>
+      ) : semServidor ? (
+        <>
+          <p>{t('castelo.conta.ola', { nome: conta.nome })}</p>
+          <section class="painel entrar">
+            <p>{t('nucleo.midia.sem_servidor')}</p>
+            <FormConta t={t} app="ekfrase" idioma={idioma} podeCriar={false} emailInicial={conta.email} aoEntrar={() => undefined} />
+          </section>
+          <RedeEAparelhos t={t} idioma={idioma} classe="painel conta-secao" />
+        </>
       ) : (
         <>
           <p>{t('castelo.conta.ola', { nome: conta.nome })}</p>

@@ -12,6 +12,8 @@
  */
 import { ponte } from '@ekfrase/interface';
 import { chavesDaConta, contaGrava, CURSOR as CURSOR_VELHO, guardaDoNavegador, lembrancaEm, lembrarQueGrava, ligarNucleoNoNavegador, type ChavesAbertas } from '@ekfrase/interface/nucleo-no-navegador.ts';
+import { paraATroca, type AppDaTroca, type AppOferecido } from '@ekfrase/interface/troca-por-midia.ts';
+import { juntarNumApp } from '@ekfrase/transporte';
 import { registrarDiagnostico } from './diagnostico.ts';
 import { BibliotecaNoNucleo, migrarComMarca, type ItemDaPonte, type LeituraNoNucleo } from './leitura.ts';
 
@@ -56,11 +58,11 @@ function livrosDoInventario(): () => readonly string[] {
   };
 }
 
-async function abrirBiblioteca(abertas: ChavesAbertas): Promise<BibliotecaAberta | null> {
+async function abrirBiblioteca(abertas: ChavesAbertas, fecharSemLivros = true): Promise<BibliotecaAberta & { readonly troca: AppDaTroca }> {
   const { ap } = abertas;
   const { grava } = await contaGrava(GRAVOU, ap.pessoa);
   const nav = await ligarNucleoNoNavegador(abertas, { grava, lembranca: lembrancaEm(guardaDoNavegador, CURSOR) });
-  const biblioteca = await BibliotecaNoNucleo.abrir({ ...nav.dependencias, livros: livrosDoInventario() }, { fecharSemLivros: true });
+  const biblioteca = await BibliotecaNoNucleo.abrir({ ...nav.dependencias, livros: livrosDoInventario() }, { fecharSemLivros });
   nav.aoAprender(() => {
     void biblioteca.porteiroMudou();
     void biblioteca.sincronizarAgora().catch(() => undefined);
@@ -68,8 +70,40 @@ async function abrirBiblioteca(abertas: ChavesAbertas): Promise<BibliotecaAberta
   if (grava) lembrarQueGrava(GRAVOU, ap.pessoa);
   // o cursor de antes do RA-5/M2 sai (a chave nova lê o espaço uma vez desde o começo)
   guardaDoNavegador.gravar(`${CURSOR_VELHO}ekfrase.docs.cursor:${ap.identidade.endereco}:${biblioteca.espaco.nome}`, null);
-  return { biblioteca, onde: grava ? 'nuvem' : 'aparelho' };
+  return { biblioteca, onde: grava ? 'nuvem' : 'aparelho', troca: paraATroca(biblioteca, nav) };
 }
+
+/**
+ * A Biblioteca inteira para a sincronia por uma mídia (M1): a leitura de todos os livros e o grimório, num arquivo só. As telas só
+ * abrem um dos dois por vez, então a troca abre os seus na hora, como outra aba faria, e fecha no fim.
+ */
+export const bibliotecaNaTroca: AppOferecido = {
+  app: 'biblioteca',
+  abrir: async () => {
+    const abertas = await chavesDaConta();
+    if (!abertas) return null;
+    const leitura = await abrirBiblioteca(abertas, false);
+    const { ligarSombrasNoNavegador } = await import('./grimorio/sombras-nucleo.ts');
+    const s = await ligarSombrasNoNavegador().catch(() => null);
+    const soltar = async () => {
+      await Promise.allSettled([leitura.biblioteca.fechar(), s?.sombras.fechar()]);
+    };
+    if (!s?.troca) {
+      await soltar();
+      return null;
+    }
+    const partes = [leitura.troca, s.troca] as const;
+    return {
+      troca: {
+        ...juntarNumApp(partes),
+        conhecer: (a) => partes.forEach((p) => p.conhecer(a)),
+        temNuvem: () => partes.every((p) => p.temNuvem()),
+        trocarDeNovo: () => partes.forEach((p) => p.trocarDeNovo()),
+      },
+      soltar,
+    };
+  },
+};
 
 /** A biblioteca aberta da pessoa (abre se preciso; a que fechou ao soltar o último livro abre de novo). */
 async function bibliotecaDe(abertas: ChavesAbertas): Promise<BibliotecaAberta | null> {

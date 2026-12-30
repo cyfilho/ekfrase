@@ -74,16 +74,20 @@ Ao abrir um espaço num caminho (e sempre que a ligação volta), cada lado diz 
 
 ## 3. O pacote (o pendrive)
 
-Um `.ekfr` (`../../formato-ekfr.md`) com `app: nucleo`, `tipo: pacote`, `formato: 1.0.0`. Dentro do ZIP, além de
+Um `.ekfr` (`../../formato-ekfr.md`) com `app: nucleo`, `tipo: pacote`, `formato: 2.0.0`. Dentro do ZIP, além de
 `mimetype` e `ekfr.json`:
 
 | Arquivo | O quê |
 |---|---|
-| `pacote.json` | `{v: 1, certificado, criado, arquivos: {<nome>: b64u(SHA-256)}}` em JSON canônico: o certificado do aparelho que fez (identidade §4), quando (ms) e o hash de cada outro arquivo |
+| `pacote.json` | `{v: 2, app, para, certificado, criado, arquivos: {<nome>: b64u(SHA-256)}}` em JSON canônico: de que app são os documentos (`writer`, `notas`), os aparelhos para quem foi feito (vazio = leva tudo), o certificado do aparelho que fez (identidade §4), quando (ms) e o hash de cada outro arquivo |
 | `pacote.sig` | 64 bytes: a assinatura do aparelho do certificado, contexto `pacote-sincronia`, sobre os bytes do `pacote.json` |
-| `vetores.json` | `{v: 1, espacos: {<espaço>: <resumo §2>}}`: o que este aparelho sabia |
+| `vetores.json` | `{v: 2, espacos: {<espaço>: <resumo §2>}}`: o que este aparelho sabia |
 | `envelopes/<espaço>/<doc>/<aparelho>-<seq>.env` | cada envelope (atualização ou base), como saiu |
-| `aparelhos/<endereço>.json` | os certificados dos aparelhos desses envelopes (para quem recebe e ainda não os conhece) |
+| `aparelhos/<endereço>.json` | os certificados dos aparelhos desses envelopes (para quem recebe e ainda não os conhece) e os de todos os aparelhos da pessoa que fez |
+| `revogacoes/<endereço>.json` | os aparelhos que a pessoa que fez tirou da conta (identidade §4) |
+| `caixas.json` | `{v: 2, tem: [gerações], declaracoes: {<g>: declaração}, para: {<aparelho>: {<g>: b64u(caixa)}}}`: as gerações da chave de caixa dela (abaixo) |
+| `conta.json` | `{v: 2, geracao, caixa}`: os dados da conta, numa caixa HPKE para a chave de caixa dela na geração dita, contexto `conta-por-midia` |
+| `definitivos.json` | `{v: 2, espacos: {<espaço>: {<doc>: [ids]}}}`: os fins que a nuvem deu por definitivos (`../ciclo/README.md`). Só existe se quem fez tem uma nuvem que conta as 48 h |
 | `membros/<espaço>.json` | a lista de membros do espaço, se ele tem uma (X13-6): `{v: 1, desde: 0, registro: [as entradas], aparelhos: [{certificado, revogacao}], declaracoes: […]}` em JSON canônico, como no §5.9 e **sem os nomes** |
 
 `pacotes/` e `conhecimento/` estão reservados para os apps e o ZIM (X16, X17). Outro nome é recusado.
@@ -92,22 +96,53 @@ Um `.ekfr` (`../../formato-ekfr.md`) com `app: nucleo`, `tipo: pacote`, `formato
 `formato`. O app recebe a lista **antes** dos envelopes, a confere e a junta com a dele (`../membros/README.md` §9), para que o marco de quem saiu já valha
 quando os envelopes entrarem. Só vale a lista de um espaço que está aberto no aparelho. O pacote de um app de antes da X13-6 não a traz, e o app de antes recusa o pacote que a traz.
 
+**O que é da pessoa (a versão 2, M1).** Serve ao aparelho dela que nunca fala com o servidor (`docs/ARQUITETURA.md` §7.6.1).
+- **`caixas.json`:** `tem` são as gerações que quem fez já tem, e quem for levar para ele não as manda de novo. Cada caixa de `para` é HPKE para a chave de cifrar do
+  aparelho, contexto `caixa-da-pessoa:<g>` (identidade §5), com os 32 bytes do segredo. Vai uma para cada aparelho que continua na conta e não provou ter
+  aquela geração, também para o que foi aprovado e ainda não voltou, e **nunca** para um aparelho tirado. Toda geração de `para` tem a declaração em `declaracoes`, assinada
+  pela pessoa de quem fez. Quem abre a caixa só guarda o segredo se a pública dele for a da declaração. Os números que faltam em `declaracoes` são gerações que
+  quem fez tem, mas sem a declaração delas à mão.
+- **Quem recebe só aprende com um aparelho da MESMA pessoa,** e que não tenha saído da conta: as revogações, as gerações, a conta e os fins definitivos de um pacote de outra pessoa
+  são ignorados. As revogações, além disso, têm de ser assinadas pela pessoa do certificado de quem fez, senão o pacote é recusado (`formato`).
+- **A ordem de quem recebe:** as revogações e os certificados; as gerações; a conta; com internet, `chaves/aparelhos/trazer` com o certificado de quem trouxe; as listas;
+  os envelopes; os fins definitivos. O servidor recusa os envelopes de um aparelho que não conhece, por isso ele vem antes deles.
+- **O pacote que conta que o próprio aparelho saiu** não entra: ele guarda a revogação e mais nada.
+- **`definitivos.json`** vazio também diz algo: há uma nuvem que conta as 48 h, e o relógio de quem recebe deixa de decidir.
+
+Os pacotes da versão 1 nunca saíram de um app, e quem lê a versão 2 os recusa (`formato`).
+
 **Os tetos de quem lê** (R2e B5), pelo tamanho que o ZIP diz de cada arquivo, antes de descomprimir: cada arquivo até
 256 MiB, o pacote inteiro até 512 MiB e no máximo 100 000 arquivos (contando o `mimetype` e o `ekfr.json`); passou,
 `grande`.
 
 **Quem lê confere, nesta ordem:** os tetos (`grande`); é `.ekfr` (`nao-e-ekfr`) e do tipo pacote (`nao-e-pacote`); a versão maior do
-formato e o `v` (`versao-nova`); o `pacote.json` e o `pacote.sig` existem, o `pacote.json` é o canônico dele mesmo e
+formato e o `v` (`versao-nova`); o `pacote.json` e o `pacote.sig` existem, o `pacote.json` é o canônico dele mesmo, o `app` e o `para` têm a forma certa e
 o certificado é válido (`formato`); a assinatura (`assinatura`); cada arquivo listado existe com o mesmo hash e não há
 nenhum a mais (`mexido`); o `vetores.json`, o nome de cada envelope igual ao cabeçalho dele (documento, aparelho,
-`seq`; presença não entra) e cada certificado (`formato`).
+`seq`; presença não entra), cada certificado, cada revogação e cada declaração (`formato`).
 
 - **A assinatura do pacote não diz que os envelopes valem.** Cada envelope ainda passa pela conferência de quem
   recebe: um aparelho que o porteiro não conhece é `desconhecido`, mesmo dentro de um pacote bem assinado. Os
   certificados do pacote são entregues ao app, que decide se os apresenta ao porteiro (a pessoa tem que ter papel).
-- **Só o que falta:** o aparelho guarda os `vetores` do último pacote que veio de cada outro aparelho e, ao levar
-  para ele, põe só a diferença (§2). Sem saber, põe tudo.
-- O nome sugerido do arquivo: `ekfrase-<8 primeiras letras do aparelho>-<AAAAMMDD-HHMM>.ekfr`.
+- **Só o que falta:** o aparelho guarda os `vetores` do último pacote que veio de cada outro aparelho e, ao levar, põe o que
+  falta a **algum** deles (§2), com os endereços em `para`. Se um dos aparelhos que usam a mídia ainda não provou nada, põe tudo. Vale sempre o último pacote
+  que chegou, sem comparar o `criado`: o relógio de um aparelho sem internet pode estar errado.
+- **Um pacote por app, com todos os espaços dele,** e não só os que estão abertos. Quem recebe abre um de cada vez, o índice primeiro, porque é
+  ele que conta dos espaços que este aparelho ainda não conhecia.
+- O nome sugerido do arquivo: `ekfrase-<app>-<8 primeiras letras do aparelho>-<AAAAMMDD-HHMM>.ekfr`.
+
+### 3.1 Os arquivos de entrar na conta (M1)
+O pedido e a resposta (identidade §16) vão cada um num `.ekfr` próprio, com `app: nucleo`, `formato: 1.0.0` e, dentro, só o `entrada.json` (JSON canônico). O arquivo inteiro,
+descomprimido, tem até 1 MiB.
+
+| `tipo` | `entrada.json` | Nome sugerido |
+|---|---|---|
+| `pedido-de-entrada` | o pedido: a ficha, o `kdf` e a prova | `ekfrase-pedido-<8 letras do aparelho novo>.ekfr` |
+| `resposta-de-entrada` | a resposta: o certificado por completar, a caixa e a prova | `ekfrase-resposta-<8 letras do aparelho novo>.ekfr` |
+
+O nome não tem data: o pedido novo do mesmo aparelho fica no lugar do de antes. O `dados` da resposta e o `conta.json` do pacote levam o mesmo objeto: `{v: 1, conta: {id, nome,
+email, papeis, equipe}, servidor, grava, writer, quando}`. `servidor` é a base da API ou `null`, `grava` diz se a conta grava documentos na nuvem, `writer`, se o Writer dela já
+passou ao formato do núcleo, e `quando`, a hora em que o servidor disse isso (o mais novo vale).
 
 ## 4. A conversa entre dois aparelhos (o fio de bytes)
 

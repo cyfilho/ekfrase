@@ -221,6 +221,10 @@
   box-shadow: inset 4px 0 0 var(--destaque);
 }
 
+.ekf-menu-lista > .ekf-dica {
+  padding: 0.3rem 0.75rem;
+}
+
 .ekf-menu-cabeca {
   margin: 0;
   padding: 0.4rem 0.7rem 0.5rem;
@@ -500,7 +504,7 @@
 }
 
 .ekf-kit-palavras li::marker {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 @media (min-width: 40rem) {
@@ -544,7 +548,7 @@
   font-size: 2.2rem;
   font-weight: 700;
   letter-spacing: 0.12em;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 /* M8: no aparelho antigo, a pessoa digita o código do novo */
@@ -559,7 +563,7 @@
   font-size: 1.6rem;
   font-weight: 700;
   letter-spacing: 0.12em;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .ekf-lista-chaves {
@@ -1143,5 +1147,33 @@
 
 .ekf-servidor p,
 .ekf-erro-rede p {
+  margin: 0;
+}
+
+/* ---------- a sincronia por uma mídia (M1) ---------- */
+
+.ekf-passos {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding-left: 1.4rem;
+}
+
+/* o aviso da troca sozinha: por cima do app, embaixo, sem cobrir a tela */
+.ekf-aviso-midia {
+  position: fixed;
+  z-index: 45;
+  right: 0.75rem;
+  bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  gap: 0.5rem;
+  max-width: min(24rem, calc(100vw - 1.5rem));
+  padding: 0.7rem 0.9rem;
+  background: var(--papel);
+  color: var(--tinta);
+  border: var(--px) solid var(--borda);
+}
+
+.ekf-aviso-midia p {
   margin: 0;
 }

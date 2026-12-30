@@ -54,6 +54,7 @@ import { anotar, criarJanela, CSP, registrarEsquema, travarApp, travarPermissoes
 import { lerLembrado } from '../../writer-os/casca/src/motor/pastas.ts';
 import { origemDe } from '../../writer-os/casca/src/motor/rede.ts';
 import { arquivoDoApp, caminhoDoPedido } from '../../writer-os/casca/src/motor/servir.ts';
+import { CANAIS_DOS_TEXTOS, pedidosDosTextos, TextosNaMidia } from '../../writer-os/casca/src/motor/textos-na-midia.ts';
 import { AndamentoDoApp, type Andamento } from './andamento.ts';
 import { ContasDosApps } from './contas.ts';
 import { baseDoApp, caminhoNoApp, ehDaRede, ESQUEMA, particaoDoApp, pedidoDaPagina } from './enderecos.ts';
@@ -262,7 +263,14 @@ const atualizacoes = new AtualizacoesDoMotor({
 });
 
 /** As mídias USB ligadas agora (a mesma lista que o Gravador usa; não pede administrador). */
-async function midiasLigadas(): Promise<readonly MidiaLigada[]> {
+function midiasLigadas(): Promise<readonly MidiaLigada[]> {
+  // as atualizações e os textos perguntam juntos quando uma mídia entra, e no Windows cada lista abre um PowerShell
+  lista ??= listarMidias().finally(() => (lista = null));
+  return lista;
+}
+/** O pedido em andamento. Pronto, não se guarda: uma mídia pode sair e voltar em um segundo. */
+let lista: Promise<readonly MidiaLigada[]> | null = null;
+async function listarMidias(): Promise<readonly MidiaLigada[]> {
   const deMentira = env('EKFRASE_MOTOR_MIDIAS');
   if (deMentira) return JSON.parse(await readFile(deMentira, 'utf8')) as MidiaLigada[];
   if (teste) return [];
@@ -292,6 +300,19 @@ const midias = new AtualizacoesNaMidia({
   },
 });
 
+/** Os textos por uma mídia (M1): a pasta `Ekfrase/sincronia/`, para todo app. Quem troca é a página de cada um, com as chaves dela. */
+const textos = new TextosNaMidia({
+  listar: midiasLigadas,
+  aoMudar: (m) => {
+    for (const j of janelas.values()) if (!j.isDestroyed()) j.webContents.send(CANAIS_DOS_TEXTOS.mudou, m);
+  },
+});
+for (const [canal, f] of Object.entries(pedidosDosTextos(textos)))
+  ipcMain.handle(canal, (e, ...a: unknown[]) => {
+    if (!appQuePediu(e)) throw new Error('recusado');
+    return f(...a);
+  });
+
 /**
  * Uma mídia entrou ou saiu: relê a lista. No Windows quem avisa é o próprio sistema (`WM_DEVICECHANGE`, que toda janela
  * recebe); no Linux, a lista das montagens. Espera assentar: o disco se anuncia antes de a pasta dele existir.
@@ -300,7 +321,10 @@ let assentar: ReturnType<typeof setTimeout> | null = null;
 function mudouUmaMidia(): void {
   if (teste && !env('EKFRASE_MOTOR_MIDIAS')) return;
   if (assentar) clearTimeout(assentar);
-  assentar = setTimeout(() => void midias.ler(), 3_000);
+  assentar = setTimeout(() => {
+    void midias.ler();
+    void textos.ler();
+  }, 3_000);
 }
 const WM_DEVICECHANGE = 0x0219;
 function vigiarMidias(): void {
@@ -1089,6 +1113,7 @@ void app.whenReady().then(async () => {
         prontaDoPrograma: () => atualizacoes.prontaDoPrograma(),
         ciclo: () => atualizacoes.ciclo(),
         lerMidias: () => midias.ler(),
+        lerTextos: () => textos.ler(),
         levadas,
         atalhosDe: (id: string) => atalhos?.deApp(id) ?? [],
         janelas,

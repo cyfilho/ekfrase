@@ -174,7 +174,7 @@ describe('o pendrive: dois aparelhos sem rede convergem só pelo pacote', () => 
     await pc.escrever(nota, 'Mais do PC. ');
     await pc.escrever(outra, 'Outra nota.');
 
-    const levar = { identidade: AP.anaPC, certificado: CERT.anaPC, certificados: [CERT.anaPC], gravadoPor: 'teste@0.0.0' };
+    const levar = { app: 'notas', identidade: AP.anaPC, certificado: CERT.anaPC, certificados: [CERT.anaPC], gravadoPor: 'teste@0.0.0' };
     const ida = await pc.sinc.levar(levar);
     expect(envelopesDo(ida)).toHaveLength(3);
     const lido = lerPacote(ida);
@@ -190,14 +190,14 @@ describe('o pendrive: dois aparelhos sem rede convergem só pelo pacote', () => 
 
     // o celular escreve e leva de volta: sabe o que o PC tinha (os vetores do pacote dele), e põe só o novo
     await cel.escrever(nota, 'Do celular.');
-    const volta = await cel.sinc.levar({ identidade: AP.anaCel, certificado: CERT.anaCel, gravadoPor: 'teste@0.0.0', jaTem: t1.ok ? t1.pacote.vetores : {} });
+    const volta = await cel.sinc.levar({ app: 'notas', identidade: AP.anaCel, certificado: CERT.anaCel, gravadoPor: 'teste@0.0.0', jaTem: t1.ok ? { [AP.anaPC.endereco]: t1.pacote.vetores } : {} });
     expect(envelopesDo(volta)).toEqual([`envelopes/${ESPACO}/${nota}/${AP.anaCel.endereco}-1.env`]);
     expect(await pc.sinc.trazer(volta)).toMatchObject({ ok: true, aceitos: 1 });
     expect(await pc.texto(nota)).toBe(await cel.texto(nota));
     expect(await pc.texto(nota)).toContain('Do celular.');
 
     // sem saber o que o outro tem, vai tudo (e o repetido não faz mal)
-    const tudo = await cel.sinc.levar({ identidade: AP.anaCel, certificado: CERT.anaCel, gravadoPor: 'teste@0.0.0' });
+    const tudo = await cel.sinc.levar({ app: 'notas', identidade: AP.anaCel, certificado: CERT.anaCel, gravadoPor: 'teste@0.0.0' });
     expect(envelopesDo(tudo)).toHaveLength(4);
     expect(await pc.sinc.trazer(tudo)).toMatchObject({ ok: true, aceitos: 0, repetidos: 4 });
   });
@@ -209,11 +209,11 @@ describe('o pendrive: dois aparelhos sem rede convergem só pelo pacote', () => 
     await pc.ligar([]);
     await bi.ligar([]);
     await pc.escrever(nota, 'A');
-    await bi.sinc.trazer(await pc.sinc.levar({ identidade: AP.anaPC, certificado: CERT.anaPC, gravadoPor: 't@0' }));
+    await bi.sinc.trazer(await pc.sinc.levar({ app: 'notas', identidade: AP.anaPC, certificado: CERT.anaPC, gravadoPor: 't@0' }));
     await pc.escrever(nota, 'B');
     await bi.escrever(nota, 'C');
-    const dePc = await pc.sinc.levar({ identidade: AP.anaPC, certificado: CERT.anaPC, gravadoPor: 't@0' });
-    const deBia = await bi.sinc.levar({ identidade: AP.bia, certificado: CERT.bia, gravadoPor: 't@0' });
+    const dePc = await pc.sinc.levar({ app: 'notas', identidade: AP.anaPC, certificado: CERT.anaPC, gravadoPor: 't@0' });
+    const deBia = await bi.sinc.levar({ app: 'notas', identidade: AP.bia, certificado: CERT.bia, gravadoPor: 't@0' });
     await pc.sinc.trazer(deBia);
     await bi.sinc.trazer(dePc);
     expect(await pc.texto(nota)).toBe(await bi.texto(nota));
@@ -225,7 +225,7 @@ describe('o pendrive: dois aparelhos sem rede convergem só pelo pacote', () => 
     const nota = novoId();
     await pc.ligar([]);
     await pc.escrever(nota, 'texto');
-    const bom = await pc.sinc.levar({ identidade: AP.anaPC, certificado: CERT.anaPC, gravadoPor: 't@0' });
+    const bom = await pc.sinc.levar({ app: 'notas', identidade: AP.anaPC, certificado: CERT.anaPC, gravadoPor: 't@0' });
     const z = unzipSync(bom);
     const remontar = (troca: (e: Record<string, Uint8Array>) => void) => {
       const e = { ...z };
@@ -256,7 +256,7 @@ describe('o pendrive: dois aparelhos sem rede convergem só pelo pacote', () => 
     await pc.ligar([]);
     await bi.ligar([]);
     await pc.escrever(nota, 'segredo');
-    const r = await bi.sinc.trazer(await pc.sinc.levar({ identidade: AP.anaPC, certificado: CERT.anaPC, gravadoPor: 't@0' }));
+    const r = await bi.sinc.trazer(await pc.sinc.levar({ app: 'notas', identidade: AP.anaPC, certificado: CERT.anaPC, gravadoPor: 't@0' }));
     expect(r).toMatchObject({ ok: true, aceitos: 0, recusados: 1 });
     expect(await bi.texto(nota)).toBe('');
   });
@@ -456,7 +456,7 @@ describe('a troca "o que eu tenho"', () => {
 
   it('o pacote de um armazém vazio leva só o resumo e é lido', async () => {
     const pc = aparelho(AP.anaPC);
-    const p = await montarPacote({ identidade: AP.anaPC, certificado: CERT.anaPC, armazem: pc.armazem, espacos: [{ espaco: ESPACO, docs: [] }], gravadoPor: 't@0', agora: 1 });
+    const p = await montarPacote({ app: 'notas', identidade: AP.anaPC, certificado: CERT.anaPC, armazem: pc.armazem, espacos: [{ espaco: ESPACO, docs: [] }], gravadoPor: 't@0', agora: 1 });
     expect(lerPacote(p)).toMatchObject({ ok: true, pacote: { criado: 1, envelopes: [], vetores: { [ESPACO]: { v: 1, docs: {} } } } });
   });
 });
@@ -554,7 +554,7 @@ describe('os consertos da R2e no transporte (X4c-2)', () => {
     const y = novoId();
     await cel.escrever(x, 'X é do S2.');
     await cel.escrever(y, 'Y é novo.');
-    const levar = (espaco: string, docs: string[]) => montarPacote({ identidade: AP.anaCel, certificado: CERT.anaCel, armazem: cel.armazem, espacos: [{ espaco, docs }], gravadoPor: 't@0' });
+    const levar = (espaco: string, docs: string[]) => montarPacote({ app: 'notas', identidade: AP.anaCel, certificado: CERT.anaCel, armazem: cel.armazem, espacos: [{ espaco, docs }], gravadoPor: 't@0' });
     const espiao = new Espiao();
     pc.sinc = new Sincronizador({ armazem: pc.armazem, abrir: (id) => pc.abrir(id), transportes: [espiao] });
     await pc.sinc.abrirEspaco('espaco-s1', async () => []);
@@ -675,7 +675,7 @@ describe('os consertos da R2e no transporte (X4c-2)', () => {
     await pc.ligar([new TransportePar({ nome: 'radio', canal: fio.a, limite: BANDA_ESTREITA, ehMembro: soAPessoa(ana.endereco) })]);
     await cel.ligar([new TransportePar({ nome: 'radio', canal: fio.b, limite: BANDA_ESTREITA, ehMembro: soAPessoa(ana.endereco) })]);
     // o celular já tem tudo (veio pelo pendrive enquanto o rádio estava desligado)
-    expect(await cel.sinc.trazer(await montarPacote({ identidade: AP.anaPC, certificado: CERT.anaPC, armazem: pc.armazem, espacos: [{ espaco: ESPACO, docs: ids }], gravadoPor: 't@0' }))).toMatchObject({ aceitos: 100 });
+    expect(await cel.sinc.trazer(await montarPacote({ app: 'notas', identidade: AP.anaPC, certificado: CERT.anaPC, armazem: pc.armazem, espacos: [{ espaco: ESPACO, docs: ids }], gravadoPor: 't@0' }))).toMatchObject({ aceitos: 100 });
     fio.religar();
     await vi.advanceTimersByTimeAsync(180_000);
     const tipos = mandadas.map((m) => lerMensagem(m)?.tipo);
@@ -795,7 +795,7 @@ describe('os consertos da R2e no transporte (X4c-2)', () => {
     pc.sinc.aoMudar((e) => vistos.push([...e.avisos]));
     expect(pc.sinc.estado().avisos).toEqual([]);
     const levar = (de: Aparelho, certificados: CertificadoDeAparelho[] = []) =>
-      montarPacote({ identidade: AP.anaCel, certificado: CERT.anaCel, certificados, armazem: de.armazem, espacos: [{ espaco: ESPACO, docs: [nota] }], gravadoPor: 't@0' });
+      montarPacote({ app: 'notas', identidade: AP.anaCel, certificado: CERT.anaCel, certificados, armazem: de.armazem, espacos: [{ espaco: ESPACO, docs: [nota] }], gravadoPor: 't@0' });
     expect(await pc.sinc.trazer(await levar(cel1))).toMatchObject({ ok: true, aceitos: 1 });
     expect(pc.sinc.estado().avisos).toEqual([]);
     // a segunda história, com um certificado da Bia dizendo que o celular da Ana é dela

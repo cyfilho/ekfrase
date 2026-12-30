@@ -1139,5 +1139,6 @@
   "atualizacoes.erro.sem-midia": "Sem internet, e nenhuma mídia ligada a este computador traz atualizações.",
   "atualizacoes.erro.midia": "Não deu para ler a mídia até o fim. Ligue-a de novo e tente outra vez.",
   "os.luz.num": "Num Lock ligado",
-  "os.luz.caps": "Caps Lock ligado"
+  "os.luz.caps": "Caps Lock ligado",
+  "midia.esperando": "Suas histórias chegam quando você trouxer o arquivo de outro aparelho. O que você escrever agora se junta a elas."
 }

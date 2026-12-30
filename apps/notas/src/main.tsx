@@ -12,10 +12,10 @@ import '@ekfrase/nucleo/estilo/base.css';
 import './tema.css';
 import './app.css';
 import { aplicarTema, iniciarIdioma, temaAtual } from '@ekfrase/nucleo';
-import { capturarLinks, chegouAgora, entradaPedida, ligarAppNoCelular, linksDoApp, migrarHashAntigo } from '@ekfrase/interface';
+import { capturarLinks, chegouAgora, entradaPedida, ligarAppNoCelular, ligarSincroniaPorMidia, linksDoApp, migrarHashAntigo } from '@ekfrase/interface';
 import { render } from 'preact';
 import { App } from './App.tsx';
-import { tr } from './textos.ts';
+import { t, tr } from './textos.ts';
 
 // instalar no celular (DEC-P092): antes de tudo, porque aberto pelo ícone na entrada ele vai direto ao app
 ligarAppNoCelular({ app: 'notas', base: import.meta.env.BASE_URL, producao: import.meta.env.PROD, idioma: () => tr.idioma(), aoTrocarIdioma: (f) => tr.aoTrocar(f) });
@@ -27,4 +27,5 @@ migrarHashAntigo('notas');
 capturarLinks(linksDoApp('notas'));
 iniciarIdioma(tr);
 aplicarTema(temaAtual());
+ligarSincroniaPorMidia(t);
 render(<App />, document.getElementById('app')!);

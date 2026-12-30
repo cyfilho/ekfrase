@@ -36,6 +36,7 @@ import {
   passeioEscolhido,
   ponte,
   site,
+  ligarSincroniaPorMidia,
   useConta,
 } from '@ekfrase/interface';
 import './castelo.css';
@@ -54,6 +55,7 @@ import { ParaOndeVamos } from './futuro';
 import { ConferirSite } from './conferir';
 import { DestaqueDesktop, NoDesktop } from './desktop';
 import { Jogo, aoMudarPreferenciaDoJogo, gravarOnde, gravarOndeLocal, gravarZoomLocal, ondeEstava, type Encontro } from './jogo';
+import { oferecerApp, sempreAberto } from '@ekfrase/interface/troca-por-midia.ts';
 import { lembrarNaSemente, ligarPessoalNoNavegador } from './nucleo-pessoal';
 import type { PessoalNoNucleo, PreferenciasPessoais } from './pessoal';
 import { AREAS, noPatio } from './central';
@@ -318,6 +320,7 @@ function App() {
     document.addEventListener('visibilitychange', aoEsconder);
 
     let pararPessoal: (() => void) | null = null;
+    let pararTroca: (() => void) | null = null;
     void ligarPessoalNoNavegador(String(conta.id)).then((res) => {
       if (!ativo) {
         if (res) void res.pessoal.fechar();
@@ -325,6 +328,7 @@ function App() {
       }
       if (!res) return;
       ligada = res.pessoal;
+      pararTroca = oferecerApp(sempreAberto(res.troca));
       pessoalRef.current = ligada;
       aplicar(ligada.ler());
       pararPessoal = ligada.aoMudar((novo) => {
@@ -340,6 +344,7 @@ function App() {
       removeEventListener('pagehide', aoSairPagina);
       document.removeEventListener('visibilitychange', aoEsconder);
       pararPessoal?.();
+      pararTroca?.();
       if (pessoalRef.current === ligada) pessoalRef.current = null;
       if (ligada) void ligada.descarregar().then(() => ligada?.fechar());
     };
@@ -1186,4 +1191,5 @@ function Redefinir({ codigo }: { codigo: string }) {
 
 iniciarIdioma(tr);
 aplicarTema(temaAtual());
+ligarSincroniaPorMidia(t);
 render(<App />, document.getElementById('app')!);

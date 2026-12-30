@@ -106,7 +106,12 @@ async function gravarTudo(): Promise<void> {
   await Promise.allSettled([...antesDeTrancar].map((f) => f()));
 }
 
-casca?.aoFechar(gravarTudo);
+casca?.aoFechar(async () => {
+  await gravarTudo();
+  // com a mídia da sincronia ligada, o último minuto vai para ela (a casca espera 8 s ao todo)
+  const troca = await import('@ekfrase/interface/troca-por-midia.ts').catch(() => null);
+  await troca?.trocarAntesDeFechar(4000);
+});
 
 /** Grava o que está aberto (antes de desligar, reiniciar ou trocar o teclado no Writer OS). */
 export const gravarAgora = gravarTudo;

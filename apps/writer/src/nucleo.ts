@@ -24,6 +24,8 @@
 import { conferirCertificado, conferirRevogacao } from '@ekfrase/identidade';
 import { chaves, noApp, ponte, telaNoApp } from '@ekfrase/interface';
 import { caminhoDaPonte, chavesDeAgora, CURSOR, guardaDoNavegador, ligarNucleoNoNavegador, membrosPelaPonte, nuvemPelaPonte, semConta } from '@ekfrase/interface/nucleo-no-navegador.ts';
+import { abrirSemInternet, entrouPorMidia } from '@ekfrase/interface/por-midia.ts';
+import { paraATroca, type AppDaTroca, type AppOferecido } from '@ekfrase/interface/troca-por-midia.ts';
 import { ArmazemIndexedDB, PorteiroSimples, type Armazem as ArmazemDeDocs, type GuardaDeTextos } from '@ekfrase/sincronia';
 import { lembrancaNaMemoria, type Lembranca, type PedirAPonte } from '@ekfrase/transporte';
 import type { EscritaDia } from '@ekfrase/writer-nucleo';
@@ -326,7 +328,7 @@ async function aparelhoDaConta(conta: number, sinal?: AbortSignal): Promise<chav
   if (sinal?.aborted) return null;
   const r = await comSinal(chaves.verChaves(), sinal).catch(() => null);
   if (sinal?.aborted) return null;
-  if (!r?.ok && !chaves.estadoDasChaves()) chaves.usarChavesLembradas(conta);
+  if (!r?.ok && !chaves.estadoDasChaves() && !abrirSemInternet()) chaves.usarChavesLembradas(conta);
   return chaves.aparelhoParaDocumentos();
 }
 
@@ -344,7 +346,8 @@ export async function portaDaConta(conta: number, sinal?: AbortSignal): Promise<
   try {
     const ap = await aparelhoDaConta(conta, sinal);
     if (!ap || sinal?.aborted) return null;
-    if (jaPassou(ap.pessoa)) return { pessoa: ap.pessoa, passou: true };
+    // quem entrou por uma mídia (M1) não tem a quem perguntar, e o Writer de antes não abriria nada do que ela traz
+    if (jaPassou(ap.pessoa) || entrouPorMidia()) return { pessoa: ap.pessoa, passou: true };
     const r = await comSinal(pedir('GET', 'docs/espacos'), sinal).catch(() => null);
     if (sinal?.aborted) return null;
     return r?.ok && r['grava'] === true ? { pessoa: ap.pessoa, passou: false } : null;
@@ -360,6 +363,30 @@ const daContaNoWriter = {
   membros: membrosPelaPonte,
   guardado: guardadoDeMembros,
 };
+
+const trocas = new WeakMap<EscritaNoNucleo, AppDaTroca>();
+/** O Writer da conta, para a sincronia por uma mídia (M1); `null` sem conta. */
+export const trocaDoWriter = (w: EscritaNoNucleo): AppDaTroca | null => trocas.get(w) ?? null;
+
+/**
+ * O Writer de um aparelho que entrou por uma mídia e ainda não recebeu a estante. Qual passagem ao núcleo vale quem diz é ela (ou o servidor, que
+ * aqui não responde), então a sessão ainda é a do formato de antes: a troca abre o núcleo só na hora. `aoChegar` = a estante veio.
+ */
+export const writerQueEspera = (dono: string, aoChegar: () => void): AppOferecido => ({
+  app: 'writer',
+  abrir: async () => {
+    if (!chavesDeAgora()) return null;
+    const w = await ligarDaConta(dono, new LocalNoNavegador(dono));
+    return {
+      troca: trocas.get(w)!,
+      soltar: async () => {
+        const chegou = w.pronta;
+        await w.fechar();
+        if (chegou) aoChegar();
+      },
+    };
+  },
+});
 
 /** Liga o Writer da conta no núcleo (depois de a porta abrir). Lança se não der (as chaves, o armazém). */
 export async function ligarDaConta(dono: string, local: LocalDoAparelho): Promise<EscritaNoNucleo> {
@@ -384,6 +411,7 @@ export async function ligarDaConta(dono: string, local: LocalDoAparelho): Promis
     ...doRico(),
   });
   const ligada = w;
+  trocas.set(ligada, paraATroca(ligada, nav));
   nav.aoAprender(() => {
     void ligada.porteiroMudou();
     void ligada.passear();

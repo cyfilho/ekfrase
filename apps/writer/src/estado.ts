@@ -30,6 +30,7 @@ import {
   type ProgressoDaNuvem,
 } from '@ekfrase/writer-nucleo/nucleo';
 export { ESPERAS_POR_TRAS, proximaEsperaPorTras };
+import { entrouPorMidia } from '@ekfrase/interface/por-midia.ts';
 import { createContext } from 'preact';
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { avisarQueLevou, avisarQuePassa, ligarAbas } from './abas.ts';
@@ -432,7 +433,7 @@ function porCimaPorTras(w: EscritaNoNucleo, dono: string, local: LocalDoAparelho
         w.marcarPorCima();
         feito = true;
       } else {
-        const r = await porCima({ escrita: w, v1: armazem, local });
+        const r = await porCima({ escrita: w, v1: armazem, local, porMidia: comConta && entrouPorMidia() });
         feito = r.feito || r.motivo === 'ja';
       }
     } catch {
@@ -772,7 +773,11 @@ export async function levarLocais(s: Sessao): Promise<boolean> {
   let parcial = false;
   const levou = await comOsLocais(async (de) => {
     const cantinho = cantinhoDe(de);
-    const deixar = naoVaoPara(await lerOrigens(cantinho), s.dono);
+    const origens = await lerOrigens(cantinho);
+    const deixar = naoVaoPara(origens, s.dono);
+    // quem entrou por uma mídia não baixa a conta antes: só vai o que nunca esteve numa conta (a cópia que a conta deixou ao sair tem os mesmos ids)
+    const semBaixar = entrouPorMidia() && Object.keys(origens).length === 0;
+    if (entrouPorMidia() && !semBaixar && !s.nucleo) return false;
     // há aqui alguma cópia que não vai? (as origens de algo que já saiu não contam)
     const aqui = 'v1' in de ? topoDosRegistros((await de.v1.despejar()).registros) : de.nucleo.pronta ? [...(await de.nucleo.lerTudo()).values()].map((l) => topoDe(l.entidade.id, (l.entidade as { historia?: unknown }).historia)) : [];
     parcial = aqui.some((t) => deixar.has(t));
@@ -799,7 +804,7 @@ export async function levarLocais(s: Sessao): Promise<boolean> {
     const conta = new LocalNoNavegador(s.dono);
     // parcial, a meta e os dias ficam (somariam de novo a cada vez que esta conta levasse)
     const local = parcial ? undefined : { de: 'v1' in de ? de.v1 : de.local, para: conta };
-    const r = await levarParaAConta('v1' in de ? de.v1 : de.nucleo, s.nucleo, local, undefined, { deixar, aoLevar: levados });
+    const r = await levarParaAConta('v1' in de ? de.v1 : de.nucleo, s.nucleo, local, undefined, { deixar, aoLevar: levados, semBaixar });
     if (!r.feito) return false;
     if (parcial) return true;
     // o que levou sai daqui, como no `adotar`

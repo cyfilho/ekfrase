@@ -14,6 +14,7 @@ export { soqueteWeb } from './soquete-web.ts';
 export { espacoDaPessoa, nomeDoEspaco, novoEspaco, type Espaco } from './espaco.ts';
 export {
   assinaturaDoPacote,
+  CAIXA_DA_CONTA,
   CONTEXTO_PACOTE,
   FORMATO_DO_PACOTE,
   ARQUIVOS_NO_PACOTE,
@@ -23,11 +24,17 @@ export {
   PACOTE_MAXIMO,
   TransportePacote,
   VERSAO_DO_PACOTE,
+  type CaixasDoPacote,
+  type ContaNoPacote,
+  type DaPessoaNoPacote,
   type EspacoNoPacote,
   type ErroDoPacote,
   type MontarPacote,
   type PacoteLido,
+  type Vetores,
 } from './pacote.ts';
+export { gravarPedidoDeEntrada, gravarRespostaDeEntrada, nomeDaResposta, nomeDoPedido, oQueEh, type ArquivoDaMidia } from './entrada.ts';
+export { appDeUmSincronizador, juntarNumApp, levarTudo, marcaDoApp, trazerTudo, type AppNaMidia, type LevarTudo, type TrouxeTudo } from './midia.ts';
 export { bytesDaLista, juntarParte, lerListaDoEspaco, listaDosBytes, pontaDaLista, type ListaDoEspaco, type ParteDaLista, type PontaDaLista } from './lista.ts';
 export {
   lerMensagem,
@@ -49,7 +56,7 @@ export {
   type OutroLado,
 } from './par.ts';
 export { lembrancaNaMemoria, nuvemDoEspaco, resumoDoServidor, TransportePonte, type Lembranca, type OpcoesDaPonte, type PedirAPonte, type ProgressoDaPonte, type RespostaDaPonte } from './ponte.ts';
-export { Sincronizador, type AvisoDaRede, type CaminhoNoEstado, type CicloNaRede, type EstadoDaRede, type Levar, type OpcoesDasBases, type OpcoesDasListas, type OpcoesDoSincronizador, type Trouxe } from './sincronizador.ts';
+export { Sincronizador, type Aplicado, type AvisoDaRede, type CaminhoNoEstado, type CicloNaRede, type EstadoDaRede, type Levar, type OpcoesDasBases, type OpcoesDasListas, type OpcoesDoAplicar, type OpcoesDoSincronizador, type Trouxe } from './sincronizador.ts';
 export {
   baixouTudo,
   esperarBaixar,

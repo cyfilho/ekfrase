@@ -8,6 +8,7 @@
  *   `ekfrase.pessoal.semente.<conta>`), em segundo plano e só se a nuvem não tem o documento (RA-5/B1).
  */
 import { chavesDaConta, contaGrava, lembrarQueGrava, ligarNucleoNoNavegador } from '@ekfrase/interface/nucleo-no-navegador.ts';
+import { paraATroca, type AppDaTroca } from '@ekfrase/interface/troca-por-midia.ts';
 import { gravarNaSemente, lerSemente, PessoalNoNucleo, type Guardado, type PreferenciasPessoais } from './pessoal.ts';
 
 export type Onde = 'nuvem' | 'aparelho';
@@ -15,6 +16,8 @@ export type Onde = 'nuvem' | 'aparelho';
 export interface PessoalLigado {
   readonly pessoal: PessoalNoNucleo;
   readonly onde: Onde;
+  /** O mesmo documento, para a sincronia por uma mídia. */
+  readonly troca: AppDaTroca;
 }
 
 const GRAVOU = 'ekfrase.castelo.grava.';
@@ -55,7 +58,7 @@ export async function ligarPessoalNoNavegador(idDaConta: string): Promise<Pessoa
     // em segundo plano: espera a nuvem dizer que não tem o documento
     const g = guardado();
     if (g && pessoal.vazio()) void pessoal.semearSeNaoHaNaNuvem(lerSemente(g, idDaConta)).catch(() => false);
-    return { pessoal, onde: grava ? 'nuvem' : 'aparelho' };
+    return { pessoal, onde: grava ? 'nuvem' : 'aparelho', troca: paraATroca(pessoal, nav) };
   } catch {
     return null;
   }

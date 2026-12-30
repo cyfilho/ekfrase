@@ -17,6 +17,7 @@
  * Ler não pede conta; anotar e guardar onde parou pedem o livro no INVENTÁRIO (conta Ekfrase).
  */
 import { AcoesTopo, EntradaApp, computadorDoEkfrase, FormConta, IconeArquivo, IconeBaixar, IconeLixeira, IconePasta, Janela, RodapeEkfrase, acervo, aoMudarEndereco, entradaPedida, irPara, jogo, limparEntradaPedida, noApp, ponte, telaNoApp, useConta, type FormatoLivro, type Livro } from '@ekfrase/interface';
+import { oferecerApp } from '@ekfrase/interface/troca-por-midia.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   fonteDesktop,
@@ -33,6 +34,7 @@ import {
 import { GrimorioApp } from './grimorio/GrimorioApp.tsx';
 import logo from './img/logo-biblioteca.png';
 import { Leitor } from './Leitor.tsx';
+import { bibliotecaNaTroca } from './nucleo.ts';
 import { MilNoitesApp } from './mil-noites/MilNoitesApp.tsx';
 import { rotaDeSegmentos, type Rota } from './rotas.ts';
 import { t, tr } from './textos.ts';
@@ -423,6 +425,8 @@ export function App() {
   const livros = useCatalogo();
   const inventario = useInventario();
   const desktop = useBibliotecaDesktop();
+  const { conta } = useConta();
+  useEffect(() => (conta ? oferecerApp(bibliotecaNaTroca) : undefined), [conta?.id]);
   // ekfrase.com/biblioteca cai na tela inicial (as formas de usar); a Biblioteca é livre, então "Abrir" serve a todos
   const [entrada, setEntrada] = useState(() => entradaPedida());
   if (entrada && rota.tipo === 'acervo') {

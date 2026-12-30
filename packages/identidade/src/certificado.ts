@@ -104,6 +104,37 @@ export function emitirCertificado(pessoa: Identidade, aparelho: Identidade | Cha
   return { ...corpo, posse: paraBase64url(assinar(aparelho, CONTEXTO_POSSE, b)), assinatura: paraBase64url(assinar(pessoa, CONTEXTO_CERTIFICADO, b)) };
 }
 
+/**
+ * O certificado versão 2 em que ainda falta a `posse` (M1): a pessoa assina longe do aparelho, que só vai saber de quem é
+ * quando a resposta chegar pela mídia, e então põe a assinatura dele. Sozinho não vale como certificado em lugar nenhum.
+ */
+export type CertificadoPorCompletar = Omit<CertificadoV2, 'posse'>;
+
+export function emitirPorCompletar(pessoa: Identidade, aparelho: ChavesPublicas, nome: string, criado: number): CertificadoPorCompletar {
+  if (nomeDeAparelho(nome) !== nome || !quandoValido(criado)) throw new RangeError('nome ou data inválidos');
+  const corpo = { v: 2, pessoa: publicasParaJson(pessoa.publicas), aparelho: publicasParaJson(aparelho), nome, criado } as const;
+  return { ...corpo, assinatura: paraBase64url(assinar(pessoa, CONTEXTO_CERTIFICADO, bytesCanonicos(corpo))) };
+}
+
+/** Confere a assinatura da pessoa num certificado por completar; `null` se não servir. */
+export function conferirPorCompletar(c: unknown): { readonly pessoa: string; readonly aparelho: string; readonly publicas: ChavesPublicas; readonly nome: string; readonly criado: number } | null {
+  if (!ehObjeto(c) || c['v'] !== 2 || !soEstesCampos(c, CAMPOS_V1)) return null;
+  const pessoa = publicasDoJson(c['pessoa']);
+  const aparelho = publicasDoJson(c['aparelho']);
+  const { nome, criado } = c;
+  const assinatura = doBase64urlCom(c['assinatura'], 64);
+  if (!pessoa || !aparelho || !assinatura || typeof nome !== 'string' || nomeDeAparelho(nome) !== nome || !quandoValido(criado)) return null;
+  const corpo = bytesCanonicos({ v: 2, pessoa: publicasParaJson(pessoa), aparelho: publicasParaJson(aparelho), nome, criado });
+  if (!conferirAssinatura(pessoa.assinar, CONTEXTO_CERTIFICADO, corpo, assinatura)) return null;
+  return { pessoa: enderecoDe(pessoa), aparelho: enderecoDe(aparelho), publicas: aparelho, nome, criado };
+}
+
+/** O aparelho põe a assinatura dele: sai um certificado versão 2 igual ao de quem entrou pela internet. */
+export function completarCertificado(c: CertificadoPorCompletar, aparelho: Identidade): CertificadoV2 {
+  const corpo = { v: 2, pessoa: c.pessoa, aparelho: c.aparelho, nome: c.nome, criado: c.criado } as const;
+  return { ...corpo, posse: paraBase64url(assinar(aparelho, CONTEXTO_POSSE, bytesCanonicos({ ...corpo, pessoa: { ...c.pessoa }, aparelho: { ...c.aparelho } }))), assinatura: c.assinatura };
+}
+
 /** A pessoa revoga um aparelho (pelo endereço dele). */
 export function revogarAparelho(pessoa: Identidade, aparelho: string, quando: number = Date.now()): Revogacao {
   if (!enderecoValido(aparelho)) throw new RangeError('endereço de aparelho inválido');
