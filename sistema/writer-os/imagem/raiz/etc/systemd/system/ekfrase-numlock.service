@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: MPL-2.0
-# Liga o Num Lock da sessão: uma tecla virtual por uinput, que o Cage junta ao grupo dos teclados
+# Liga (ou apaga, nos notebooks sem teclado numérico separado) o Num Lock da sessão: uma tecla virtual por uinput, que o Cage junta ao grupo dos teclados
 # (fonte/ekfrase-numlock.c). Chamado pelo ekfrase-numlock.path. Não lê tecla de ninguém, não abre rede.
 [Unit]
-Description=Ekfrase Writer OS: liga o Num Lock
+Description=Ekfrase Writer OS: o Num Lock da sessão
+# quem troca a escolha várias vezes seguidas no menu não pode deixar o serviço parado até reiniciar
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

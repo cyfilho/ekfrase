@@ -130,6 +130,8 @@ export interface Sistema {
    * a tela mostrou): APAGA o disco inteiro e instala nele (W3f; o nome digitado a `WriterOS.instalar` já conferiu).
    */
   instalar(disco: string, levar: boolean, aoPasso: (passo: PassoInstalar, feito: number, total: number) => void, apagar?: number): Promise<{ ok: true } | { ok: false; erro: ErroInstalar }>;
+  /** As luzes do Num Lock e do Caps Lock, como o kernel as conta (existem mesmo sem a luz de verdade no teclado). */
+  luzesDoTeclado(): { num: boolean | null; caps: boolean | null };
   /** O fabricante do computador, como o firmware diz (`/sys/class/dmi/id/sys_vendor`; vazio se não diz). */
   fabricante(): string;
   /** As duas cópias do sistema (o `estado` do ekfrase-atualizar.sh); `null` se o serviço não respondeu. */
@@ -426,7 +428,7 @@ export function camposNmcli(linha: string): string[] {
   return saida;
 }
 
-interface NoLsblk {
+export interface NoLsblk {
   name: string;
   path: string;
   type: string;
@@ -450,7 +452,47 @@ function montaveis(disco: NoLsblk): NoLsblk[] {
   return filhos.filter((p) => p.fstype && SISTEMAS_DE_ARQUIVOS.has(p.fstype));
 }
 
+/** O disco de onde o Writer OS ligou (não basta ser UM Writer OS: o pendrive dele num computador instalado é um disco comum). */
+const ehODaqui = (disco: NoLsblk): boolean => [disco, ...(disco.children ?? [])].some((p) => p.mountpoint === '/run/live/medium' || p.mountpoint === '/dados');
+
 const ehBoot = (disco: NoLsblk): boolean => [disco, ...(disco.children ?? [])].some((p) => p.partlabel === 'EKFRASE-BOOT' || p.mountpoint === '/run/live/medium');
+
+/** `inputN::numlock` e `inputN::capslock` de uma pasta de luzes: ligada se algum teclado a tem acesa; `null` sem nenhuma. */
+export function lerLuzes(pasta: string): { num: boolean | null; caps: boolean | null } {
+  const r: { num: boolean | null; caps: boolean | null } = { num: null, caps: null };
+  let nomes: string[] = [];
+  try {
+    nomes = readdirSync(pasta);
+  } catch {
+    return r;
+  }
+  for (const n of nomes) {
+    const qual = /numlock$/.test(n) ? 'num' : /capslock$/.test(n) ? 'caps' : null;
+    if (!qual) continue;
+    try {
+      r[qual] = (r[qual] ?? false) || Number(readFileSync(join(pasta, n, 'brightness'), 'utf8')) > 0;
+    } catch {
+      // o teclado saiu
+    }
+  }
+  return r;
+}
+
+/** Os discos USB em que dá para guardar algo, da árvore do `lsblk` (§6.1b: pelo barramento, não por "removível"). */
+export function discosUSB(arvore: readonly NoLsblk[]): DiscoUSB[] {
+  const saida: DiscoUSB[] = [];
+  for (const d of arvore) {
+    // o disco de onde ligou fica de fora (a partição de dados é dele)
+    if (d.tran !== 'usb' || ehODaqui(d)) continue;
+    const nome = [d.vendor, d.model].map((s) => (s ?? '').trim()).filter(Boolean).join(' ');
+    for (const p of montaveis(d)) {
+      // a partição do sistema de outro Writer OS não é lugar de guardar nada
+      if (p.partlabel === 'EKFRASE-BOOT') continue;
+      saida.push({ id: p.path, nome, rotulo: (p.label ?? '').trim(), tamanho: Number(p.size) || 0, montado: p.mountpoint ?? null, temWriter: temWriter(p.mountpoint ?? null) });
+    }
+  }
+  return saida;
+}
 
 export class SistemaLinux implements Sistema {
   readonly simulado = false;
@@ -697,16 +739,7 @@ export class SistemaLinux implements Sistema {
   }
 
   async discos(): Promise<DiscoUSB[]> {
-    const saida: DiscoUSB[] = [];
-    for (const d of await this.arvore()) {
-      // §6.1b: pelo barramento, não por "removível"; o disco de boot fica de fora (a partição de dados é dele)
-      if (d.tran !== 'usb' || ehBoot(d)) continue;
-      const nome = [d.vendor, d.model].map((s) => (s ?? '').trim()).filter(Boolean).join(' ');
-      for (const p of montaveis(d)) {
-        saida.push({ id: p.path, nome, rotulo: (p.label ?? '').trim(), tamanho: Number(p.size) || 0, montado: p.mountpoint ?? null, temWriter: temWriter(p.mountpoint ?? null) });
-      }
-    }
-    return saida;
+    return discosUSB(await this.arvore());
   }
 
   async montar(id: string): Promise<string | null> {
@@ -719,7 +752,7 @@ export class SistemaLinux implements Sistema {
 
   async ejetar(id: string): Promise<RespostaSistema> {
     const arv = await this.arvore();
-    const disco = arv.find((d) => d.tran === 'usb' && !ehBoot(d) && montaveis(d).some((p) => p.path === id));
+    const disco = arv.find((d) => d.tran === 'usb' && !ehODaqui(d) && montaveis(d).some((p) => p.path === id));
     if (!disco) return { ok: false, erro: 'negado' };
     await rodar('sync', []);
     for (const p of montaveis(disco)) {
@@ -893,6 +926,10 @@ export class SistemaLinux implements Sistema {
 
   kernel(): string {
     return release();
+  }
+
+  luzesDoTeclado(): { num: boolean | null; caps: boolean | null } {
+    return lerLuzes('/sys/class/leds');
   }
 
   fabricante(): string {
@@ -1310,6 +1347,11 @@ export class SistemaSimulado implements Sistema {
 
   kernel(): string {
     return 'simulado';
+  }
+
+  /** No simulado, a pasta `leds/` faz o papel de `/sys/class/leds`. */
+  luzesDoTeclado(): { num: boolean | null; caps: boolean | null } {
+    return lerLuzes(join(this.raiz, 'leds'));
   }
 
   fabricante(): string {

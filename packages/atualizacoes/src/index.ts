@@ -16,6 +16,7 @@ export * from './cadeia.ts';
 export * from './chave.ts';
 export * from './confianca.ts';
 export * from './manifesto.ts';
+export * from './midia.ts';
 export * from './minisign.ts';
 export * from './releases.ts';
 export * from './versoes.ts';

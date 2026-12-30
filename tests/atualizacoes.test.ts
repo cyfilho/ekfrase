@@ -7,9 +7,9 @@
  * caminho; a versão que não ligou não volta; sem a partição de dados. O `ekfrase-atualizar.sh` e o GRUB de verdade são
  * conferidos no QEMU (`tests/writer-os/qemu.py`, teste_atualizar e teste_voltar).
  */
-import { aindaConfere, Atualizador, baixarArquivo, canalAceita, compararVersoes, conferirManifesto, ErroManifesto, lancamentos, lerManifesto, limparVelho, maisNova, nomeDoManifesto, nomeDoManifestoApp, proximaBusca, trocarNoLugar, type Buscar } from '@ekfrase/atualizacoes';
+import { aindaConfere, API_DA_MIDIA, Atualizador, baixarArquivo, buscarDaMidia, canalAceita, compararVersoes, conferirManifesto, ErroManifesto, GuardaDeChaves, lancamentos, lancamentosDaMidia, lerManifesto, levarWriterOS, limparVelho, maisNova, nomeDoManifesto, nomeDoManifestoApp, proximaBusca, trocarNoLugar, type Buscar } from '@ekfrase/atualizacoes';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -260,13 +260,23 @@ describe('o Writer OS se atualiza (atualizacoes-os.ts, sistema simulado, "GitHub
   });
   const buscar: Buscar = (u, i) => fetch(u, i);
 
-  function montar(o: { modo?: 'automaticas' | 'perguntar'; semDados?: boolean } = {}) {
+  /** A mídia (§9): a pasta `Ekfrase-Atualizacoes/<tag>/` com os arquivos do Release publicado. */
+  function naMidia(versao: string, mexer?: string): string {
+    const raiz = mkdtempSync(join(tmpdir(), 'ekfrase-midia-'));
+    pastas.push(raiz);
+    const pasta = join(raiz, 'Ekfrase-Atualizacoes', `writer-os-v${versao}`);
+    mkdirSync(pasta, { recursive: true });
+    for (const [n, b] of arquivos) if (n.startsWith(`ekfrase-writer-os-${versao}.`)) writeFileSync(join(pasta, n), n.endsWith(mexer ?? '\0') ? randomBytes(b.length) : b);
+    return raiz;
+  }
+
+  function montar(o: { modo?: 'automaticas' | 'perguntar'; semDados?: boolean; midia?: string; semRede?: boolean } = {}) {
     const raiz = mkdtempSync(join(tmpdir(), 'ekfrase-atualizar-'));
     pastas.push(raiz);
     const sistema = new SistemaSimulado(raiz, false);
     let modo = o.modo ?? 'automaticas';
     const pasta = join(sistema.caminhos.dados, 'Ekfrase Writer', '.atualizacao');
-    const at = new AtualizacoesOS({ sistema, pasta: () => (o.semDados ? null : pasta), modo: () => modo, gravarModo: (m) => (modo = m), buscar, api: base, chaves: [ass.chave], atrasoInicial: 3_600_000 });
+    const at = new AtualizacoesOS({ sistema, pasta: () => (o.semDados ? null : pasta), modo: () => modo, gravarModo: (m) => (modo = m), buscar: o.semRede ? () => Promise.reject(new Error('sem rede')) : buscar, api: base, chaves: [ass.chave], atrasoInicial: 3_600_000, ...(o.midia === undefined ? {} : { midias: () => Promise.resolve(o.midia ? [o.midia] : []) }) });
     const linhas: string[] = [];
     at.aoRelatar = (l) => linhas.push(l);
     return { sistema, at, pasta, linhas, modo: () => modo };
@@ -289,6 +299,97 @@ describe('o Writer OS se atualiza (atualizacoes-os.ts, sistema simulado, "GitHub
     // procurar de novo não grava outra vez: a mesma espera o próximo boot
     expect((await at.procurar()).situacao).toBe('pronta');
     expect(sistema.aplicadas).toEqual(['0.2.1']);
+  });
+
+  it('sem internet, pela mídia: acha, copia, confere o lacre e fica pronta (§9)', async () => {
+    publicar('0.2.1');
+    const { sistema, at } = montar({ midia: naMidia('0.2.1'), semRede: true });
+    await at.iniciar();
+    expect(await at.procurar()).toMatchObject({ situacao: 'pronta', nova: '0.2.1', daMidia: true, erro: null });
+    expect(sistema.aplicadas).toEqual(['0.2.1']);
+    // procurar de novo sem internet não esconde a que espera o boot
+    expect((await at.procurar()).situacao).toBe('pronta');
+    at.parar();
+  });
+
+  it('sem internet: a mídia mexida é recusada, a velha é "em dia", e sem mídia o erro diz', async () => {
+    publicar('0.2.1');
+    const mexida = montar({ midia: naMidia('0.2.1', '.squashfs'), semRede: true });
+    await mexida.at.iniciar();
+    expect(await mexida.at.procurar()).toMatchObject({ situacao: 'erro', erro: 'lacre' });
+    expect(mexida.sistema.aplicadas).toEqual([]);
+    mexida.at.parar();
+    publicar('0.1.9');
+    const velha = montar({ midia: naMidia('0.1.9'), semRede: true });
+    await velha.at.iniciar();
+    expect(await velha.at.procurar()).toMatchObject({ situacao: 'em-dia', daMidia: true });
+    velha.at.parar();
+    const nada = montar({ midia: '', semRede: true });
+    await nada.at.iniciar();
+    expect(await nada.at.procurar()).toMatchObject({ situacao: 'erro', erro: 'sem-midia' });
+    nada.at.parar();
+  });
+
+  it('a mídia com uma versão falsa e maior não segura a de verdade, que vem da internet', async () => {
+    publicar('0.2.9');
+    const midia = naMidia('0.2.9', '.squashfs');
+    publicar('0.2.1');
+    oferta = [{ versao: '0.2.1' }];
+    const { sistema, at } = montar({ midia });
+    await at.iniciar();
+    expect(await at.procurar()).toMatchObject({ situacao: 'pronta', nova: '0.2.1', daMidia: false, erro: null });
+    expect(sistema.aplicadas).toEqual(['0.2.1']);
+    at.parar();
+  });
+
+  it('com internet e mídia vale a maior; a mídia só responde pelo que tem, e continua de onde parou', async () => {
+    publicar('0.2.1');
+    publicar('0.2.2');
+    oferta = [{ versao: '0.2.2' }];
+    const midia = naMidia('0.2.1');
+    const { sistema, at } = montar({ midia });
+    await at.iniciar();
+    expect(await at.procurar()).toMatchObject({ situacao: 'pronta', nova: '0.2.2', daMidia: false });
+    expect(sistema.aplicadas).toEqual(['0.2.2']);
+    at.parar();
+    const b = buscarDaMidia([midia]);
+    const [l] = await lancamentosDaMidia([midia], { prefixo: 'writer-os-v', canal: 'estavel' });
+    const grub = l!.arquivos.find((a) => a.nome.endsWith('.grub.cfg'))!;
+    expect(await (await b(grub.url)).text()).toBe('# grub 0.2.1\n');
+    const resto = await b(grub.url, { headers: { range: 'bytes=7-' } });
+    expect([resto.status, await resto.text()]).toEqual([206, '0.2.1\n']);
+    expect((await b(`${API_DA_MIDIA}/0/writer-os-v0.2.1/..%2F..%2Fsegredo`)).status).toBe(404);
+    expect((await b(`${API_DA_MIDIA}/7/writer-os-v0.2.1/x`)).status).toBe(404);
+    await expect(b('https://api.github.com/repos/a/b/releases')).rejects.toThrow();
+  });
+
+  it('levar para a mídia: baixa o lançamento, confere, e outro computador se atualiza por ela', async () => {
+    publicar('0.2.1');
+    oferta = [{ versao: '0.2.1' }];
+    const raiz = mkdtempSync(join(tmpdir(), 'ekfrase-levar-'));
+    pastas.push(raiz);
+    mkdirSync(join(raiz, 'Ekfrase-Atualizacoes', 'writer-os-v0.1.0'), { recursive: true });
+    const guarda = new GuardaDeChaves({ extras: [ass.chave] });
+    expect(await levarWriterOS({ raiz, buscar, guarda, api: base })).toMatchObject({ versao: '0.2.1', jaEstava: false });
+    expect(readdirSync(join(raiz, 'Ekfrase-Atualizacoes'))).toEqual(['writer-os-v0.2.1']);
+    expect((await levarWriterOS({ raiz, buscar, guarda, api: base })).jaEstava).toBe(true);
+    const { sistema, at } = montar({ midia: raiz, semRede: true });
+    await at.iniciar();
+    expect((await at.procurar()).situacao).toBe('pronta');
+    expect(sistema.aplicadas).toEqual(['0.2.1']);
+    at.parar();
+    // um link no lugar da pasta: nada é gravado do outro lado
+    const falsa = mkdtempSync(join(tmpdir(), 'ekfrase-levar-'));
+    const fora = mkdtempSync(join(tmpdir(), 'ekfrase-fora-'));
+    pastas.push(falsa, fora);
+    symlinkSync(fora, join(falsa, 'Ekfrase-Atualizacoes'), 'junction');
+    await expect(levarWriterOS({ raiz: falsa, buscar, guarda, api: base })).rejects.toThrow();
+    expect(readdirSync(fora)).toEqual([]);
+    // sem o lacre certo, a pasta nem ganha o nome da versão
+    publicar('0.2.3', true);
+    oferta = [{ versao: '0.2.3' }];
+    await expect(levarWriterOS({ raiz, buscar, guarda, api: base })).rejects.toThrow();
+    expect(existsSync(join(raiz, 'Ekfrase-Atualizacoes', 'writer-os-v0.2.3'))).toBe(false);
   });
 
   it('perguntar: achou = "disponível"; só baixa e grava no Instalar', async () => {

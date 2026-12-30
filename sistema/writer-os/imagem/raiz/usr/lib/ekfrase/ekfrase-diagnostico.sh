@@ -139,6 +139,24 @@ detectar_rtc() {
   return 0
 }
 
+# os teclados, para o defeito "as letras saem como números" (o Num Lock e o teclado numérico embutido). Nenhuma tecla
+# apertada entra aqui: só os aparelhos, as luzes, o layout e o que o ekfrase-numlock decidiu.
+teclados() {
+  echo "aparelhos (kbd):"
+  awk 'BEGIN { RS = "" } /Handlers=.*kbd/' /proc/bus/input/devices 2>/dev/null | grep -E '^(I|N|P|H|B: (EV|LED))' | sed 's/^/  /'
+  echo "luzes:"
+  for l in /sys/class/leds/*numlock /sys/class/leds/*capslock; do
+    [ -e "$l/brightness" ] && printf '  %s %s\n' "$(basename "$l")" "$(cat "$l/brightness")"
+  done
+  for c in /sys/class/drm/card[0-9]-eDP-* /sys/class/drm/card[0-9]-LVDS-* /sys/class/drm/card[0-9]-DSI-*; do
+    [ -e "$c/edid" ] && printf 'tela embutida: %s %s cm de largura\n' "$(basename "$c")" "$(od -An -t u1 -j21 -N1 "$c/edid" 2>/dev/null | tr -d ' ')"
+  done
+  echo "gabinete: $(cat /sys/class/dmi/id/chassis_type 2>/dev/null)"
+  echo "num lock: $(da_sessao numlock || echo '?')"
+  journalctl -b --no-pager -o cat -u ekfrase-numlock.service 2>/dev/null | grep '^ekfrase-numlock:' | tail -n 6 | sed 's/^/  /'
+  echo "layout do Cage: $(tr '\0' '\n' <"/proc/$(pgrep -o -x cage)/environ" 2>/dev/null | grep -E '^XKB_DEFAULT_(LAYOUT|VARIANT)=' | tr '\n' ' ')"
+}
+
 fotografar() {
   detectar_rtc || true
   preparar || return 0
@@ -161,6 +179,9 @@ fotografar() {
     echo
     echo "== módulos de vídeo"
     lsmod 2>/dev/null | grep -E '^(i915|xe|amdgpu|radeon|nouveau|simpledrm|virtio_gpu|efifb|drm) ' || echo "(nenhum)"
+    echo
+    echo "== teclados"
+    teclados
     echo
     echo "== firmware que faltou ou falhou (dmesg)"
     dmesg 2>/dev/null | grep -iE 'firmware|fw:|guc|huc|dmc' | grep -iE 'fail|error|missing|not found|-2' | tail -n 40 || true

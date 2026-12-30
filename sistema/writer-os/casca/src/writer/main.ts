@@ -111,6 +111,7 @@ function atualizacoesDoOS(): AtualizacoesOS | null {
   return new AtualizacoesOS({
     sistema: sistemaOS,
     pasta: () => w.pastaDasAtualizacoes(),
+    midias: (montar) => w.midiasDeAtualizacao(montar),
     modo: () => w.modoAtualizacoes(),
     gravarModo: (m) => w.usarModoAtualizacoes(m),
     guarda,
@@ -384,7 +385,7 @@ void app.whenReady().then(async () => {
   if (writerOS) janela.webContents.on('will-prevent-unload', (e) => e.preventDefault());
   if (writerOS) {
     const w = writerOS;
-    // a janela apareceu: o Cage já abriu, e o sistema liga o Num Lock (ekfrase-numlock.path)
+    // a janela apareceu: o Cage já abriu, e o sistema acerta o Num Lock (ekfrase-numlock.path)
     janela.once('ready-to-show', () => {
       w.sessaoPronta();
       // a janela abriu: se ligou por uma cópia nova do sistema, ela passa a valer (docs/ATUALIZACOES.md §4)
@@ -394,6 +395,16 @@ void app.whenReady().then(async () => {
     janela.webContents.on('input-event', () => {
       ultimoUso = Date.now();
     });
+    // o Num Lock e o Caps Lock: muitos notebooks não têm a luz deles, e o aviso sai na tela (ler as luzes não custa nada)
+    let travas = JSON.stringify(w.travas());
+    const olhar = setInterval(() => {
+      const t = w.travas();
+      const agora = JSON.stringify(t);
+      if (agora === travas) return;
+      travas = agora;
+      pagina.enviar('os:travas-mudaram', t);
+    }, 400);
+    janela.once('closed', () => clearInterval(olhar));
     // as teclas de brilho do notebook (no Cage não há quem as atenda): o recado sai na página
     janela.webContents.on('before-input-event', (_e, i) => {
       const passo = passoDaTecla(i);

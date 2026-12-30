@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 /*
- * ekfrase-numlock: o Num Lock LIGADO em toda sessão do Writer OS (pedido do Alcy em 18/11/2026).
+ * ekfrase-numlock: o Num Lock de cada sessão do Writer OS (ligado, pedido do Alcy em 18/11/2026; desligado nos notebooks
+ * sem teclado numérico separado, 30/12/2026).
+ *
+ * POR QUE NEM SEMPRE LIGADO: nos notebooks pequenos o teclado numérico mora DENTRO das letras (U I O J K L M) e é o
+ * próprio firmware que troca a letra pelo número quando a luz do Num Lock acende (o ASUS S400CA do Alcy: tudo saía
+ * trocado, e só com o Fn preso saía a letra). O Linux não sabe se o teclado tem a parte numérica separada (todo
+ * teclado interno diz que tem todas as teclas), então a pista é a largura da tela embutida, que o EDID dela conta:
+ * abaixo de 33 cm (até 14 polegadas) não cabe um teclado numérico. A pessoa pode escolher no menu ("Num Lock"), e a
+ * escolha vem na 3ª palavra do aviso da casca: auto, ligado ou desligado.
  *
  * O Cage não tem opção de Num Lock e começa cada sessão com ele desligado. Quando a casca avisa que a
  * janela apareceu (/run/ekfrase/sessao/pronta → ekfrase-numlock.path → ekfrase-numlock.service, root),
@@ -9,12 +17,14 @@
  *   2. espera o Cage abrir esse teclado (um processo "cage" com o /dev/input/eventN dele aberto). O Cage
  *      junta todos os teclados com o mesmo mapa num grupo do wlroots, e o grupo divide entre todos as
  *      travas (Num Lock, Caps Lock): apertar o Num Lock no virtual liga o do teclado de verdade;
- *   3. aperta e solta o Num Lock uma vez, confere a luz do Num Lock dos teclados de verdade (EVIOCGLED) e
- *      some com o teclado virtual.
+ *   3. aperta e solta o Num Lock, confere a luz do Num Lock dos teclados de verdade (EVIOCGLED), aperta mais uma vez se
+ *      ela ficou ao contrário do que se quer, e some com o teclado virtual.
+ * Para ficar DESLIGADO, só faz isso se a luz estiver acesa (o firmware pode ter ligado o computador com ela acesa, e é
+ * a luz que troca as letras).
  * Não lê tecla nenhuma: só escreve a dele e pergunta ao kernel o estado das luzes.
  *
  * Sai sempre com 0 (o Writer segue sem o Num Lock se algo faltar) e conta o que houve no journal e em
- * /run/ekfrase/sessao/numlock: "ligado", "desligado", "sem-teclado" (nenhum teclado com luzes), "sem-cage"
+ * /run/ekfrase/sessao/numlock: "ligado", "desligado", "ao-contrario" (a luz não obedeceu), "sem-teclado" (nenhum teclado com luzes), "sem-cage"
  * (o Cage não abriu o teclado virtual a tempo) ou "sem-uinput". O relato do teste (QEMU) lê esse arquivo.
  */
 #include <dirent.h>
@@ -28,12 +38,22 @@
 #include <unistd.h>
 
 #define ESTADO "/run/ekfrase/sessao/numlock"
+#define AVISO "/run/ekfrase/sessao/pronta"
+/* a tela embutida mais estreita (em cm) dos notebooks com teclado numérico separado (os de 15,6 polegadas têm 34) */
+#define LARGURA_COM_NUMERICO 33
 
 static void contar(const char *estado, int antes) {
   printf("ekfrase-numlock: %s (antes: %d)\n", estado, antes);
   fflush(stdout);
-  FILE *f = fopen(ESTADO ".tmp", "w");
-  if (!f) return;
+  /* a pasta é do usuário writer: um arquivo novo, nunca o que (ou o link que) já estivesse ali */
+  unlink(ESTADO ".tmp");
+  int fd = open(ESTADO ".tmp", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
+  if (fd < 0) return;
+  FILE *f = fdopen(fd, "w");
+  if (!f) {
+    close(fd);
+    return;
+  }
   fprintf(f, "%s\n", estado);
   if (fclose(f) == 0 && rename(ESTADO ".tmp", ESTADO) != 0) unlink(ESTADO ".tmp");
 }
@@ -139,7 +159,79 @@ static int luz_dos_teclados(const char *meu) {
   return r;
 }
 
-int main(void) {
+/* O aviso da casca, inteiro. O arquivo é do usuário writer: nada de seguir link nem de esperar num FIFO. Vazio = a casca
+ * está regravando agora: olha de novo por meio segundo. */
+static void ler_aviso(char *b, size_t max) {
+  b[0] = 0;
+  for (int i = 0; i < 10 && !b[0]; i++) {
+    if (i) dormir(50);
+    int f = open(AVISO, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (f < 0) return;
+    ssize_t n = read(f, b, max - 1);
+    close(f);
+    b[n > 0 ? n : 0] = 0;
+  }
+}
+
+/* A escolha da pessoa, na 3ª palavra do aviso ("<pid> <hora> <escolha> [mudou]"); só estas palavras valem.
+ * 1 = ligado, 0 = desligado, -1 = automático. *mudou: a pessoa trocou no menu, com a sessão já aberta. */
+static int ler_escolha(const char *b, int *mudou) {
+  *mudou = 0;
+  char escolha[16] = "", resto[16] = "";
+  if (sscanf(b, "%*20s %*20s %15s %15s", escolha, resto) < 1) return -1;
+  *mudou = strcmp(resto, "mudou") == 0;
+  return strcmp(escolha, "ligado") == 0 ? 1 : strcmp(escolha, "desligado") == 0 ? 0 : -1;
+}
+
+/* A largura em cm da tela embutida (eDP, LVDS ou DSI), pelo EDID dela. -1 = não há tela embutida (computador de mesa);
+ * 0 = há, e não diz a largura. */
+static int largura_da_tela(void) {
+  DIR *d = opendir("/sys/class/drm");
+  if (!d) return -1;
+  int r = -1;
+  struct dirent *e;
+  while ((e = readdir(d))) {
+    if (!strstr(e->d_name, "-eDP-") && !strstr(e->d_name, "-LVDS-") && !strstr(e->d_name, "-DSI-")) continue;
+    char caminho[320];
+    snprintf(caminho, sizeof caminho, "/sys/class/drm/%s/status", e->d_name);
+    FILE *s = fopen(caminho, "r");
+    char estado[24] = "";
+    if (s) {
+      if (!fgets(estado, sizeof estado, s)) estado[0] = 0;
+      fclose(s);
+    }
+    if (strncmp(estado, "connected", 9) != 0) continue;
+    if (r < 0) r = 0;
+    snprintf(caminho, sizeof caminho, "/sys/class/drm/%s/edid", e->d_name);
+    FILE *f = fopen(caminho, "rb");
+    if (!f) continue;
+    unsigned char edid[128];
+    if (fread(edid, 1, sizeof edid, f) == sizeof edid && edid[0] == 0x00 && edid[1] == 0xff && edid[21] > r) r = edid[21];
+    fclose(f);
+  }
+  closedir(d);
+  return r;
+}
+
+static int acertar(const char *aviso) {
+  int mudou = 0;
+  int escolha = ler_escolha(aviso, &mudou);
+  int largura = largura_da_tela();
+  int quero = escolha >= 0 ? escolha : largura < 0 || largura >= LARGURA_COM_NUMERICO;
+  int luz = luz_dos_teclados("");
+  printf("ekfrase-numlock: quero %s (escolha: %s; tela embutida: %d cm; luz: %d)\n", quero ? "ligado" : "desligado",
+         escolha < 0 ? "auto" : escolha ? "ligado" : "desligado", largura, luz);
+  /* desligado e a luz já apagada: não há o que fazer. Ligado: no começo da sessão o Cage está sempre com ele
+   * desligado, mesmo que a luz tenha ficado acesa do firmware, então aperta; depois (mudou), a luz diz a verdade. */
+  if (!quero && luz != 1) {
+    contar("desligado", luz);
+    return 0;
+  }
+  if (quero && mudou && luz == 1) {
+    contar("ligado", luz);
+    return 0;
+  }
+
   int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
   if (fd < 0) {
     contar("sem-uinput", -1);
@@ -179,20 +271,37 @@ int main(void) {
   dormir(300); /* o wlroots põe o teclado no grupo logo depois de abrir */
 
   int antes = luz_dos_teclados(no);
-  int ok = emitir(fd, EV_KEY, KEY_NUMLOCK, 1) == 0 && emitir(fd, EV_SYN, SYN_REPORT, 0) == 0;
-  dormir(40);
-  ok = emitir(fd, EV_KEY, KEY_NUMLOCK, 0) == 0 && emitir(fd, EV_SYN, SYN_REPORT, 0) == 0 && ok;
-
-  /* a luz do Num Lock que o Cage acende em todos os teclados do grupo (até 2 s) */
+  int ok = 1;
   int depois = -1;
-  for (int i = 0; i < 20; i++) {
-    dormir(100);
-    depois = luz_dos_teclados(no);
-    if (depois == 1) break;
+  /* até duas vezes: com a luz acesa do firmware e o Cage desligado, a 1ª liga o Cage e a 2ª apaga os dois */
+  for (int vez = 0; vez < 2 && ok; vez++) {
+    ok = emitir(fd, EV_KEY, KEY_NUMLOCK, 1) == 0 && emitir(fd, EV_SYN, SYN_REPORT, 0) == 0;
+    dormir(40);
+    ok = emitir(fd, EV_KEY, KEY_NUMLOCK, 0) == 0 && emitir(fd, EV_SYN, SYN_REPORT, 0) == 0 && ok;
+    /* a luz do Num Lock que o Cage muda em todos os teclados do grupo (até 2 s) */
+    for (int i = 0; i < 20; i++) {
+      dormir(100);
+      depois = luz_dos_teclados(no);
+      if (depois == quero) break;
+    }
+    if (depois == quero || depois < 0) break;
   }
-  contar(!ok ? "sem-uinput" : depois == 1 ? "ligado" : depois == 0 ? "desligado" : "sem-teclado", antes);
+  contar(!ok ? "sem-uinput" : depois < 0 ? "sem-teclado" : depois != quero ? "ao-contrario" : quero ? "ligado" : "desligado", antes);
   dormir(200);
   ioctl(fd, UI_DEV_DESTROY);
   close(fd);
+  return 0;
+}
+
+int main(void) {
+  char aviso[96], agora[96];
+  ler_aviso(aviso, sizeof aviso);
+  /* o systemd não chama de novo por um aviso que chega com este programa ainda rodando: ele mesmo confere no fim */
+  for (int vez = 0; vez < 5; vez++) {
+    acertar(aviso);
+    ler_aviso(agora, sizeof agora);
+    if (strcmp(agora, aviso) == 0) break;
+    memcpy(aviso, agora, sizeof aviso);
+  }
   return 0;
 }

@@ -14,7 +14,7 @@
  * Toda tela tem `data-teste` (o agente de teste conta qual está aberta) e o foco começa na opção
  * padrão: Enter segue em frente (o CI digita pelo QMP do QEMU).
  */
-import { INSTALAR_MAXIMO, INSTALAR_MINIMO, nomeConfere, nomeDoDisco, tipoDaParte, type Bateria, type Cabo, type Conectividade, type DiscoInterno, type DiscoUSB, type InfoInstalacao, type MarcaComputador, type PassoInstalar, type PonteSistema, type RedeWifi, type RespostaCasca, type SobreOS } from '@ekfrase/writer-nucleo';
+import { INSTALAR_MAXIMO, INSTALAR_MINIMO, nomeConfere, nomeDoDisco, tipoDaParte, type Bateria, type Cabo, type Conectividade, type DiscoInterno, type DiscoUSB, type EscolhaNumLock, type InfoInstalacao, type MarcaComputador, type PassoInstalar, type PonteSistema, type RedeWifi, type RespostaCasca, type SobreOS, type TravasDoTeclado } from '@ekfrase/writer-nucleo';
 import { FormConta, IconeEngrenagem, Janela, ponte, useConta } from '@ekfrase/interface';
 import type { ComponentChildren, TargetedKeyboardEvent } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -1347,6 +1347,18 @@ function ParteDoSistema({ secao, recado }: { secao: SecaoOS; recado: (texto: str
               ))}
             </select>
           </label>
+          <label class="campo">
+            <span>{t('writer.os.num-lock.rotulo')}</span>
+            <select value={osEstado?.numLock ?? 'auto'} onChange={(e) => void os.usarNumLock(e.currentTarget.value as EscolhaNumLock).then(mudarEstadoOS)} data-teste="os-painel-num-lock">
+              {(['auto', 'ligado', 'desligado'] as const).map((id) => (
+                <option key={id} value={id}>
+                  {t(`writer.os.num-lock.${id}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p class="dica">{t('writer.os.num-lock.dica')}</p>
+          <TesteDoTeclado />
         </Secao>
       );
     case 'fuso':
@@ -1393,10 +1405,98 @@ function ParteDoSistema({ secao, recado }: { secao: SecaoOS; recado: (texto: str
           <p>{t('writer.os.sobre.idealizador')}</p>
           <p>{t('writer.os.sobre.licenca')}</p>
           <p>{t('writer.os.sobre.privacidade')}</p>
+          <SalvarDiagnostico />
           <DetalhesTecnicos />
         </Secao>
       );
   }
+}
+
+/**
+ * O Num Lock e o Caps Lock ligados, no canto de toda tela do Writer OS (também na da senha): muitos notebooks não têm a
+ * luz deles. O Num Lock só aparece se não foi o próprio sistema que o ligou ao começar (num teclado com a parte numérica
+ * separada, ele fica ligado sempre). Nunca pega o foco.
+ */
+export function LuzesDoTeclado() {
+  const [travas, setTravas] = useState<TravasDoTeclado | null>(null);
+  useEffect(() => {
+    if (!noOS) return undefined;
+    void os.travas().then(setTravas);
+    return os.aoMudarTravas(setTravas);
+  }, []);
+  const ligadas = [travas?.caps ? 'caps' : null, travas?.num && !travas.numDeFabrica ? 'num' : null].filter((x) => x !== null);
+  // a região existe sempre: o leitor de tela só conta o que muda dentro de uma que já estava lá
+  return noOS ? (
+    <div class="luzes-teclado" role="status" data-teste="luzes-teclado">
+      {ligadas.map((x) => (
+        <span key={x} data-teste={`luz-${x}`}>
+          {t(`writer.os.luz.${x}`)}
+        </span>
+      ))}
+    </div>
+  ) : null;
+}
+
+/** As teclas do teste do teclado desta sessão (só as apertadas dentro do campo de teste; vão no diagnóstico). */
+const teclasDoTeste: string[] = [];
+
+/** Uma tecla por vez: o que o computador mandou e o que saiu. É assim que se vê o Num Lock trocando letra por número. */
+function TesteDoTeclado() {
+  const [ultima, setUltima] = useState<{ tecla: string; codigo: string; num: boolean } | null>(null);
+  return (
+    <div>
+      <label class="campo">
+        <span>{t('writer.os.teste-teclado.rotulo')}</span>
+        <input
+          type="text"
+          autocomplete="off"
+          spellcheck={false}
+          value=""
+          onKeyDown={(e) => {
+            if (e.key === 'Tab' || e.key === 'Escape') return;
+            e.preventDefault();
+            const x = { tecla: e.key === ' ' ? t('writer.os.teste-teclado.espaco') : e.key, codigo: e.code || '?', num: e.getModifierState('NumLock') };
+            teclasDoTeste.push(`${x.codigo} -> ${e.key} | num lock ${x.num ? 'ligado' : 'desligado'} | codigo ${e.keyCode}`);
+            if (teclasDoTeste.length > 200) teclasDoTeste.shift();
+            setUltima(x);
+          }}
+          data-teste="os-teste-teclado"
+        />
+      </label>
+      <p role="status" data-teste="os-teste-teclado-saiu">
+        {ultima ? t(ultima.num ? 'writer.os.teste-teclado.saiu.ligado' : 'writer.os.teste-teclado.saiu.desligado', { tecla: ultima.tecla, codigo: ultima.codigo }) : t('writer.os.teste-teclado.dica')}
+      </p>
+      {ultima && /^Numpad/.test(ultima.codigo) && <p class="dica">{t('writer.os.teste-teclado.numerico')}</p>}
+    </div>
+  );
+}
+
+/** O diagnóstico numa mídia, para um computador sem internet (o feedback não sai dele). */
+function SalvarDiagnostico() {
+  const [discos] = useDiscos();
+  const [ocupado, setOcupado] = useState(false);
+  const [recado, setRecado] = useState<string | null>(null);
+  const salvar = async (d: DiscoUSB) => {
+    if (ocupado) return;
+    setOcupado(true);
+    const r = await os.salvarDiagnostico(d.id, teclasDoTeste);
+    setOcupado(false);
+    setRecado(r.ok ? t('writer.os.diagnostico.salvo', { pasta: r.pasta, disco: d.rotulo || d.nome || d.id }) : t(`writer.os.diagnostico.erro.${r.erro}`));
+  };
+  return (
+    <div data-teste="os-diagnostico">
+      <p class="dica">{t('writer.os.diagnostico.dica')}</p>
+      {discos && !discos.length && <p class="dica">{t('writer.os.diagnostico.sem-disco')}</p>}
+      <div class="acoes-linha">
+        {(discos ?? []).map((d) => (
+          <button type="button" class="botao pequeno" key={d.id} aria-disabled={ocupado} onClick={() => void salvar(d)} data-teste="os-diagnostico-salvar">
+            {t('writer.os.diagnostico.salvar', { disco: d.rotulo || d.nome || d.id })}
+          </button>
+        ))}
+      </div>
+      {recado && <p role="status" data-teste="os-diagnostico-recado">{recado}</p>}
+    </div>
+  );
 }
 
 function ParteDosDiscos({ recado }: { recado: (texto: string) => void }) {
