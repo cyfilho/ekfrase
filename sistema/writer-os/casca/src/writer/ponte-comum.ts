@@ -5,7 +5,7 @@
  * `window.ekfraseCasca` que o preload do Electron põe na página (o transporte é o `ipcRenderer`).
  * Os canais são os de `canais.ts`.
  */
-import type { Bateria, DiscoUSB, ErroSistema, EscolhaEspelho, EstadoAtualizacoes, EstadoCasca, EstadoOS, InfoInstalacao, ListaDePasta, MetodoArmazem, ModoAtualizacoes, Mudanca, PassoInstalar, PonteAtualizacoes, PonteCasca, PonteSistema, RedeWifi, Cabo, Conectividade, FeedbackGuardado, RespostaArmazem, RespostaCasca, RespostaInstalar, RespostaSistema, ServidorConferido, SobreOS, VpnOS, RespostaVpn, NovaVpnEmpresa, ExtraVpn } from '@ekfrase/writer-nucleo';
+import type { Bateria, DiscoUSB, ErroSistema, EscolhaEspelho, EscolhaNumLock, EstadoAtualizacoes, EstadoCasca, EstadoOS, InfoInstalacao, ListaDePasta, MetodoArmazem, ModoAtualizacoes, Mudanca, PassoInstalar, PonteAtualizacoes, PonteCasca, PonteSistema, RedeWifi, Cabo, Conectividade, FeedbackGuardado, RespostaArmazem, RespostaCasca, RespostaInstalar, RespostaSistema, ServidorConferido, SobreOS, TravasDoTeclado, VpnOS, RespostaVpn, NovaVpnEmpresa, ExtraVpn } from '@ekfrase/writer-nucleo';
 
 export interface Transporte {
   /** Um pedido com resposta (o `ipcRenderer.invoke`). */
@@ -45,6 +45,10 @@ export function montarPonte(t: Transporte, info: { versao: string; plataforma: s
 
   // as teclas de brilho do notebook (Writer OS): o outro lado conta o brilho novo
   const ouvintesDoBrilho = new Set<(n: number) => void>();
+  const ouvintesDasTravas = new Set<(x: TravasDoTeclado) => void>();
+  t.ouvir('os:travas-mudaram', (x) => {
+    if (x && typeof x === 'object') cada(ouvintesDasTravas, x as TravasDoTeclado);
+  });
   t.ouvir('os:brilho-mudou', (n) => {
     if (typeof n === 'number' && Number.isFinite(n)) cada(ouvintesDoBrilho, n);
   });
@@ -80,6 +84,13 @@ export function montarPonte(t: Transporte, info: { versao: string; plataforma: s
         usarIdioma: (c: string) => pedir<EstadoOS>('os:idioma', String(c)),
         teclados: () => pedir<string[]>('os:teclados'),
         usarTeclado: (id: string) => pedir<{ estado: EstadoOS; reabrindo: boolean }>('os:teclado', String(id)),
+        travas: () => pedir<TravasDoTeclado>('os:travas'),
+        aoMudarTravas: (f: (x: TravasDoTeclado) => void) => {
+          ouvintesDasTravas.add(f);
+          return () => void ouvintesDasTravas.delete(f);
+        },
+        usarNumLock: (e: EscolhaNumLock) => pedir<EstadoOS>('os:num-lock', String(e)),
+        salvarDiagnostico: (disco: string, teclas: string[]) => pedir<Awaited<ReturnType<PonteSistema['salvarDiagnostico']>>>('os:salvar-diagnostico', String(disco), Array.isArray(teclas) ? teclas.map(String) : []),
         fusos: () => pedir<string[]>('os:fusos'),
         usarFuso: (id: string) => pedir<EstadoOS>('os:fuso', String(id)),
         passarWifi: () => pedir<EstadoOS>('os:passar-wifi'),

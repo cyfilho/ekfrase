@@ -56,6 +56,8 @@ const botaoDaPronta = (e: EstadoAtualizacoes): string | null => (e.situacao !== 
 /** A frase da situação (com o motivo, se é erro). No Writer OS, a pronta só do app (U3) abre em segundos. */
 function situacao(e: EstadoAtualizacoes): string {
   const k = noOS && e.situacao === 'pronta' && e.tipo === 'app' ? 'writer.atualizacoes.situacao.pronta.app' : chave(`situacao.${e.situacao}`);
+  // sem internet, com a atualização numa mídia (§9): copia dela, e "em dia" só quer dizer que ela não traz nada mais novo
+  if (noOS && e.daMidia && (e.situacao === 'em-dia' || e.situacao === 'disponivel' || e.situacao === 'baixando')) return t(`writer.atualizacoes.situacao.${e.situacao}.midia`, { nova: e.nova ?? '', pct: pct(e) });
   const base = t(k, { nova: e.nova ?? '', pct: pct(e) });
   return e.situacao === 'erro' && e.erro ? `${base} ${t(chave(`erro.${e.erro}`))}` : base;
 }
@@ -96,6 +98,7 @@ export function ParteAtualizacoes({ focoInicial = true }: { focoInicial?: boolea
         {situacao(e)}
       </p>
       {(e.situacao === 'baixando' || e.situacao === 'aplicando') && <progress max={100} value={pct(e)} aria-label={situacao(e)} />}
+      {noOS && <p class="dica">{t('writer.atualizacoes.midia.dica')}</p>}
       {e.ultimaBusca !== null && <p class="dica">{t('writer.atualizacoes.ultima', { quando: diaEHora(e.ultimaBusca) })}</p>}
       <div class="acoes-linha">
         {/* UM botão só, que troca de papel ("Instalar" quando há uma nova esperando): o foco nunca se perde nele */}

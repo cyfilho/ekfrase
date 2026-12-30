@@ -654,6 +654,41 @@ async function percorrerAtualizacoes(abrir: Abrir, base: string, comum: Record<s
         r.ok(await esperarRelato(raiz, 'atualizacao pronta 0.2.2 -'), 'o agente: atualizacao pronta 0.2.2');
         await r.tecla('Escape');
         r.ok((await r.esperar('os-menu-atualizacoes', 3000)) && (await r.focoEm('os-menu-atualizacoes')), 'Esc volta ao menu, no item "Atualizações"');
+        // o teclado (30/12): testar uma tecla, desligar o Num Lock e levar o diagnóstico numa mídia
+        const irAo = async (item: string) => {
+          for (let i = 0; i < itens.length && !(await r.focoEm(item)); i++) await r.tecla('ArrowDown');
+          await r.tecla('Enter');
+        };
+        await irAo('os-menu-teclado');
+        if (await r.esperar('os-painel-teclado', 5000)) {
+          if (await r.tabAte('os-painel-num-lock')) await r.tecla('End');
+          await p.waitForTimeout(400);
+          const pronta = readFileSync(join(raiz, 'run', 'sessao', 'pronta'), 'utf8');
+          r.ok(pronta.endsWith(' desligado mudou\n'), `Num Lock: "Desligado" avisa o sistema na hora (${pronta.trim()})`);
+          r.ok((JSON.parse(readFileSync(sistemaJson, 'utf8')) as { numLock?: string }).numLock === 'desligado', 'Num Lock: a escolha fica no sistema.json');
+          // a luz do Num Lock acende (o simulado lê a pasta leds/): o aviso aparece no canto, e some quando ela apaga
+          mkdirSync(join(raiz, 'leds', 'input3-numlock'), { recursive: true });
+          writeFileSync(join(raiz, 'leds', 'input3-numlock', 'brightness'), '1\n');
+          r.ok(await r.esperar('luz-num', 3000), 'o Num Lock ligado aparece na tela');
+          await foto(p, '23-luz-num-lock');
+          writeFileSync(join(raiz, 'leds', 'input3-numlock', 'brightness'), '0\n');
+          await p.waitForSelector('[data-teste="luz-num"]', { state: 'detached', timeout: 3000 }).catch(() => undefined);
+          r.ok(!(await p.$('[data-teste="luz-num"]')), 'o aviso some quando o Num Lock desliga');
+          if (await r.tabAte('os-teste-teclado')) await r.tecla('u');
+          r.ok(((await p.textContent('[data-teste="os-teste-teclado-saiu"]')) ?? '').includes('KeyU'), 'o teste do teclado conta a tecla e o código dela');
+          await foto(p, '23-teclado-num-lock');
+          await r.tecla('Escape');
+        } else r.ok(false, 'Enter em "Teclado" abre a parte');
+        await r.esperar('os-menu-teclado', 3000);
+        await irAo('os-menu-sobre');
+        if (await r.esperar('os-diagnostico-salvar', 8000)) {
+          if (await r.tabAte('os-diagnostico-salvar')) await r.tecla('Enter');
+          r.ok(await r.esperar('os-diagnostico-recado', 5000), 'Sobre: "Salvar o diagnóstico" responde');
+          const salvo = join(raiz, 'media', 'OUTRO', 'Ekfrase-Diagnostico', 'teste-do-teclado.txt');
+          r.ok(existsSync(salvo) && readFileSync(salvo, 'utf8').startsWith('KeyU -> u'), 'o diagnóstico foi para a mídia, com as teclas do teste');
+          await foto(p, '24-diagnostico');
+          await r.tecla('Escape');
+        } else r.ok(false, 'Sobre mostra "Salvar o diagnóstico"');
         await r.tecla('Escape');
       } else r.ok(false, 'Enter em "Atualizações" abre a parte');
     } else r.ok(false, 'Ctrl+Alt+S abre o menu do sistema');

@@ -16,7 +16,7 @@ import { caminhoSeguro, EspelhoDePasta, LISTA } from '../sistema/writer-os/casca
 import { lerMarcador, pastaDoApp } from '../sistema/writer-os/casca/src/motor/pastas.ts';
 import { destinoDaApi } from '../sistema/writer-os/casca/src/motor/destino.ts';
 import { cookiesParaGuardar, cookiesParaOrigem, FilaDosCookies, filtrarCookiesPersistentes, mesclarCookiesDoCofre } from '../sistema/writer-os/casca/src/motor/cookies.ts';
-import { escolherLuz, estadoDoCabo, lerConsulta, lerLinhaInstalar, SistemaSimulado } from '../sistema/writer-os/casca/src/motor/sistema.ts';
+import { discosUSB, escolherLuz, estadoDoCabo, lerConsulta, lerLinhaInstalar, SistemaSimulado } from '../sistema/writer-os/casca/src/motor/sistema.ts';
 import { teclaProibida } from '../sistema/writer-os/casca/src/motor/teclas.ts';
 import { caminhoDoPedido } from '../sistema/writer-os/casca/src/motor/servir.ts';
 import { lerEfi } from '../sistema/writer-os/casca/src/writer/agente-teste.ts';
@@ -485,14 +485,83 @@ describe('Writer OS: o brilho e o Num Lock (pedidos de 18/11)', () => {
     rmSync(raiz, { recursive: true, force: true });
   });
 
-  it('a janela apareceu: o aviso que liga o Num Lock (run/sessao/pronta)', () => {
+  it('a janela apareceu: o aviso que acerta o Num Lock (run/sessao/pronta), com a escolha da pessoa', () => {
     const raiz = mkdtempSync(join(tmpdir(), 'ekfrase-numlock-'));
     const os = new WriterOS(new SistemaSimulado(raiz, false));
     os.sessaoPronta();
-    expect(readFileSync(join(raiz, 'run', 'sessao', 'pronta'), 'utf8')).toMatch(/^\d+ \d+\n$/);
+    const pronta = () => readFileSync(join(raiz, 'run', 'sessao', 'pronta'), 'utf8');
+    expect(pronta()).toMatch(/^\d+ \d+ auto\n$/);
+    // a escolha da pessoa vale na hora ("mudou") e fica para as próximas sessões
+    expect(os.usarNumLock('desligado').numLock).toBe('desligado');
+    expect(pronta()).toMatch(/^\d+ \d+ desligado mudou\n$/);
+    os.sessaoPronta();
+    expect(pronta()).toMatch(/^\d+ \d+ desligado\n$/);
+    expect(os.usarNumLock('qualquer coisa').numLock).toBe('auto');
+    rmSync(raiz, { recursive: true, force: true });
+  });
+
+  it('as luzes do teclado: ligada se algum teclado a tem acesa; o Num Lock que o sistema ligou é "de fábrica"', () => {
+    const raiz = mkdtempSync(join(tmpdir(), 'ekfrase-luzes-'));
+    const os = new WriterOS(new SistemaSimulado(raiz, false));
+    expect(os.travas()).toEqual({ num: null, caps: null, numDeFabrica: false });
+    const acender = (n: string, v: string) => {
+      mkdirSync(join(raiz, 'leds', n), { recursive: true });
+      writeFileSync(join(raiz, 'leds', n, 'brightness'), v);
+    };
+    acender('input3-numlock', '0\n');
+    acender('input9-numlock', '1\n');
+    acender('input3-capslock', '0\n');
+    acender('asus-kbd_backlight', '3\n');
+    expect(os.travas()).toEqual({ num: true, caps: false, numDeFabrica: false });
+    os.sessaoPronta();
+    writeFileSync(join(raiz, 'run', 'sessao', 'numlock'), 'ligado\n');
+    expect(os.travas().numDeFabrica).toBe(true);
+    rmSync(raiz, { recursive: true, force: true });
+  });
+
+  it('os discos: o Writer OS de outro disco USB aparece (sem a partição do sistema); o de onde ligou e o interno, não', () => {
+    const ssd = (mount: string | null) => ({
+      name: 'sdb', path: '/dev/sdb', type: 'disk', tran: 'usb', size: 1, vendor: 'SSD', model: 'Portátil',
+      children: [
+        { name: 'sdb1', path: '/dev/sdb1', type: 'part', size: 1400, fstype: 'vfat', label: 'EKFR-BOOT', partlabel: 'EKFRASE-BOOT', mountpoint: mount },
+        { name: 'sdb2', path: '/dev/sdb2', type: 'part', size: 5000, fstype: 'exfat', label: 'EKFR-DADOS', partlabel: 'EKFRASE-DADOS', mountpoint: null },
+      ],
+    });
+    const interno = { ...ssd('/run/live/medium'), path: '/dev/sda', tran: 'sata' };
+    expect(discosUSB([interno, ssd(null)]).map((d) => [d.id, d.rotulo])).toEqual([['/dev/sdb2', 'EKFR-DADOS']]);
+    expect(discosUSB([ssd('/run/live/medium')])).toEqual([]);
+    expect(discosUSB([interno])).toEqual([]);
+  });
+
+  it('o diagnóstico vai para a mídia: os 3 boots mais novos, só os .txt, e as teclas do teste', async () => {
+    const raiz = mkdtempSync(join(tmpdir(), 'ekfrase-diagnostico-'));
+    const s = new SistemaSimulado(raiz, true);
+    writeFileSync(join(s.caminhos.run, 'dados.json'), dadosSimulados(true, 'usb'));
+    const os = new WriterOS(s);
+    expect(await os.salvarDiagnostico('/dev/sdb1', [])).toEqual({ ok: false, erro: 'sem-diagnostico' });
+    expect(await os.salvarDiagnostico('/dev/nada', ['x'])).toEqual({ ok: false, erro: 'falhou' });
+    const de = join(s.caminhos.dados, 'Ekfrase Writer', '.diagnostico');
+    for (const b of ['2026-12-01_a', '2026-12-02_b', '2026-12-03_c', '2026-12-04_d']) {
+      mkdirSync(join(de, b), { recursive: true });
+      writeFileSync(join(de, b, 'resumo.txt'), b);
+      writeFileSync(join(de, b, 'cofre.db'), 'não vai');
+    }
+    expect(await os.salvarDiagnostico('/dev/sdb1', ['Numpad4 -> 4\nx'])).toEqual({ ok: true, pasta: 'Ekfrase-Diagnostico' });
+    const para = join(raiz, 'media', 'OUTRO', 'Ekfrase-Diagnostico');
+    expect(readdirSync(para).sort()).toEqual(['2026-12-02_b', '2026-12-03_c', '2026-12-04_d', 'teste-do-teclado.txt']);
+    expect(readdirSync(join(para, '2026-12-04_d'))).toEqual(['resumo.txt']);
+    expect(readFileSync(join(para, 'teste-do-teclado.txt'), 'utf8')).toBe('Numpad4 -> 4 x\n');
+    // uma mídia com um link no lugar da pasta não leva a gravação para dentro do computador
+    const fora = join(raiz, 'fora');
+    mkdirSync(fora);
+    rmSync(para, { recursive: true, force: true });
+    symlinkSync(fora, para, 'junction');
+    expect(await os.salvarDiagnostico('/dev/sdb1', ['x'])).toEqual({ ok: false, erro: 'falhou' });
+    expect(readdirSync(fora)).toEqual([]);
     rmSync(raiz, { recursive: true, force: true });
   });
 });
+
 describe('Writer OS: a internet por cabo (Bloco D)', () => {
   it('lê o estado das placas do nmcli: sem placa, sem cabo, cabo sem endereço e cabo conectado', () => {
     expect(estadoDoCabo([])).toBeNull();

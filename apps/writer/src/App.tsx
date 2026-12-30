@@ -41,7 +41,7 @@ import { docsDaCasca, naCasca, noOS } from './computador/casca.ts';
 import { AlertaDeBateria } from './bateria.tsx';
 import { PendriveOS } from './computador/PendriveOS.tsx';
 import { AvisoDeAtualizacao } from './computador/Atualizacoes.tsx';
-import { BotaoSistema, EntrarOS, MenuSistema, PortaoOS, RelogioOS, SistemaForaDoApp, useAvisoDeBrilho } from './computador/SistemaOS.tsx';
+import { BotaoSistema, EntrarOS, LuzesDoTeclado, MenuSistema, PortaoOS, RelogioOS, SistemaForaDoApp, useAvisoDeBrilho } from './computador/SistemaOS.tsx';
 import { BaixarOS } from './computador/BaixarOS.tsx';
 import { IrParaOComputador, PortaoDaCasca } from './computador/Telas.tsx';
 import { Hall, passeioDoComputador } from './Hall.tsx';
@@ -69,6 +69,7 @@ export function App() {
         <RelogioOS />
         <AlertaDeBateria />
         <AvisoDeAtualizacao />
+        <LuzesDoTeclado />
         {/* a tela dos pendrives fica por cima de tudo: o importar dos Arquivos e o da VPN, que abre do menu do sistema
             (também na tela inicial e no hall, onde as camadas do app não existem) */}
         <PendriveOS />

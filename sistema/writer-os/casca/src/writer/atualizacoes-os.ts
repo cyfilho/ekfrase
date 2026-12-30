@@ -13,6 +13,10 @@
  * fica `pronta` com `tipo: 'app'` e vale quando o Writer reabre (`main.ts`: "Reabrir agora", ou sozinho com o teclado
  * parado 2 minutos no modo automáticas). Base diferente: a imagem inteira, como antes (`tipo: 'sistema'`).
  *
+ * SEM INTERNET (§9, 30/12/2026): toda busca olha também a pasta `Ekfrase-Atualizacoes` das mídias ligadas ao computador
+ * ("Procurar agora" monta as que faltam; a busca sozinha só vê as já montadas). O caminho é o mesmo do download, com o
+ * mesmo lacre: a mídia só responde no lugar do GitHub. Com a mesma versão nos dois lugares, vale a da mídia.
+ *
  * "Automáticas" (o padrão): procura 20 s depois de abrir e a cada 6 horas (sem internet, tenta de novo mais cedo);
  * achou, baixa e deixa pronta, sem perguntar e sem reiniciar. "Perguntar": achou = `disponivel`, e só baixa no
  * "Instalar". Nunca para trás: só uma versão MAIOR que a de agora, e nunca de novo a que já não ligou.
@@ -21,8 +25,10 @@ import {
   API_GITHUB,
   arquivoDe,
   baixarArquivo,
+  buscarDaMidia,
   baixarArquivoEmProcesso,
   baixarTexto,
+  compararVersoes,
   conferirManifesto,
   ErroAviso,
   ErroBaixar,
@@ -32,6 +38,7 @@ import {
   GuardaDeChaves,
   INTERVALO_MS,
   lancamentos,
+  lancamentosDaMidia,
   maisNova,
   nomeDoManifesto,
   nomeDoManifestoApp,
@@ -54,6 +61,8 @@ export interface OpcoesAtualizacoesOS {
   sistema: Sistema;
   /** Onde baixar (`/dados/Ekfrase Writer/.atualizacao`); `null` = sem a partição de dados. */
   pasta: () => string | null;
+  /** As raízes das mídias ligadas ao computador (`montar`: monta antes as que faltam). */
+  midias?: (montar: boolean) => Promise<string[]>;
   modo: () => ModoAtualizacoes;
   gravarModo: (m: ModoAtualizacoes) => void;
   buscar?: Buscar;
@@ -91,6 +100,10 @@ export class AtualizacoesOS {
   private emCurso: Promise<void> | null = null;
   private relogio: ReturnType<typeof setTimeout> | null = null;
   private falhas = 0;
+  /** Os lançamentos que vieram de uma mídia, com quem responde por eles no lugar da internet. */
+  private readonly daMidia = new WeakMap<Lancamento, Buscar>();
+  /** As versões da mídia com o lacre errado: até o próximo "Procurar agora", não tomam o lugar das da internet. */
+  private readonly recusadas = new Set<string>();
   private readonly ouvintes = new Set<(e: EstadoAtualizacoes) => void>();
   /** Só o agente de teste: uma linha por mudança de situação (`atualizacao …`). */
   aoRelatar: ((linha: string) => void) | null = null;
@@ -130,7 +143,7 @@ export class AtualizacoesOS {
 
   /** "Procurar agora": com o modo automáticas, achou = já baixa e deixa pronta. */
   async procurar(): Promise<EstadoAtualizacoes> {
-    await this.vez(() => this.buscar(this.o.modo() === 'automaticas'));
+    await this.vez(() => this.buscar(this.o.modo() === 'automaticas', true));
     return this.estado();
   }
 
@@ -138,7 +151,7 @@ export class AtualizacoesOS {
   async instalar(): Promise<EstadoAtualizacoes> {
     await this.vez(async () => {
       if (!this.achada || this.e.situacao !== 'disponivel') await this.buscar(false);
-      if (this.achada && this.e.situacao === 'disponivel') await this.baixarEAplicar(this.achada, this.tipoAchada);
+      if (this.achada && this.e.situacao === 'disponivel') await this.instalarEsta(this.achada, this.tipoAchada);
     });
     return this.estado();
   }
@@ -151,7 +164,7 @@ export class AtualizacoesOS {
     if (m === 'automaticas' && this.e.situacao === 'disponivel' && this.achada) {
       const l = this.achada;
       const tipo = this.tipoAchada;
-      void this.vez(() => this.baixarEAplicar(l, tipo));
+      void this.vez(() => this.instalarEsta(l, tipo));
     }
     return this.estado();
   }
@@ -254,19 +267,39 @@ export class AtualizacoesOS {
     return null;
   }
 
-  private async buscar(instalar: boolean): Promise<void> {
+  private buscarDe(l: Lancamento): Buscar {
+    return this.daMidia.get(l) ?? this.o.buscar ?? fetch;
+  }
+
+  private async lerMidias(montar: boolean): Promise<Lancamento[]> {
+    if (!this.o.midias) return [];
+    try {
+      const raizes = await this.o.midias(montar);
+      const buscar = buscarDaMidia(raizes);
+      const lista = await lancamentosDaMidia(raizes, { prefixo: PREFIXO_OS, canal: this.e.canal });
+      for (const l of lista) this.daMidia.set(l, buscar);
+      return lista;
+    } catch {
+      return [];
+    }
+  }
+
+  private async buscar(instalar: boolean, montar = false): Promise<void> {
     if (this.e.situacao === 'baixando' || this.e.situacao === 'aplicando') return;
     this.mudar({ situacao: 'procurando', erro: null });
-    let lista: Lancamento[];
+    if (montar) this.recusadas.clear();
+    const nasMidias = (await this.lerMidias(montar)).filter((l) => !this.recusadas.has(l.versao));
+    let lista: Lancamento[] = [];
+    let semRede: unknown = null;
     try {
       lista = await lancamentos(this.o.buscar ?? fetch, { prefixo: PREFIXO_OS, canal: this.e.canal, api: this.o.api ?? API_GITHUB, agente: 'Ekfrase-Writer-OS' });
+      this.falhas = 0;
     } catch (e) {
       this.falhas++;
-      this.mudar({ situacao: 'erro', erro: e instanceof ErroBaixar && e.codigo === 'sem-espaco' ? 'sem-espaco' : 'sem-rede', ultimaBusca: Date.now() });
-      return;
+      semRede = e;
     }
-    this.falhas = 0;
-    const l = this.escolher(lista);
+    // a ordenação não troca a ordem das iguais: com a mesma versão nos dois lugares, a da mídia (não baixa nada)
+    const l = this.escolher([...nasMidias, ...lista].sort((a, b) => compararVersoes(b.versao, a.versao)));
     // a imagem inteira que espera ligar vale mais que tudo; depois, o app que espera a vez de abrir
     const prontaSistema = this.boot?.novo && this.boot.novo.lado !== this.boot.lado ? this.boot.novo.versao : null;
     // o app novo que já está aberto (em teste, antes de confirmar) não espera a vez: é este
@@ -280,13 +313,26 @@ export class AtualizacoesOS {
       this.achada = null;
       if (prontaSistema) this.mudar({ situacao: 'pronta', nova: prontaSistema, tipo: 'sistema', ultimaBusca: Date.now() });
       else if (prontaApp) this.mudar({ situacao: 'pronta', nova: prontaApp, tipo: 'app', ultimaBusca: Date.now() });
-      else this.mudar({ situacao: 'em-dia', nova: null, ultimaBusca: Date.now() });
+      else if (semRede && !nasMidias.length) this.mudar({ situacao: 'erro', erro: montar && this.o.midias ? 'sem-midia' : 'sem-rede', ultimaBusca: Date.now() });
+      else this.mudar({ situacao: 'em-dia', nova: null, daMidia: !!semRede, ultimaBusca: Date.now() });
       return;
     }
     this.achada = l;
     this.tipoAchada = tipo;
-    this.mudar({ situacao: 'disponivel', nova: l.versao, tipo, ultimaBusca: Date.now() });
-    if (instalar) await this.baixarEAplicar(l, tipo);
+    this.mudar({ situacao: 'disponivel', nova: l.versao, tipo, daMidia: this.daMidia.has(l), ultimaBusca: Date.now() });
+    if (instalar) await this.instalarEsta(l, tipo);
+  }
+
+  /** Baixa e aplica; se a da mídia não tem o lacre da Ekfrase, tenta a que há fora dela (a mídia falsa não segura as de verdade). */
+  private async instalarEsta(l: Lancamento, tipo: Tipo): Promise<void> {
+    await this.baixarEAplicar(l, tipo);
+    if (!this.daMidia.has(l) || this.e.situacao !== 'erro' || this.e.erro !== 'lacre') return;
+    this.recusadas.add(l.versao);
+    const antes = this.estado();
+    await this.buscar(this.o.modo() === 'automaticas');
+    // sem outra para pôr no lugar, a pessoa precisa saber que a mídia foi recusada
+    const depois = this.estado();
+    if (depois.situacao === 'em-dia' || (depois.situacao === 'erro' && depois.erro !== 'lacre')) this.mudar({ situacao: 'erro', erro: 'lacre', nova: antes.nova, daMidia: true });
   }
 
   /**
@@ -298,7 +344,7 @@ export class AtualizacoesOS {
     const nome = nomeDoManifestoApp(APP_OS, l.versao);
     if (base && temArquivo(l, nome)) {
       try {
-        const buscar = this.o.buscar ?? fetch;
+        const buscar = this.buscarDe(l);
         const texto = await baixarTexto(buscar, arquivoDe(l, nome)!.url, { maximo: 65536 });
         const sig = await baixarTexto(buscar, arquivoDe(l, `${nome}.minisig`)!.url, { maximo: 4096 });
         await this.guarda.doLancamento(l, buscar, 'Ekfrase-Writer-OS');
@@ -319,11 +365,12 @@ export class AtualizacoesOS {
   private async baixarEAplicar(l: Lancamento, tipo: Tipo): Promise<void> {
     const raiz = this.o.pasta();
     if (!raiz) return this.falhar('sem-dados');
-    const buscar = this.o.buscar ?? fetch;
+    const buscar = this.buscarDe(l);
+    const daMidia = this.daMidia.has(l);
     // só o app vai para app-<versão>/ (o serviço root procura lá), a imagem para <versão>/
     const subpasta = tipo === 'app' ? `app-${l.versao}` : l.versao;
     const pasta = join(raiz, subpasta);
-    this.mudar({ situacao: 'baixando', nova: l.versao, tipo, feito: 0, total: 0, erro: null });
+    this.mudar({ situacao: 'baixando', nova: l.versao, tipo, daMidia, feito: 0, total: 0, erro: null });
     let m: Manifesto;
     try {
       mkdirSync(pasta, { recursive: true });
@@ -370,11 +417,13 @@ export class AtualizacoesOS {
             // em produção o download roda num processo à parte: se o processo principal travar (a trava intermitente da
             // writer-os-v0.2.0-teste.7/.8/.10), só o filho é morto e outro recomeça; o `buscar` dos testes fica no processo
             const script = join(__dirname, 'baixador.cjs');
-            const emFilho = !this.o.buscar && process.env.EKFRASE_CASCA_SEM_FILHO !== '1' && existsSync(script);
+            const emFilho = !this.o.buscar && !daMidia && process.env.EKFRASE_CASCA_SEM_FILHO !== '1' && existsSync(script);
             type Op = Parameters<typeof baixarArquivo>[3];
             const baixar = (op: Op) => (emFilho ? baixarArquivoEmProcesso(script, url, destino, { ...op, reserva: () => baixarArquivo(buscar, url, destino, op) }) : baixarArquivo(buscar, url, destino, op));
             await baixar({
               tamanho: a.tamanho,
+              // a mídia tirada no meio não volta sozinha: nada de esperar como se fosse a internet
+              ...(daMidia ? { tentativas: 2 } : {}),
               agente: 'Ekfrase-Writer-OS',
               // o que veio desce ao disco a cada 16 MB: os ~560 MB não ficam na memória para descer de uma vez no fim,
               // com o banco dos textos (no mesmo disco) esperando junto (a trava da writer-os-v0.2.0-teste.7)
@@ -416,7 +465,7 @@ export class AtualizacoesOS {
         rmSync(pasta, { recursive: true, force: true });
         return this.falhar('lacre');
       }
-      if (e instanceof ErroBaixar) return this.falhar(e.codigo === 'sem-espaco' ? 'sem-espaco' : 'sem-rede');
+      if (e instanceof ErroBaixar) return this.falhar(e.codigo === 'sem-espaco' ? 'sem-espaco' : daMidia ? 'midia' : 'sem-rede');
       if ((e as NodeJS.ErrnoException).code === 'ENOSPC') return this.falhar('sem-espaco');
       return this.falhar('falhou');
     }

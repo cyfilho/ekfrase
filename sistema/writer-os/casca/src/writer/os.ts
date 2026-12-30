@@ -21,6 +21,7 @@ import {
   type DestinoOS,
   type ErroSistema,
   type EscolhaEspelho,
+  type EscolhaNumLock,
   type EstadoOS,
   type InfoInstalacao,
   type ItemDePasta,
@@ -32,9 +33,10 @@ import {
   type RespostaSistema,
   type RespostaVpn,
   type SobreOS,
+  type TravasDoTeclado,
   type VpnOS,
 } from '@ekfrase/writer-nucleo';
-import { closeSync, cpSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, cpSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { extname, join, sep } from 'node:path';
 import { gravarInteiro } from '../motor/pastas.ts';
 import type { Conectividade } from '../motor/portal-regras.ts';
@@ -62,6 +64,8 @@ import type { Pagina } from './pagina.ts';
 interface ArquivoSistema {
   idioma: string | null;
   teclado: string | null;
+  /** O Num Lock ao ligar (30/12): `auto` = o `ekfrase-numlock` decide pela largura da tela embutida. */
+  numLock: EscolhaNumLock;
   fuso: string | null;
   wifiVisto: boolean;
   /** A resposta do espelho `.md` (no pendrive ela vale para os próximos boots: o boot é só senha → estante). */
@@ -217,6 +221,7 @@ export class WriterOS {
         return {
           idioma: idiomaValido(j.idioma) ? j.idioma : null,
           teclado: (TECLADOS as readonly string[]).includes(String(j.teclado)) ? String(j.teclado) : null,
+          numLock: j.numLock === 'ligado' || j.numLock === 'desligado' ? j.numLock : 'auto',
           fuso: (FUSOS as readonly string[]).includes(String(j.fuso)) ? String(j.fuso) : null,
           wifiVisto: j.wifiVisto === true,
           espelho: j.espelho === 'sim' || j.espelho === 'sempre' || j.espelho === 'nao' ? j.espelho : null,
@@ -227,7 +232,7 @@ export class WriterOS {
         // o próximo
       }
     }
-    return { idioma: null, teclado: null, fuso: null, wifiVisto: false, espelho: null, uso: null, atualizacoes: 'automaticas' };
+    return { idioma: null, teclado: null, numLock: 'auto', fuso: null, wifiVisto: false, espelho: null, uso: null, atualizacoes: 'automaticas' };
   }
 
   private gravarSistema(mudar: Partial<ArquivoSistema>): void {
@@ -269,8 +274,8 @@ export class WriterOS {
   }
 
   estado(): EstadoOS {
-    const { idioma, teclado, fuso, wifiVisto, uso } = this.lerSistema();
-    return { idioma, teclado, fuso, wifiVisto, motivo: this.motivo, boot: this.boot, usoVisto: uso !== null, instalado: this.instalado, discoTodo: this.discoTodo, marca: marcaDoComputador(this.sistema.fabricante()), simulado: this.sistema.simulado };
+    const { idioma, teclado, numLock, fuso, wifiVisto, uso } = this.lerSistema();
+    return { idioma, teclado, numLock, fuso, wifiVisto, motivo: this.motivo, boot: this.boot, usoVisto: uso !== null, instalado: this.instalado, discoTodo: this.discoTodo, marca: marcaDoComputador(this.sistema.fabricante()), simulado: this.sistema.simulado };
   }
 
   // ---------- as atualizações (docs/ATUALIZACOES.md; quem procura e baixa é o atualizacoes-os.ts) ----------
@@ -286,6 +291,68 @@ export class WriterOS {
   /** Onde baixar as atualizações: na partição de dados (`/dados/Ekfrase Writer/.atualizacao`); sem ela, `null`. */
   pastaDasAtualizacoes(): string | null {
     return this.motivo === null ? join(this.pastaDoPendrive, '.atualizacao') : null;
+  }
+
+  /**
+   * As raízes das mídias em que procurar atualizações (docs/ATUALIZACOES.md §9): os discos USB (com `montar`, também os
+   * que ainda não foram montados) e a própria partição de dados (a pasta pode ter sido posta nela pelo Windows).
+   */
+  async midiasDeAtualizacao(montar: boolean): Promise<string[]> {
+    const saida: string[] = [];
+    for (const d of await this.sistema.discos()) {
+      const onde = d.montado ?? (montar ? await this.sistema.montar(d.id) : null);
+      if (onde) saida.push(onde);
+    }
+    if (this.motivo === null) saida.push(this.sistema.caminhos.dados);
+    return saida;
+  }
+
+  /** O diagnóstico dos últimos 3 boots (o `ekfrase-diagnostico.sh` já o limpa de nomes de rede) para uma mídia. */
+  async salvarDiagnostico(id: string, teclas: unknown): Promise<{ ok: true; pasta: string } | { ok: false; erro: 'sem-diagnostico' | 'falhou' }> {
+    const raiz = await this.sistema.montar(id);
+    if (!raiz) return { ok: false, erro: 'falhou' };
+    const de = join(this.pastaDoPendrive, '.diagnostico');
+    const comuns = (p: string, tipo: 'isDirectory' | 'isFile'): string[] => {
+      try {
+        return readdirSync(p, { withFileTypes: true })
+          .filter((x) => x[tipo]())
+          .map((x) => x.name)
+          .sort();
+      } catch {
+        return [];
+      }
+    };
+    const boots = this.motivo === null ? comuns(de, 'isDirectory').slice(-3) : [];
+    const linhas = (Array.isArray(teclas) ? teclas : []).slice(-200).flatMap((x) => (typeof x === 'string' ? [x.replace(/[\u0000-\u001f]/g, ' ').slice(0, 80)] : []));
+    if (!boots.length && !linhas.length) return { ok: false, erro: 'sem-diagnostico' };
+    const NOME = 'Ekfrase-Diagnostico';
+    try {
+      // a mídia é de fora: um link no lugar da pasta ou do arquivo levaria a gravação para outro lugar deste computador
+      const pasta = (p: string): string => {
+        mkdirSync(p, { recursive: true });
+        if (!lstatSync(p).isDirectory()) throw new Error('link');
+        return p;
+      };
+      const para = pasta(join(raiz, NOME));
+      const gravar = (arquivo: string, bytes: Uint8Array) => {
+        rmSync(arquivo, { force: true });
+        const fd = openSync(arquivo, 'wx');
+        try {
+          writeSync(fd, bytes);
+          fsyncSync(fd);
+        } finally {
+          closeSync(fd);
+        }
+      };
+      for (const b of boots) {
+        const doBoot = pasta(join(para, b));
+        for (const f of comuns(join(de, b), 'isFile')) if (f.endsWith('.txt')) gravar(join(doBoot, f), readFileSync(join(de, b, f)));
+      }
+      if (linhas.length) gravar(join(para, 'teste-do-teclado.txt'), Buffer.from(`${linhas.join('\n')}\n`));
+      return { ok: true, pasta: NOME };
+    } catch {
+      return { ok: false, erro: 'falhou' };
+    }
   }
 
   /** "Só pelo pendrive": a pergunta do primeiro uso não volta (o item "Instalar neste computador" fica no menu). */
@@ -362,6 +429,13 @@ export class WriterOS {
     // o Cage só lê o teclado ao abrir: sai, e o laço da sessão abre de novo com o novo
     if (reabrindo) setTimeout(() => void this.sair(), 300);
     return { estado: this.estado(), reabrindo };
+  }
+
+  /** O Num Lock desta e das próximas sessões: grava e avisa o `ekfrase-numlock`, que o muda na hora. */
+  usarNumLock(escolha: string): EstadoOS {
+    this.gravarSistema({ numLock: escolha === 'ligado' || escolha === 'desligado' ? escolha : 'auto' });
+    this.avisarNumLock(true);
+    return this.estado();
   }
 
   async usarFuso(id: string): Promise<EstadoOS> {
@@ -1037,15 +1111,31 @@ export class WriterOS {
   }
 
   /**
-   * A janela do Writer apareceu (o Cage já abriu e já tem os teclados): o aviso que liga o Num Lock. O
-   * `ekfrase-numlock.path` da imagem vê o arquivo mudar e o `ekfrase-numlock` (root) aperta o Num Lock numa
+   * A janela do Writer apareceu (o Cage já abriu e já tem os teclados): o aviso que acerta o Num Lock. O
+   * `ekfrase-numlock.path` da imagem vê o arquivo mudar e o `ekfrase-numlock` (root), se precisa, aperta o Num Lock numa
    * tecla virtual, que o Cage junta ao grupo dos teclados. Uma vez por sessão do Cage (a casca é o único app dele).
    */
   sessaoPronta(): void {
+    this.avisarNumLock(false);
+  }
+
+  /** O Num Lock e o Caps Lock agora, e se foi o `ekfrase-numlock` que deixou o Num Lock ligado. */
+  travas(): TravasDoTeclado {
+    let numDeFabrica = false;
+    try {
+      numDeFabrica = readFileSync(join(this.sistema.caminhos.run, 'sessao', 'numlock'), 'utf8').trim() === 'ligado';
+    } catch {
+      // ainda não decidiu
+    }
+    return { ...this.sistema.luzesDoTeclado(), numDeFabrica };
+  }
+
+  /** `<pid> <hora> <auto|ligado|desligado> [mudou]`: o programa só lê as duas últimas palavras. */
+  private avisarNumLock(mudou: boolean): void {
     const pasta = join(this.sistema.caminhos.run, 'sessao');
     try {
       if (this.sistema.simulado) mkdirSync(pasta, { recursive: true });
-      writeFileSync(join(pasta, 'pronta'), `${process.pid} ${Date.now()}\n`);
+      writeFileSync(join(pasta, 'pronta'), `${process.pid} ${Date.now()} ${this.lerSistema().numLock}${mudou ? ' mudou' : ''}\n`);
     } catch {
       // sem a pasta da sessão (o serviço do diagnóstico a cria): fica sem o Num Lock, nada mais
     }

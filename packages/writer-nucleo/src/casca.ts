@@ -159,9 +159,10 @@ export type SituacaoAtualizacao = 'parado' | 'procurando' | 'em-dia' | 'disponiv
 /**
  * `sem-rede` (sem internet ou o GitHub não respondeu), `lacre` (arquivo sem o lacre da Ekfrase ou trocado no caminho),
  * `sem-espaco`, `sem-dados` (o Writer OS sem a partição de dados: não há onde baixar), `pendente` (a última ainda não
- * ligou: reinicie antes), `falhou` (outra coisa).
+ * ligou: reinicie antes), `sem-midia` (sem internet, e nenhuma mídia ligada ao computador traz atualizações), `midia` (a
+ * mídia saiu no meio ou não deu para ler), `falhou` (outra coisa).
  */
-export type ErroAtualizacao = 'sem-rede' | 'lacre' | 'sem-espaco' | 'sem-dados' | 'pendente' | 'falhou';
+export type ErroAtualizacao = 'sem-rede' | 'sem-midia' | 'midia' | 'lacre' | 'sem-espaco' | 'sem-dados' | 'pendente' | 'falhou';
 
 export interface EstadoAtualizacoes {
   modo: ModoAtualizacoes;
@@ -182,6 +183,8 @@ export interface EstadoAtualizacoes {
    * só do app que não abriu (U3, docs/ATUALIZACOES.md §8).
    */
   voltou: { de: string; para: string; tipo?: 'app' } | null;
+  /** Writer OS: a nova (ou a última busca que valeu) veio de uma mídia ligada ao computador, não da internet. */
+  daMidia?: boolean;
   /**
    * Writer OS (U3): o que a nova troca. `app` = só o app (vale em poucos segundos, ao reabrir o Writer, sem pedir a senha);
    * `sistema` = a imagem inteira (vale ao ligar de novo). Sem o campo: a imagem inteira (e o computador).
@@ -208,11 +211,25 @@ export interface PonteAtualizacoes {
 
 // ---------- o Writer OS (fase 3): o painel do sistema e o primeiro uso ----------
 
+/** O Num Lock ao ligar: `auto` = pelo tamanho da tela embutida (notebook pequeno não tem teclado numérico separado). */
+export type EscolhaNumLock = 'auto' | 'ligado' | 'desligado';
+
+/**
+ * O Num Lock e o Caps Lock agora (o que a luz do teclado diria, para os notebooks que não a têm; pedido do Alcy, 30/12).
+ * `null` = o teclado não conta. `numDeFabrica`: foi o próprio sistema que ligou o Num Lock ao começar (nada a avisar).
+ */
+export interface TravasDoTeclado {
+  num: boolean | null;
+  caps: boolean | null;
+  numDeFabrica: boolean;
+}
+
 export interface EstadoOS {
   /** O idioma, o teclado e o fuso escolhidos no primeiro uso (`null` = ainda não). */
   idioma: string | null;
   teclado: string | null;
   fuso: string | null;
+  numLock: EscolhaNumLock;
   /** O passo do Wi-Fi do primeiro uso já passou (conectou ou pulou). */
   wifiVisto: boolean;
   /** Por que não há a partição de dados (`sem-espaco`, `nao-usb`, `sem-medio`…; `null` = há). */
@@ -451,6 +468,16 @@ export interface PonteSistema {
   teclados(): Promise<string[]>;
   /** Troca o teclado. Se é outro, a sessão reabre (o Cage só lê o teclado ao abrir): a página grava antes. */
   usarTeclado(id: string): Promise<{ estado: EstadoOS; reabrindo: boolean }>;
+  travas(): Promise<TravasDoTeclado>;
+  /** Cada mudança do Num Lock ou do Caps Lock. Devolve o "parar de ouvir". */
+  aoMudarTravas(f: (t: TravasDoTeclado) => void): () => void;
+  /** O Num Lock desta e das próximas sessões; vale na hora. */
+  usarNumLock(escolha: EscolhaNumLock): Promise<EstadoOS>;
+  /**
+   * Copia o diagnóstico dos últimos boots (e as teclas do teste do teclado, se houver) para `Ekfrase-Diagnostico/` no
+   * disco, para ler em outro computador. Não leva nenhum texto da pessoa.
+   */
+  salvarDiagnostico(disco: string, teclas: string[]): Promise<{ ok: true; pasta: string } | { ok: false; erro: 'sem-diagnostico' | 'falhou' }>;
   fusos(): Promise<string[]>;
   usarFuso(id: string): Promise<EstadoOS>;
   /** O passo do Wi-Fi do primeiro uso terminou. */
