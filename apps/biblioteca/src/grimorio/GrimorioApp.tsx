@@ -217,8 +217,8 @@ export function GrimorioApp({
     sombrasNucleo?.removerSalvo(chave);
   };
 
-  const salvarProprio = (registro: FeiticoPessoal) => {
-    void sombrasNucleo?.salvarProprio(registro);
+  const salvarProprio = (registro: FeiticoPessoal, base?: FeiticoPessoal) => {
+    void sombrasNucleo?.salvarProprio(registro, base);
   };
 
   const excluirProprio = (id: string) => {
@@ -426,7 +426,7 @@ function TelaSombrasVer({
   aoVoltar: () => void;
   aoDuplicar: (f: FeiticoPessoal) => void;
   aoExcluir: (id: string) => void;
-  aoSalvar: (f: FeiticoPessoal) => void;
+  aoSalvar: (f: FeiticoPessoal, base?: FeiticoPessoal) => void;
   aoImprimir: (itens: readonly SelecaoImpressao[], pdfDireto: boolean) => void;
 }) {
   const feitico = livro.proprios.find((p) => p.id === id);
@@ -447,7 +447,7 @@ function TelaSombrasVer({
       aoEditar={() => irPara(noApp('biblioteca', `grimorio/sombras-editar/${encodeURIComponent(feitico.id)}`))}
       aoDuplicar={() => aoDuplicar(feitico)}
       aoExcluir={() => aoExcluir(feitico.id)}
-      aoAtualizarNotas={(novasNotas) => aoSalvar({ ...feitico, notasPessoais: novasNotas, atualizadoEm: new Date().toISOString() })}
+      aoAtualizarNotas={(novasNotas) => aoSalvar({ ...feitico, notasPessoais: novasNotas, atualizadoEm: new Date().toISOString() }, feitico)}
       aoImprimir={(pdfDireto) => aoImprimir([{ tipo: 'proprio', id: feitico.id, titulo: feitico.titulo }], pdfDireto)}
     />
   );
@@ -463,7 +463,7 @@ function TelaSombrasEditar({
   id: string;
   livro: LivroSombras;
   categoriasSugeridas: readonly string[];
-  aoSalvar: (f: FeiticoPessoal) => void;
+  aoSalvar: (f: FeiticoPessoal, base?: FeiticoPessoal) => void;
   aoVoltarHall: () => void;
 }) {
   const feitico = livro.proprios.find((p) => p.id === id);

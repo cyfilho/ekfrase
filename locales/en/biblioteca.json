@@ -194,5 +194,6 @@
   "desktop.baixado_parcial": "Partially downloaded on this computer ({resumo})",
   "desktop.arquivos.excluir_item": "Delete {item} from folder",
   "desktop.arquivos.todos_na_pasta": "All files for this book are already in the folder. Use the trash icon next to any item to remove it from this computer.",
-  "desktop.erro.excluir": "Could not delete the files from the folder ({detalhe})."
+  "desktop.erro.excluir": "Could not delete the files from the folder ({detalhe}).",
+  "desktop.erro.em_uso": "One or more files are still in the folder. If they are open in another program, close them and try again."
 }

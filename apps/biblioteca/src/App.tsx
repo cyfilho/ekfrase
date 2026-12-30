@@ -367,11 +367,8 @@ function useBibliotecaDesktop(): {
       try {
         const r = await fonte.excluirArquivos(livroId, selecao);
         if (r.estado) setEstado(r.estado);
-        if (r.ok) {
-          avisarCatalogoMudou();
-        } else {
-          setErro(t('biblioteca.desktop.erro.excluir', { detalhe: r.erro ?? '' }));
-        }
+        if (r.ok || r.excluidos > 0) avisarCatalogoMudou();
+        if (!r.ok) setErro(r.erro === 'em-uso' ? t('biblioteca.desktop.erro.em_uso') : t('biblioteca.desktop.erro.excluir', { detalhe: r.erro ?? '' }));
       } finally {
         setExcluindo(false);
       }
@@ -691,6 +688,7 @@ function JanelaEscolherArquivos({
   return (
     <Janela titulo={t('biblioteca.desktop.arquivos.titulo', { titulo: livro.titulo })} t={t} fechar={fechar}>
       <p>{t(nadaParaBaixar ? 'biblioteca.desktop.arquivos.todos_na_pasta' : 'biblioteca.desktop.arquivos.texto')}</p>
+      {desktop.erro && <p class="erro">{desktop.erro}</p>}
       {!nadaParaBaixar && (
         <div class="acoes">
           <button

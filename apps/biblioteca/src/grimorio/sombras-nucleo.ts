@@ -41,7 +41,7 @@ import {
   type Lider,
   type Porteiro,
 } from '@ekfrase/sincronia';
-import { nomeDoEspaco, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type ResumoDaNuvem, type Transporte } from '@ekfrase/transporte';
+import { esperarBaixar, foiRevogado, nomeDoEspaco, Sincronizador, TransporteAparelho, type Espaco, type EstadoDaRede, type ResumoDaNuvem, type Transporte } from '@ekfrase/transporte';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 import { chaveCaderno } from './dados.ts';
 import { lerLivroSombrasLegado, limparLivroSombrasLegado, sanitizarProprio, type FeiticoPessoal, type FeiticoSalvo, type LivroSombras } from './sombras.ts';
@@ -88,22 +88,66 @@ function aceitarFim(e: unknown): void {
 
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-function gravarRitualNoMapa(mapa: Y.Map<unknown>, f: FeiticoPessoal): void {
-  mapa.set('id', f.id);
-  mapa.set('titulo', f.titulo);
-  mapa.set('tituloOriginal', f.tituloOriginal);
-  mapa.set('categoria', f.categoria);
-  mapa.set('momentoRitual', f.momentoRitual);
-  mapa.set('fonte', f.fonte);
-  mapa.set('origemGrimorio', f.origemGrimorio ?? null);
-  mapa.set('entidades', [...f.entidades]);
-  mapa.set('tags', [...f.tags]);
-  mapa.set('materiaisTexto', f.materiaisTexto);
-  mapa.set('passosTexto', f.passosTexto);
-  mapa.set('encantamentoTexto', f.encantamentoTexto);
-  mapa.set('notasPessoais', f.notasPessoais);
-  mapa.set('criadoEm', f.criadoEm);
+const iguais = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/** Grava num mapa só as chaves que mudaram: cada `set` do Yjs concorre com o do outro aparelho, mesmo com o valor igual. */
+function gravarSoOQueMudou(mapa: Y.Map<unknown>, valores: Readonly<Record<string, unknown>>): void {
+  for (const [k, v] of Object.entries(valores)) if (!mapa.has(k) || !iguais(mapa.get(k), v)) mapa.set(k, v);
+}
+
+/** O que a pessoa escreve num ritual, nos valores que vão ao documento (o `atualizadoEm` fica de fora: não é conteúdo). */
+function camposDoRitual(f: FeiticoPessoal) {
+  return {
+    id: f.id,
+    titulo: f.titulo,
+    tituloOriginal: f.tituloOriginal,
+    categoria: f.categoria,
+    momentoRitual: f.momentoRitual,
+    fonte: f.fonte,
+    origemGrimorio: f.origemGrimorio ?? null,
+    entidades: [...f.entidades],
+    tags: [...f.tags],
+    materiaisTexto: f.materiaisTexto,
+    passosTexto: f.passosTexto,
+    encantamentoTexto: f.encantamentoTexto,
+    notasPessoais: f.notasPessoais,
+    criadoEm: f.criadoEm,
+  };
+}
+
+/** O mesmo conteúdo dá o mesmo texto, seja qual for o `id` da cópia. */
+const conteudoDoRitual = (f: FeiticoPessoal): string => JSON.stringify({ ...camposDoRitual(f), id: '' });
+const conteudoDoSalvo = (s: Pick<FeiticoSalvo, 'favorito' | 'nota'>): string => JSON.stringify([s.favorito, s.nota]);
+
+/**
+ * Grava no documento só os campos que mudaram. `base` é o ritual como a tela o abriu: um campo igual ao dela não foi mexido aqui
+ * e fica como está, mesmo que outro aparelho o tenha mudado enquanto a tela estava aberta.
+ */
+function gravarRitualNoMapa(mapa: Y.Map<unknown>, f: FeiticoPessoal, base?: FeiticoPessoal): void {
+  const deAntes: Readonly<Record<string, unknown>> | null = base ? camposDoRitual(base) : null;
+  const mudou = Object.entries(camposDoRitual(f)).filter(([k, v]) => !mapa.has(k) || (!iguais(mapa.get(k), v) && !(deAntes && iguais(deAntes[k], v))));
+  if (mudou.length === 0 && mapa.has('atualizadoEm')) return;
+  for (const [k, v] of mudou) mapa.set(k, v);
   mapa.set('atualizadoEm', f.atualizadoEm);
+}
+
+/** O cabeçalho do ritual no índice. */
+const resumoDoRitual = (f: FeiticoPessoal) => ({
+  titulo: f.titulo,
+  tituloOriginal: f.tituloOriginal,
+  categoria: f.categoria,
+  momentoRitual: f.momentoRitual,
+  criadoEm: f.criadoEm,
+  atualizadoEm: f.atualizadoEm,
+});
+
+/** As duas notas do mesmo feitiço numa só; a que já contém a outra fica como está. */
+export function juntarNotas(daConta: string, daqui: string): string {
+  const a = daConta.trim();
+  const b = daqui.trim();
+  if (!b || a.includes(b)) return daConta;
+  if (!a || b.includes(a)) return daqui;
+  return `${a}\n\n${b}`;
 }
 
 function lerRitualDoDoc(id: string, doc: Documento, resumo?: Y.Map<unknown>): FeiticoPessoal | null {
@@ -270,13 +314,15 @@ export class SombrasNoNucleo {
         m = new Y.Map<unknown>();
         this.#salvos.set(chave, m);
       }
-      m.set('obraSlug', item.obraSlug);
-      m.set('obraTitulo', item.obraTitulo);
-      m.set('feiticoId', item.feiticoId);
-      m.set('feiticoTitulo', item.feiticoTitulo);
-      m.set('favorito', item.favorito);
-      m.set('nota', notaLimpa);
-      m.set('atualizadoEm', iso);
+      gravarSoOQueMudou(m, {
+        obraSlug: item.obraSlug,
+        obraTitulo: item.obraTitulo,
+        feiticoId: item.feiticoId,
+        feiticoTitulo: item.feiticoTitulo,
+        favorito: item.favorito,
+        nota: notaLimpa,
+        atualizadoEm: iso,
+      });
     });
   }
 
@@ -285,29 +331,39 @@ export class SombrasNoNucleo {
     if (this.#salvos.has(chave)) this.indice.mudar(() => this.#salvos.delete(chave));
   }
 
-  /** Cria ou atualiza um feitiço/ritual próprio (garantindo UUID v4 para o documento Yjs). */
-  async salvarProprio(registro: FeiticoPessoal): Promise<FeiticoPessoal> {
+  /** Põe um feitiço salvo por cima do que já há aqui: o favorito de qualquer um dos dois vale e as duas notas ficam. */
+  #juntarSalvo(s: FeiticoSalvo): void {
+    const m = this.#salvos.get(chaveCaderno(s.obraSlug, s.feiticoId));
+    const favorito = m instanceof Y.Map && Boolean(m.get('favorito'));
+    const nota = m instanceof Y.Map && typeof m.get('nota') === 'string' ? (m.get('nota') as string) : '';
+    const junto = { favorito: favorito || s.favorito, nota: juntarNotas(nota, s.nota) };
+    if (m instanceof Y.Map && junto.favorito === favorito && junto.nota === nota) return;
+    this.salvarFeiticoDoGrimorio({ ...s, ...junto });
+  }
+
+  /**
+   * Cria ou atualiza um feitiço/ritual próprio (garantindo UUID v4 para o documento Yjs). `base` é o ritual como a tela o abriu
+   * (ou como o salvou da última vez): só o que mudou desde ela é gravado.
+   */
+  async salvarProprio(registro: FeiticoPessoal, base?: FeiticoPessoal): Promise<FeiticoPessoal> {
     if (this.#fechado || !this.indice.podeEscrever) throw new Error('fechado');
     const id = UUID_V4.test(registro.id) ? registro.id : uuidSombra();
     const normalizado: FeiticoPessoal = { ...registro, id };
     const doc = await this.#doc(id);
-    doc.mudar((y) => gravarRitualNoMapa(y.getMap('ritual'), normalizado));
+    doc.mudar((y) => gravarRitualNoMapa(y.getMap('ritual'), normalizado, base));
+    // o cabeçalho do índice sai do documento, que pode ter campos mudados por outro aparelho
+    const gravado = lerRitualDoDoc(id, doc) ?? normalizado;
     this.indice.mudar(() => {
       let m = this.#proprios.get(id);
       if (!(m instanceof Y.Map)) {
         m = new Y.Map<unknown>();
         this.#proprios.set(id, m);
       }
-      m.set('titulo', normalizado.titulo);
-      m.set('tituloOriginal', normalizado.tituloOriginal);
-      m.set('categoria', normalizado.categoria);
-      m.set('momentoRitual', normalizado.momentoRitual);
-      m.set('criadoEm', normalizado.criadoEm);
-      m.set('atualizadoEm', normalizado.atualizadoEm);
+      gravarSoOQueMudou(m, resumoDoRitual(gravado));
     });
     await Promise.all([doc.descarregar(), this.indice.descarregar()]);
     this.#avisar();
-    return normalizado;
+    return gravado;
   }
 
   /** Move um ritual próprio para a lixeira de 48 horas do `CicloDoEspaco` (Regra 11). */
@@ -333,7 +389,7 @@ export class SombrasNoNucleo {
     let salvos = 0;
     let proprios = 0;
     for (const s of Object.values(livro.salvos)) {
-      this.salvarFeiticoDoGrimorio(s);
+      this.#juntarSalvo(s);
       salvos++;
     }
     for (const p of livro.proprios) {
@@ -344,24 +400,94 @@ export class SombrasNoNucleo {
     return { salvos, proprios };
   }
 
-  /** Copia os feitiços salvos e os rituais próprios vivos para `destino` (ao entrar na conta). */
-  async copiarPara(destino: SombrasNoNucleo): Promise<number> {
-    await this.#abrirPropriosVivos();
-    const estado = this.ler();
+  /**
+   * Copia os feitiços salvos e os rituais próprios vivos para `destino` (ao entrar na conta). A nota de um feitiço que já tem nota
+   * lá se junta a ela. `completo` só é verdadeiro com tudo gravado no armazém de lá: sem isso, a cópia daqui não pode ser apagada.
+   *
+   * Numa cópia incompleta, o que já foi fica marcado aqui (`levados`, por pessoa) com o conteúdo que foi: na vez seguinte não vai
+   * de novo, nem volta o que a pessoa apagou na conta, e o que mudou aqui depois vai.
+   */
+  async copiarPara(destino: SombrasNoNucleo): Promise<{ copiados: number; completo: boolean }> {
+    const naoFoi = { copiados: 0, completo: false };
+    if (!(await destino.baixouDaNuvem([...this.#proprios.keys()])) || !destino.#escreve) return naoFoi;
+    const levados = this.indice.y.getMap<string>('levados');
+    const foram = new Map<string, string>();
     let copiados = 0;
-    for (const s of Object.values(estado.salvos)) {
-      if (!destino.#salvos.has(s.chave)) {
-        destino.salvarFeiticoDoGrimorio(s);
-        copiados++;
-      }
-    }
-    for (const p of estado.proprios) {
-      if (destino.#proprios.has(p.id) || destino.#ciclo.acabou(p.id)) continue;
-      await destino.salvarProprio(p);
+    let completo = true;
+
+    for (const s of Object.values(this.ler().salvos)) {
+      const marca = `${destino.pessoa}|${chaveCaderno(s.obraSlug, s.feiticoId)}`;
+      const conteudo = conteudoDoSalvo(s);
+      if (levados.get(marca) === conteudo) continue;
+      destino.#juntarSalvo(s);
+      foram.set(marca, conteudo);
       copiados++;
     }
-    await destino.descarregar();
-    return copiados;
+
+    for (const id of [...this.#proprios.keys()]) {
+      if (!UUID_V4.test(id) || this.#ciclo.acabou(id)) continue;
+      try {
+        // do documento, nunca do cabeçalho: o cabeçalho só tem o título, e o ritual chegaria vazio à conta
+        const p = lerRitualDoDoc(id, await this.#doc(id));
+        if (!p) {
+          completo = false;
+          continue;
+        }
+        const marca = `${destino.pessoa}|${id}`;
+        const conteudo = conteudoDoRitual(p);
+        const antes = levados.get(marca);
+        if (antes === conteudo) continue;
+        if (!destino.#proprios.has(id) && !destino.#ciclo.acabou(id)) {
+          await destino.salvarProprio(p);
+          copiados++;
+        } else if (antes !== undefined || (await destino.#outroConteudo(id, conteudo))) {
+          // o mesmo ritual com outro texto na conta: ficam os dois
+          await destino.salvarProprio({ ...p, id: uuidSombra() });
+          copiados++;
+        }
+        foram.set(marca, conteudo);
+      } catch {
+        completo = false;
+      }
+    }
+
+    // sem o `catch` do `descarregar()`: se o armazém da conta não gravou, nada foi
+    await destino.indice.descarregar();
+    if (!destino.#escreve) return naoFoi;
+    if (!completo && foram.size > 0 && this.indice.podeEscrever) {
+      this.indice.mudar(() => foram.forEach((conteudo, marca) => levados.set(marca, conteudo)));
+      await this.indice.descarregar();
+    }
+    return { copiados, completo };
+  }
+
+  /** O ritual daqui está vivo e diz outra coisa? (O que está na lixeira a pessoa apagou: não conta.) Lança se não abre. */
+  async #outroConteudo(id: string, conteudo: string): Promise<boolean> {
+    if (this.#ciclo.acabou(id)) return false;
+    const p = lerRitualDoDoc(id, await this.#doc(id));
+    if (!p) throw new Error('ritual-sem-conteudo');
+    return conteudoDoRitual(p) !== conteudo;
+  }
+
+  get #escreve(): boolean {
+    return !this.#fechado && this.indice.podeEscrever;
+  }
+
+  /**
+   * O que a nuvem tem do índice (e destes rituais) já desceu? Num aparelho novo, juntar uma nota antes disso criaria a mesma chave
+   * que a conta já tem, e na união das duas o Yjs fica com uma só. Sem nuvem não há o que esperar.
+   */
+  baixouDaNuvem(rituais: readonly string[] = []): Promise<boolean> {
+    const { nuvem, armazem, porteiro, esperaDaNuvem } = this.#d;
+    if (!nuvem) return Promise.resolve(true);
+    return esperarBaixar({
+      armazem,
+      docs: [this.indice.id, ...rituais],
+      nuvem: () => nuvem(this.espaco),
+      revogado: foiRevogado(porteiro),
+      ...(esperaDaNuvem !== undefined ? { espera: esperaDaNuvem } : {}),
+      parar: () => this.#fechado,
+    });
   }
 
   async porteiroMudou(): Promise<number> {
@@ -419,13 +545,8 @@ export class SombrasNoNucleo {
     await copia.descarregar();
     this.indice.mudar(() => {
       const m = new Y.Map<unknown>();
-      m.set('titulo', lido.titulo);
-      m.set('tituloOriginal', lido.tituloOriginal);
-      m.set('categoria', lido.categoria);
-      m.set('momentoRitual', lido.momentoRitual);
-      m.set('criadoEm', lido.criadoEm);
-      m.set('atualizadoEm', agoraIso);
       this.#proprios.set(copia.id, m);
+      gravarSoOQueMudou(m, resumoDoRitual({ ...lido, atualizadoEm: agoraIso }));
     });
     await this.indice.descarregar();
   }
@@ -605,7 +726,8 @@ const LOCAL = 'ekfrase.sombras.local';
 
 async function migrarLegadoSeHouver(sombras: SombrasNoNucleo): Promise<void> {
   const legado = lerLivroSombrasLegado();
-  if (!legado) return;
+  // sem poder escrever, o que há no `localStorage` espera a próxima vez
+  if (!legado || !sombras.indice.podeEscrever || !(await sombras.baixouDaNuvem())) return;
   if (Object.keys(legado.salvos).length > 0 || legado.proprios.length > 0) {
     await sombras.mesclarLivro(legado);
   }
@@ -624,15 +746,15 @@ export async function levarSombrasParaAConta(conta: SombrasNoNucleo, o: OpcoesSe
   const d = await sc.dependencias(false);
   if (!d) return 0;
   const local = await SombrasNoNucleo.ligar(d);
-  let n = 0;
+  let foi: { copiados: number; completo: boolean };
   try {
-    n = await local.copiarPara(conta);
-    await conta.descarregar();
+    foi = await local.copiarPara(conta);
   } finally {
     await local.fechar();
   }
-  await sc.apagar();
-  return n;
+  // só depois de tudo na conta: um ritual que não abriu, ou uma conta em que não se escreve, e a cópia daqui fica para a próxima
+  if (foi.completo) await sc.apagar();
+  return foi.copiados;
 }
 
 /**
@@ -658,8 +780,11 @@ export async function ligarSombrasNoNavegador(o: OpcoesSemConta = {}): Promise<S
         void sombras.sincronizarAgora().catch(() => undefined);
       });
       if (grava) lembrarQueGrava(GRAVOU, pessoa);
-      await migrarLegadoSeHouver(sombras);
-      await levarSombrasParaAConta(sombras, o).catch(() => 0);
+      // sem gravar na nuvem não se sabe o que a conta já tem: o que é deste aparelho espera a próxima vez
+      if (grava) {
+        await migrarLegadoSeHouver(sombras).catch(() => undefined);
+        await levarSombrasParaAConta(sombras, o).catch(() => 0);
+      }
       return { sombras, onde: grava ? 'nuvem' : 'aparelho' };
     }
   } catch {
