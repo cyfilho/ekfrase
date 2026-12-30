@@ -1386,6 +1386,13 @@ try {
     await app.close();
 
     const daAna = await comTextos('perfil-ao-vivo', `http://127.0.0.1:${escola.porta}`);
+    // sem a cifra do sistema (o Linux do CI) a conta não fica no disco: ela entra de novo, no aparelho que já era dela
+    if (!cifra) {
+      await daAna.waitForSelector('form input[name="senha"]', { timeout: 15_000 });
+      await daAna.fill('form input[name="email"]', 'ana.aovivo@exemplo.com');
+      await daAna.fill('form input[name="senha"]', 'uma senha comprida 1');
+      await daAna.click('form button[type="submit"]');
+    }
     // antes de a conta aparecer, o último menu do topo é outro
     await daAna.waitForFunction(() => document.body.innerText.includes('Ana ao Vivo'), null, { timeout: 30_000 });
     await daAna.locator('.ekf-acoes button[aria-haspopup="menu"]').last().click();
