@@ -194,5 +194,6 @@
   "desktop.baixado_parcial": "Baixado parcialmente neste computador ({resumo})",
   "desktop.arquivos.excluir_item": "Excluir {item} da pasta",
   "desktop.arquivos.todos_na_pasta": "Todos os arquivos deste livro já estão na pasta. Use a lixeira ao lado de qualquer item para excluí-lo do computador.",
-  "desktop.erro.excluir": "Não foi possível excluir os arquivos da pasta ({detalhe})."
+  "desktop.erro.excluir": "Não foi possível excluir os arquivos da pasta ({detalhe}).",
+  "desktop.erro.em_uso": "Um ou mais arquivos continuam na pasta. Feche-os se estiverem abertos em outro programa e tente de novo."
 }

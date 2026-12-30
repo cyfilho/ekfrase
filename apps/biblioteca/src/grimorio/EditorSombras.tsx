@@ -48,7 +48,7 @@ export function EditorSombras({
   inicial: FeiticoPessoal;
   ehNovo: boolean;
   categoriasSugeridas: readonly string[];
-  aoSalvar: (atualizado: FeiticoPessoal) => void;
+  aoSalvar: (atualizado: FeiticoPessoal, base?: FeiticoPessoal) => void;
   aoConcluir: (salvo: FeiticoPessoal) => void;
   aoCancelar: () => void;
 }) {
@@ -97,6 +97,14 @@ export function EditorSombras({
     atualizadoEm: new Date().toISOString(),
   });
 
+  // o que esta tela mostrou ou salvou por último: o que não mudou desde então pode ter mudado em outro aparelho, e não se grava
+  const baseRef = useRef<FeiticoPessoal | null>(null);
+  baseRef.current ??= montarRegistro();
+  const salvar = (registro: FeiticoPessoal) => {
+    aoSalvar(registro, ehNovo ? undefined : (baseRef.current ?? undefined));
+    baseRef.current = registro;
+  };
+
   useEffect(() => {
     if (ehNovo) return;
     if (!montadoRef.current) {
@@ -107,7 +115,7 @@ export function EditorSombras({
     setEstadoAuto('salvando');
     if (timerAutoRef.current !== null) window.clearTimeout(timerAutoRef.current);
     timerAutoRef.current = window.setTimeout(() => {
-      aoSalvar(montarRegistro());
+      salvar(montarRegistro());
       setEstadoAuto('salvo');
     }, 550);
     return () => {
@@ -124,7 +132,7 @@ export function EditorSombras({
     setErro(null);
     if (timerAutoRef.current !== null) window.clearTimeout(timerAutoRef.current);
     const registro = montarRegistro();
-    aoSalvar(registro);
+    salvar(registro);
     aoConcluir(registro);
   };
 

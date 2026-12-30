@@ -11,7 +11,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { resumirArquivosDoLivro } from '../apps/biblioteca/src/fonte-acervo.ts';
 import {
@@ -86,13 +86,27 @@ describe('Biblioteca no Motor Desktop (acervo sob demanda)', () => {
     };
     writeFileSync(embutido, JSON.stringify({ livros: [l1.livro, l2.livro] }));
 
+    /** Os arquivos "abertos em outro programa": o sistema não deixa tirar. */
+    const abertos = new Set<string>();
     const motor = new BibliotecaNoMotor({
       arquivoConfig: join(base, 'userData', 'motor', 'biblioteca.json'),
       catalogoEmbutido: () => embutido,
       buscarNaNuvem: async (rel) => nuvem[rel] ?? null,
+      removerArquivo: async (c) => {
+        if (abertos.has(basename(c))) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+        rmSync(c, { force: true });
+      },
     });
 
-    return { base, nuvem, motor, l1, l2 };
+    /** A nuvem publica a edição 2 de `maior-do-que-parece`. */
+    const publicarV2 = async () => {
+      const v2 = montarLivro('maior-do-que-parece', 'Maior do que parece', '# Maior\nv2', 'Texto v2', 'DOCX-V2');
+      Object.assign(nuvem, v2.arquivos);
+      nuvem['catalogo.json'] = utf8(JSON.stringify({ livros: [v2.livro, l2.livro] }));
+      await motor.sincronizarCatalogo();
+    };
+
+    return { base, nuvem, motor, l1, l2, abertos, publicarV2 };
   }
 
   it('começa sem livros baixados, cria a pasta Biblioteca Ekfrase e salva arquivos sem criptografia', async () => {
@@ -326,5 +340,98 @@ describe('Biblioteca no Motor Desktop (acervo sob demanda)', () => {
     expect(ex2.estado?.ausentesNoDisco).toEqual([]);
     expect(existsSync(join(def.pasta!, 'Aradia'))).toBe(false);
     expect(await motor.servirAcervo('aradia/01.json')).toBeNull();
+  });
+
+  it('um catálogo hostil não põe um programa na pasta nem o abre no lugar do PDF', async () => {
+    const { base, nuvem, motor } = criarAmbiente();
+    const def = await motor.definirPasta(join(base, 'Docs'));
+    for (const ruim of ['Aradia.exe', 'Aradia.pdf.exe', 'Aradia.lnk', 'Aradia.html', 'Aradia', 'Aradia.pdf ', 'Aradia.pdf.', 'Aradia.exe:x.pdf', 'pdf/.pdf']) {
+      expect(caminhoLegivelSeguro(ruim), ruim).toBe(false);
+    }
+    for (const bom of ['Poética.epub', 'Volumes A5/vol-01/x.PDF', 'a.docx', 'a.txt', 'a.md']) expect(caminhoLegivelSeguro(bom), bom).toBe(true);
+
+    const exe = utf8('MZ');
+    const pacote = (salvarComo: string) => [{ caminho: 'aradia/aradia.pdf', bytes: exe.length, sha256: sha(exe), salvarComo }];
+    const hostil = (salvarComo: string) => ({ id: 'aradia', titulo: 'Aradia', arquivos: { pdf: 'aradia/aradia.pdf' }, versaoHash: sha(exe), pacoteOffline: pacote(salvarComo) });
+    nuvem['aradia/aradia.pdf'] = exe;
+    nuvem['catalogo.json'] = utf8(JSON.stringify({ livros: [hostil('Aradia.exe')] }));
+    expect(await motor.sincronizarCatalogo()).toMatchObject({ ok: false, erro: 'catalogo' });
+
+    // o formato pedido tem de ser o do arquivo, também quando os dois são de leitura
+    nuvem['catalogo.json'] = utf8(JSON.stringify({ livros: [hostil('Aradia.txt')] }));
+    expect((await motor.sincronizarCatalogo()).ok).toBe(true);
+    expect((await motor.baixarLivros(['aradia'])).ok).toBe(true);
+    expect(await motor.resolverArquivoParaAbrir('aradia', 'pdf')).toBeNull();
+
+    // um manifesto da pasta gravado antes do conserto, apontando um .exe
+    writeFileSync(join(def.pasta!, 'Aradia', 'Aradia.exe'), exe);
+    const manifesto = join(def.pasta!, '.biblioteca-ekfrase.json');
+    writeFileSync(manifesto, readFileSync(manifesto, 'utf8').replace('Aradia/Aradia.txt', 'Aradia/Aradia.exe'));
+    expect(await motor.resolverArquivoParaAbrir('aradia', 'pdf')).toBeNull();
+    expect(await motor.resolverArquivoParaAbrir('aradia', 'txt')).toBeNull();
+  });
+
+  it('com edição nova na nuvem, baixar um formato (ou só o leitor) não mexe nos outros', async () => {
+    const { base, motor, publicarV2 } = criarAmbiente();
+    const def = await motor.definirPasta(join(base, 'Docs'));
+    const id = 'maior-do-que-parece';
+    const pasta = join(def.pasta!, 'Maior do que parece');
+    const ler = (ext: string) => readFileSync(join(pasta, `Maior do que parece.${ext}`), 'utf8');
+    await motor.baixarLivros([id], 'substituir', undefined, { [id]: { leitor: false, formatos: ['md', 'txt'] } });
+    await publicarV2();
+
+    // só o DOCX: o MD e o TXT de antes ficam, e a atualização deles continua à espera
+    expect((await motor.baixarLivros([id], 'substituir', undefined, { [id]: { formatos: ['docx'] } })).ok).toBe(true);
+    expect([ler('docx'), ler('md'), ler('txt')]).toEqual(['DOCX-V2', '# Maior\nv1', 'Texto v1']);
+    let est = await motor.estadoLocal();
+    expect(est.baixados.find((b) => b.id === id)).toMatchObject({ formatos: ['docx', 'txt', 'md'], temAusentes: false });
+    expect(est.atualizacoes.map((a) => a.id)).toEqual([id]);
+
+    // só o leitor: o mesmo
+    expect((await motor.baixarLivros([id], 'manter-antiga', undefined, { [id]: { leitor: true, formatos: [] } })).ok).toBe(true);
+    expect([ler('docx'), ler('md'), ler('txt')]).toEqual(['DOCX-V2', '# Maior\nv1', 'Texto v1']);
+    expect(await motor.servirAcervo(`${id}/01.json`)).not.toBeNull();
+    expect(await motor.resolverArquivoParaAbrir(id, 'md')).toBe(join(pasta, 'Maior do que parece.md'));
+
+    // excluir o que era da edição de antes deixa o livro em dia
+    await motor.excluirArquivos(id, { formatos: ['txt'] });
+    expect((await motor.estadoLocal()).atualizacoes).toHaveLength(1);
+    // e a atualização leva o que há na pasta
+    expect((await motor.baixarLivros([id], 'substituir')).ok).toBe(true);
+    expect([ler('docx'), ler('md')]).toEqual(['DOCX-V2', '# Maior\nv2']);
+    est = await motor.estadoLocal();
+    expect(est.baixados.find((b) => b.id === id)).toMatchObject({ formatos: ['docx', 'md'], leitorPresente: true, temAusentes: false });
+    expect(est.atualizacoes).toEqual([]);
+  });
+
+  it('com edição nova, o que sobra igual ao da nuvem não fica pedindo atualização', async () => {
+    const { base, motor, publicarV2 } = criarAmbiente();
+    await motor.definirPasta(join(base, 'Docs'));
+    const id = 'maior-do-que-parece';
+    await motor.baixarLivros([id], 'substituir', undefined, { [id]: { formatos: ['md'] } });
+    await publicarV2();
+    await motor.baixarLivros([id], 'substituir', undefined, { [id]: { formatos: ['txt'] } });
+    expect((await motor.estadoLocal()).atualizacoes).toHaveLength(1);
+    await motor.excluirArquivos(id, { formatos: ['md'] });
+    const est = await motor.estadoLocal();
+    expect(est.atualizacoes).toEqual([]);
+    expect(est.baixados.find((b) => b.id === id)).toMatchObject({ formatos: ['txt'], temAusentes: false });
+  });
+
+  it('o arquivo aberto em outro programa não conta como excluído', async () => {
+    const { base, motor, abertos } = criarAmbiente();
+    const def = await motor.definirPasta(join(base, 'Docs'));
+    await motor.baixarLivros(['aradia']);
+    abertos.add('Aradia.docx');
+
+    const r = await motor.excluirArquivos('aradia', { formatos: ['docx', 'txt'] });
+    expect(r).toMatchObject({ ok: false, erro: 'em-uso', excluidos: 1 });
+    expect(existsSync(join(def.pasta!, 'Aradia', 'Aradia.docx'))).toBe(true);
+    expect(r.estado?.baixados.find((b) => b.id === 'aradia')).toMatchObject({ formatos: ['docx', 'md'], temAusentes: false });
+
+    // fechado o programa, sai
+    abertos.clear();
+    expect(await motor.excluirArquivos('aradia', { formatos: ['docx'] })).toMatchObject({ ok: true, excluidos: 1 });
+    expect(existsSync(join(def.pasta!, 'Aradia', 'Aradia.docx'))).toBe(false);
   });
 });
