@@ -5,7 +5,7 @@
  * tamanho da letra e onde os textos estão guardados. Tudo vale só neste aparelho.
  */
 import { useEffect, useState } from 'preact/hooks';
-import { pulsar, textosLocais, useSessao, useVivo } from './estado.ts';
+import { pulsar, textosLocais, useSessao, useVivo, type TextosLocais } from './estado.ts';
 import { pedir } from './pedidos.ts';
 import { LETRA_MAX, LETRA_MIN, mudarPrefs, usePrefs } from './prefs.ts';
 import { t } from './textos.ts';
@@ -17,10 +17,10 @@ export function Ajustes({ fechar }: { fechar: () => void }) {
   const s = useSessao();
   const p = usePrefs();
   const meta = useVivo((x) => x.escrita.metaDoDia(), []);
-  const [locais, setLocais] = useState<{ historias: number; ideias: number } | null>(null);
+  const [locais, setLocais] = useState<TextosLocais | null>(null);
   useEffect(() => {
-    if (s.conta) void textosLocais(s.dono).then(setLocais);
-  }, [s.conta?.id]);
+    if (s.conta) void textosLocais(s).then(setLocais);
+  }, [s]);
 
   return (
     <Camada titulo={t('writer.ajustes.titulo')} fechar={fechar} teste="ajustes">
@@ -64,7 +64,7 @@ export function Ajustes({ fechar }: { fechar: () => void }) {
       <fieldset class="grupo-ajustes">
         <legend>{t('writer.ajustes.onde')}</legend>
         <p>{s.soMemoria ? t('writer.ajustes.onde-memoria') : s.conta ? t('writer.ajustes.onde-conta', { nome: s.conta.nome }) : t(naCasca ? 'writer.computador.ajustes.onde-local' : 'writer.ajustes.onde-local')}</p>
-        {s.conta && locais && (locais.historias > 0 || locais.ideias > 0) && (
+        {s.conta && locais && locais.textos.length > 0 && (
           <button
             type="button"
             class="botao"

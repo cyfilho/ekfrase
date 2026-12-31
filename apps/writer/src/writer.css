@@ -3307,3 +3307,19 @@ kbd {
 .lixeira-comum > h2 {
   display: none;
 }
+
+/* "Textos deste aparelho" (W-LEVAR) */
+.levar-lista {
+  margin: 0 0 0.75rem;
+  padding-left: 1.2rem;
+  overflow-wrap: anywhere;
+}
+
+.levar-linha .acoes-linha {
+  margin: 0.35rem 0 0.75rem;
+}
+
+.levar-recado:empty {
+  margin: 0;
+  outline: none;
+}

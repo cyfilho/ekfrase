@@ -4252,9 +4252,9 @@ export class EscritaNoNucleo {
   /**
    * PARA A CONFERÊNCIA: tudo o que a tentativa que se lê tem (também o apagado), com o texto de cada cena. `soDaPessoa`
    * (RA-3/M3): só as histórias de que a pessoa é dona (e as ideias soltas), para as cópias que saem da conta; as
-   * compartilhadas por outras pessoas ficam só no armazém da conta.
+   * compartilhadas por outras pessoas ficam só no armazém da conta. `so`: só estas histórias (e as ideias soltas).
    */
-  async lerTudo(o?: { readonly soDaPessoa?: boolean }): Promise<Map<string, Lido>> {
+  async lerTudo(o?: { readonly soDaPessoa?: boolean; readonly so?: ReadonlySet<string> }): Promise<Map<string, Lido>> {
     this.#pronto();
     const saida = new Map<string, Lido>();
     const por = (colecao: Colecao, entidade: Entidade<Colecao>, m: Y.Map<unknown>) => {
@@ -4263,7 +4263,7 @@ export class EscritaNoNucleo {
     };
     for (const e of this.#entradas()) {
       // do toco (a história que acabou de vez) não há o que ler
-      if ((o?.soDaPessoa && e.dono !== this.pessoa) || e.m.get('saiu') === true) continue;
+      if ((o?.soDaPessoa && e.dono !== this.pessoa) || (o?.so && !o.so.has(e.id)) || e.m.get('saiu') === true) continue;
       const h = await this.#historia(e.id);
       const ent = entidadeDoItem('historias', e.id, this.#ficha(h), this.dono);
       por('historias', this.#morta(e) ? { ...ent, apagado: true } : ent, this.#ficha(h));
@@ -4283,6 +4283,65 @@ export class EscritaNoNucleo {
   historiaDeOutraPessoa(id: string): boolean {
     const e = this.#entrada(id);
     return !!e && e.dono !== this.pessoa;
+  }
+
+  /**
+   * Como uma história está nesta estante (W-LEVAR), sem abri-la. `apagada` = na lixeira ou acabada de vez: nada mais entra nela.
+   * `junta` = compartilhada ou que já foi (o `formato: 2`): o `aplicarRegistros`, que é do formato de antes, não sabe escrever nela.
+   */
+  async situacaoDaHistoria(id: string): Promise<'nao-ha' | 'viva' | 'junta' | 'apagada' | 'de-outra'> {
+    this.#pronto();
+    const e = this.#entrada(id);
+    if (!e) return 'nao-ha';
+    if (e.dono !== this.pessoa) return 'de-outra';
+    if (this.#morta(e)) return 'apagada';
+    const h = await this.#historia(id);
+    if (h.ciclo.estadoDoEspaco().estado !== 'vivo' || this.#ficha(h).get('apagado') === true) return 'apagada';
+    return this.#ehV2(h) ? 'junta' : 'viva';
+  }
+
+  /** Só a estante e as ideias soltas (`null`), ou uma história: baixa e diz se este aparelho ficou em dia com a nuvem. */
+  async baixar(id: string | null, espera?: number): Promise<boolean> {
+    this.#vivo();
+    if (id !== null) return this.#visitarHistoria(id, ['baixar'], espera);
+    return (await this.sincronizarTudo({ sentidos: ['baixar'], soEstante: true, ...(espera !== undefined ? { espera } : {}) })).estante;
+  }
+
+  /** Uma ideia, solta ou numa história, também a apagada; `null` = não está aqui. */
+  async lerIdeia(id: string): Promise<Lido | null> {
+    this.#pronto();
+    const a = await this.#achar('ideias', id);
+    return a ? { colecao: 'ideias', entidade: await this.#entidade('ideias', id, a.h, a.m), versoes: versoesDoItem(a.m) } : null;
+  }
+
+  /**
+   * As cenas de uma história em que ninguém escreveu desde que o texto entrou aqui por uma cópia ou pela passagem (a `_t` ainda é a do texto):
+   * numa cópia que a conta deixou ao sair, o texto delas é um que a conta já teve.
+   */
+  async cenasIntactas(historia: string): Promise<Set<string>> {
+    this.#pronto();
+    const h = await this.#historia(historia);
+    const saida = new Set<string>();
+    for (const { cenaId, m } of this.#itensDeCena(h)) if (m.get('_t') === marcaDoTexto(await this.#texto(h, cenaId, m))) saida.add(cenaId);
+    return saida;
+  }
+
+  /**
+   * SÓ SEM CONTA: tira deste aparelho uma história (os documentos e a entrada na estante) ou uma ideia solta, sem deixar marca. Não é
+   * apagar (isso é do ciclo de vida): a estante de sem conta não anda para lugar nenhum, e a mesma história pode voltar a ser copiada para cá.
+   */
+  async esquecerDaqui(id: string): Promise<void> {
+    this.#pronto();
+    if (this.#d.nuvem || this.#d.membros) throw new ErroDoNucleo('sem-permissao');
+    const e = this.#entrada(id);
+    if (e) {
+      await this.#tirarHistoriaDaqui(await this.#historia(id));
+      return;
+    }
+    const soltas = await this.#ideiasDoc();
+    const mapa = soltas.y.getMap<Y.Map<unknown>>('ideias');
+    if (mapa.has(id)) this.#mudar(soltas, null, () => void mapa.delete(id), false);
+    await soltas.descarregar();
   }
 
   /** PARA A CONFERÊNCIA: as versões `antiga` de uma cena (o texto e a data). */
@@ -6669,6 +6728,11 @@ export class EscritaNoNucleo {
       if (r !== 'ok') throw new ErroDoNucleo('recusado');
     }
 
+    await this.#tirarHistoriaDaqui(h);
+  }
+
+  /** Os documentos de uma história e a entrada dela na estante saem deste aparelho. Nada é apagado na nuvem. */
+  async #tirarHistoriaDaqui(h: HistoriaNaMemoria): Promise<void> {
     const docsParaApagar = new Set<string>([h.doc.id, docDeConversa(h.doc.id)]);
     const planId = this.#docDoPlanejamento(h);
     if (planId) docsParaApagar.add(planId);
@@ -6678,13 +6742,13 @@ export class EscritaNoNucleo {
     for (const d of h.escondidos.values()) docsParaApagar.add(d.id);
     for (const d of h.ciclo.documentosDoCiclo()) docsParaApagar.add(d);
 
-    if (this.#ligada === historiaId) this.#ligada = null;
+    if (this.#ligada === h.id) this.#ligada = null;
     await this.#desligar(this.#ligacoes.get(h.espaco.nome) ?? null);
-    await this.#soltarHistoria(historiaId);
+    await this.#soltarHistoria(h.id);
 
     this.estante.mudar(() => {
-      this.#resumos.delete(historiaId);
-      this.#migradasDe(this.#tentativa)?.delete(historiaId);
+      this.#resumos.delete(h.id);
+      this.#migradasDe(this.#tentativa)?.delete(h.id);
     });
     await this.estante.descarregar().catch(() => undefined);
     this.#d.guardado?.gravar(LISTA + h.espaco.nome, null);

@@ -112,6 +112,7 @@ export {
   conferirParaLimpar,
   copiarNucleoParaV1,
   ESPERAS_POR_TRAS,
+  levarMetaEDiasDaqui,
   levarParaAConta,
   migrar,
   passosDoV1,
@@ -127,4 +128,15 @@ export {
   type ResultadoDaMigracao,
   type ResultadoDoPorCima,
 } from './migracao.ts';
-export { CHAVE_ORIGENS, lerOrigens, marcarOrigens, naoVaoPara, semOQueFica, topoDe, topoDosRegistros, type Origem, type Origens } from './origem.ts';
+export {
+  apagarDaqui,
+  levarDaqui,
+  sobrouAlgoAqui,
+  textosDaqui,
+  trazerDeVolta,
+  type ComoFoi,
+  type OpcoesDeLevar,
+  type ResultadoDeLevar,
+  type TextoDaqui,
+} from './levar.ts';
+export { CHAVE_ORIGENS, esquecerOrigens, lerOrigens, marcarOrigens, naoVaoPara, semOQueFica, topoDe, topoDosRegistros, type Origem, type Origens } from './origem.ts';
