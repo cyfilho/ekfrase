@@ -162,7 +162,8 @@ if (ehDoCastelo(location.href)) {
       },
       // as atualizações do Writer OS numa mídia USB
       midias: (reler: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.midias, reler === true),
-      escolherMidia: (id: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.escolherMidia, String(id)),
+      opcoesDaMidia: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.opcoesDaMidia),
+      escolherMidia: (id: unknown, itens: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.escolherMidia, String(id), Array.isArray(itens) ? itens.map(String) : undefined),
       largarMidia: (id: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.largarMidia, String(id)),
       aoMudarMidias: (f: unknown): (() => void) => {
         if (typeof f !== 'function') return () => undefined;

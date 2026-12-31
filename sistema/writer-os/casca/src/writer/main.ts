@@ -28,7 +28,7 @@
  * `EKFRASE_CASCA_ATUALIZACOES_*`, mais `EKFRASE_CASCA_VERSAO` e `EKFRASE_CASCA_ATUALIZACOES_RELATO`).
  */
 import { app, BrowserWindow, dialog, ipcMain, session, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
-import { GuardaDeChaves, lerConfianca } from '@ekfrase/atualizacoes';
+import { baixarArquivo, baixarArquivoEmProcesso, GuardaDeChaves, lerConfianca } from '@ekfrase/atualizacoes';
 import { baseDoServidor, type Mudanca } from '@ekfrase/writer-nucleo';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -44,6 +44,7 @@ import { CANAIS_DOS_TEXTOS, pedidosDosTextos, TextosNaMidia } from '../motor/tex
 import { ligarAgente } from './agente-teste.ts';
 import { AtualizacoesOS } from './atualizacoes-os.ts';
 import { atualizacoesDoPC } from './atualizacoes-pc.ts';
+import { LevarAOutro } from './levar-os.ts';
 import { chamarCanal, criarCanais } from './canais.ts';
 import { DadosDoWriter } from './dados.ts';
 import { dadosSimulados, passoDaTecla, WriterOS } from './os.ts';
@@ -93,8 +94,8 @@ const lerSeHa = (f: string | undefined): string | null => {
   }
 };
 
-/** As atualizações do Writer OS: o "GitHub" e as chaves do teste só na imagem de teste ou no simulado. */
-function atualizacoesDoOS(): AtualizacoesOS | null {
+/** As atualizações do Writer OS e o levar a outro: o "GitHub" e as chaves do teste só na imagem de teste ou no simulado. */
+function atualizacoesDoOS(): { at: AtualizacoesOS; levar: LevarAOutro } | null {
   if (!writerOS || !sistemaOS) return null;
   const w = writerOS;
   const teste = sistemaOS.caminhos.teste;
@@ -107,22 +108,34 @@ function atualizacoesDoOS(): AtualizacoesOS | null {
     ...(geneseTeste ? { genese: lerConfianca(JSON.parse(geneseTeste)), deFabrica: [] } : {}),
     pastas: sistemaOS.simulado ? [] : ['/run/live/medium/ekfrase-avisos'],
     arquivo: null,
+    extras: extra ? [extra] : [],
   });
   const atraso = Number(env('EKFRASE_CASCA_ATUALIZACOES_ATRASO') ?? '');
-  return new AtualizacoesOS({
+  const at = new AtualizacoesOS({
     sistema: sistemaOS,
     pasta: () => w.pastaDasAtualizacoes(),
     midias: (montar) => w.midiasDeAtualizacao(montar),
     modo: () => w.modoAtualizacoes(),
     gravarModo: (m) => w.usarModoAtualizacoes(m),
     guarda,
-    chaves: extra ? [extra] : [],
     ...(api ? { api } : {}),
     ...(Number.isFinite(atraso) && atraso > 0 ? { atrasoInicial: atraso } : {}),
     naoConfirmar: !!teste && existsSync(join(teste, 'nao-confirmar')),
   });
+  const script = join(__dirname, 'baixador.cjs');
+  const levar = new LevarAOutro({
+    sistema: sistemaOS,
+    guarda,
+    buscar: fetch,
+    ...(api ? { api } : {}),
+    // como na atualização daqui: os arquivos grandes baixam num processo à parte
+    ...(existsSync(script) && process.env['EKFRASE_CASCA_SEM_FILHO'] !== '1' ? { baixar: (url, destino, op) => baixarArquivoEmProcesso(script, url, destino, { ...op, reserva: () => baixarArquivo(fetch, url, destino, op) }) } : {}),
+    aoMudar: (e) => pagina.enviar('at:levar-mudou', e),
+  });
+  return { at, levar };
 }
-const atualizacoes = atualizacoesDoOS();
+const doOS = atualizacoesDoOS();
+const atualizacoes = doOS?.at ?? null;
 if (writerOS) {
   // o idioma escolhido no primeiro uso; antes da escolha, o português (a lista começa nele)
   app.commandLine.appendSwitch('lang', writerOS.idiomaGuardado() ?? 'pt-BR');
@@ -291,6 +304,7 @@ void app.whenReady().then(async () => {
     writerOS,
     sistema: sistemaOS,
     atualizacoes: motorAt,
+    levar: doOS?.levar ?? null,
     // "Reiniciar agora" (só no computador): fecha como o X (a página grava o que falta) e o will-quit aplica
     reiniciarAtualizacao: doPC
       ? async () => {

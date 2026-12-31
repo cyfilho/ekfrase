@@ -1140,5 +1140,16 @@
   "atualizacoes.erro.midia": "Não deu para ler a mídia até o fim. Ligue-a de novo e tente outra vez.",
   "os.luz.num": "Num Lock ligado",
   "os.luz.caps": "Caps Lock ligado",
-  "midia.esperando": "Suas histórias chegam quando você trouxer o arquivo de outro aparelho. O que você escrever agora se junta a elas."
+  "midia.esperando": "Suas histórias chegam quando você trouxer o arquivo de outro aparelho. O que você escrever agora se junta a elas.",
+  "atualizacoes.levar.titulo": "Atualizar outro Writer OS",
+  "atualizacoes.levar.texto": "Para um Writer OS que não tem internet. Grave aqui a última versão num pendrive ou SSD, ligue-o no outro computador, abra Atualizações e escolha Procurar agora. O que já está na mídia não é apagado.",
+  "atualizacoes.levar.gravar": "Gravar a última versão",
+  "atualizacoes.levar.parar": "Parar",
+  "atualizacoes.levar.procurando": "Procurando a última versão…",
+  "atualizacoes.levar.levando": "Gravando a versão {versao} em {nome}… {pct}%. Não tire a mídia agora.",
+  "atualizacoes.levar.pronto": "A versão {versao} está em {nome}. Ejete antes de tirar.",
+  "atualizacoes.levar.erro.sem-rede": "Não deu para baixar a última versão. Veja se este computador está com internet e tente de novo, porque o que já veio continua na mídia.",
+  "atualizacoes.levar.erro.lacre": "O arquivo que veio não tem o lacre da Ekfrase, então ele não ficou na mídia. Tente de novo.",
+  "atualizacoes.levar.erro.sem-espaco": "Não cabe nesta mídia. Libere espaço nela ou use outra.",
+  "atualizacoes.levar.erro.falhou": "Não deu para gravar nesta mídia. Veja se ela está ligada e se aceita gravação."
 }

@@ -11,17 +11,21 @@
  * - **Linux (o AppImage):** o arquivo novo troca de nome por cima do `$APPIMAGE` logo depois de conferido; o processo
  *   aberto continua com o velho até fechar.
  * - **Simulado** (os testes, só fora do instalador): `EKFRASE_CASCA_ATUALIZACOES_API` (o "GitHub" local),
- *   `_CHAVE` (mais uma chave em que confiar), `_ATRASO`, `EKFRASE_CASCA_VERSAO` (a versão "de agora") e
+ *   `_CHAVE` (mais uma chave em que confiar), `_ATRASO`, `EKFRASE_CASCA_VERSAO` (a versão "de agora"),
+ *   `EKFRASE_CASCA_MIDIAS` (um arquivo com as mídias de mentira, `[{ nome, raiz }]`; sem ela, nenhuma) e
  *   `EKFRASE_CASCA_ATUALIZACOES_RELATO` (um arquivo: em vez de instalar, escreve ali o que teria feito).
  *
  * Fora disso (o `npm run casca` sem o simulado, um Linux sem AppImage, o Windows sem o desinstalador do NSIS ao lado):
  * nada de atualizações, e a tela não mostra a parte.
+ *
+ * Toda busca olha também as mídias USB ligadas (docs/ATUALIZACOES.md §9): sem internet, a versão nova vem delas.
  *
  * O Writer OS não passa por aqui: ele tem a cópia de reserva do sistema (`atualizacoes-os.ts`).
  */
 import { aindaConfere, Atualizador, canalDaVersao, ehVersao, GuardaDeChaves, rodarInstalador, trocarNoLugar, type ModoAtualizacoes } from '@ekfrase/atualizacoes';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { midiasLigadas } from '../../../gravador/src/nucleo/midias.ts';
 import { gravarLembrado, lerLembrado } from '../motor/pastas.ts';
 
 export const PREFIXO_PC = 'writer-v';
@@ -78,6 +82,7 @@ export function atualizacoesDoPC(o: OpcoesPC): AtualizacoesPC | null {
   const relatar = (l: string) => {
     if (relato) appendFileSync(relato, `${l}\n`);
   };
+  const deMentira = fora('EKFRASE_CASCA_MIDIAS');
   const appimage = o.ambiente['APPIMAGE'] ?? '';
 
   const atualizador = new Atualizador({
@@ -97,6 +102,7 @@ export function atualizacoesDoPC(o: OpcoesPC): AtualizacoesPC | null {
     // a confiança com os avisos de chave nova aprendidos (docs/ATUALIZACOES.md §7), guardada ao lado do casca.json
     guarda: new GuardaDeChaves({ arquivo: join(o.userData, 'confianca.json') }),
     chaves: extra ? [extra] : [],
+    midias: async () => (api && !deMentira ? [] : (await midiasLigadas(deMentira)).map((m) => m.raiz)),
     ...(api ? { api } : {}),
     ...(Number.isFinite(atraso) && atraso > 0 ? { atrasoInicial: atraso } : {}),
     agente: 'Ekfrase-Writer',

@@ -531,5 +531,6 @@
   "midia.erro.midia_sem_espaco": "Não coube na mídia. Libere espaço nela e tente de novo.",
   "midia.erro.outro_app": "Este arquivo é do app {app}. Abra-o lá, em “Sincronizar por uma mídia”.",
   "chaves.aparelhos.esperando": "Esperando voltar",
-  "chaves.aparelhos.esperando.texto": "Aprovado por uma mídia. Ele ainda não trocou nada com seus outros aparelhos."
+  "chaves.aparelhos.esperando.texto": "Aprovado por uma mídia. Ele ainda não trocou nada com seus outros aparelhos.",
+  "desktop.midia.prontas": "Atualizações guardadas na mídia"
 }

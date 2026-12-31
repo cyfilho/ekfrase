@@ -69,9 +69,11 @@ export interface PonteDoMotor {
   aoRecado?(f: () => void): () => void;
   /** D5: a barra de instalar, atualizar e desinstalar (`Andamento` do Motor). */
   aoAndar?(f: (a: unknown) => void): () => void;
-  /** 30/12/2026: as mídias USB que recebem as atualizações do Writer OS (`MidiaNaTela` do Motor). */
+  /** 30/12/2026: as mídias USB que recebem as atualizações (`MidiaNaTela` do Motor). */
   midias?(reler: boolean): Promise<unknown>;
-  escolherMidia?(id: string): Promise<unknown>;
+  /** O que dá para levar (`OpcaoDaMidia` do Motor), ou `null` sem internet. O Desktop de antes da 0.1.32 não tem: leva só o Writer OS. */
+  opcoesDaMidia?(): Promise<unknown>;
+  escolherMidia?(id: string, itens?: string[]): Promise<unknown>;
   largarMidia?(id: string): Promise<unknown>;
   aoMudarMidias?(f: (m: unknown) => void): () => void;
 }
@@ -80,12 +82,26 @@ export type SituacaoDaMidia = 'livre' | 'esperando' | 'levando' | 'em-dia' | 'er
 const SITUACOES_DA_MIDIA: readonly SituacaoDaMidia[] = ['livre', 'esperando', 'levando', 'em-dia', 'erro'];
 export type ErroDaMidia = 'sem-rede' | 'lacre' | 'sem-espaco' | 'falhou';
 
+/** Um item que vai para uma mídia: `writer-os`, `desktop-windows`, `gravador-linux`, `app-notas`… */
+const ITEM = /^(?:writer-os|(desktop|gravador|writer)-(windows|linux)|app-([a-z][a-z0-9-]{1,31}))$/;
+const SO_WRITER_OS: readonly string[] = ['writer-os'];
+export interface ItemLevado {
+  readonly item: string;
+  readonly versao: string;
+}
+export interface OpcaoDaMidia extends ItemLevado {
+  readonly tamanho: number;
+}
+
 /** Uma mídia USB ligada (`sistema/motor/src/midia.ts`). */
 export interface MidiaNaTela {
   readonly id: string;
   readonly nome: string;
   readonly situacao: SituacaoDaMidia;
+  readonly itens: readonly string[];
+  readonly item: string | null;
   readonly versao: string | null;
+  readonly levados: readonly ItemLevado[];
   readonly feito: number;
   readonly total: number;
   readonly erro: ErroDaMidia | null;
@@ -127,6 +143,8 @@ export interface EstadoDasAtualizacoes {
   readonly ultimaBusca: number | null;
   readonly disponiveis: ReadonlyArray<{ readonly id: string; readonly de: string; readonly para: string }>;
   readonly erro: 'sem-rede' | 'catalogo' | null;
+  /** 30/12/2026: sem internet, a última busca foi nas mídias ligadas. */
+  readonly daMidia: boolean;
   readonly voltas: ReadonlyArray<{ readonly id: string; readonly falhou: string; readonly versao: string }>;
   readonly programa?: EstadoDoPrograma;
   /** D4: sem a lista do Release, o que a tela dos apps diz no lugar dela; `null` = há lista */
@@ -221,6 +239,7 @@ export function lerEstado(x: unknown): EstadoDasAtualizacoes | null {
     ultimaBusca: typeof o['ultimaBusca'] === 'number' && Number.isFinite(o['ultimaBusca']) ? o['ultimaBusca'] : null,
     disponiveis,
     erro: o['erro'] === 'sem-rede' || o['erro'] === 'catalogo' ? o['erro'] : null,
+    daMidia: o['daMidia'] === true,
     voltas,
     ...(programa ? { programa } : {}),
     semLista: (SEM_LISTA as readonly unknown[]).includes(o['semLista']) ? (o['semLista'] as SemLista) : null,
@@ -235,6 +254,20 @@ export function lerAndamento(x: unknown): Andamento | null {
   return { id: o['id'], fase: o['fase'] as FaseDoAndamento, pct: Math.floor(num(o['pct'], 100)), feito: num(o['feito'], Number.MAX_SAFE_INTEGER), total: num(o['total'], Number.MAX_SAFE_INTEGER) };
 }
 
+const ehItem = (x: unknown): x is string => typeof x === 'string' && ITEM.test(x);
+const lerLevados = (x: unknown): ItemLevado[] =>
+  (Array.isArray(x) ? (x as Record<string, unknown>[]) : []).flatMap((l) => (!!l && ehItem(l['item']) && versao(l['versao']) ? [{ item: l['item'], versao: l['versao'] }] : []));
+
+/** O que dá para levar, conferido; `null` = o Motor não conseguiu ver (sem internet). */
+export function lerOpcoesDaMidia(x: unknown): OpcaoDaMidia[] | null {
+  if (!Array.isArray(x)) return null;
+  return (x as Record<string, unknown>[]).flatMap((o) => {
+    const [l] = lerLevados([o]);
+    const n = o?.['tamanho'];
+    return l && typeof n === 'number' && Number.isFinite(n) && n >= 0 ? [{ ...l, tamanho: n }] : [];
+  });
+}
+
 /** As mídias que chegaram do Motor, conferidas (a que não tem a forma certa fica de fora). */
 export function lerMidias(x: unknown): MidiaNaTela[] {
   const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
@@ -244,7 +277,11 @@ export function lerMidias(x: unknown): MidiaNaTela[] {
       id: m['id'] as string,
       nome: (m['nome'] as string).slice(0, 200),
       situacao: m['situacao'] as SituacaoDaMidia,
+      // o Desktop de antes da 0.1.32 só leva o Writer OS e não diz os itens
+      itens: Array.isArray(m['itens']) ? (m['itens'] as unknown[]).filter(ehItem) : m['situacao'] === 'livre' ? [] : [...SO_WRITER_OS],
+      item: ehItem(m['item']) ? m['item'] : null,
       versao: versao(m['versao']) ? m['versao'] : null,
+      levados: Array.isArray(m['levados']) ? lerLevados(m['levados']) : lerLevados([{ item: 'writer-os', versao: m['versao'] }]),
       feito: num(m['feito']),
       total: num(m['total']),
       erro: typeof m['erro'] === 'string' && Object.hasOwn(ERROS_DA_MIDIA, m['erro']) ? (m['erro'] as ErroDaMidia) : null,
@@ -633,7 +670,12 @@ export function AtualizacoesNoMotor({ t, nome, idioma }: { t: T; nome: (id: stri
           {t(e.erro === 'catalogo' ? 'castelo.motor.atualizacoes.erro_catalogo' : 'castelo.motor.atualizacoes.sem_rede')}
         </p>
       )}
-      {!procurando && !e.erro && e.ultimaBusca !== null && e.disponiveis.length === 0 && programaEmDia && <p class="dica">{t('castelo.motor.atualizacoes.em_dia')}</p>}
+      {!procurando && e.daMidia && (
+        <p class="dica" role="status" data-teste="atualizacoes-da-midia">
+          {t('castelo.motor.atualizacoes.da_midia')} {!e.erro && e.disponiveis.length === 0 && programaEmDia && t('castelo.motor.atualizacoes.em_dia_midia')}
+        </p>
+      )}
+      {!procurando && !e.erro && !e.daMidia && e.ultimaBusca !== null && e.disponiveis.length === 0 && programaEmDia && <p class="dica">{t('castelo.motor.atualizacoes.em_dia')}</p>}
       {e.disponiveis.length > 0 && (
         <ul class="atualizacoes-lista">
           {e.disponiveis.map((d) => (
@@ -658,14 +700,22 @@ export function AtualizacoesNoMotor({ t, nome, idioma }: { t: T; nome: (id: stri
           {t('castelo.motor.atualizacoes.voltou', { nome: nome(v.id), falhou: v.falhou, versao: v.versao })}
         </p>
       ))}
-      {p.midias && p.escolherMidia && <MidiasNoMotor t={t} idioma={idioma} manual={e.modo === 'manual'} />}
+      {p.midias && p.escolherMidia && <MidiasNoMotor t={t} nome={nome} idioma={idioma} manual={e.modo === 'manual'} />}
     </section>
   );
 }
 
+/** O nome de um item na tela. */
+function nomeDoItem(t: T, item: string, nome: (id: string) => string): string {
+  const [, programa, sistema, app] = ITEM.exec(item) ?? [];
+  if (app) return nome(app);
+  return programa ? t(`castelo.motor.midia.item.${programa}`, { sistema: sistema === 'windows' ? 'Windows' : 'Linux' }) : t('castelo.motor.midia.item.writer_os');
+}
+
 /** O que está acontecendo com uma mídia, em palavras, e a barra enquanto grava. */
-function SituacaoNaMidia({ t, m, idioma }: { t: T; m: MidiaNaTela; idioma: string }) {
-  const v = { versao: m.versao ?? '' };
+function SituacaoNaMidia({ t, m, nome, idioma }: { t: T; m: MidiaNaTela; nome: (id: string) => string; idioma: string }) {
+  const v = { item: nomeDoItem(t, m.item ?? 'writer-os', nome), versao: m.versao ?? '' };
+  const lista = m.situacao === 'em-dia' ? m.levados.map((l) => `${nomeDoItem(t, l.item, nome)} ${l.versao}`) : m.itens.map((x) => nomeDoItem(t, x, nome));
   if (m.situacao === 'livre') return null;
   if (m.situacao === 'erro') {
     return (
@@ -677,7 +727,7 @@ function SituacaoNaMidia({ t, m, idioma }: { t: T; m: MidiaNaTela; idioma: strin
   if (m.situacao !== 'levando') {
     return (
       <p class={m.situacao === 'em-dia' ? 'aviso-ok' : 'dica'} role="status">
-        {t(m.situacao === 'em-dia' ? 'castelo.motor.midia.em_dia' : 'castelo.motor.midia.esperando', v)}
+        {t(m.situacao === 'em-dia' ? 'castelo.motor.midia.em_dia' : 'castelo.motor.midia.esperando', { lista: lista.join(', ') })}
       </p>
     );
   }
@@ -694,12 +744,98 @@ function SituacaoNaMidia({ t, m, idioma }: { t: T; m: MidiaNaTela; idioma: strin
   );
 }
 
+/** O que vai para uma mídia: cada programa e cada app com a versão, o tamanho e a soma do que está marcado. */
+function EscolhaDaMidia({ t, m, nome, idioma, gravar, cancelar }: { t: T; m: MidiaNaTela; nome: (id: string) => string; idioma: string; gravar: (itens: string[]) => void; cancelar: () => void }) {
+  const [opcoes, setOpcoes] = useState<OpcaoDaMidia[] | null | 'vendo'>('vendo');
+  const [marcados, setMarcados] = useState<ReadonlySet<string>>(() => new Set(m.itens.length ? m.itens : SO_WRITER_OS));
+  const caixa = useRef<HTMLDivElement>(null);
+  const ver = async () => {
+    setOpcoes('vendo');
+    setOpcoes(lerOpcoesDaMidia(await ponte!.opcoesDaMidia!().catch(() => null)));
+  };
+  useEffect(() => void ver(), []);
+  // a lista chegou: quem usa o teclado segue nela
+  useEffect(() => {
+    if (opcoes !== 'vendo') caixa.current?.querySelector<HTMLElement>('input, button')?.focus();
+  }, [opcoes]);
+  if (opcoes === 'vendo') {
+    return (
+      <p class="dica" role="status">
+        {t('castelo.motor.midia.escolha.carregando')}
+      </p>
+    );
+  }
+  if (!opcoes) {
+    return (
+      <div class="andamento-motor-erro" ref={caixa}>
+        <p role="alert">{t('castelo.motor.midia.escolha.sem_rede')}</p>
+        <button type="button" class="botao pequeno" onClick={() => void ver()}>
+          {t('castelo.motor.andamento.tentar')}
+        </button>
+        <button type="button" class="botao pequeno" onClick={cancelar}>
+          {t('nucleo.cancelar')}
+        </button>
+      </div>
+    );
+  }
+  // o castelo é a tela do próprio Desktop e vai junto com ele; o que já estava escolhido e não se achou agora continua à vista
+  const linhas = new Map<string, OpcaoDaMidia | null>(opcoes.filter((o) => o.item !== 'app-castelo').map((o) => [o.item, o]));
+  for (const i of m.itens) if (!linhas.has(i)) linhas.set(i, null);
+  const marcar = (item: string, sim: boolean) => {
+    const novos = new Set(marcados);
+    if (sim) novos.add(item);
+    else novos.delete(item);
+    setMarcados(novos);
+  };
+  const vao = [...linhas.keys()].filter((i) => marcados.has(i));
+  const total = vao.reduce((n, i) => n + (linhas.get(i)?.tamanho ?? 0), 0);
+  const grupo = (titulo: string, itens: string[]) =>
+    itens.length > 0 && (
+      <fieldset>
+        <legend>{titulo}</legend>
+        {itens.map((i) => {
+          const o = linhas.get(i);
+          return (
+            <label key={i} class="midias-item">
+              <input type="checkbox" data-item={i} checked={marcados.has(i)} onChange={(e) => marcar(i, e.currentTarget.checked)} />
+              <span>
+                {nomeDoItem(t, i, nome)} {o?.versao}
+              </span>
+              <span class="dica">{o ? tamanhoEmMB(o.tamanho, idioma) : t('castelo.motor.midia.escolha.indisponivel')}</span>
+            </label>
+          );
+        })}
+      </fieldset>
+    );
+  const ids = [...linhas.keys()];
+  return (
+    <div class="midias-escolha" role="group" aria-label={t('castelo.motor.midia.escolha')} data-teste="midia-escolha" ref={caixa}>
+      <p>{t('castelo.motor.midia.escolha')}</p>
+      {grupo(t('castelo.motor.midia.escolha.programas'), ids.filter((i) => !i.startsWith('app-')))}
+      {grupo(t('castelo.motor.midia.escolha.apps'), ids.filter((i) => i.startsWith('app-')))}
+      <p class="dica">{t('castelo.motor.midia.escolha.apps.dica')}</p>
+      <p role="status" data-teste="midia-total">
+        {t('castelo.motor.midia.escolha.total', { total: vao.length ? (tamanhoEmMB(total, idioma) ?? '') : '0 MB' })}
+      </p>
+      <span class="midias-botoes">
+        <button type="button" class="botao pequeno principal" data-teste="midia-gravar" disabled={!vao.length} onClick={() => gravar(vao)}>
+          {t('castelo.motor.midia.escolha.gravar')}
+        </button>
+        <button type="button" class="botao pequeno" onClick={cancelar}>
+          {t('nucleo.cancelar')}
+        </button>
+      </span>
+    </div>
+  );
+}
+
 /**
- * As atualizações do Writer OS numa mídia USB (30/12/2026; docs/ATUALIZACOES.md §9): a pessoa escolhe a mídia uma vez e o
- * Desktop a mantém em dia sozinho. O caminho no disco nunca chega aqui, só o nome e um id.
+ * As atualizações numa mídia USB (30/12/2026; docs/ATUALIZACOES.md §9): a pessoa escolhe a mídia e o que vai nela uma vez, e
+ * o Desktop a mantém em dia sozinho. O caminho no disco nunca chega aqui, só o nome e um id.
  */
-function MidiasNoMotor({ t, idioma, manual }: { t: T; idioma: string; manual: boolean }) {
+function MidiasNoMotor({ t, nome, idioma, manual }: { t: T; nome: (id: string) => string; idioma: string; manual: boolean }) {
   const p = ponte!;
+  const [escolhendo, setEscolhendo] = useState<string | null>(null);
   const [olhando, setOlhando] = useState(true);
   const [ocupada, setOcupada] = useState<string | null>(null);
   const [perguntando, setPerguntando] = useState<string | null>(null);
@@ -715,8 +851,22 @@ function MidiasNoMotor({ t, idioma, manual }: { t: T; idioma: string; manual: bo
       vivo = false;
     };
   }, []);
+  // a escolha fechou: quem usa o teclado volta ao botão da mesma mídia, que muda de nome quando ela passa a ser usada
+  const caixa = useRef<HTMLDivElement>(null);
+  const voltarA = useRef<string | null>(null);
+  useEffect(() => {
+    if (escolhendo || ocupada || !voltarA.current) return;
+    const i = midias.findIndex((m) => m.id === voltarA.current);
+    voltarA.current = null;
+    caixa.current?.querySelectorAll('li')[i]?.querySelector<HTMLElement>('[data-teste="midia-usar"], [data-teste="midia-mudar"]')?.focus();
+  }, [escolhendo, ocupada]);
+  const fechar = (id: string) => {
+    voltarA.current = id;
+    setEscolhendo(null);
+  };
   const fazer = async (id: string, f: ((id: string) => Promise<unknown>) | undefined) => {
     setPerguntando(null);
+    setEscolhendo(null);
     setOcupada(id);
     try {
       await f?.(id);
@@ -727,7 +877,7 @@ function MidiasNoMotor({ t, idioma, manual }: { t: T; idioma: string; manual: bo
     }
   };
   return (
-    <div class="midias-motor" aria-busy={olhando} data-teste="midias-motor">
+    <div class="midias-motor" aria-busy={olhando} data-teste="midias-motor" ref={caixa}>
       <h3>{t('castelo.motor.midia.titulo')}</h3>
       <p>{t('castelo.motor.midia.texto')}</p>
       <p class="dica">{t('castelo.motor.midia.pasta')}</p>
@@ -744,17 +894,22 @@ function MidiasNoMotor({ t, idioma, manual }: { t: T; idioma: string; manual: bo
               <strong>{m.nome}</strong>
               <span class="midias-botoes">
                 {m.situacao === 'livre' && (
-                  <button type="button" class="botao pequeno principal" data-teste="midia-usar" disabled={ocupada !== null} onClick={() => void fazer(m.id, p.escolherMidia)}>
+                  <button type="button" class="botao pequeno principal" data-teste="midia-usar" disabled={ocupada !== null || escolhendo === m.id} onClick={() => (p.opcoesDaMidia ? setEscolhendo(m.id) : void fazer(m.id, p.escolherMidia))}>
                     {t('castelo.motor.midia.usar')}
                   </button>
                 )}
                 {m.situacao === 'erro' && (
-                  <button type="button" class="botao pequeno" disabled={ocupada !== null} onClick={() => void fazer(m.id, p.escolherMidia)}>
+                  <button type="button" class="botao pequeno" disabled={ocupada !== null} onClick={() => void fazer(m.id, (id) => p.escolherMidia!(id))}>
                     {t('castelo.motor.andamento.tentar')}
                   </button>
                 )}
+                {m.situacao !== 'livre' && p.opcoesDaMidia && (
+                  <button type="button" class="botao pequeno" data-teste="midia-mudar" disabled={ocupada !== null || escolhendo === m.id} onClick={() => (setPerguntando(null), setEscolhendo(m.id))}>
+                    {t('castelo.motor.midia.mudar')}
+                  </button>
+                )}
                 {m.situacao !== 'livre' && perguntando !== m.id && (
-                  <button type="button" class="botao pequeno" data-teste="midia-parar" disabled={ocupada !== null} onClick={() => setPerguntando(m.id)}>
+                  <button type="button" class="botao pequeno" data-teste="midia-parar" disabled={ocupada !== null} onClick={() => (setEscolhendo(null), setPerguntando(m.id))}>
                     {t('castelo.motor.midia.parar')}
                   </button>
                 )}
@@ -771,8 +926,9 @@ function MidiasNoMotor({ t, idioma, manual }: { t: T; idioma: string; manual: bo
                     </button>
                   </div>
                 ) : (
-                  <SituacaoNaMidia t={t} m={m} idioma={idioma} />
+                  <SituacaoNaMidia t={t} m={m} nome={nome} idioma={idioma} />
                 )}
+                {escolhendo === m.id && <EscolhaDaMidia t={t} m={m} nome={nome} idioma={idioma} gravar={(itens) => (fechar(m.id), void fazer(m.id, (id) => p.escolherMidia!(id, itens)))} cancelar={() => fechar(m.id)} />}
               </div>
             </li>
           ))}
@@ -917,7 +1073,7 @@ export function AppsNoMotor({ t, nome, idioma }: { t: T; nome: (id: string) => s
         .map((m) => (
           <div key={m.id} class="apps-motor-faixa faixa-midia" data-teste="faixa-midia">
             <strong>{m.nome}</strong>
-            <SituacaoNaMidia t={t} m={m} idioma={idioma} />
+            <SituacaoNaMidia t={t} m={m} nome={nome} idioma={idioma} />
           </div>
         ))}
       {semLista === 'procurando' && (

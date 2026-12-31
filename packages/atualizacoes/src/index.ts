@@ -15,6 +15,7 @@ export * from './blockmap.ts';
 export * from './cadeia.ts';
 export * from './chave.ts';
 export * from './confianca.ts';
+export * from './levar.ts';
 export * from './manifesto.ts';
 export * from './midia.ts';
 export * from './minisign.ts';

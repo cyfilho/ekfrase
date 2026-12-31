@@ -13,7 +13,8 @@
  * EKFRASE_GRAVADOR_CHAVE (outra chave pública), EKFRASE_GRAVADOR_CACHE (outra pasta de cache),
  * EKFRASE_GRAVADOR_IMAGEM ("Já tenho a imagem" sem a janela de escolher arquivo). As atualizações do próprio Gravador
  * (U2): EKFRASE_GRAVADOR_VERSAO (a versão "de agora"), EKFRASE_GRAVADOR_ATUALIZAR_ALVO (o arquivo trocado no lugar do
- * `.exe`) e EKFRASE_GRAVADOR_ATUALIZACOES_ATRASO (ms até a primeira busca).
+ * `.exe`), EKFRASE_GRAVADOR_ATUALIZACOES_ATRASO (ms até a primeira busca) e EKFRASE_GRAVADOR_MIDIAS (as mídias USB de mentira
+ * onde procurar a versão nova: um arquivo com `[{ nome, raiz }]`; com discos simulados e sem ela, nenhuma).
  */
 import { app, dialog, ipcMain, net, session, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { execFile } from 'node:child_process';
@@ -28,6 +29,7 @@ import { Atualizador, ehVersao, GuardaDeChaves, lerModo, limparVelho, trocarNoLu
 import { computadorSimulado, criarAtalhoReiniciar, ErroComputador, GB, infoDoComputador, pngParaIco, recusaDoPreparar, TAMANHOS_GB, type InfoComputador, type Removido, type TarefaComputador } from './nucleo/computador.ts';
 import { listarDiscos, resumoDoConteudo, type Disco } from './nucleo/discos.ts';
 declare const __EKFRASE_CANAL__: string;
+import { midiasLigadas } from './nucleo/midias.ts';
 import { API_GITHUB, apagarDownload, type Canal, ErroOrigem, imagemDoArquivo, imagemDoLancamento, pastaCache, ultimoLancamento, type Buscar, type Etapa, type ImagemPronta, type Lancamento } from './nucleo/origem.ts';
 import { rodarTrabalhador } from './nucleo/trabalhador.ts';
 import { nomeNormalizado, SEGUNDOS_PARA_REINICIAR, type DiscoNaTela, type FaseTela, type InfoLancamento, type PedidoGravar, type Progresso, type ResultadoAtalho, type ResultadoGravar, type ResultadoPreparar, type ResultadoReiniciar, type ResultadoRemover } from './ponte.ts';
@@ -139,6 +141,8 @@ function iniciar(): void {
           // o `.exe` aberto não pode ser apagado no Windows, mas muda de nome (vira `.velho`, apagado na próxima vez)
           preparar: (arquivo, _v, sha256) => trocarNoLugar(arquivo, alvo, { sha256, guardarVelho: process.platform === 'win32', executavel: process.platform !== 'win32' }),
           podeAgora: () => !ocupado,
+          // sem internet, a versão nova pode vir de uma mídia ligada (docs/ATUALIZACOES.md §9)
+          midias: async () => (SIMULADO && !amb('EKFRASE_GRAVADOR_MIDIAS') ? [] : (await midiasLigadas(amb('EKFRASE_GRAVADOR_MIDIAS'))).map((m) => m.raiz)),
           buscar,
           api: API,
           guarda: GUARDA,

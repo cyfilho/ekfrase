@@ -1,26 +1,23 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * AS ATUALIZAÇÕES DO WRITER OS NUMA MÍDIA, SOZINHAS (pedido do Alcy em 30/12/2026; docs/ATUALIZACOES.md §9), sem Electron.
+ * AS ATUALIZAÇÕES NUMA MÍDIA, SOZINHAS (pedidos do Alcy em 30/12/2026; docs/ATUALIZACOES.md §9), sem Electron.
  *
- * A pessoa escolhe a mídia USB uma vez, na tela Atualizações. A marca da escolha é a própria pasta `Ekfrase-Atualizacoes`:
- * daí em diante, toda mídia ligada que a tenha recebe a última versão estável do Writer OS (ao ligar a mídia, ao abrir o
- * Desktop e a cada busca), sem pedir nada. Numa mídia sem a pasta nada se grava. No modo "Só quando eu mandar", o Desktop
+ * A pessoa escolhe a mídia USB uma vez, na tela Atualizações, e o que vai para ela: o Writer OS, o Desktop, o Gravador e
+ * cada app. A marca da escolha é a própria pasta `Ekfrase-Atualizacoes` (com o `escolha.json` do `levar.ts`): daí em diante,
+ * toda mídia ligada que a tenha recebe a última versão estável do que foi escolhido (ao ligar a mídia, ao abrir o Desktop e
+ * a cada busca), sem pedir nada. Numa mídia sem a pasta nada se grava. No modo "Só quando eu mandar", o Desktop
  * não fala com servidor nenhum sozinho: a mídia espera a pessoa apertar.
  *
  * A página nunca recebe nem manda um caminho do disco: só o `id` de uma mídia da lista daqui.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { ErroBaixar, ErroManifesto, midiasComAtualizacoes, PASTA_NA_MIDIA, tirarDaMidia, type LevarParaAMidia } from '@ekfrase/atualizacoes';
-import type { Disco } from '../../writer-os/gravador/src/nucleo/discos.ts';
+import { existsSync } from 'node:fs';
+import { ErroBaixar, ErroManifesto, gravarEscolha, ITEM_WRITER_OS, itensValidos, lerEscolha, midiasComAtualizacoes, tirarDaMidia, type ItemLevado, type LevarParaAMidia, type OpcaoDaMidia } from '@ekfrase/atualizacoes';
+import type { MidiaLigada } from '../../writer-os/gravador/src/nucleo/midias.ts';
 
-/** Uma mídia ligada, com a pasta onde ela está montada (que não sai do processo principal). */
-export interface MidiaLigada {
-  readonly nome: string;
-  readonly raiz: string;
-}
+export { midiasDosDiscos, nomeDaMidia } from '../../writer-os/gravador/src/nucleo/midias.ts';
+export type { MidiaLigada };
 
 export type SituacaoDaMidia = 'livre' | 'esperando' | 'levando' | 'em-dia' | 'erro';
 export type ErroDaMidia = 'sem-rede' | 'lacre' | 'sem-espaco' | 'falhou';
@@ -31,32 +28,17 @@ export interface MidiaNaTela {
   readonly nome: string;
   /** `livre`: não foi escolhida; `esperando`: escolhida, ainda sem conferir (ou na fila) */
   readonly situacao: SituacaoDaMidia;
-  /** a versão que está indo ou que já está lá */
+  /** o que a pessoa escolheu para ela (`writer-os`, `desktop-windows`, `app-notas`…); vazio na `livre` */
+  readonly itens: readonly string[];
+  /** o item que está indo agora */
+  readonly item: string | null;
+  /** a versão que está indo ou, com um item só, a que já está lá */
   readonly versao: string | null;
+  /** o que já está lá, na última conferência */
+  readonly levados: readonly ItemLevado[];
   readonly feito: number;
   readonly total: number;
   readonly erro: ErroDaMidia | null;
-}
-
-/** O nome que aparece na tela: o do disco e, entre parênteses, o rótulo e a letra. Vem de fora: sem controles, curto. */
-export function nomeDaMidia(disco: string, rotulo: string | null, letra: string | null): string {
-  const limpo = (t: string) => t.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, 60);
-  const dentro = [rotulo, letra].map((x) => (x ? limpo(x) : '')).filter(Boolean).join(', ');
-  return `${limpo(disco) || 'USB'}${dentro ? ` (${dentro})` : ''}`;
-}
-
-/** Dos discos USB que o Gravador lista, as partições montadas onde cabe uma pasta: nunca o disco do sistema nem a de ligar. */
-export function midiasDosDiscos(discos: readonly Disco[], plataforma: NodeJS.Platform): MidiaLigada[] {
-  return discos
-    .filter((d) => d.recusa !== 'sistema' && d.recusa !== 'somente-leitura' && !d.somenteLeitura)
-    .flatMap((d) =>
-      d.particoes.flatMap((p) => {
-        const montagem = p.montagens.find((m) => (plataforma === 'win32' ? /^[a-z]:\\?$/i.test(m) : m.startsWith('/')));
-        if (!montagem || !p.sistema || p.rotulo === 'EKFR-BOOT' || p.tipoGpt === 'C12A7328-F81F-11D2-BA4B-00A0C93EC93B') return [];
-        const letra = plataforma === 'win32' ? montagem.slice(0, 2).toUpperCase() : null;
-        return [{ nome: nomeDaMidia(d.nome, p.rotulo, letra), raiz: letra ? `${letra}\\` : montagem }];
-      }),
-    );
 }
 
 const idDe = (m: MidiaLigada): string => createHash('sha256').update(`${m.raiz}\0${m.nome}`).digest('hex').slice(0, 16);
@@ -70,23 +52,30 @@ function erroDe(e: unknown): ErroDaMidia {
 interface Linha {
   midia: MidiaLigada;
   situacao: SituacaoDaMidia;
+  itens: string[];
+  item: string | null;
   versao: string | null;
+  levados: readonly ItemLevado[];
   feito: number;
   total: number;
   erro: ErroDaMidia | null;
+  /** o que já foi lido inteiro desde que a mídia foi ligada */
+  conferidos: Set<string>;
   parar: AbortController | null;
 }
 
 export interface OpcoesDaMidia {
   /** As mídias USB montadas agora. */
   listar: () => Promise<readonly MidiaLigada[]>;
-  /** O `levarWriterOS` com a rede e as chaves do Desktop. */
-  levar: (o: Pick<LevarParaAMidia, 'raiz' | 'aoAndar' | 'rapido' | 'sinal' | 'aoComecar'>) => Promise<{ versao: string; jaEstava: boolean }>;
+  /** O `levarParaAMidia` com a rede e as chaves do Desktop. */
+  levar: (o: Pick<LevarParaAMidia, 'raiz' | 'itens' | 'aoAndar' | 'rapido' | 'conferidos' | 'sinal' | 'aoComecar'>) => Promise<{ jaEstava: boolean; levados: ItemLevado[] }>;
+  /** O `opcoesDaMidia` com a rede e as chaves do Desktop. */
+  opcoes: () => Promise<OpcaoDaMidia[]>;
   /** O Desktop pode procurar sozinho (não está no "Só quando eu mandar")? */
   sozinho: () => boolean;
   aoMudar: (midias: MidiaNaTela[]) => void;
-  /** Uma versão nova acabou de chegar inteira a uma mídia: já dá para tirar. */
-  aoTerminar?: (nome: string, versao: string) => void;
+  /** Algo novo acabou de chegar inteiro a uma mídia: já dá para tirar. */
+  aoTerminar?: (nome: string, levados: readonly ItemLevado[]) => void;
   /** Quanto esperar para tentar de novo sem internet (ms); dobra a cada vez, até uma hora. */
   esperaSemRede?: number;
 }
@@ -100,13 +89,24 @@ export class AtualizacoesNaMidia {
   #tentar: ReturnType<typeof setTimeout> | null = null;
   #falhas = 0;
   #avisou = 0;
+  #opcoes: { em: number; lista: OpcaoDaMidia[] } | null = null;
 
   constructor(o: OpcoesDaMidia) {
     this.#o = o;
   }
 
   estado(): MidiaNaTela[] {
-    return [...this.#linhas].map(([id, l]) => ({ id, nome: l.midia.nome, situacao: l.situacao, versao: l.versao, feito: l.feito, total: l.total, erro: l.erro }));
+    return [...this.#linhas].map(([id, l]) => ({ id, nome: l.midia.nome, situacao: l.situacao, itens: [...l.itens], item: l.item, versao: l.versao, levados: [...l.levados], feito: l.feito, total: l.total, erro: l.erro }));
+  }
+
+  /** O que dá para levar agora, com a versão e o tamanho de cada item; `null` = sem internet. Vale por 10 minutos. */
+  async opcoes(): Promise<OpcaoDaMidia[] | null> {
+    if (!this.#opcoes || Date.now() - this.#opcoes.em > 600_000) {
+      const lista = await this.#o.opcoes().catch(() => null);
+      if (!lista) return null;
+      this.#opcoes = { em: Date.now(), lista };
+    }
+    return this.#opcoes.lista;
   }
 
   /** Relê o que está ligado: a mídia que saiu some (e o que ia para ela para); a que chegou com a pasta recebe a versão nova. */
@@ -139,7 +139,7 @@ export class AtualizacoesNaMidia {
     for (const [id, midia] of agora) {
       if (this.#linhas.has(id)) continue;
       const escolhida = midiasComAtualizacoes([midia.raiz]).length > 0;
-      this.#linhas.set(id, { midia, situacao: escolhida ? 'esperando' : 'livre', versao: null, feito: 0, total: 0, erro: null, parar: null });
+      this.#linhas.set(id, { midia, situacao: escolhida ? 'esperando' : 'livre', itens: escolhida ? lerEscolha(midia.raiz) : [], item: null, versao: null, levados: [], feito: 0, total: 0, erro: null, conferidos: new Set(), parar: null });
       if (escolhida && this.#o.sozinho()) void this.#porNaFila(id);
     }
     this.#mudou();
@@ -151,21 +151,33 @@ export class AtualizacoesNaMidia {
     await Promise.all([...this.#linhas].filter(([, l]) => l.situacao !== 'livre' && !l.parar).map(([id]) => this.#porNaFila(id)));
   }
 
-  /** A pessoa escolheu a mídia (ou mandou tentar de novo): cria a pasta, que é a marca, e leva já. */
-  escolher(id: unknown): boolean {
+  /**
+   * A pessoa escolheu a mídia, mudou o que vai para ela ou, sem `itens`, mandou tentar de novo: guarda a escolha na própria
+   * mídia, que é a marca, e leva já. O que estava indo para, e o que já veio dele continua depois.
+   */
+  async escolher(id: unknown, itens?: unknown): Promise<boolean> {
     const l = typeof id === 'string' ? this.#linhas.get(id) : undefined;
     if (!l) return false;
-    if (l.parar) return true;
-    try {
-      mkdirSync(join(l.midia.raiz, PASTA_NA_MIDIA), { recursive: true });
-      if (!midiasComAtualizacoes([l.midia.raiz]).length) throw new Error('não é uma pasta comum');
-    } catch (e) {
-      Object.assign(l, { situacao: 'erro', erro: erroDe(e) });
-      this.#mudou();
-      return false;
-    }
-    void this.#porNaFila(id as string);
-    return true;
+    if (itens === undefined && l.parar) return true;
+    const novos = itens === undefined ? (l.itens.length ? l.itens : [ITEM_WRITER_OS]) : itensValidos(itens);
+    if (!novos.length) return false;
+    l.parar?.abort();
+    // depois do que está na fila: o arquivo aberto precisa fechar antes de a escolha mudar
+    const r = this.#fila.then(() => {
+      try {
+        gravarEscolha(l.midia.raiz, novos);
+      } catch (e) {
+        Object.assign(l, { situacao: 'erro', erro: erroDe(e) });
+        this.#mudou();
+        return false;
+      }
+      Object.assign(l, { itens: novos, situacao: 'esperando', levados: [], versao: null });
+      return true;
+    });
+    this.#fila = r.then(() => undefined);
+    const ok = await r;
+    if (ok && this.#linhas.get(id as string) === l) void this.#porNaFila(id as string);
+    return ok;
   }
 
   /** A pessoa não quer mais: para o que estiver indo e tira da mídia o que o Ekfrase pôs nela. */
@@ -181,7 +193,7 @@ export class AtualizacoesNaMidia {
       } catch {
         // a mídia não deixou apagar
       }
-      Object.assign(l, ok ? { situacao: 'livre', erro: null, versao: null, feito: 0, total: 0 } : { situacao: 'erro', erro: 'falhou' });
+      Object.assign(l, ok ? { situacao: 'livre', erro: null, itens: [], item: null, versao: null, levados: [], feito: 0, total: 0 } : { situacao: 'erro', erro: 'falhou' });
       this.#mudou();
       return ok;
     });
@@ -215,21 +227,25 @@ export class AtualizacoesNaMidia {
       let mexeu = false;
       const r = await this.#o.levar({
         raiz: l.midia.raiz,
+        itens: l.itens,
         rapido: true,
+        conferidos: l.conferidos,
         sinal,
-        aoComecar: (versao) => {
+        aoComecar: (primeiro) => {
           mexeu = true;
-          Object.assign(l, { situacao: 'levando', versao, feito: 0, total: 0, erro: null });
+          Object.assign(l, { situacao: 'levando', ...primeiro, feito: 0, total: 0, erro: null });
           this.#mudou();
         },
-        aoAndar: (_nome, feito, total) => {
-          Object.assign(l, { feito, total });
+        aoAndar: (agora, feito, total) => {
+          Object.assign(l, { ...agora, feito, total });
           this.#mudou(true);
         },
       });
-      Object.assign(l, { situacao: 'em-dia', versao: r.versao, erro: null });
+      // o castelo vai junto com o Desktop: não é uma escolha, e não aparece
+      const levados = r.levados.filter((x) => l.itens.includes(x.item));
+      Object.assign(l, { situacao: 'em-dia', item: null, levados, versao: levados.length === 1 ? levados[0]!.versao : null, erro: null });
       this.#falhas = 0;
-      if (mexeu) this.#o.aoTerminar?.(l.midia.nome, r.versao);
+      if (mexeu) this.#o.aoTerminar?.(l.midia.nome, levados);
     } catch (e) {
       // parou porque a mídia saiu, a pessoa desistiu ou o Desktop vai fechar: não é erro
       if (sinal.aborted) Object.assign(l, { situacao: 'esperando', feito: 0, total: 0 });

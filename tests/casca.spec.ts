@@ -16,7 +16,7 @@
  * quando o Electron da casca está instalado (`npm ci` em sistema/writer-os/casca).
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -289,8 +289,11 @@ async function percorrerAtualizacoes(abrir: Abrir, envBase: Record<string, strin
   const chave = join(base, 'chave-teste.pub');
   writeFileSync(chave, ass.chave);
   const relato = join(base, 'relato-atualizacoes.txt');
+  // as mídias USB são de mentira: a lista começa vazia
+  const midias = join(base, 'midias.json');
+  writeFileSync(midias, '[]');
   const lerRelato = () => (existsSync(relato) ? readFileSync(relato, 'utf8') : '');
-  const env = { ...envBase, EKFRASE_CASCA_ATUALIZACOES_API: endereco, EKFRASE_CASCA_ATUALIZACOES_CHAVE: chave, EKFRASE_CASCA_ATUALIZACOES_ATRASO: '500', EKFRASE_CASCA_VERSAO: '0.2.0', EKFRASE_CASCA_ATUALIZACOES_RELATO: relato };
+  const env = { ...envBase, EKFRASE_CASCA_ATUALIZACOES_API: endereco, EKFRASE_CASCA_ATUALIZACOES_CHAVE: chave, EKFRASE_CASCA_ATUALIZACOES_ATRASO: '500', EKFRASE_CASCA_VERSAO: '0.2.0', EKFRASE_CASCA_ATUALIZACOES_RELATO: relato, EKFRASE_CASCA_MIDIAS: midias };
   const casca = join(envBase['EKFRASE_CASCA_PERFIL']!, 'casca.json');
   /** Abre, entra com a senha e espera a estante. */
   const entrar = async () => {
@@ -370,6 +373,32 @@ async function percorrerAtualizacoes(abrir: Abrir, envBase: Record<string, strin
         r.ok(await saiu, '"Reiniciar agora" fecha o Writer');
         r.ok(/instalar 0\.2\.3 .+ abrir=sim/.test(lerRelato()), 'e roda o instalador da 0.2.3, que abre o Writer de novo no fim');
       } else r.ok(false, 'Ctrl+, abre os Ajustes (quarta vez)');
+    } finally {
+      somar(r);
+      await fechar(app).catch(() => undefined);
+    }
+
+    // ---- quinta vez: sem internet, com um pendrive que traz a 0.2.4 (docs/ATUALIZACOES.md §9)
+    publicar('0.2.4');
+    const midia = join(base, 'pendrive');
+    const pastaDaMidia = join(midia, 'Ekfrase-Atualizacoes', 'writer-v0.2.4');
+    mkdirSync(pastaDaMidia, { recursive: true });
+    for (const [n, b] of arquivos) if (n.startsWith('0.2.4/')) writeFileSync(join(pastaDaMidia, n.slice(6)), b);
+    servidor.closeAllConnections();
+    await new Promise<void>((pronto) => servidor.close(() => pronto()));
+    ({ app, p, r } = await entrar());
+    try {
+      await r.tecla('Control+,');
+      if (await r.esperar('ajustes-casca', 5000)) {
+        r.ok(await r.esperar('atualizacoes-situacao-erro', 15000), 'sem internet, a busca ao abrir diz que não deu');
+        writeFileSync(midias, JSON.stringify([{ nome: 'Pendrive', raiz: midia }]));
+        if (await r.tabAte('atualizacoes-procurar')) await r.tecla('Enter');
+        r.ok(await r.esperar('atualizacoes-situacao-disponivel', 10000), 'com o pendrive ligado, "Procurar agora" acha a 0.2.4 nele');
+        if (await r.tabAte('atualizacoes-instalar')) await r.tecla('Enter');
+        r.ok(await r.esperar('atualizacoes-situacao-pronta', 15000), 'Instalar: copia do pendrive, confere o lacre e fica pronta');
+        r.ok(/pronta 0\.2\.4 /.test(lerRelato()), 'a casca preparou a 0.2.4 que veio do pendrive');
+        await r.tecla('Escape');
+      } else r.ok(false, 'Ctrl+, abre os Ajustes (quinta vez)');
     } finally {
       somar(r);
       await fechar(app).catch(() => undefined);

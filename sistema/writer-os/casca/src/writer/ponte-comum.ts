@@ -5,7 +5,7 @@
  * `window.ekfraseCasca` que o preload do Electron põe na página (o transporte é o `ipcRenderer`).
  * Os canais são os de `canais.ts`.
  */
-import type { Bateria, DiscoUSB, ErroSistema, EscolhaEspelho, EscolhaNumLock, EstadoAtualizacoes, EstadoCasca, EstadoOS, InfoInstalacao, ListaDePasta, MetodoArmazem, ModoAtualizacoes, Mudanca, PassoInstalar, PonteAtualizacoes, PonteCasca, PonteSistema, RedeWifi, Cabo, Conectividade, FeedbackGuardado, RespostaArmazem, RespostaCasca, RespostaInstalar, RespostaSistema, ServidorConferido, SobreOS, TravasDoTeclado, VpnOS, RespostaVpn, NovaVpnEmpresa, ExtraVpn } from '@ekfrase/writer-nucleo';
+import type { Bateria, DiscoUSB, ErroSistema, EscolhaEspelho, EscolhaNumLock, EstadoAtualizacoes, EstadoCasca, EstadoDeLevar, EstadoOS, InfoInstalacao, ListaDePasta, MetodoArmazem, ModoAtualizacoes, Mudanca, PassoInstalar, PonteAtualizacoes, PonteCasca, PonteSistema, RedeWifi, Cabo, Conectividade, FeedbackGuardado, RespostaArmazem, RespostaCasca, RespostaInstalar, RespostaSistema, ServidorConferido, SobreOS, TravasDoTeclado, VpnOS, RespostaVpn, NovaVpnEmpresa, ExtraVpn } from '@ekfrase/writer-nucleo';
 
 export interface Transporte {
   /** Um pedido com resposta (o `ipcRenderer.invoke`). */
@@ -63,6 +63,10 @@ export function montarPonte(t: Transporte, info: { versao: string; plataforma: s
   t.ouvir('at:mudou', (e) => {
     if (e && typeof e === 'object') cada(ouvintesDaAtualizacao, e as EstadoAtualizacoes);
   });
+  const ouvintesDeLevar = new Set<(e: EstadoDeLevar) => void>();
+  t.ouvir('at:levar-mudou', (e) => {
+    if (e && typeof e === 'object') cada(ouvintesDeLevar, e as EstadoDeLevar);
+  });
   const atualizacoes: PonteAtualizacoes | undefined = info.atualizacoes
     ? {
         estado: () => pedir<EstadoAtualizacoes>('at:estado'),
@@ -71,6 +75,19 @@ export function montarPonte(t: Transporte, info: { versao: string; plataforma: s
         usarModo: (m: ModoAtualizacoes) => pedir<EstadoAtualizacoes>('at:modo', m === 'perguntar' ? 'perguntar' : 'automaticas'),
         // no computador, "Reiniciar agora" (U2); no Writer OS, "Reabrir agora" com o app novo (U3)
         reiniciar: () => pedir<void>('at:reiniciar'),
+        ...(info.os
+          ? {
+              levar: {
+                estado: () => pedir<EstadoDeLevar>('at:levar-estado'),
+                comecar: (id: string) => pedir<EstadoDeLevar>('at:levar', String(id)),
+                parar: () => pedir<EstadoDeLevar>('at:levar-parar'),
+                aoMudar: (f: (e: EstadoDeLevar) => void) => {
+                  ouvintesDeLevar.add(f);
+                  return () => void ouvintesDeLevar.delete(f);
+                },
+              },
+            }
+          : {}),
         aoMudar: (f: (e: EstadoAtualizacoes) => void) => {
           ouvintesDaAtualizacao.add(f);
           return () => void ouvintesDaAtualizacao.delete(f);

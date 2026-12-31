@@ -88,7 +88,9 @@ export const CANAIS = {
   avisoDoFio: 'motor:aviso-do-fio',
   /** pedido do castelo (30/12/2026; `midia.ts`): as mídias USB ligadas → `MidiaNaTela[]`; com `true`, relê antes o que está ligado */
   midias: 'motor:midias',
-  /** pedido do castelo: levar as atualizações do Writer OS a uma mídia (`id` da lista) → `boolean` */
+  /** pedido do castelo: o que dá para levar a uma mídia, com a versão e o tamanho → `OpcaoDaMidia[]`, ou null (sem internet) */
+  opcoesDaMidia: 'motor:opcoes-da-midia',
+  /** pedido do castelo: levar as atualizações a uma mídia (`id` da lista, e os itens escolhidos; sem eles, a escolha que já está nela) → `boolean` */
   escolherMidia: 'motor:escolher-midia',
   /** pedido do castelo: parar de levar e tirar da mídia o que o Desktop pôs nela (`id`) → `boolean` */
   largarMidia: 'motor:largar-midia',
