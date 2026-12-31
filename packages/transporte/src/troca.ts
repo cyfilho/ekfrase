@@ -292,15 +292,16 @@ export function lerResumo(x: unknown): Resumo | null {
 
 /**
  * Um aparelho na `docs/fronteira` (§5.5) em intervalos: com `n = ate`, tudo de 1 a `ate`; com `seqs`, os números da
- * lista; sem a lista, nada (o aparelho manda tudo de novo). `null` = a entrada não fecha ou passa do teto (o servidor
+ * lista, mais de 1 a `podou` (o que ele podou está na base dele, §5.12); sem a lista, só isso (o aparelho manda o resto de novo). `null` = a entrada não fecha ou passa do teto (o servidor
  * que mente não ganha nada: o aparelho só manda tudo daquele aparelho de novo).
  */
-export function intervalosDoServidor(a: { readonly ate: unknown; readonly n: unknown; readonly seqs?: unknown }): Intervalo[] | null {
+export function intervalosDoServidor(a: { readonly ate: unknown; readonly n: unknown; readonly podou?: unknown; readonly seqs?: unknown }): Intervalo[] | null {
   if (!ehSeq(a.ate) || typeof a.n !== 'number' || !Number.isSafeInteger(a.n) || a.n < 0 || a.n > a.ate || a.n > NUMEROS_POR_APARELHO) return null;
   if (a.n === a.ate) return [[1, a.ate]];
-  if (!Array.isArray(a.seqs) || a.seqs.length > a.n) return [];
+  const podou: Intervalo[] = ehSeq(a.podou) && a.podou <= a.n ? [[1, a.podou]] : [];
+  if (!Array.isArray(a.seqs) || a.seqs.length > a.n) return podou;
   const ate = a.ate;
-  return juntar(a.seqs.filter((s): s is number => ehSeq(s) && s <= ate).map((s): Intervalo => [s, s]));
+  return juntar([...podou, ...a.seqs.filter((s): s is number => ehSeq(s) && s <= ate).map((s): Intervalo => [s, s])]);
 }
 
 /** O que os dois lados têm juntos (o que um aparelho sabe que o outro tem depois de mandar o que faltava). */

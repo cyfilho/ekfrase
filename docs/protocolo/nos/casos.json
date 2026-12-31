@@ -1,0 +1,2346 @@
+{
+ "versao": 1,
+ "nota": "As sementes são de teste. `canonico` é o texto exato do descritor inteiro; `lido` é o que uma implementação tira dele. Os recusados têm a assinatura certa, menos os quatro primeiros.",
+ "contexto": "descritor-no",
+ "validos": [
+  {
+   "nome": "uma escola",
+   "semente": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+   "canonico": "{\"assinatura\":\"I06ibyzW9vCSkk8s1MiwDNMsu2hkM-bZP7YfRkNQYb883Ycgk5YXOvPyV9DnON6kzVuUM1wXJXe_M5qSVEW_Cg\",\"ate\":1801292000000,\"caminhos\":[{\"rede\":\"local\",\"tipo\":\"http\",\"url\":\"http://192.168.0.10:8080/\"},{\"rede\":\"internet\",\"tipo\":\"http\",\"url\":\"https://escola.exemplo/ekfrase/\"},{\"destino\":\"00112233445566778899aabbccddeeff\",\"tipo\":\"reticulum\"}],\"horario\":[[600,1320],[2040,2760],[10020,10080]],\"no\":{\"assinar\":\"yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM\",\"cifrar\":\"cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA\"},\"nome\":\"Escola Estadual João Guimarães\",\"quando\":1798700000000,\"servicos\":[\"guardar\",\"repassar\"],\"v\":1}",
+   "lido": {
+    "endereco": "599273518a77ce1085c70505e9532b51",
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "id": "6Crl4rGpZ7NlvrTwv-4bG7MWLZCeQ84qBQ4nMJqa7jA"
+   }
+  },
+  {
+   "nome": "o mínimo",
+   "semente": "22232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041",
+   "canonico": "{\"assinatura\":\"U3qRAzwWUbLrLMpEKpZ9Go8anfGwpVM2pB3GAQdFjb6CZCM797tpzUDvC79AwUix8wy_CBrBblD8-W7HVZ94Dg\",\"ate\":1798700000001,\"caminhos\":[],\"horario\":null,\"no\":{\"assinar\":\"wasS7dmSBPPZcchIk8UfqwnU7d4i2ELS96nYSUFYxsA\",\"cifrar\":\"-yAI5-UMAZtCCgYLMOw3_RLBDLKt8yVKutAvwislHzE\"},\"nome\":\"Nó\",\"quando\":1798700000000,\"servicos\":[],\"v\":1}",
+   "lido": {
+    "endereco": "812cbae84a566d08e8cf0d17381c21e8",
+    "nome": "Nó",
+    "quando": 1798700000000,
+    "ate": 1798700000001,
+    "caminhos": [],
+    "servicos": [],
+    "horario": null,
+    "id": "7tHzNCh-DJOVmjAUfgQ-1V8-xYM_EWVR-2CeH1135N4"
+   }
+  },
+  {
+   "nome": "um tipo de caminho e um serviço que esta versão não conhece",
+   "semente": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+   "canonico": "{\"assinatura\":\"qx4p1-z6hl13xjG0kzKPKeLyLdtQR7Qt0Tu6NzVDYeeAq_Z8tlWeNqvHdHof0O_Y9yuQzSbmrEQDxoJB6NxCCg\",\"ate\":1801292000000,\"caminhos\":[{\"cor\":\"verde\",\"forca\":3,\"tipo\":\"laser\"},{\"rede\":\"local\",\"tipo\":\"http\",\"url\":\"http://192.168.0.10:8080/\"},{\"rede\":\"internet\",\"tipo\":\"http\",\"url\":\"https://escola.exemplo/ekfrase/\"},{\"destino\":\"00112233445566778899aabbccddeeff\",\"tipo\":\"reticulum\"}],\"horario\":[[600,1320],[2040,2760],[10020,10080]],\"no\":{\"assinar\":\"yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM\",\"cifrar\":\"cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA\"},\"nome\":\"Escola Estadual João Guimarães\",\"quando\":1798700000000,\"servicos\":[\"cozinhar\",\"guardar\"],\"v\":1}",
+   "lido": {
+    "endereco": "599273518a77ce1085c70505e9532b51",
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "id": "atta7jAcUmfylhD9wYHlenSrJrwph_IdeWRMUaoUQf4"
+   }
+  },
+  {
+   "nome": "um campo a mais dentro de um caminho desconhecido",
+   "semente": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+   "canonico": "{\"assinatura\":\"9uH9Q5paDHK7xH1NaEZw6YR9YUO4vsF-aLy9GTDvCvhEtSwSkge51bp2eMW2bKzY103tJdX6Om2kSbDFJFdoBA\",\"ate\":1801292000000,\"caminhos\":[{\"mais\":[null,{\"a\":true}],\"rede\":\"x\",\"tipo\":\"http3\",\"url\":7}],\"horario\":[[600,1320],[2040,2760],[10020,10080]],\"no\":{\"assinar\":\"yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM\",\"cifrar\":\"cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA\"},\"nome\":\"Escola Estadual João Guimarães\",\"quando\":1798700000000,\"servicos\":[\"guardar\",\"repassar\"],\"v\":1}",
+   "lido": {
+    "endereco": "599273518a77ce1085c70505e9532b51",
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "id": "fnF7XhIIV4sUHJaMQAkMg2XgAq9ZK9cgWjuGibBJd6E"
+   }
+  },
+  {
+   "nome": "a semana inteira numa janela",
+   "semente": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+   "canonico": "{\"assinatura\":\"jWmOu78ysODsTmZGOSqGuDkFpMYJjQeZj-fATtbmaZSwYlB5mVbP2UcQNQR8-BGmSRGW_TliFfq6rGz2XhfzCw\",\"ate\":1801292000000,\"caminhos\":[{\"rede\":\"local\",\"tipo\":\"http\",\"url\":\"http://192.168.0.10:8080/\"},{\"rede\":\"internet\",\"tipo\":\"http\",\"url\":\"https://escola.exemplo/ekfrase/\"},{\"destino\":\"00112233445566778899aabbccddeeff\",\"tipo\":\"reticulum\"}],\"horario\":[[0,10080]],\"no\":{\"assinar\":\"yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM\",\"cifrar\":\"cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA\"},\"nome\":\"Escola Estadual João Guimarães\",\"quando\":1798700000000,\"servicos\":[\"guardar\",\"repassar\"],\"v\":1}",
+   "lido": {
+    "endereco": "599273518a77ce1085c70505e9532b51",
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      0,
+      10080
+     ]
+    ],
+    "id": "tCiHPzrISaoSGZOci0LHkSS5XvsOeWD1X6ehBlJVuG0"
+   }
+  },
+  {
+   "nome": "a validade de um ano e um dia",
+   "semente": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+   "canonico": "{\"assinatura\":\"fhSxNWqtB7iFwFSz88R0zWDCMPmRsSn_ZNcL_ng-GquHvAPXON6u8fkJMH_oIvstbCZYPmDcTlYZWwZLyAAEAg\",\"ate\":1830322400000,\"caminhos\":[{\"rede\":\"local\",\"tipo\":\"http\",\"url\":\"http://192.168.0.10:8080/\"},{\"rede\":\"internet\",\"tipo\":\"http\",\"url\":\"https://escola.exemplo/ekfrase/\"},{\"destino\":\"00112233445566778899aabbccddeeff\",\"tipo\":\"reticulum\"}],\"horario\":[[600,1320],[2040,2760],[10020,10080]],\"no\":{\"assinar\":\"yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM\",\"cifrar\":\"cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA\"},\"nome\":\"Escola Estadual João Guimarães\",\"quando\":1798700000000,\"servicos\":[\"guardar\",\"repassar\"],\"v\":1}",
+   "lido": {
+    "endereco": "599273518a77ce1085c70505e9532b51",
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1830322400000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "id": "XpyczFK2LeiwF4Mmwtpunj4wsiEz2W4I6k3sWTItND4"
+   }
+  }
+ ],
+ "recusados": [
+  {
+   "nome": "o nome mexido depois de assinado",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Outra escola",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "I06ibyzW9vCSkk8s1MiwDNMsu2hkM-bZP7YfRkNQYb883Ycgk5YXOvPyV9DnON6kzVuUM1wXJXe_M5qSVEW_Cg"
+   }
+  },
+  {
+   "nome": "assinado por outro nó",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "-0sqsxNkpL3l7wuzzvGAb_k860gadc7bMLToYh3OjVmlUavbIZkNf7q5AGYggzzm0rwWuVfiEFloizxKWfeECQ"
+   }
+  },
+  {
+   "nome": "sem assinatura",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ]
+   }
+  },
+  {
+   "nome": "a chave de cifrar trocada",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "-yAI5-UMAZtCCgYLMOw3_RLBDLKt8yVKutAvwislHzE"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "I06ibyzW9vCSkk8s1MiwDNMsu2hkM-bZP7YfRkNQYb883Ycgk5YXOvPyV9DnON6kzVuUM1wXJXe_M5qSVEW_Cg"
+   }
+  },
+  {
+   "nome": "v 2",
+   "descritor": {
+    "v": 2,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "4to06ui0YmcQu0BcXmMe2kQp9QPh-1y1Sg96Iwa0oJKaFzhTF67k2MRVSbaoDI5UNrp080pqRDHARVEzE6NYAg"
+   }
+  },
+  {
+   "nome": "um campo a mais",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "extra": null,
+    "assinatura": "HUAMOVnQJyBF9Il6-84AgjFD0L7mCsMs4BVeiajCDjZlwKLt8xTzThZyneySM0ZR7t8jxB-M5YI4sasJ3C1_AA"
+   }
+  },
+  {
+   "nome": "um campo a mais nas chaves",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA",
+     "mais": 1
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "oPveOFYA-4NjI9CvXUlGxN-eUkRKwN_oGtbFi_mBEUYTcpT9_s32l3IgPZ5VIfAfzPq4GhER-ZPCsbDJ3tXIBA"
+   }
+  },
+  {
+   "nome": "o nome vazio",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "ak4C7xW30N0BJYHMqMG740oJd7cQvtgeQQUU50Vd1SXgY4015F8cmYmnEBha7LJRZgAgSdIGM6vkzgkb5glwCA"
+   }
+  },
+  {
+   "nome": "o nome com espaço na ponta",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola ",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "D0NLKOaIdmHBM5FgBaFTjmUEv2Xulb7bo6hDNYIf-4HI4M3TwB4zFkVvhXeiOxAYjj14hdggyBThmWuHw_Z8Ag"
+   }
+  },
+  {
+   "nome": "o nome com 61 letras",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "gTrDa50SOkl5Zg46IVSTygoRXeKmoj89tk-W29M7uv8fMqckKtPHIVk3fbqfHwHPxKN0gAYIxdmFhVO5nna9Ag"
+   }
+  },
+  {
+   "nome": "a validade de um dia a mais que um ano",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1830322400001,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "qobCxVqDX2ShGgsSGmPN2CEQvkiglSIC-dVEfeRZLl5t7BPuN6qyMCR6xaViI243qbHEwMxhvr-CWJFNpnK1Cg"
+   }
+  },
+  {
+   "nome": "vence antes de começar",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1798700000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "vSlkO7MzFheAFZLsuTiwJHKsDtnFje-i8BRfHkfqvUUuQqtPYFaF1PDFeSap1hWdZkXPQkHieFhKaiRkaVcQDA"
+   }
+  },
+  {
+   "nome": "a data negativa",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": -1,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "lZGuPfOvzFD4Ko3wOw6lEEA01WfBZGuFWnGckY_eofImVB4T2p_ur3N1FK_WVIoP4w5XaFj1X6V5zHM9rMgNBw"
+   }
+  },
+  {
+   "nome": "17 caminhos",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.1/"
+     },
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.2/"
+     },
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.3/"
+     },
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.4/"
+     },
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.5/"
+     },
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.6/"
+     },
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.7/"
+     },
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.8/"
+     },
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.9/"
+     },
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.10/"
+     },
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.11/"
+     },
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.12/"
+     },
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.13/"
+     },
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.14/"
+     },
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.15/"
+     },
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.16/"
+     },
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.17/"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "JppEFXbJHQhkFcNPcoQZUHWaq3ZLvvmBBcT5HU2W87kkuynLGx8z9AhEtsaDH-JqHVLPt5YIrPtM5yzi3JmoCQ"
+   }
+  },
+  {
+   "nome": "um caminho sem tipo",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "url": "https://a.exemplo/"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "SYZwDt1XM6G39r61yHmGQLb5f2kxroivA1jbvp0jzjUC3HN2fUXwmtbeuRpV8A19ckQL1BR4u1Oo0cWHPN8qDw"
+   }
+  },
+  {
+   "nome": "o tipo em maiúsculas",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "HTTP",
+      "rede": "local",
+      "url": "http://10.0.0.1/"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "fJrw6icDYqyBik41WDyMjYUctRL6oeOPelcCsGP4CDpzrAPfwK3zrRA4h7HgXO47ZzcmK0rWKszwIDAajKekAw"
+   }
+  },
+  {
+   "nome": "um campo a mais num caminho conhecido",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff",
+      "porta": 1
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "xFr8jdQu56u7-xK9gbO1dkneh9NWtabMCSidLfnydY7gwFj0NDIVdNlCfwXkr2DiMr4Kw5zKExhQb0kxwDGADQ"
+   }
+  },
+  {
+   "nome": "o destino do Reticulum em maiúsculas",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899AABBCCDDEEFF"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "4th7KEbzrefqjRUuszp5n9cP76nuvWkWrkLO8F0IEJXkh3qVye42T1EvNh6W8J0GRG9oD3RCMo0IpQCAGiAvBA"
+   }
+  },
+  {
+   "nome": "internet sem https",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "http://escola.exemplo/"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "VMdRwOYuBVlPK9eRzvw6lenIvJQx_4hcG26EB5_xPWfOWFFBe7-VUkyHtigs0BulWG-JrNp9VB2B4M6_nPh1Cw"
+   }
+  },
+  {
+   "nome": "uma rede que não existe",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "vizinhança",
+      "url": "http://10.0.0.1/"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "HRvRrZrx6kwCbiDvD5nEqOi1g7kEYpf-VMPxQTxl3p7e9oSryZLmDfgTBtoM5MuaVkgqyGa471brxYrrT7K3CA"
+   }
+  },
+  {
+   "nome": "sem a barra do fim",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.1/ekfrase"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "QaVizS8IWOBnry_-pqy39nBVQU2qzFHCDPJbs-b9TCiilxw6pCExWGXUEdlLhoc9jN7idk8422Qb8gAPXdXEDA"
+   }
+  },
+  {
+   "nome": "com usuário e senha",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://ana:segredo@10.0.0.1/"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "nxrQ9tDGr2BWSlatRiXEBldQYdNbw8oYuEUu3CNNF_7_OixX_DaEqWRvp5oquxp0dPN20dmRYBrKHClIQ4y9AA"
+   }
+  },
+  {
+   "nome": "com busca",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.1/?a=/"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "wfKPp7znNR5VB2C-q5MVopMHg334QYra1sMEg_CQ29CpcXvG8-F1D45alsn__uBwGBALq8C00eJnJPimVjZADQ"
+   }
+  },
+  {
+   "nome": "com a busca vazia",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.1/?"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "Wet9ko44Fw4csozbiMzJ7zW7WBlWFKp53b3lJF5sRhSnH74p4x2dGpKhgdiG4aKR5MxgQ3F7ndBb8C9c4oLJAg"
+   }
+  },
+  {
+   "nome": "com #",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.1/#/"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "Uq3N8V1fSBUeSIxgmbgUBtmDwG_bvjU8cNOOqtPeUUSqDFgl-OFlDfv6Ypi5LB3QTqZLw-XimR-geSyS29IKBw"
+   }
+  },
+  {
+   "nome": "o endereço em maiúsculas",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://ESCOLA.exemplo/"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "zbTih6mXqrIycwi7s1-b4dYRVRnBXvlr6jZZc0O6PKkOrb_bV8ig9WsTexte7Y14dCNnYqFfB0jLFdGDFGObAA"
+   }
+  },
+  {
+   "nome": "a porta que já é a de sempre",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.1:80/"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "CmTf5229jvtsU962hNjrgoI1lgS5EF3Xmko6rvsD7p0oaQgCxfAm-0PbZLXaoI0m74WDcOOme2eCjUEMKox8AA"
+   }
+  },
+  {
+   "nome": "outro protocolo",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "javascript:alert(1)/"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "5dtqN0moM-R1L6A9brist99495jx5N1VUxSGgG7UTSA-aU_PhH063FYqDVIspSc2wcsk8G-tY_NkayvM-uAoCQ"
+   }
+  },
+  {
+   "nome": "um arquivo do computador",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "file:///C:/"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "tpPOJFdYq-ZHbSALr9-Yxw4VktjKS5txXPcS-rIOKCyGmX7BZmhAkM1iQ_1Xj_eqUSBGmylVQpMeQfW1FWo-Dg"
+   }
+  },
+  {
+   "nome": "um endereço com mais de 300 letras",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://10.0.0.1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "jaaHy55WN0bMSeZNM2MLFqQcpfaS06ILNyXGhzZVOFqafpnRl9AxA-h1oqUE4-Lh3Bfa4fMozYDFvQoMojb0Cg"
+   }
+  },
+  {
+   "nome": "os serviços fora de ordem",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "repassar",
+     "guardar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "VeORL3LVrw-UUAxAg7jJgqeLGEtnH0OGVtII57TF_crNDgqj7iACUWt2NGWQh9oVaOWKKUo2Fbge2U2f6XZeBw"
+   }
+  },
+  {
+   "nome": "um serviço repetido",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "guardar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "y-fjKxCwqg3S65VSwWTBxbIXTNtyKn0rRH-pnmmN7hLNSvu4jmUqT-1Fa2HMQb_75X9ZMQ0UGVbMurtMzg0MCw"
+   }
+  },
+  {
+   "nome": "um serviço que não é texto",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     1
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "bSTCRDBKZ3HgqdZeiUeRvAd2M2lBeFl2pSG5EHw3-sEQsjwMk0p5LuXcUVSH4SgcirLbPKw62HDsED5TqEGxAw"
+   }
+  },
+  {
+   "nome": "17 serviços",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "s00",
+     "s01",
+     "s02",
+     "s03",
+     "s04",
+     "s05",
+     "s06",
+     "s07",
+     "s08",
+     "s09",
+     "s10",
+     "s11",
+     "s12",
+     "s13",
+     "s14",
+     "s15",
+     "s16"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "37dhX0Z_oTVru08w0kropJXx3j6E2OkDMS8XGJi3A1fwURqe-Byr0Jr1n7_1M-_K4XLx0x5rjj3MghpI5QshCw"
+   }
+  },
+  {
+   "nome": "o horário vazio",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [],
+    "assinatura": "9NwAbyCY3j7Obalhnvo5ddYSKsqWxzXXQL6UED4H5ee8MApxHhYZhYDcqSD30jtDWFAzVYCXLMVAOEOgGaJmBA"
+   }
+  },
+  {
+   "nome": "uma janela ao contrário",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      500
+     ]
+    ],
+    "assinatura": "TK-jK_gUMxCD_iSCBj_tu-XHqpVMjszbl5B2HwUICivu66nidl75Wk2toCJsqTFGimMMayR3FFZ1wxSD4faaAg"
+   }
+  },
+  {
+   "nome": "uma janela sem tamanho",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      600
+     ]
+    ],
+    "assinatura": "voks_HpOhId95Fo4AiNFeB96ugbDSGX6kikqPzpqP7psa0Q-sIN54A7C89tUqtz52WQdVeQTfQTEommECHhQDg"
+   }
+  },
+  {
+   "nome": "as janelas fora de ordem",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      700
+     ],
+     [
+      100,
+      200
+     ]
+    ],
+    "assinatura": "9QP-k0OuewP_tTJC-bLVvhr4PFNb851K6Arop9r9DiZBwCfiXHDRJxrlGK8XFogqNynlJqNTuEUcRJAK1ejwAg"
+   }
+  },
+  {
+   "nome": "duas janelas que se tocam",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      700
+     ],
+     [
+      700,
+      800
+     ]
+    ],
+    "assinatura": "8sNbOyYl7SS0cTH7yjdmQ0uQ3h9wB5RLcYdgMIgrL4ko3BKA0Ld-dyKJ4zhWK9U0H3a5bhhcKovT1Y6NP_dYAQ"
+   }
+  },
+  {
+   "nome": "uma janela depois da semana",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      10000,
+      10081
+     ]
+    ],
+    "assinatura": "KMJeT3LL2eadXinuuWdNbm7o1LHVHXZBaUO-t7BY1AYi0oVmc33nT0SuqHGOcvUPdBWBUcvMkwoR00lzX7c0DQ"
+   }
+  },
+  {
+   "nome": "29 janelas",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "http",
+      "rede": "local",
+      "url": "http://192.168.0.10:8080/"
+     },
+     {
+      "tipo": "http",
+      "rede": "internet",
+      "url": "https://escola.exemplo/ekfrase/"
+     },
+     {
+      "tipo": "reticulum",
+      "destino": "00112233445566778899aabbccddeeff"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      0,
+      5
+     ],
+     [
+      10,
+      15
+     ],
+     [
+      20,
+      25
+     ],
+     [
+      30,
+      35
+     ],
+     [
+      40,
+      45
+     ],
+     [
+      50,
+      55
+     ],
+     [
+      60,
+      65
+     ],
+     [
+      70,
+      75
+     ],
+     [
+      80,
+      85
+     ],
+     [
+      90,
+      95
+     ],
+     [
+      100,
+      105
+     ],
+     [
+      110,
+      115
+     ],
+     [
+      120,
+      125
+     ],
+     [
+      130,
+      135
+     ],
+     [
+      140,
+      145
+     ],
+     [
+      150,
+      155
+     ],
+     [
+      160,
+      165
+     ],
+     [
+      170,
+      175
+     ],
+     [
+      180,
+      185
+     ],
+     [
+      190,
+      195
+     ],
+     [
+      200,
+      205
+     ],
+     [
+      210,
+      215
+     ],
+     [
+      220,
+      225
+     ],
+     [
+      230,
+      235
+     ],
+     [
+      240,
+      245
+     ],
+     [
+      250,
+      255
+     ],
+     [
+      260,
+      265
+     ],
+     [
+      270,
+      275
+     ],
+     [
+      280,
+      285
+     ]
+    ],
+    "assinatura": "NGI71OP7ZhHLXYmor6bWnIxOk7BtjBf5jAosK7MpqUcBtAEKfDTlZ4kACOtmEMy2-nB8zn-ndZ_mVu2hlxNlCA"
+   }
+  },
+  {
+   "nome": "mais de 8 KiB",
+   "descritor": {
+    "v": 1,
+    "no": {
+     "assinar": "yf6-ZIDiLQ1lpcroXIjLa2Fv6O6IY8oSOmW-FBpMaRM",
+     "cifrar": "cgEeZc9dxsyc5Etu5H5j5p0m1DDSdyfq1wBnOqaNkgA"
+    },
+    "nome": "Escola Estadual João Guimarães",
+    "quando": 1798700000000,
+    "ate": 1801292000000,
+    "caminhos": [
+     {
+      "tipo": "outro",
+      "texto": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    ],
+    "servicos": [
+     "guardar",
+     "repassar"
+    ],
+    "horario": [
+     [
+      600,
+      1320
+     ],
+     [
+      2040,
+      2760
+     ],
+     [
+      10020,
+      10080
+     ]
+    ],
+    "assinatura": "sJSVYIpQN0uHqV1fDrE9CDWHROdG3zXpU6kuUDFFGmPukSr1UtLnzqUtztu-xAfaCvZZ2PN4Eh7dq-yemgTWBw"
+   }
+  }
+ ],
+ "horas": [
+  {
+   "nome": "sempre",
+   "horario": null,
+   "agora": 1798416059999,
+   "aberto": true
+  },
+  {
+   "nome": "segunda, antes de abrir",
+   "horario": [
+    [
+     600,
+     1320
+    ]
+   ],
+   "agora": 1798451999999,
+   "aberto": false
+  },
+  {
+   "nome": "no minuto em que abre",
+   "horario": [
+    [
+     600,
+     1320
+    ]
+   ],
+   "agora": 1798452059999,
+   "aberto": true
+  },
+  {
+   "nome": "no último minuto",
+   "horario": [
+    [
+     600,
+     1320
+    ]
+   ],
+   "agora": 1798495199999,
+   "aberto": true
+  },
+  {
+   "nome": "no minuto em que fecha",
+   "horario": [
+    [
+     600,
+     1320
+    ]
+   ],
+   "agora": 1798495259999,
+   "aberto": false
+  },
+  {
+   "nome": "a segunda janela",
+   "horario": [
+    [
+     600,
+     1320
+    ],
+    [
+     2040,
+     2760
+    ]
+   ],
+   "agora": 1798542059999,
+   "aberto": true
+  },
+  {
+   "nome": "o fim do domingo",
+   "horario": [
+    [
+     0,
+     60
+    ],
+    [
+     10020,
+     10080
+    ]
+   ],
+   "agora": 1799020799999,
+   "aberto": true
+  },
+  {
+   "nome": "a segunda seguinte",
+   "horario": [
+    [
+     0,
+     60
+    ],
+    [
+     10020,
+     10080
+    ]
+   ],
+   "agora": 1799020859999,
+   "aberto": true
+  },
+  {
+   "nome": "a segunda seguinte, fechado",
+   "horario": [
+    [
+     0,
+     60
+    ],
+    [
+     10020,
+     10080
+    ]
+   ],
+   "agora": 1799024459999,
+   "aberto": false
+  }
+ ]
+}

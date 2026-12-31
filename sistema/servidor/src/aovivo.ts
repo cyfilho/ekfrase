@@ -63,7 +63,7 @@ interface Ligacao {
 }
 
 /** O par X25519 do servidor, sorteado na primeira vez. O app o aprende na primeira ligação e o reconhece nas outras. */
-function chaveDoServidor(b: Banco): ParX25519 {
+export function chaveDoServidor(b: Banco): ParX25519 {
   const par = novoParX25519();
   const [segredo, publica] = doServidor(b, 'fio', () => `${paraBase64url(par.segredo)}.${paraBase64url(par.publica)}`)
     .split('.')
@@ -86,12 +86,12 @@ export class AoVivo {
   readonly #porIp = new Map<string, number>();
   #relogio: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(o: { readonly b: Banco; readonly atender: Atender; readonly aoErrar: (e: unknown) => void; readonly tempos?: Partial<TemposDoFio> }) {
+  constructor(o: { readonly b: Banco; readonly chave: ParX25519; readonly atender: Atender; readonly aoErrar: (e: unknown) => void; readonly tempos?: Partial<TemposDoFio> }) {
     this.#b = o.b;
     this.#atender = o.atender;
     this.#aoErrar = o.aoErrar;
     this.#tempos = o.tempos ?? {};
-    this.#chave = chaveDoServidor(o.b);
+    this.#chave = o.chave;
   }
 
   get quantas(): number {

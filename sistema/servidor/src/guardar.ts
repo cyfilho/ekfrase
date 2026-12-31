@@ -7,7 +7,7 @@
 import { createPublicKey, verify, type KeyObject } from 'node:crypto';
 import { doBase64url } from '@ekfrase/identidade';
 import { CONTEXTO_ENVELOPE, ehDocDoEspaco, TIPOS, type Envelope, type TipoDeEnvelope } from '@ekfrase/sincronia';
-import { acessoDe, fazBase, podeEscrever, podeVer, type Acesso, type Espaco } from './acesso.ts';
+import { acessoDe, podeEscrever, podeVer, type Acesso, type Espaco } from './acesso.ts';
 import type { Banco } from './banco.ts';
 import { doCiclo, FOLGA_DO_CICLO, type Ciclo } from './ciclo.ts';
 import { COTA_DO_ESPACO } from './cotas.ts';
@@ -77,7 +77,7 @@ export class Guarda {
     const a = this.aparelho(e.aparelho);
     if (a.erro !== undefined) return a.erro;
     if (!assinou(e, a.publica)) return 'assinatura';
-    const pode = doCiclo(e) ? this.ciclo.pode(e, a) : e.tipo === 'presenca' ? podeVer(a, e.doc) : podeEscrever(a, e.doc) && (e.tipo !== 'base' || fazBase(a));
+    const pode = doCiclo(e) ? this.ciclo.pode(e, a) : e.tipo === 'presenca' ? podeVer(a, e.doc) : podeEscrever(a, e.doc);
     return pode ? null : 'sem-permissao';
   }
 
@@ -93,7 +93,14 @@ export class Guarda {
     );
     const mesmo = vizinhos.find((v) => v['aseq'] === e.seq);
     if (mesmo) return mesmo['id'] === e.id ? 'repetido' : 'bifurcacao';
+    // o que o próprio aparelho podou não volta: a base dele o cobre
+    if (!doCiclo(e) && e.seq <= this.podou(e)) return 'repetido';
     return vizinhos.some((v) => (Number(v['aseq']) < e.seq ? v['id'] !== e.anterior : v['anterior'] !== e.id)) ? 'bifurcacao' : null;
+  }
+
+  /** Até que número o aparelho podou a cadeia dele neste documento (0 = nada). */
+  private podou(e: Envelope): number {
+    return Number(this.b.valor('SELECT podou FROM doc_bases WHERE espaco_id = ? AND doc = ? AND aparelho = ? AND atual = 1', this.esp.id, e.doc, e.aparelho) ?? 0);
   }
 
   /** `seq` (o número salta demais) ou `documentos` (documento novo num espaço cheio); `null` = cabe. */
@@ -189,16 +196,18 @@ export class Guarda {
     const velhas = b.linhas('SELECT id, tamanho FROM doc_bases WHERE espaco_id = ? AND doc = ? AND aparelho = ? AND atual = 1', ...daqui);
     const fica = Math.max(0, this.bytesDoEspaco() - velhas.reduce((s, v) => s + Number(v['tamanho']), 0)) + e.bytes.length;
     if (fica > COTA_DO_ESPACO) return recusado('cota');
+    const podou = this.podou(e);
     for (const v of velhas) b.executar('DELETE FROM doc_base_pedacos WHERE espaco_id = ? AND id = ?', esp.id, v['id']!);
     b.executar('UPDATE doc_bases SET atual = 0 WHERE espaco_id = ? AND doc = ? AND aparelho = ?', ...daqui);
     b.executar(
-      'INSERT INTO doc_bases (espaco_id, doc, aparelho, aseq, id, anterior, tamanho, partes, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO doc_bases (espaco_id, doc, aparelho, aseq, id, anterior, tamanho, partes, podou, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       ...daqui,
       e.seq,
       e.id,
       e.anterior,
       e.bytes.length,
       partes,
+      podou,
       this.andar(fica),
     );
     return { r: 'aceito', id: e.id };

@@ -23,6 +23,9 @@ import {
   publicasParaJson,
   type Cofre,
   type ParametrosDaSenha,
+  descritorMaisNovo,
+  lerDescritor,
+  type CaminhoDoNo,
 } from '@ekfrase/identidade';
 import {
   chaveDeEscopoDoDono,
@@ -62,7 +65,7 @@ afterAll(() => rmSync(pasta, { recursive: true, force: true }));
 let contador = 0;
 const novoArquivo = () => join(pasta, `banco-${++contador}`, 'ekfrase.db');
 
-async function ligar(arquivo: string, mais: Pick<Opcoes, 'sessoes' | 'email'> = {}): Promise<{ s: Servidor; raiz: string; erros: unknown[] }> {
+async function ligar(arquivo: string, mais: Pick<Opcoes, 'sessoes' | 'email' | 'caminhos'> = {}): Promise<{ s: Servidor; raiz: string; erros: unknown[] }> {
   const erros: unknown[] = [];
   const s = criarServidor({ arquivo, nome: 'Servidor de teste', aoErrar: (e) => erros.push(e), ...mais });
   const { endereco, porta } = await s.ligar(0);
@@ -182,6 +185,33 @@ describe('o que só o Servidor Ekfrase tem', { timeout: 30_000 }, () => {
     expect(SERVICOS.filter((s) => !rotas.some((r) => cobre(s, r)))).toEqual([]);
     // o que só o ekfrase.com tem
     for (const so of ['feedback', 'equipe', 'visita', 'documentos', 'arquivos', 'escrita/mudancas', 'escrita/enviar']) expect([so, SERVICOS.some((s) => cobre(s, so))]).toEqual([so, false]);
+  });
+
+  it('diz quem é num descritor assinado: o mesmo nó depois de ligar de novo, com a chave do fio, e só os caminhos que lhe deram', async () => {
+    const arquivo = novoArquivo();
+    const pedir = async (raiz: string) => {
+      const r = (await (await fetch(`${raiz}no`)).json()) as { ok: boolean; descritor: unknown };
+      return [r.descritor, lerDescritor(r.descritor)!] as const;
+    };
+    const um = await ligar(arquivo);
+    const [cru, no] = await pedir(um.raiz);
+    expect(no).toMatchObject({ nome: 'Servidor de teste', caminhos: [], servicos: ['guardar'], horario: null });
+    expect((await pedir(um.raiz))[0]).toEqual(cru); // não se assina a cada pedido
+    const fio = sqlNoServidor(arquivo, "SELECT valor FROM id_servidor WHERE nome = 'fio'");
+    expect(JSON.stringify(fio)).toContain(b64(no.publicas.cifrar));
+    await um.s.desligar();
+
+    const caminhos: CaminhoDoNo[] = [{ tipo: 'http', rede: 'local', url: 'http://192.168.0.10:8080/' }];
+    const dois = await ligar(arquivo, { caminhos: () => caminhos });
+    const [, depois] = await pedir(dois.raiz);
+    expect(depois).toMatchObject({ endereco: no.endereco, caminhos });
+    expect(depois.quando).toBeGreaterThan(no.quando);
+    caminhos.push({ tipo: 'http', rede: 'internet', url: 'https://escola.exemplo/' });
+    const [, mudou] = await pedir(dois.raiz);
+    expect(mudou.caminhos).toEqual(caminhos);
+    expect(descritorMaisNovo(depois, mudou)).toBe(mudou);
+    await dois.s.desligar();
+    expect([...um.erros, ...dois.erros]).toEqual([]);
   });
 
   it('só cria conta com o código; o jeito de digitar não importa', async () => {
@@ -493,8 +523,9 @@ describe('a senha esquecida num servidor sem e-mail', { timeout: 30_000 }, () =>
       expect(r.ok && r.situacao).not.toHaveProperty('aviso');
       expect(app.chavesAqui()).toBe('aberto');
       expect([...guardado.keys()].filter((x) => /^ekfrase\.aparelho\.[0-9a-f]{32}$/.test(x))).toHaveLength(1);
-      // nem as palavras nem a senha saem deste aparelho
-      for (const segredo of [...palavras.split(' ').slice(0, 2), 'a senha nova']) expect(mandados.some((m) => m.includes(`"${segredo}`))).toBe(false);
+      // nem as palavras nem a senha saem deste aparelho (só os valores: uma palavra do kit pode ser o nome de um campo, como `pessoa`)
+      const valores = mandados.map((m) => m.replace(/"[^"]*":/g, ''));
+      for (const segredo of [...palavras.split(' ').slice(0, 2), 'a senha nova']) expect(valores.some((m) => m.includes(`"${segredo}`))).toBe(false);
       await c.pedir('POST', 'conta/sair', {});
       expect((await app.entrar('pelo-app@exemplo.local', 'a senha nova')).ok).toBe(true);
     } finally {

@@ -1522,6 +1522,7 @@ export class EscritaNoNucleo {
       else if (x.acao === 'sai') await this.tirar(h.id, x.pessoa).catch((e: unknown) => void (e instanceof ErroDoNucleo && e.codigo === 'sem-rede' && (caiu = true)));
       else if (x.acao === 'escopo') await this.#marcarFechado(h, x.escopo.slice(4), x.fechado).catch((e: unknown) => void (e instanceof ErroDoNucleo && e.codigo === 'sem-rede' && (caiu = true)));
       else if (x.acao === 'cancela') await escrever('cancela', () => ({ alvo: x.alvo }));
+      else if (x.acao === 'guarda') await escrever('guarda', () => ({ guarda: x.guarda }));
       else if (x.acao === 'papel') {
         await escrever('papel', () => {
           const s = h.estado;

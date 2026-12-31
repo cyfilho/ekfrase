@@ -83,6 +83,13 @@ final class Ciclo
         return Banco::valor('SELECT 1 FROM doc_apagados WHERE espaco_id = :e AND doc IN (:d, :r) LIMIT 1', ['e' => $e, 'd' => $doc, 'r' => $r]) !== null;
     }
 
+    /** Há um fim que vale para o documento, na lixeira ou já definitivo? */
+    public static function temFimQueVale(int $e, string $doc, string $r): bool
+    {
+        return self::marcado($e, $doc, $r)
+            || Banco::valor('SELECT 1 FROM doc_fins WHERE espaco_id = :e AND doc IN (:d, :r) AND estado IN (0, 2, 3) LIMIT 1', ['e' => $e, 'd' => $doc, 'r' => $r]) !== null;
+    }
+
     /** @return list<array{id:string, doc:string, estado:int}> os fins assinados que valem para o documento, o mais novo no fim */
     private static function valendo(int $e, string $doc, string $r): array
     {

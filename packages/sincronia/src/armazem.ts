@@ -198,7 +198,8 @@ export interface Armazem {
    *   `fora-de-ordem`, com o último (outra aba passou na frente).
    * - `receber` (de fora, em qualquer ordem): o repetido não muda nada; o que contradiz a cadeia já guardada é
    *   `bifurcacao` (e a prova fica guardada); a base cujo marco contradiz um envelope guardado também; o envelope que
-   *   contradiz o marco de uma base guardada entra, e a base fica com a prova (a cobertura dela sai).
+   *   contradiz o marco de uma base guardada entra, e a base fica com a prova (a cobertura dela sai). A base que tinha
+   *   entrado só com os clientes do autor, e agora vem com os dos outros, se completa (`novo`).
    */
   gravar(registro: Registro, pedaco: Uint8Array | null, modo: 'anexar' | 'receber'): Promise<Gravou>;
   /** Guarda de quem são uns clientes (a presença assinada, R2e M3); um cliente de outro aparelho é `cliente-alheio`. */
@@ -446,7 +447,9 @@ export abstract class ArmazemComum implements Armazem {
         const ja = await t.registro(r.doc, r.aparelho, r.seq);
         if (ja && ja.id !== r.id) return bifurcou(ja, r);
         // o envelope de verdade de um toco entra no lugar dele: o documento voltou, e o conteúdo ainda falta aqui
-        if (ja && !ehToco(ja)) return { r: 'repetido' };
+        // e a base que tinha entrado só com a parte do autor se completa (`vinculos` só dela mesma, e agora vêm os dos outros)
+        const completa = ja?.tipo === 'base' && r.vinculos.length > ja.vinculos.length && ja.vinculos.every((v) => v.aparelho === ja.aparelho);
+        if (ja && !ehToco(ja) && !completa) return { r: 'repetido' };
         const antes = r.seq > 1 ? await t.registro(r.doc, r.aparelho, r.seq - 1) : undefined;
         if (antes && antes.id !== r.anterior) return bifurcou(antes, r);
         const depois = await t.registro(r.doc, r.aparelho, r.seq + 1);

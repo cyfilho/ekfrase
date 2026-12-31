@@ -1061,6 +1061,7 @@ export class MakerNoNucleo {
       else if (x.acao === 'sai') await this.#tirarDaLista(m, x.pessoa).catch(seCaiu);
       else if (x.acao === 'papel') await this.#porPapel(m, x.pessoa, x.papel as 'editor' | 'leitor').catch(seCaiu);
       else if (x.acao === 'cancela') await escrever('cancela', () => ({ alvo: x.alvo }));
+      else if (x.acao === 'guarda') await escrever('guarda', () => ({ guarda: x.guarda }));
     }
     if (caiu || (await this.#trocarAChave(m)) === 'rede') return;
     this.#d.guardado?.gravar(PERDIDAS + m.espaco.nome, null);

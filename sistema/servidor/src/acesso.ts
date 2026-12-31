@@ -54,8 +54,6 @@ const ESCREVEM: readonly Papel[] = ['dono', 'admin', 'editor', 'escritor'];
 /** O papel escreve em algum lugar do espaço. */
 export const escreveNoEspaco = (a: Acesso): boolean => ESCREVEM.includes(a.papel);
 export const comenta = (a: Acesso): boolean => a.papel === 'comentador' || escreveNoEspaco(a);
-/** Na `v: 1` (o Maker), a dona e o editor; na `v: 2`, a dona e o administrador (o `editor` antigo vale como escritor). */
-export const fazBase = (a: Acesso): boolean => a.papel === 'dono' || a.papel === (a.listaV === 1 ? 'editor' : 'admin');
 
 export interface Espaco extends Acesso {
   readonly id: number;

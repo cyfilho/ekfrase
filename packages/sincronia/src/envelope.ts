@@ -25,7 +25,7 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils.js';
 import { deflateSync, inflateSync } from 'fflate';
-import { assinar, cifrarComChave, conferirAssinatura, decifrarComChave, doBase64url, enderecoValido, paraBase64url, type ChaveDeDocumento, type Identidade } from '@ekfrase/identidade';
+import { assinar, cifrarComChave, conferirAssinatura, decifrarComChave, doBase64url, enderecoValido, paraBase64url, valemComCerteza, type ChaveDeDocumento, type Identidade } from '@ekfrase/identidade';
 
 export const VERSAO_DO_ENVELOPE = 1;
 export const CONTEXTO_ENVELOPE = 'envelope-doc';
@@ -292,6 +292,14 @@ export function lerEnvelope(entrada: unknown): Envelope | null {
 /** A assinatura do envelope bate com a pública de `assinar` do aparelho? (É o que o servidor confere.) */
 export function conferirEnvelope(e: Envelope, publicaDeAssinar: Uint8Array): boolean {
   return conferirAssinatura(publicaDeAssinar, CONTEXTO_ENVELOPE, e.assinado, e.assinatura);
+}
+
+/**
+ * O mesmo para muitos de uma vez, pelo WebCrypto. `true` = vale; `false` = não se sabe, e o `conferirEnvelope` decide. As públicas têm de
+ * ser as de um certificado conferido (as que o porteiro dá).
+ */
+export function envelopesQueValem(lista: readonly { readonly e: Envelope; readonly publica: Uint8Array }[]): Promise<boolean[]> {
+  return valemComCerteza(lista.map(({ e, publica }) => ({ publicaDeAssinar: publica, contexto: CONTEXTO_ENVELOPE, mensagem: e.assinado, assinatura: e.assinatura })));
 }
 
 /** Decifra e descomprime o conteúdo; `null` se a chave não for a da época, se foi mexido ou se o tamanho não fecha. */

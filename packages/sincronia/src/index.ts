@@ -40,6 +40,7 @@ export {
   type OpcoesDaBaseLonga,
   type OpcoesDaBasePorRevogacao,
 } from './base-por-revogacao.ts';
+export { MUDANCAS_POR_BASE, podaDe, precisaDeBasePropria, type Poda } from './poda.ts';
 export {
   aparelhoSumido,
   decidirFim,
@@ -83,6 +84,7 @@ export {
   APARELHOS_NO_RETRATO,
   clienteDe,
   conferirEnvelope,
+  envelopesQueValem,
   CONTEUDO_MAXIMO,
   CONTEXTO_ENVELOPE,
   docDoEspaco,
@@ -172,6 +174,7 @@ export {
   derivarDoEscopoAberto,
   ehDocDeComentario,
   ENTRADAS_MAXIMO,
+  GUARDAS_MAXIMO,
   entregarEpoca,
   entregarEscopo,
   entregarEscopoParaMim,
@@ -228,6 +231,7 @@ export {
   type ErroDosMembros,
   type EscopoPedido,
   type EstadoDosMembros,
+  type GuardaDoEspaco,
   type Lida,
   type LinkDoConvite,
   type LinkDoConviteV2,

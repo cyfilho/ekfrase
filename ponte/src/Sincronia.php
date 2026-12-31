@@ -205,25 +205,13 @@ final class Docs
     public const ESCREVEM = ['dono', 'escritor', 'editor'];
     /** Os papéis que comentam (`c.*`, X9: `PAPEIS_QUE_COMENTAM` do packages/sincronia). */
     public const COMENTAM = ['dono', 'editor', 'escritor', 'comentador'];
-    /** Os papéis que fazem base (R2e A4: `PAPEIS_QUE_FAZEM_BASE` do packages/sincronia). */
-    public const FAZEM_BASE = ['dono', 'editor'];
-    /**
-     * B7 (ponte 0.24.0): na lista `v: 2`, o `admin` comenta e faz base, e o `editor` antigo vale como `escritor` (comenta,
-     * não faz base). Na `v: 1` (o Maker), os de cima. A versão é a `doc_espacos.lista_v` (RA-1/B2).
-     */
+    /** B7 (ponte 0.24.0): na lista `v: 2` há também o `admin`. A versão é a `doc_espacos.lista_v` (RA-1/B2). */
     public const COMENTAM_V2 = ['dono', 'admin', 'editor', 'escritor', 'comentador'];
-    public const FAZEM_BASE_V2 = ['dono', 'admin'];
 
     /** O papel comenta (e, se escreve, grava) nesta versão da lista? */
     public static function comenta(?string $papel, mixed $versaoDaLista): bool
     {
         return in_array($papel, (int) $versaoDaLista === 1 ? self::COMENTAM : self::COMENTAM_V2, true);
-    }
-
-    /** O papel faz base nesta versão da lista? */
-    public static function fazBase(?string $papel, mixed $versaoDaLista): bool
-    {
-        return in_array($papel, (int) $versaoDaLista === 1 ? self::FAZEM_BASE : self::FAZEM_BASE_V2, true);
     }
     /** Acima de tantos envelopes fora de ordem, a fronteira não lista os números (o aparelho manda tudo de novo). */
     public const SEQS_LISTADAS = 2000;
@@ -250,10 +238,14 @@ final class Docs
     public const DEFINITIVOS_POR_PAGINA = 1000;
     /**
      * A base que vale: a de agora (`atual = 1`) de um aparelho que ainda é de uma conta membro, sem revogação nem
-     * "tirar" (R2e A2 e B1). A tabela tem de se chamar `b`.
+     * "tirar" (R2e A2 e B1). A que já podou (X13-7) vale também depois que a conta saiu do espaço ou foi excluída: as
+     * mudanças que ela cobre, que ficariam aqui, só existem nela. A tabela tem de se chamar `b`.
      */
-    private const BASE_VIVA = 'b.atual = 1 AND EXISTS (SELECT 1 FROM id_aparelhos a JOIN doc_membros m ON m.conta_id = a.conta_id AND m.espaco_id = b.espaco_id
-        WHERE a.endereco = b.aparelho AND a.revogado_em IS NULL AND a.tirado_em IS NULL)';
+    private const BASE_VIVA = 'b.atual = 1 AND (EXISTS (SELECT 1 FROM id_aparelhos a JOIN doc_membros m ON m.conta_id = a.conta_id AND m.espaco_id = b.espaco_id
+        WHERE a.endereco = b.aparelho AND a.revogado_em IS NULL AND a.tirado_em IS NULL)
+        OR (b.podou > 0 AND NOT EXISTS (SELECT 1 FROM id_aparelhos a WHERE a.endereco = b.aparelho AND (a.revogado_em IS NOT NULL OR a.tirado_em IS NOT NULL))))';
+    /** Os intervalos de um pedido de poda (X13-7). */
+    public const INTERVALOS_DA_PODA = 1000;
 
     private static ?int $pedaco = null;
 
@@ -411,19 +403,24 @@ final class Docs
     }
 
     /**
-     * A consulta `(doc, aparelho, aseq)` dos envelopes e das bases que valem do espaço, dos documentos depois de `$depois`
+     * A consulta `(doc, aparelho, aseq, podou)` dos envelopes e das bases que valem do espaço, dos documentos depois de `$depois`
      * (e até `$ate`, quando há): `[sql, parâmetros]`, com os nomes terminados em `$x` (para usar duas vezes no mesmo SQL).
+     * X13-7: do que o aparelho podou só vêm os números acima de `podou` (que está na linha da base dele): de 1 a `podou`, o
+     * que não está guardado está na base, e o servidor conta tudo como presente.
      */
     private static function cadeias(int $espaco, string $depois, ?string $ate, string $x): array
     {
-        $p = ["e{$x}1" => $espaco, "d{$x}1" => $depois, "e{$x}2" => $espaco, "d{$x}2" => $depois];
+        $p = ["e{$x}1" => $espaco, "d{$x}1" => $depois, "e{$x}2" => $espaco, "d{$x}2" => $depois, "e{$x}3" => $espaco, "d{$x}3" => $depois];
         if ($ate !== null) {
-            $p += ["u{$x}1" => $ate, "u{$x}2" => $ate];
+            $p += ["u{$x}1" => $ate, "u{$x}2" => $ate, "u{$x}3" => $ate];
         }
+        $podas = "SELECT b.doc, b.aparelho, b.podou FROM doc_bases b WHERE b.espaco_id = :e{$x}3 AND b.doc > :d{$x}3" . ($ate === null ? '' : " AND b.doc <= :u{$x}3")
+            . ' AND b.podou > 0 AND ' . self::BASE_VIVA;
         // o documento que a dona apagou pelo docs/apagar ainda está guardado, mas já não aparece (só o ciclo dele)
-        $sql = "SELECT v.doc, v.aparelho, v.aseq FROM doc_envelopes v WHERE v.espaco_id = :e{$x}1 AND v.doc > :d{$x}1" . ($ate === null ? '' : " AND v.doc <= :u{$x}1")
+        $sql = "SELECT v.doc, v.aparelho, v.aseq, 0 AS podou FROM doc_envelopes v LEFT JOIN ($podas) q{$x} ON q{$x}.doc = v.doc AND q{$x}.aparelho = v.aparelho
+              WHERE v.espaco_id = :e{$x}1 AND v.doc > :d{$x}1 AND (q{$x}.podou IS NULL OR v.aseq > q{$x}.podou)" . ($ate === null ? '' : " AND v.doc <= :u{$x}1")
             . ' AND (v.tipo >= 5 OR ' . Ciclo::semFimDoServidor('v.doc', 'v.espaco_id') . ')'
-            . " UNION ALL SELECT b.doc, b.aparelho, b.aseq FROM doc_bases b WHERE b.espaco_id = :e{$x}2 AND b.doc > :d{$x}2"
+            . " UNION ALL SELECT b.doc, b.aparelho, b.aseq, b.podou FROM doc_bases b WHERE b.espaco_id = :e{$x}2 AND b.doc > :d{$x}2"
             . ($ate === null ? '' : " AND b.doc <= :u{$x}2") . ' AND ' . self::BASE_VIVA . ' AND ' . Ciclo::semFimDoServidor('b.doc', 'b.espaco_id');
         return [$sql, $p];
     }
@@ -808,11 +805,8 @@ final class Docs
             if (!self::podeVerDoc($e['doc'], $a['papel'], $a['escopos'], $esp['fechados'])) {
                 return 'sem-permissao';
             }
-        } elseif ($e['tipo'] === 'base') {
-            if (!self::fazBase($a['papel'], $a['lista_v']) || !self::podeEscreverDoc($e['doc'], $a['papel'], $a['escopos'], $esp['fechados'])) {
-                return 'sem-permissao';
-            }
         } else {
+            // X13-7: a base também é de quem só escreve ou comenta (quem a recebe usa dela só o que é do autor)
             if (!self::podeEscreverDoc($e['doc'], $a['papel'], $a['escopos'], $esp['fechados'])) {
                 return 'sem-permissao';
             }
@@ -839,6 +833,10 @@ final class Docs
                 return (string) $v['id'] === $e['id'] ? 'repetido' : 'bifurcacao';
             }
         }
+        // o que o próprio aparelho podou não volta: a base dele o cobre
+        if (!Ciclo::ehDoCiclo($e['tipo']) && $e['seq'] <= self::podou($espaco, $e['doc'], $e['aparelho'])) {
+            return 'repetido';
+        }
         foreach ($vizinhos as $v) {
             $s = (int) $v['aseq'];
             if (($s === $e['seq'] - 1 && (string) $v['id'] !== $e['anterior']) || ($s === $e['seq'] + 1 && (string) $v['anterior'] !== $e['id'])) {
@@ -846,6 +844,12 @@ final class Docs
             }
         }
         return null;
+    }
+
+    /** Até que número o aparelho podou a cadeia dele no documento (0 = nada). */
+    private static function podou(int $espaco, string $doc, string $aparelho): int
+    {
+        return (int) Banco::valor('SELECT podou FROM doc_bases WHERE espaco_id = :e AND doc = :d AND aparelho = :a AND atual = 1', ['e' => $espaco, 'd' => $doc, 'a' => $aparelho]);
     }
 
     /** Roda `$f` numa transação com o espaço travado (o contador), refeita se o banco acusar impasse. */
@@ -956,6 +960,87 @@ final class Docs
             return true;
         });
         Resposta::ok();
+    }
+
+    /**
+     * Os intervalos `[de, até]` de um pedido de poda, em ordem, sem se tocar e todos abaixo de `$teto`; senão, `null`.
+     * @return list<array{0:int, 1:int}>|null
+     */
+    private static function intervalos(mixed $v, int $teto): ?array
+    {
+        if (!is_array($v) || !array_is_list($v) || $v === [] || count($v) > self::INTERVALOS_DA_PODA) {
+            return null;
+        }
+        $livre = 1;
+        foreach ($v as $x) {
+            if (!is_array($x) || !array_is_list($x) || count($x) !== 2 || !is_int($x[0]) || !is_int($x[1]) || $x[0] < $livre || $x[1] < $x[0] || $x[1] >= $teto) {
+                return null;
+            }
+            $livre = $x[1] + 2;
+        }
+        return $v;
+    }
+
+    /**
+     * POST docs/podar {espaco, doc, base, sai} (X13-7, ponte 0.28.0; envelopes §3.1): o aparelho desta sessão pede para apagar
+     * as mudanças DELE que a base de agora dele cobre. A ponte não abre a base: ela leva tudo o que o próprio aparelho escreveu
+     * antes dela, e só ele responde por isso. O que o pedido não cita tem de estar guardado aqui (`falta`): depois da poda, todo
+     * número até a base ou está na base ou está aqui. Resposta: `{podou}`. Erros: `dados`, `aparelho` 403 (a sessão sem aparelho,
+     * ou ele saiu da conta), `base` 409 (não é a de agora dele), `falta` 409 e `fim` 409 (o documento está na lixeira ou acabou).
+     */
+    public static function podar(): void
+    {
+        Sessao::exigirCsrf();
+        $conta = self::conta();
+        self::travarConta($conta);
+        $j = Entrada::json();
+        $esp = self::espaco($j['espaco'] ?? null, $conta);
+        $doc = $j['doc'] ?? null;
+        $id = $j['base'] ?? null;
+        if (!self::docValido($doc) || Ciclo::ehReservado($doc) || Cripto::b64u($id, 32) === null) {
+            Resposta::erro('dados');
+        }
+        $aparelho = Sessao::aparelho();
+        if ($aparelho === null || Banco::valor('SELECT 1 FROM id_aparelhos WHERE conta_id = :c AND endereco = :a AND revogado_em IS NULL AND tirado_em IS NULL', ['c' => $conta, 'a' => $aparelho]) === null) {
+            Resposta::erro('aparelho', 403);
+        }
+        Ciclo::vencer($esp['id']);
+        $r = self::travado($esp['id'], static function (int $contador, int $bytesDoEspaco) use ($esp, $doc, $id, $aparelho, $j): int|string {
+            if (Ciclo::temFimQueVale($esp['id'], $doc, Ciclo::reservado($esp['nome']))) {
+                return 'fim';
+            }
+            $daqui = ['e' => $esp['id'], 'd' => $doc, 'a' => $aparelho];
+            $seq = (int) Banco::valor('SELECT aseq FROM doc_bases WHERE espaco_id = :e AND doc = :d AND aparelho = :a AND id = :i AND atual = 1', $daqui + ['i' => $id]);
+            if ($seq === 0) {
+                return 'base';
+            }
+            $sai = self::intervalos($j['sai'] ?? null, $seq);
+            if ($sai === null) {
+                return 'dados';
+            }
+            $deste = 'v.espaco_id = :e AND v.doc = :d AND v.aparelho = :a AND v.aseq BETWEEN :s1 AND :s2';
+            $livre = 1;
+            foreach ([...$sai, [$seq, $seq]] as [$de, $ate]) {
+                if ($de > $livre && (int) Banco::valor("SELECT COUNT(*) FROM doc_envelopes v WHERE $deste", $daqui + ['s1' => $livre, 's2' => $de - 1]) !== $de - $livre) {
+                    return 'falta';
+                }
+                $livre = $ate + 1;
+            }
+            $bytes = 0;
+            foreach ($sai as [$de, $ate]) {
+                $p = $daqui + ['s1' => $de, 's2' => $ate];
+                $bytes += (int) Banco::valor("SELECT COALESCE(SUM(v.tamanho), 0) FROM doc_envelopes v WHERE $deste AND v.tipo < 5", $p);
+                Banco::executar("DELETE p FROM doc_base_pedacos p JOIN doc_envelopes v ON v.espaco_id = p.espaco_id AND v.id = p.id WHERE $deste AND v.tipo < 5 AND v.partes > 0", $p);
+                Banco::executar("DELETE v FROM doc_envelopes v WHERE $deste AND v.tipo < 5", $p);
+            }
+            Banco::executar('UPDATE doc_espacos SET bytes = :b WHERE id = :e', ['b' => max(0, $bytesDoEspaco - $bytes), 'e' => $esp['id']]);
+            Banco::executar('UPDATE doc_bases SET podou = :p WHERE espaco_id = :e AND doc = :d AND aparelho = :a AND aseq = :s', $daqui + ['p' => $seq - 1, 's' => $seq]);
+            return $seq - 1;
+        });
+        if (is_string($r)) {
+            Resposta::erro($r, $r === 'dados' ? 400 : 409);
+        }
+        Resposta::ok(['podou' => $r]);
     }
 
     /**
@@ -1224,7 +1309,7 @@ final class Docs
             [$sql, $p] = self::cadeias($e, $depois, $ultimo, 'g');
             // Semgrep: falso positivo, $sql sai de cadeias (texto do código, valores como parâmetros)
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string
-            $grupos = Banco::linhas('SELECT doc, aparelho, MAX(aseq) AS ate, COUNT(*) AS n FROM (' . $sql . ') t GROUP BY doc, aparelho ORDER BY doc, aparelho', $p);
+            $grupos = Banco::linhas('SELECT doc, aparelho, MAX(aseq) AS ate, COUNT(*) AS acima, MAX(podou) AS podou FROM (' . $sql . ') t GROUP BY doc, aparelho ORDER BY doc, aparelho', $p);
             // a página fecha antes se os números listados passam de FRONTEIRA_SEQS (o primeiro documento vai sempre)
             $listados = 0;
             $corte = null;
@@ -1238,10 +1323,12 @@ final class Docs
                     $ultimo = $corte;
                     break;
                 }
-                $item = ['aparelho' => (string) $g['aparelho'], 'ate' => (int) $g['ate'], 'n' => (int) $g['n']];
-                if ($item['n'] !== $item['ate'] && $item['n'] <= self::SEQS_LISTADAS) {
+                $acima = (int) $g['acima'];
+                $podou = (int) $g['podou'];
+                $item = ['aparelho' => (string) $g['aparelho'], 'ate' => (int) $g['ate'], 'n' => $podou + $acima] + ($podou > 0 ? ['podou' => $podou] : []);
+                if ($item['n'] !== $item['ate'] && $acima <= self::SEQS_LISTADAS) {
                     $item['seqs'] = [];
-                    $listados += $item['n'];
+                    $listados += $acima;
                 }
                 $docs[$doc]['aparelhos'][] = $item;
                 if ($corte === null && $listados > self::FRONTEIRA_SEQS) {
@@ -1257,7 +1344,7 @@ final class Docs
                     // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string
                     'SELECT t.doc, t.aparelho, t.aseq FROM (' . $sqlT . ') t JOIN (
                        SELECT doc, aparelho FROM (' . $sqlQ . ') q GROUP BY doc, aparelho
-                       HAVING COUNT(*) <> MAX(aseq) AND COUNT(*) <= ' . self::SEQS_LISTADAS . '
+                       HAVING COUNT(*) + MAX(podou) <> MAX(aseq) AND COUNT(*) <= ' . self::SEQS_LISTADAS . '
                      ) g ON g.doc = t.doc AND g.aparelho = t.aparelho ORDER BY t.doc, t.aparelho, t.aseq',
                     $pT + $pQ
                 );
@@ -1309,6 +1396,8 @@ final class Docs
             'bytes_por_pedido' => self::BYTES_POR_PEDIDO,
             // esta ponte entende o fim, a volta e o ciente e conta as 48 h (docs/protocolo/ciclo/ §8)
             'ciclo' => 1,
+            // X13-7: aceita a base de quem só escreve ou comenta, e o docs/podar
+            'poda' => 1,
         ]);
     }
 
@@ -1321,7 +1410,7 @@ final class Docs
      * Os pedaços que ainda não viraram base contam para a conta que os mandou: até 2 bases e 64 MiB (`cota` 413).
      *
      * Com `tipo: 'atualizacao'` (RA-1/M3, ponte 0.23.0), o mesmo caminho leva a atualização maior que o `pedaco`, de quem
-     * escreve ou comenta (o escritor e o comentador não fazem base): no último pedaço ela passa pela conferência de uma
+     * escreve ou comenta (quem não faz a base inteira): no último pedaço ela passa pela conferência de uma
      * atualização (o `podeEscreverDoc`) e pelo mesmo corpo travado do `docs/enviar` (apagado, cadeia, cota, `seq`,
      * `documentos`) e entra em `doc_envelopes` com `bytes` vazio e `partes`; os bytes ficam nos pedaços, pela chave `id`
      * (`{completa: true, r: "aceito", id, seq}`). Com `tipo: 'fim'` (AP-2), o mesmo para o fim maior que o `pedaco` (o de um
@@ -1341,9 +1430,9 @@ final class Docs
             Resposta::erro('dados');
         }
         $esp = self::espaco($j['espaco'] ?? null, $conta, true, $j['sal'] ?? null);
-        // a base, só de quem faz base; a atualização e o fim, de quem escreve ou comenta (COMENTAM já contém os que escrevem;
-        // no fim, quem decide mesmo é o Ciclo::pode, com o envelope inteiro)
-        if (!($tipo === 'base' ? self::fazBase($esp['papel'], $esp['lista_v']) : self::comenta($esp['papel'], $esp['lista_v']))) {
+        // de quem escreve ou comenta (COMENTAM já contém os que escrevem); se ele escreve naquele documento (e, no fim, se pode
+        // apagar), quem decide é a `recusa`, com o envelope inteiro
+        if (!self::comenta($esp['papel'], $esp['lista_v'])) {
             Resposta::erro('sem-permissao', 403);
         }
         $id = $j['id'] ?? null;
@@ -1441,13 +1530,14 @@ final class Docs
             if ($fica > $cota) {
                 return ['r' => 'recusado', 'motivo' => 'cota'];
             }
+            $podou = self::podou($esp['id'], $e['doc'], $e['aparelho']);
             foreach ($velhas as $v) {
                 Banco::executar('DELETE FROM doc_base_pedacos WHERE espaco_id = :e AND id = :i', ['e' => $esp['id'], 'i' => (string) $v['id']]);
             }
             Banco::executar('UPDATE doc_bases SET atual = 0 WHERE espaco_id = :e AND doc = :d AND aparelho = :a', $daqui);
             Banco::executar(
-                'INSERT INTO doc_bases (espaco_id, doc, aparelho, aseq, id, anterior, tamanho, partes, atual, seq) VALUES (:e, :d, :a, :s, :i, :n, :t, :p, 1, :q)',
-                ['e' => $esp['id'], 'd' => $e['doc'], 'a' => $e['aparelho'], 's' => $e['seq'], 'i' => $e['id'], 'n' => $e['anterior'], 't' => $e['tamanho'], 'p' => $partes, 'q' => $seq + 1]
+                'INSERT INTO doc_bases (espaco_id, doc, aparelho, aseq, id, anterior, tamanho, partes, atual, podou, seq) VALUES (:e, :d, :a, :s, :i, :n, :t, :p, 1, :o, :q)',
+                ['e' => $esp['id'], 'd' => $e['doc'], 'a' => $e['aparelho'], 's' => $e['seq'], 'i' => $e['id'], 'n' => $e['anterior'], 't' => $e['tamanho'], 'p' => $partes, 'o' => $podou, 'q' => $seq + 1]
             );
             Banco::executar('UPDATE doc_espacos SET seq = :q, bytes = :b WHERE id = :e', ['q' => $seq + 1, 'b' => $fica, 'e' => $esp['id']]);
             return ['r' => 'aceito', 'id' => $e['id']];

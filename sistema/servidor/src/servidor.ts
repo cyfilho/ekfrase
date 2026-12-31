@@ -6,8 +6,9 @@
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
+import type { CaminhoDoNo } from '@ekfrase/identidade';
 import type { TemposDoFio } from '@ekfrase/transporte';
-import { AoVivo, type Atender, type Avisar } from './aovivo.ts';
+import { AoVivo, chaveDoServidor, type Atender, type Avisar } from './aovivo.ts';
 import * as aparelhos from './aparelhos.ts';
 import { Banco } from './banco.ts';
 import * as cadastro from './cadastro.ts';
@@ -20,6 +21,7 @@ import * as documentos from './documentos.ts';
 import { lerCookies, lerCorpo, Recusa, type Corpo } from './http.ts';
 import * as inventario from './inventario.ts';
 import * as membros from './membros.ts';
+import { NoDoServidor } from './no.ts';
 import * as passagem from './passagem.ts';
 import type { Pedido, PedidoDosDocs } from './pedido.ts';
 import * as perfil from './perfil.ts';
@@ -27,7 +29,7 @@ import * as redefinir from './redefinir.ts';
 import { SERVICOS } from './servicos.ts';
 import { Sessao, Sessoes } from './sessao.ts';
 
-export const VERSAO = '0.7.0';
+export const VERSAO = '0.8.0';
 /** A mesma `VERSAO_PROTOCOLO` do `packages/writer-nucleo` (o teste confere). */
 export const VERSAO_PROTOCOLO = 1;
 const PREFIXO = '/api/v1/';
@@ -51,6 +53,8 @@ export interface Opcoes {
   readonly sessoes?: Sessoes;
   /** Sem isto, o servidor não manda e-mail, e a senha esquecida se resolve pelo kit de recuperação. */
   readonly email?: OpcoesDeEmail;
+  /** Por onde se chega a este servidor, para o descritor dele (`GET no`). Sem isto, ele não diz nenhum. */
+  readonly caminhos?: () => readonly CaminhoDoNo[];
   /** Os tempos do fio ao vivo (os testes encurtam). */
   readonly temposDoFio?: Partial<TemposDoFio>;
   /** Um erro inesperado (o cliente só vê `servidor`). */
@@ -68,7 +72,7 @@ export interface Servidor {
   aoVivo(): number;
 }
 
-type RotaAberta = (o: Opcoes, b: Banco, busca: URLSearchParams) => Corpo;
+type RotaAberta = (o: Opcoes, b: Banco, busca: URLSearchParams, no: NoDoServidor) => Corpo;
 type RotaComSessao = (p: Pedido) => Corpo;
 type RotaDosDocs = (p: PedidoDosDocs) => Corpo;
 
@@ -77,6 +81,7 @@ const ABERTAS: ReadonlyMap<string, RotaAberta> = new Map<string, RotaAberta>([
   ['GET saude', () => ({ versao: VERSAO, sodium: true, servicos: SERVICOS })],
   ['GET escrita/servidor', (o) => ({ nome: o.nome, versaoProtocolo: VERSAO_PROTOCOLO, aceitaCadastro: true, nucleo: true, migracao: 1, servicos: SERVICOS })],
   ['GET inventario/contagem', (_, b, busca) => inventario.contagem(b, busca)],
+  ['GET no', (_, _b, _busca, no) => ({ descritor: no.descritor() })],
 ]);
 
 /** As que atendem também pelo fio, onde quem pede é o aparelho, sem sessão. */
@@ -126,6 +131,7 @@ const COM_SESSAO: ReadonlyMap<string, RotaComSessao> = new Map<string, RotaComSe
   ['POST chaves/guarda', caixas.guarda],
   ...DOCS,
   ['POST docs/apagar', documentos.apagar],
+  ['POST docs/podar', documentos.podar],
   ['GET docs/membros', membros.listar],
   ['POST docs/membros', membros.escrever],
   ['POST docs/convite', membros.verConvite],
@@ -184,7 +190,9 @@ export function criarServidor(o: Opcoes): Servidor {
   const aoErrar = o.aoErrar ?? ((e, rota) => console.error(`[ekfrase-servidor] ${rota}:`, e));
   const correio = o.email ? new Correio(o.email, o.nome, (e) => aoErrar(e, 'e-mail')) : null;
 
-  const vivo: AoVivo = new AoVivo({ b, atender: atenderNoFio, aoErrar: (e) => aoErrar(e, 'fio'), ...(o.temposDoFio ? { tempos: o.temposDoFio } : {}) });
+  const fio = chaveDoServidor(b);
+  const no = new NoDoServidor(b, fio, o.nome, o.caminhos ?? (() => []));
+  const vivo: AoVivo = new AoVivo({ b, chave: fio, atender: atenderNoFio, aoErrar: (e) => aoErrar(e, 'fio'), ...(o.temposDoFio ? { tempos: o.temposDoFio } : {}) });
 
   /** O que toda rota recebe além de quem pede, e a lista do que ela deixou para depois da resposta. */
   function preparar(rota: string, ip: string, avisar: Avisar) {
@@ -209,7 +217,7 @@ export function criarServidor(o: Opcoes): Servidor {
     let sessao: Sessao | null = null;
     try {
       const aberta = ABERTAS.get(rota);
-      if (aberta) return responder(res, 200, { ok: true, ...aberta(o, b, busca) });
+      if (aberta) return responder(res, 200, { ok: true, ...aberta(o, b, busca, no) });
       // o fio é só para WebSocket (o `upgrade`, abaixo)
       if (rota === FIO) throw new Recusa('websocket', 426);
       const comSessao = COM_SESSAO.get(rota);
