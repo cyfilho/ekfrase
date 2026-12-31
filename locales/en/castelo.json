@@ -806,5 +806,9 @@
   "motor.midia.item.writer": "Standalone Ekfrase Writer for {sistema}",
   "motor.atualizacoes.da_midia": "Without internet, Ekfrase looked on the drives plugged into this computer.",
   "motor.atualizacoes.em_dia_midia": "They have nothing newer than what you already have.",
-  "motor.midia.erro.falhou": "Could not write to this drive. Check whether it is write-protected or open in another program."
+  "motor.midia.erro.falhou": "Could not write to this drive. Check whether it is write-protected or open in another program.",
+  "motor.midia.item.imagem": "Writer OS image, for the Drive Creator to work offline",
+  "motor.gravador.titulo": "Writer OS Drive Creator",
+  "motor.gravador.texto": "Creates a USB drive, external SSD or hard drive that starts the computer straight into Writer. Only USB drives can be chosen.",
+  "motor.gravador.abrir": "Open the Drive Creator"
 }

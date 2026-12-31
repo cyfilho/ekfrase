@@ -806,5 +806,9 @@
   "motor.midia.item.writer": "Ekfrase Writer avulso para {sistema}",
   "motor.atualizacoes.da_midia": "Sem internet, o Ekfrase procurou nas mídias ligadas a este computador.",
   "motor.atualizacoes.em_dia_midia": "Elas não trazem nada mais novo do que você já tem.",
-  "motor.midia.erro.falhou": "Não deu para gravar nesta mídia. Veja se ela está protegida contra gravação ou aberta em outro programa."
+  "motor.midia.erro.falhou": "Não deu para gravar nesta mídia. Veja se ela está protegida contra gravação ou aberta em outro programa.",
+  "motor.midia.item.imagem": "Imagem do Writer OS, para o Gravador criar pendrives sem internet",
+  "motor.gravador.titulo": "Gravador do Writer OS",
+  "motor.gravador.texto": "Cria um pendrive, SSD ou HD externo que liga o computador direto no Writer. Só discos USB podem ser escolhidos.",
+  "motor.gravador.abrir": "Abrir o Gravador"
 }

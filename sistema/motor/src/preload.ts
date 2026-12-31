@@ -171,6 +171,7 @@ if (ehDoCastelo(location.href)) {
         ipcRenderer.on(CANAIS.midiasMudaram, ouvir);
         return () => void ipcRenderer.removeListener(CANAIS.midiasMudaram, ouvir);
       },
+      gravador: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.gravador),
       aoMudar: (f: unknown): (() => void) => {
         if (typeof f !== 'function') return () => undefined;
         const ouvir = () => void (f as () => void)();

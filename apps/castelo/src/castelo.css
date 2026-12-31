@@ -1948,13 +1948,22 @@ ul.livros-conversa {
   gap: 0.6rem;
 }
 
-.apps-motor-lista li {
+.apps-motor-lista li,
+.apps-motor-ferramenta {
   display: flex;
   flex-wrap: wrap;
   gap: 0.6rem;
   align-items: center;
   justify-content: space-between;
   padding: 0.8rem 1rem;
+}
+
+.apps-motor-ferramenta {
+  margin-top: 1.2rem;
+}
+
+.apps-motor-ferramenta .apps-motor-nome {
+  flex: 1 1 16rem;
 }
 
 .apps-motor-nome {

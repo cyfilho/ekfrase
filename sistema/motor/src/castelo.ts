@@ -96,6 +96,8 @@ export const CANAIS = {
   largarMidia: 'motor:largar-midia',
   /** aviso do processo principal ao castelo: a lista das mídias mudou (`MidiaNaTela[]`) */
   midiasMudaram: 'motor:midias-mudaram',
+  /** pedido do castelo (M3; `gravador.ts`): abrir a janela do Gravador do Writer OS → `boolean` */
+  gravador: 'motor:gravador',
 } as const;
 
 /** Canais IPC exclusivos da janela da Biblioteca (`app://biblioteca/`): acervo sob demanda na pasta «Biblioteca Ekfrase». */

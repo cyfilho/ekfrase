@@ -9,7 +9,9 @@
  *                                  `instalador/`, com a pasta `pacotes/` dentro (`EKFRASE_MOTOR_VERSAO` = a versão da tag)
  *
  * O que vai para `dist/`:
- *   main.cjs     o processo principal (src/main.ts + o gerenciador + a janela travada da casca)
+ *   main.cjs     a entrada (src/entrada.ts): o Desktop ou, no Windows, o processo que grava o Writer OS (M3)
+ *   motor.cjs    o processo principal (src/main.ts + o gerenciador + a janela travada da casca)
+ *   gravador/    a tela, o preload e o trabalhador do Gravador do Writer OS (os mesmos do avulso)
  *   preload.cjs  o preload (a ponte do Motor só na janela do castelo e a do Writer na janela dele)
  *   nativo/      o binário do SQLite cifrado deste sistema (o Writer, X12-5; o mesmo da casca)
  *   icone-512.png o ícone do instalador (o do castelo)
@@ -50,8 +52,11 @@ async function empacotar(entrada: string, nome: string): Promise<void> {
 export async function montar(): Promise<void> {
   rmSync(DIST, { recursive: true, force: true });
   mkdirSync(DIST, { recursive: true });
-  await empacotar('src/main.ts', 'main');
+  await empacotar('src/entrada.ts', 'main');
+  await empacotar('src/main.ts', 'motor');
   await empacotar('src/preload.ts', 'preload');
+  const { montarPartes } = await import('../../writer-os/gravador/scripts/montar.ts');
+  await montarPartes(join(DIST, 'gravador'));
   const { binarioNativo } = await import('../../writer-os/casca/scripts/montar.ts');
   mkdirSync(join(DIST, 'nativo'), { recursive: true });
   cpSync(binarioNativo(), join(DIST, 'nativo', 'better_sqlite3.node'));

@@ -69,8 +69,9 @@ function textoProgresso(p: Progresso | null): string {
   if (!p) return t('gravador.fase.conferir');
   if (p.fase === 'computador') return t(`gravador.pc.etapa.${p.etapa === 'preparar' || p.etapa === 'copiar' || p.etapa === 'entrada' || p.etapa === 'remover' || p.etapa === 'devolver' || p.etapa === 'reiniciar' || p.etapa === 'atalho' ? p.etapa : 'preparar'}`);
   const pct = p.total ? Math.floor(((p.feito ?? 0) / p.total) * 100) : null;
-  if (p.fase === 'baixar' && p.total) return t('gravador.fase.baixar-quanto', { feito: tamanho(p.feito ?? 0), total: tamanho(p.total) });
+  if (p.fase === 'baixar' && p.total) return t(p.daMidia ? 'gravador.fase.copiar-quanto' : 'gravador.fase.baixar-quanto', { feito: tamanho(p.feito ?? 0), total: tamanho(p.total) });
   if ((p.fase === 'gravar' || p.fase === 'verificar') && pct != null) return t(`gravador.fase.${p.fase}-quanto`, { pct });
+  if (p.fase === 'baixar' && p.daMidia) return t('gravador.fase.copiar');
   return t(`gravador.fase.${p.fase}`);
 }
 
@@ -134,8 +135,19 @@ export function App() {
     };
   }, [passo]);
 
+  // a imagem mais nova: de novo quando um disco entra ou sai, porque ela pode estar numa mídia
+  const ligados = discos?.map((d) => d.id).join('\n');
   useEffect(() => {
-    void ponte.lancamento().then(setLancamento);
+    if (passo !== 'disco' || ligados === undefined) return;
+    let vivo = true;
+    void ponte.lancamento().then((l) => {
+      if (vivo) setLancamento(l);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [ligados, passo === 'disco']);
+  useEffect(() => {
     const a = ponte.aoProgresso(setProgresso);
     const b = ponte.aoTentarFechar(() => setAvisoFechar(true));
     return () => {
@@ -381,7 +393,7 @@ export function App() {
           <section class="imagem" aria-labelledby="titulo-imagem">
             <h2 id="titulo-imagem">{t('gravador.imagem.titulo')}</h2>
             {!usarArquivo && lancamento === null && <p>{t('gravador.imagem.procurando')}</p>}
-            {!usarArquivo && lancamento?.ok === true && <p data-teste="imagem-release">{t('gravador.imagem.release', { versao: lancamento.versao, tamanho: tamanho(lancamento.tamanho) })}</p>}
+            {!usarArquivo && lancamento?.ok === true && <p data-teste="imagem-release">{t(lancamento.daMidia ? 'gravador.imagem.midia' : 'gravador.imagem.release', { versao: lancamento.versao, tamanho: tamanho(lancamento.tamanho) })}</p>}
             {!usarArquivo && lancamento?.ok === false && (
               <p class="aviso" data-teste="imagem-sem-release">
                 {t(lancamento.erro === 'sem-rede' ? 'gravador.imagem.sem-rede' : 'gravador.imagem.sem-release')}

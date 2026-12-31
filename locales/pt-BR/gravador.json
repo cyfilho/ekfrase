@@ -238,5 +238,8 @@
   "atualizacoes.situacao.disponivel.midia": "Há uma versão nova do Gravador ({nova}) na mídia.",
   "atualizacoes.situacao.baixando.midia": "Copiando o Gravador {nova} da mídia… {pct}%. Não tire a mídia agora.",
   "atualizacoes.erro.sem-midia": "Sem internet, e nenhuma mídia ligada a este computador traz atualizações.",
-  "atualizacoes.erro.midia": "Não deu para ler a mídia até o fim. Ligue-a de novo e tente outra vez."
+  "atualizacoes.erro.midia": "Não deu para ler a mídia até o fim. Ligue-a de novo e tente outra vez.",
+  "imagem.midia": "O Writer OS {versao} ({tamanho}) está numa mídia ligada a este computador, então não precisa baixar. O Gravador copia a imagem e confere o lacre da Ekfrase, a assinatura que prova que ela não foi mudada.",
+  "fase.copiar": "Copiando a imagem da mídia…",
+  "fase.copiar-quanto": "Copiando a imagem da mídia… {feito} de {total}"
 }

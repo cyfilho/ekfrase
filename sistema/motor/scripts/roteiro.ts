@@ -26,12 +26,16 @@
  *  15. X13-5: o castelo contra um Servidor Ekfrase, ao vivo pelo processo principal: a página não abre a rede, o fio cifrado abre
  *      sozinho, fecha ao recarregar e ao trocar de servidor, e volta.
  *
+ *  17. M3: o Gravador do Writer OS dentro do Desktop, com discos simulados e sem internet: a janela dele, à parte dos apps, a
+ *      imagem que está numa mídia, a gravação, a janela que não fecha no meio, e o processo que grava ao lado do Desktop aberto.
+ *
  * Opções: `--sem-montar` (usa o dist/ do Motor e o apps/castelo/dist que existem).
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer as createCanal } from 'node:net';
+import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -40,7 +44,8 @@ import { gerarBlockmap, nomeDoManifesto } from '@ekfrase/atualizacoes';
 import { VERSAO_PROTOCOLO } from '@ekfrase/writer-nucleo';
 import { montarPacote } from '../../../scripts/pacote-app.ts';
 import { criarServidor } from '../../servidor/src/index.ts';
-import { assinadorTeste } from '../../../tests/gravador/imagem-teste.ts';
+import { arquivosTeste, assinadorTeste, comprimirXz, fat32, imagemTeste, MIB, sha256 } from '../../../tests/gravador/imagem-teste.ts';
+import { lerGpt, NOME_BOOT, NOME_DADOS } from '../../writer-os/gravador/src/nucleo/gpt.ts';
 import { electron, montar, MOTOR } from './montar.ts';
 import ptNucleoJson from '../../../locales/pt-BR/nucleo.json' with { type: 'json' };
 import enNucleoJson from '../../../locales/en/nucleo.json' with { type: 'json' };
@@ -345,10 +350,10 @@ try {
   ok((await castelo.locator('.inicio').count()) === 0, 'e não tem as seções que contam o site');
   const temPonte = await castelo.evaluate(() => {
     const m = (window as unknown as { ekfraseMotor?: Record<string, unknown> }).ekfraseMotor;
-    const funcoes = ['apps', 'abrir', 'instalar', 'desinstalar', 'atualizacoes', 'procurar', 'atualizar', 'atualizarPrograma', 'reiniciarPrograma', 'usarModo', 'aoMudar', 'abrirArquivo', 'aoMostrarAtualizacoes', 'recadoDoArquivo', 'aoRecado', 'aoAndar', 'midias', 'opcoesDaMidia', 'escolherMidia', 'largarMidia', 'aoMudarMidias'];
+    const funcoes = ['apps', 'abrir', 'instalar', 'desinstalar', 'atualizacoes', 'procurar', 'atualizar', 'atualizarPrograma', 'reiniciarPrograma', 'usarModo', 'aoMudar', 'abrirArquivo', 'aoMostrarAtualizacoes', 'recadoDoArquivo', 'aoRecado', 'aoAndar', 'midias', 'opcoesDaMidia', 'escolherMidia', 'largarMidia', 'aoMudarMidias', 'gravador'];
     return !!m && Object.isFrozen(m) && funcoes.every((k) => typeof m[k] === 'function') && Object.keys(m).length === funcoes.length;
   });
-  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 21 funções da lista, dos apps, das atualizações, do arquivo e das mídias, congelado)');
+  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 22 funções da lista, dos apps, das atualizações, do arquivo, das mídias e do Gravador, congelado)');
   type Lista = { instalados: Array<{ id: string; versao: string; nome?: string }>; oferecidos: Array<{ id: string; versao: string; naPasta: boolean }> };
   const lista = await castelo.evaluate(() => (window as unknown as { ekfraseMotor: { apps(): Promise<unknown> } }).ekfraseMotor.apps()) as Lista;
   ok(lista.instalados.map((m) => `${m.id}@${m.versao}`).join() === `castelo@${casteloDeVerdade.manifesto.versao}` && lista.instalados[0]?.nome === 'nucleo.app.castelo', 'a lista traz o manifesto do castelo instalado');
@@ -1252,9 +1257,120 @@ try {
   ok(await casteloM.waitForSelector('[data-teste="atualizacoes-da-midia"]', { timeout: 5_000 }).then(() => true, () => false), 'e a tela Atualizações diz que procurou na mídia');
   if (pastaDosPrints) await casteloM.screenshot({ path: join(pastaDosPrints, 'atualizar-pela-midia.png'), fullPage: true });
 
+  await app.close();
+
+  // ⑰ M3: o Gravador do Writer OS dentro do Desktop. Sem os discos de mentira, o roteiro não o abre: os de verdade nunca se olham
+  app = await abrirMotor({ perfil: join(trab, 'perfil-gravador'), pacotes: pacotesDoCastelo });
+  let casteloG = await app.firstWindow();
+  await casteloG.waitForSelector('.castelo', { timeout: 20_000 });
+  await pronto();
+  ok((await casteloG.evaluate(() => (window as unknown as { ekfraseMotor: { gravador(): Promise<unknown> } }).ekfraseMotor.gravador())) === false && (await janelas()) === 1, 'no roteiro, sem discos simulados, o Gravador não abre');
+  await app.close();
+  const img = join(trab, 'ekfrase-writer-os-0.9.0.img');
+  const imagem = imagemTeste(fat32(24 * MIB, arquivosTeste('desktop')));
+  writeFileSync(img, imagem);
+  const imgXz = readFileSync(comprimirXz(img));
+  const comImagem = join(trab, 'midia-com-imagem');
+  const pastaDaImagem = join(comImagem, 'Ekfrase-Atualizacoes', 'writer-os-v0.9.0');
+  mkdirSync(pastaDaImagem, { recursive: true });
+  writeFileSync(join(pastaDaImagem, 'ekfrase-writer-os-0.9.0.img.xz'), imgXz);
+  writeFileSync(join(pastaDaImagem, 'ekfrase-writer-os-0.9.0.img.xz.sha256'), `${sha256(imgXz)}  ekfrase-writer-os-0.9.0.img.xz\n`);
+  writeFileSync(join(pastaDaImagem, 'ekfrase-writer-os-0.9.0.img.xz.minisig'), assinador.assinar(imgXz, 'Ekfrase Writer OS 0.9.0'));
+  ligadas(['SSD (E:)', comImagem]);
+  const discoDeMentira = join(trab, 'pendrive.disco');
+  writeFileSync(discoDeMentira, '');
+  truncateSync(discoDeMentira, 640 * MIB);
+  const pen = { id: 'sim:pen', caminho: discoDeMentira, nome: 'Kingston DataTraveler', tamanho: 640 * MIB, setor: 512, barramento: 'usb', tipo: 'pendrive', serial: 'K1', somenteLeitura: false, particoes: [], recusa: null, writerOS: false };
+  const listaDeDiscos = join(trab, 'discos.json');
+  writeFileSync(listaDeDiscos, JSON.stringify([{ ...pen, id: 'sim:sistema', caminho: join(trab, 'nao-existe.disco'), nome: 'Disco do sistema', serial: 'S', tipo: 'externo', recusa: 'sistema' }, pen]));
+  const cacheDoGravador = join(trab, 'cache-gravador');
+  app = await abrirMotor({ perfil: join(trab, 'perfil-gravador'), pacotes: pacotesDoCastelo, env: { EKFRASE_MOTOR_API: 'http://127.0.0.1:9', EKFRASE_MOTOR_MIDIAS: listaDeMidias, EKFRASE_GRAVADOR_DISCOS: listaDeDiscos, EKFRASE_GRAVADOR_COMPUTADOR: 'livre', EKFRASE_GRAVADOR_CACHE: cacheDoGravador } });
+  app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
+  casteloG = await app.firstWindow();
+  await casteloG.waitForSelector('.castelo', { timeout: 20_000 });
+  await pronto();
+  await irParaApps(casteloG);
+  await casteloG.waitForSelector('[data-teste="gravador-no-motor"]', { timeout: 10_000 });
+  if (pastaDosPrints) await casteloG.screenshot({ path: join(pastaDosPrints, 'gravador-na-lista.png'), fullPage: true });
+  const abriuGravador = app.waitForEvent('window', { timeout: 15_000 });
+  await casteloG.click('[data-teste="gravador-no-motor"] button');
+  const g = await abriuGravador;
+  await g.waitForSelector('[data-teste="disco-sim:pen"]', { timeout: 15_000 });
+  ok(g.url().startsWith('app://gravador/'), `o botão da tela dos apps abre o Gravador na janela dele (${g.url()})`);
+  const noGravador = await g.evaluate(async () => {
+    const w = window as unknown as Record<string, unknown>;
+    return { motor: typeof w['ekfraseMotor'], desktop: typeof w['ekfraseDesktop'], midia: typeof w['ekfraseMidia'], node: typeof w['require'], api: await fetch('/api/v1/').then((r) => r.text(), () => '').then((x) => (x === '' || x.includes('<title>') ? 'nada' : x.slice(0, 80))), rede: await fetch('https://ekfrase.com/').then(() => 'saiu', () => 'nada') };
+  });
+  ok(noGravador.motor === 'undefined' && noGravador.desktop === 'undefined' && noGravador.midia === 'undefined' && noGravador.node === 'undefined' && noGravador.api === 'nada' && noGravador.rede === 'nada', `sem as pontes dos apps, sem o servidor e sem rede (${JSON.stringify(noGravador)})`);
+  ok((await casteloG.evaluate(() => typeof (window as unknown as { gravador?: unknown }).gravador)) === 'undefined', 'e o castelo não tem a ponte do Gravador');
+  ok((await g.locator('[data-teste="ir-atualizacoes"]').count()) === 0, 'sem a parte de o Gravador se atualizar');
+  ok(await g.isDisabled('[data-teste="disco-sim:sistema"] input'), 'o disco do sistema aparece travado');
+  ok(await g.waitForFunction(() => /0\.9\.0/.test(document.querySelector('[data-teste="imagem-release"]')?.textContent ?? ''), null, { timeout: 15_000 }).then(() => true, () => false), 'sem internet, acha a imagem 0.9.0 na mídia');
+  if (pastaDosPrints) await g.screenshot({ path: join(pastaDosPrints, 'gravador-no-desktop.png'), fullPage: true });
+  await casteloG.click('[data-teste="gravador-no-motor"] button');
+  await new Promise((r) => setTimeout(r, 500));
+  ok((await janelas()) === 2, 'o botão de novo só traz a janela que já está aberta');
+  await g.click('[data-teste="disco-sim:pen"]');
+  await g.click('[data-teste="continuar"]');
+  await g.fill('[data-teste="confirmar-nome"]', 'Kingston DataTraveler');
+  await g.waitForSelector('[data-teste="gravar"]:not([disabled])', { timeout: 10_000 });
+  // no meio da gravação: o Desktop não reinicia, e a janela não fecha
+  const gravandoSegurou = app.evaluate(async () => {
+    const x = (globalThis as unknown as { ekfraseMotor: { gravador: { segura(): boolean; janela(): { close(): void; isDestroyed(): boolean } | null } } }).ekfraseMotor.gravador;
+    for (let i = 0; i < 2_000; i++) {
+      if (x.segura()) {
+        const j = x.janela();
+        j?.close();
+        return !!j && !j.isDestroyed();
+      }
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    return null;
+  });
+  await g.click('[data-teste="gravar"]');
+  ok((await gravandoSegurou) === true, 'no meio da gravação, o Desktop não reinicia para se atualizar e a janela do Gravador não fecha');
+  await g.waitForSelector('[data-teste="passo-pronto"], [data-teste="passo-erro"]', { timeout: 120_000 });
+  ok(await g.isVisible('[data-teste="passo-pronto"]'), `gravou (${(await g.getAttribute('[data-teste="erro"]', 'data-detalhe', { timeout: 500 }).catch(() => '')) ?? ''})`);
+  const lerDoDisco = (pos: number, n: number): Buffer => {
+    const fd = openSync(discoDeMentira, 'r');
+    try {
+      const b = Buffer.alloc(n);
+      readSync(fd, b, 0, n, pos);
+      return b;
+    } finally {
+      closeSync(fd);
+    }
+  };
+  const gpt = await lerGpt(async (pos, n) => lerDoDisco(pos, n), 512);
+  const particao1 = imagem.subarray(MIB, imagem.length - MIB);
+  ok(gpt.particoes.map((x) => x.nome).join() === `${NOME_BOOT},${NOME_DADOS}` && sha256(lerDoDisco(MIB, particao1.length)) === sha256(particao1), 'o disco simulado tem as duas partições, e a primeira é a da imagem da mídia');
+  ok(!existsSync(join(cacheDoGravador, 'writer-os-v0.9.0')) && existsSync(join(pastaDaImagem, 'ekfrase-writer-os-0.9.0.img.xz')), 'a cópia sai deste computador, e a da mídia fica');
+  // o mesmo executável com `--ekfrase-trabalhador` (o que o Windows roda como administrador), com o Desktop aberto
+  const token = randomBytes(12).toString('hex');
+  const canal = process.platform === 'win32' ? `\\\\.\\pipe\\ekfrase-roteiro-${token}` : join(trab, 'canal');
+  let recebido = '';
+  const ouvinte = createCanal((s) => s.setEncoding('utf8').on('data', (d: string) => (recebido += d)).on('error', () => undefined));
+  await new Promise<void>((r) => ouvinte.listen(canal, r));
+  const tarefa = join(trab, 'tarefa.json');
+  writeFileSync(tarefa, JSON.stringify({ computador: { tipo: 'entrada' }, canal, token, protegidos: [], simulado: listaDeDiscos }));
+  const saiu = await new Promise<number | null>((r) => {
+    const f = spawn(electron(), [MOTOR, '--ekfrase-trabalhador', tarefa], { env: { ...doSistema, EKFRASE_MOTOR_PERFIL: join(trab, 'perfil-gravador') }, stdio: 'ignore', timeout: 30_000 });
+    f.on('exit', (c) => r(c));
+    f.on('error', () => r(null));
+  });
+  for (let i = 0; i < 50 && !recebido.includes('"fim"'); i++) await new Promise((r) => setTimeout(r, 100));
+  const linhas = recebido.trim().split('\n').map((l) => JSON.parse(l || '{}') as { token?: string; fim?: boolean; ok?: boolean });
+  ok(saiu === 0 && linhas[0]?.token === token && linhas.at(-1)?.fim === true && linhas.at(-1)?.ok === true && !existsSync(tarefa), `o Desktop com --ekfrase-trabalhador vira só o processo que grava (saída ${saiu})`);
+  ok((await janelas()) === 2, 'e o Desktop aberto continua como estava');
+  ouvinte.close();
+  await app.evaluate(() => (globalThis as unknown as { ekfraseMotor: { gravador: { janela(): { close(): void } | null } } }).ekfraseMotor.gravador.janela()?.close());
+  for (let i = 0; i < 50 && (await janelas()) > 1; i++) await new Promise((r) => setTimeout(r, 100));
+  ok((await janelas()) === 1, 'terminada a gravação, a janela dele fecha');
+  ligadas();
+  await app.close();
+
   // ⑭ D5: a rede em todo app, com um servidor só para o Desktop inteiro. (a) O servidor que não responde: o erro diz qual e
   // deixa trocar; a troca confere o endereço, recarrega os apps abertos e vale para todos; cada app tem os seus cookies.
-  await app.close();
   type Pedido = { rota: string; cookie: string };
   const pedidosDoServidor: Pedido[] = [];
   const servidorDeTeste = createServer((req, res) => {

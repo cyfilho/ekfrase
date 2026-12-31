@@ -14,7 +14,10 @@ directories:
 files:
   - package.json
   - dist/main.cjs
+  - dist/motor.cjs
   - dist/preload.cjs
+  # M3: o Gravador do Writer OS (a página, o preload e, no Linux, o processo que grava)
+  - dist/gravador/**/*
 extraResources:
   - from: dist/nativo
     to: nativo

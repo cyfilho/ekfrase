@@ -38,6 +38,8 @@
  *                                  EKFRASE_MOTOR_WRITER_SERVIDOR)
  *   EKFRASE_MOTOR_MIDIAS=<arquivo> as mídias USB de mentira (`[{ nome, raiz }]` em JSON, relido a cada vez); no roteiro, sem
  *                                  ela, nenhuma: ele nunca olha as mídias de verdade
+ *   EKFRASE_GRAVADOR_*             os discos simulados e o resto do Gravador (`gravador/src/pedidos.ts`); no roteiro, sem
+ *                                  EKFRASE_GRAVADOR_DISCOS, a janela dele não abre
  *   EKFRASE_MOTOR_DEVTOOLS=1       DevTools
  */
 import { execFileSync, spawn } from 'node:child_process';
@@ -67,6 +69,7 @@ import { montarLista } from './lista.ts';
 import { midiasLigadas as midiasUSB } from '../../writer-os/gravador/src/nucleo/midias.ts';
 import { AtualizacoesNaMidia, type MidiaLigada, type MidiaNaTela } from './midia.ts';
 import { FiosDosApps } from './fio.ts';
+import { ligarGravador } from './gravador.ts';
 import { configurarProgramaDoMotor } from './programa.ts';
 import { RedeDosApps, type ServidorConferido } from './rede-dos-apps.ts';
 import { semCifraNoCaminho, SERVIDOR_PADRAO, ServidorDoDesktop } from './servidor.ts';
@@ -115,6 +118,8 @@ const gerenciador = new Gerenciador(join(app.getPath('userData'), 'motor'), chav
  * que vem dentro dele (`resources/pacotes`: o catálogo assinado e os pacotes do Release em que o instalador foi montado).
  */
 const pacotes = resolve(env('EKFRASE_MOTOR_PACOTES') ?? (empacotado ? join(process.resourcesPath, 'pacotes') : join(app.getPath('userData'), 'motor', 'pacotes')));
+/** O Desktop está fechando para se atualizar (`reiniciarParaAtualizar`). */
+let reiniciando = false;
 /** A pasta da versão atual de cada app instalado (o que o `app://<id>/` serve). */
 const pastas = new Map<string, string>();
 const sessoes = new Map<string, Session>();
@@ -314,6 +319,19 @@ const midias = new AtualizacoesNaMidia({
     new Notification({ title: so ? msgs['desktop.midia.pronta'].replace('{versao}', so) : msgs['desktop.midia.prontas'], body: msgs['desktop.midia.pode_tirar'].replace('{nome}', () => limpo) }).show();
   },
 });
+
+/** O Gravador do Writer OS (M3), numa janela que não é de app nenhum: fica fora de `janelas`. */
+const gravador = ligarGravador({
+  dist: join(__dirname, 'gravador'),
+  api: env('EKFRASE_MOTOR_API'),
+  guarda,
+  midias: async () => (await midiasLigadas()).map((m) => m.raiz),
+  livre: () => !reiniciando,
+  env,
+  teste,
+  devTools,
+});
+ipcMain.handle(CANAIS.gravador, (e): boolean => doCastelo(e) && gravador.abrir());
 
 /** Os textos por uma mídia (M1): a pasta `Ekfrase/sincronia/`, para todo app. Quem troca é a página de cada um, com as chaves dela. */
 const textos = new TextosNaMidia({
@@ -979,20 +997,20 @@ app.on('second-instance', (_e, argv) => {
       if (j) {
         if (j.isMinimized()) j.restore();
         j.focus();
-      }
+      } else abrirApp(CASA); // só o Gravador está aberto
     });
 });
 
-let reiniciando = false;
 let perguntandoSaida = false;
 
 /**
  * "Reiniciar para atualizar" (X12-6): fecha a janela do Writer antes (para a página gravar a folha aberta e o SQLCipher
  * trancar e soltar o `em-uso.json`), confere de novo o instalador e aplica. Se o UAC for cancelado, o castelo segue aberto.
+ * No meio de uma gravação do Writer OS (M3), nada fecha: a janela do Gravador vem para a frente com o aviso.
  */
 async function reiniciarParaAtualizar(): Promise<boolean> {
   const p = programa ? atualizacoes.prontaDoPrograma() : null;
-  if (!p || !programa || reiniciando) return false;
+  if (!p || !programa || reiniciando || gravador.segura()) return false;
   reiniciando = true;
   const jw = janelas.get(WRITER);
   if (jw && !jw.isDestroyed()) {
@@ -1019,6 +1037,7 @@ async function reiniciarParaAtualizar(): Promise<boolean> {
     if (!j.isDestroyed()) j.destroy();
   }
   janelas.clear();
+  gravador.janela()?.destroy();
   setImmediate(() => app.quit());
   return true;
 }
@@ -1138,6 +1157,7 @@ void app.whenReady().then(async () => {
         atalhosDe: (id: string) => atalhos?.deApp(id) ?? [],
         janelas,
         writer: () => writer,
+        gravador,
       }
     : pronto;
   avisarPronto();

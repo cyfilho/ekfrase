@@ -238,5 +238,8 @@
   "atualizacoes.situacao.disponivel.midia": "There is a new version ({nova}) on the drive.",
   "atualizacoes.situacao.baixando.midia": "Copying version {nova} from the drive… {pct}%. Do not remove the drive now.",
   "atualizacoes.erro.sem-midia": "No internet, and no drive plugged into this computer has updates.",
-  "atualizacoes.erro.midia": "The drive could not be read to the end. Plug it in again and try once more."
+  "atualizacoes.erro.midia": "The drive could not be read to the end. Plug it in again and try once more.",
+  "imagem.midia": "Writer OS {versao} ({tamanho}) is on a drive connected to this computer, so there is nothing to download. The image is copied and its Ekfrase seal is checked, the signature that proves it was not changed.",
+  "fase.copiar": "Copying the image from the drive…",
+  "fase.copiar-quanto": "Copying the image from the drive… {feito} of {total}"
 }
