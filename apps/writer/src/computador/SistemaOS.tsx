@@ -25,6 +25,7 @@ import { aoPedido, pedir } from '../pedidos.ts';
 import { t, tr } from '../textos.ts';
 import { Avisos, Camada, Confirmacoes, avisar, confirmar, focaveis } from '../ui.tsx';
 import { atualizacoesDaCasca, ParteAtualizacoes } from './Atualizacoes.tsx';
+import { LevarAOutroWriterOS } from './LevarOS.tsx';
 import { casca, gravarAgora, mudarEstado, mudarEstadoOS, noOS, sistemaOS, useEstadoCasca, useEstadoOS } from './casca.ts';
 import { EscolhaServidor, Moldura, PerguntaEspelho, Senha, DetalhesTecnicos, textoDoErroCasca } from './Telas.tsx';
 import { CadeadoDaVpn, ParteVpn, useVpnLigada } from './VpnOS.tsx';
@@ -1400,7 +1401,12 @@ function ParteDoSistema({ secao, recado }: { secao: SecaoOS; recado: (texto: str
     case 'discos':
       return <ParteDosDiscos recado={recado} />;
     case 'atualizacoes':
-      return <ParteAtualizacoes />;
+      return (
+        <>
+          <ParteAtualizacoes />
+          <LevarComOsDiscos recado={recado} />
+        </>
+      );
     case 'tutorial':
       return (
         <Secao titulo={t(TITULO_TUTORIAL)} teste="os-painel-tutorial">
@@ -1512,6 +1518,11 @@ function SalvarDiagnostico() {
       {recado && <p role="status" data-teste="os-diagnostico-recado">{recado}</p>}
     </div>
   );
+}
+
+function LevarComOsDiscos({ recado }: { recado: (texto: string) => void }) {
+  const [discos, reler] = useDiscos();
+  return <LevarAOutroWriterOS discos={discos} reler={reler} recado={recado} />;
 }
 
 function ParteDosDiscos({ recado }: { recado: (texto: string) => void }) {

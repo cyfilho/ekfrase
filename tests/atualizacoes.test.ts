@@ -7,7 +7,7 @@
  * caminho; a versão que não ligou não volta; sem a partição de dados. O `ekfrase-atualizar.sh` e o GRUB de verdade são
  * conferidos no QEMU (`tests/writer-os/qemu.py`, teste_atualizar e teste_voltar).
  */
-import { aindaConfere, API_DA_MIDIA, Atualizador, baixarArquivo, buscarDaMidia, canalAceita, compararVersoes, conferirManifesto, ErroManifesto, GuardaDeChaves, lancamentos, lancamentosDaMidia, lerManifesto, levarWriterOS, limparVelho, maisNova, midiasComAtualizacoes, nomeDoManifesto, nomeDoManifestoApp, proximaBusca, tirarDaMidia, trocarNoLugar, type Buscar } from '@ekfrase/atualizacoes';
+import { aindaConfere, API_DA_MIDIA, Atualizador, baixarArquivo, buscarDaMidia, canalAceita, compararVersoes, conferirManifesto, ErroManifesto, GuardaDeChaves, lancamentos, lancamentosDaMidia, lerManifesto, levarParaAMidia, limparVelho, maisNova, midiasComAtualizacoes, nomeDoManifesto, nomeDoManifestoApp, proximaBusca, tirarDaMidia, trocarNoLugar, type Buscar } from '@ekfrase/atualizacoes';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -261,6 +261,8 @@ describe('o Writer OS se atualiza (atualizacoes-os.ts, sistema simulado, "GitHub
   });
   const buscar: Buscar = (u, i) => fetch(u, i);
 
+  const SO_OS = { itens: ['writer-os'] };
+
   /** A mídia (§9): a pasta `Ekfrase-Atualizacoes/<tag>/` com os arquivos do Release publicado. */
   function naMidia(versao: string, mexer?: string): string {
     const raiz = mkdtempSync(join(tmpdir(), 'ekfrase-midia-'));
@@ -371,9 +373,9 @@ describe('o Writer OS se atualiza (atualizacoes-os.ts, sistema simulado, "GitHub
     pastas.push(raiz);
     mkdirSync(join(raiz, 'Ekfrase-Atualizacoes', 'writer-os-v0.1.0'), { recursive: true });
     const guarda = new GuardaDeChaves({ extras: [ass.chave] });
-    expect(await levarWriterOS({ raiz, buscar, guarda, api: base })).toMatchObject({ versao: '0.2.1', jaEstava: false });
+    expect(await levarParaAMidia({ ...SO_OS, raiz, buscar, guarda, api: base })).toEqual({ jaEstava: false, levados: [{ item: 'writer-os', versao: '0.2.1' }] });
     expect(readdirSync(join(raiz, 'Ekfrase-Atualizacoes'))).toEqual(['writer-os-v0.2.1']);
-    expect((await levarWriterOS({ raiz, buscar, guarda, api: base })).jaEstava).toBe(true);
+    expect((await levarParaAMidia({ ...SO_OS, raiz, buscar, guarda, api: base })).jaEstava).toBe(true);
     const { sistema, at } = montar({ midia: raiz, semRede: true });
     await at.iniciar();
     expect((await at.procurar()).situacao).toBe('pronta');
@@ -384,7 +386,7 @@ describe('o Writer OS se atualiza (atualizacoes-os.ts, sistema simulado, "GitHub
     const fora = mkdtempSync(join(tmpdir(), 'ekfrase-fora-'));
     pastas.push(falsa, fora);
     symlinkSync(fora, join(falsa, 'Ekfrase-Atualizacoes'), 'junction');
-    await expect(levarWriterOS({ raiz: falsa, buscar, guarda, api: base })).rejects.toThrow();
+    await expect(levarParaAMidia({ ...SO_OS, raiz: falsa, buscar, guarda, api: base })).rejects.toThrow();
     expect(readdirSync(fora)).toEqual([]);
     if (process.platform === 'win32') {
       // a junção pelo nome do volume: o `lstat` diz que é uma pasta comum
@@ -393,13 +395,13 @@ describe('o Writer OS se atualiza (atualizacoes-os.ts, sistema simulado, "GitHub
       const volume = execFileSync('mountvol', [`${fora.slice(0, 2)}\\`, '/L'], { encoding: 'utf8' }).trim();
       execFileSync('cmd.exe', ['/c', 'mklink', '/J', join(outra, 'Ekfrase-Atualizacoes'), `${volume}${fora.slice(3)}`]);
       expect(midiasComAtualizacoes([outra])).toEqual([]);
-      await expect(levarWriterOS({ raiz: outra, buscar, guarda, api: base })).rejects.toThrow();
+      await expect(levarParaAMidia({ ...SO_OS, raiz: outra, buscar, guarda, api: base })).rejects.toThrow();
       expect(readdirSync(fora)).toEqual([]);
     }
     // sem o lacre certo, a pasta nem ganha o nome da versão
     publicar('0.2.3', true);
     oferta = [{ versao: '0.2.3' }];
-    await expect(levarWriterOS({ raiz, buscar, guarda, api: base })).rejects.toThrow();
+    await expect(levarParaAMidia({ ...SO_OS, raiz, buscar, guarda, api: base })).rejects.toThrow();
     expect(existsSync(join(raiz, 'Ekfrase-Atualizacoes', 'writer-os-v0.2.3'))).toBe(false);
   });
 
@@ -415,16 +417,17 @@ describe('o Writer OS se atualiza (atualizacoes-os.ts, sistema simulado, "GitHub
       return buscar(u, i);
     };
     const andamento: [number, number][] = [];
-    await levarWriterOS({ raiz, buscar: contar, guarda, api: base, aoAndar: (_n, feito, total) => andamento.push([feito, total]) });
+    await levarParaAMidia({ ...SO_OS, raiz, buscar: contar, guarda, api: base, aoAndar: (_n, feito, total) => andamento.push([feito, total]) });
     // a barra é uma só para todos os arquivos e nunca volta
     expect(new Set(andamento.map(([, t]) => t)).size).toBe(1);
     expect(andamento.every(([f], i) => i === 0 || f >= andamento[i - 1]![0])).toBe(true);
     expect(andamento.at(-1)![0]).toBe(andamento.at(-1)![1]);
     pedidos.length = 0;
     let comecou = 0;
-    const rapido = () => levarWriterOS({ raiz, buscar: contar, guarda, api: base, rapido: true, aoComecar: () => comecou++ });
-    expect(await rapido()).toMatchObject({ versao: '0.2.1', jaEstava: true });
-    expect(pedidos).toHaveLength(1);
+    const rapido = () => levarParaAMidia({ ...SO_OS, raiz, buscar: contar, guarda, api: base, rapido: true, aoComecar: () => comecou++ });
+    expect(await rapido()).toEqual({ jaEstava: true, levados: [{ item: 'writer-os', versao: '0.2.1' }] });
+    // só a lista e os textos assinados, que são pequenos
+    expect(pedidos.filter((u) => u.includes('/d/') && !/\.json(\.minisig)?$/.test(u))).toEqual([]);
     expect(comecou).toBe(0);
     // a mídia tirada no meio de uma gravação de antes: um arquivo menor do que devia
     const sq = join(raiz, 'Ekfrase-Atualizacoes', 'writer-os-v0.2.1', 'ekfrase-writer-os-0.2.1.squashfs');
@@ -437,7 +440,7 @@ describe('o Writer OS se atualiza (atualizacoes-os.ts, sistema simulado, "GitHub
     publicar('0.2.2');
     oferta = [{ versao: '0.2.2' }];
     const parar = new AbortController();
-    await expect(levarWriterOS({ raiz, buscar, guarda, api: base, sinal: parar.signal, aoAndar: () => parar.abort() })).rejects.toThrow();
+    await expect(levarParaAMidia({ ...SO_OS, raiz, buscar, guarda, api: base, sinal: parar.signal, aoAndar: () => parar.abort() })).rejects.toThrow();
     expect(existsSync(join(raiz, 'Ekfrase-Atualizacoes', 'writer-os-v0.2.2'))).toBe(false);
     expect(existsSync(sq)).toBe(true);
     // o que não é nosso fica, e a pasta com ele

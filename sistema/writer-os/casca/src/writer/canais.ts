@@ -13,6 +13,7 @@ import { gravarLembrado, lerLembrado } from '../motor/pastas.ts';
 import { origemDe } from '../motor/rede.ts';
 import { FUSOS, TECLADOS, type Sistema } from '../motor/sistema.ts';
 import type { DadosDoWriter } from './dados.ts';
+import type { LevarAOutro } from './levar-os.ts';
 import type { WriterOS } from './os.ts';
 
 type Funcao = (...a: never[]) => unknown;
@@ -49,6 +50,8 @@ export interface OpcoesCanais {
   sistema: Sistema | null;
   /** As atualizações do app (docs/ATUALIZACOES.md): o Writer OS (U1, a cópia de reserva) ou o computador (U2). */
   atualizacoes?: MotorDeAtualizacoes | null;
+  /** Só no Writer OS: levar a versão nova a outro, numa mídia (docs/ATUALIZACOES.md §9). */
+  levar?: LevarAOutro | null;
   /** "Reiniciar agora" (só o computador): fecha, aplica a versão pronta e abre de novo. */
   reiniciarAtualizacao?: (() => Promise<void>) | null;
   /** "Escolher outra pasta…" (o seletor do Windows; no Writer OS não há: `null`). */
@@ -174,6 +177,14 @@ export function criarCanais(o: OpcoesCanais): Canais {
     } satisfies Record<string, Funcao>);
     const reiniciar = o.reiniciarAtualizacao;
     if (reiniciar) pedidos['at:reiniciar'] = () => reiniciar();
+    const levar = o.levar;
+    if (levar) {
+      Object.assign(pedidos, {
+        'at:levar-estado': () => levar.estado(),
+        'at:levar': (id: string) => levar.comecar(texto(id)),
+        'at:levar-parar': () => levar.parar(),
+      } satisfies Record<string, Funcao>);
+    }
   }
 
   return {

@@ -684,6 +684,15 @@ async function percorrerAtualizacoes(abrir: Abrir, base: string, comum: Record<s
         r.ok(await r.esperar('atualizacoes-situacao-pronta', 15000), 'Instalar: a 0.2.2 baixa, confere e fica pronta');
         r.ok(await r.focoChega('atualizacoes-procurar'), 'depois do Instalar, o foco continua no mesmo botão (agora "Procurar agora")');
         r.ok(await esperarRelato(raiz, 'atualizacao pronta 0.2.2 -'), 'o agente: atualizacao pronta 0.2.2');
+        // este Writer OS leva a última versão a outro, numa mídia (30/12/2026, docs/ATUALIZACOES.md §9)
+        r.ok(await r.esperar('os-levar-gravar', 5000), 'a parte "Atualizações" oferece gravar a versão numa mídia para outro Writer OS');
+        if (await r.tabAte('os-levar-gravar')) await r.tecla('Enter');
+        r.ok(await r.esperar('os-levar-pronto', 20000), 'gravou e diz que está pronto');
+        const levada = join(raiz, 'media', 'OUTRO', 'Ekfrase-Atualizacoes', 'writer-os-v0.2.2');
+        r.ok(existsSync(join(levada, 'ekfrase-writer-os-0.2.2.squashfs')) && existsSync(join(levada, 'ekfrase-writer-os-0.2.2.atualizacao.json.minisig')), 'a 0.2.2 está inteira na mídia, com o lacre');
+        await foto(p, '22-levar-a-outro');
+        if (await r.tabAte('os-levar-ejetar')) await r.tecla('Enter');
+        r.ok(await p.waitForSelector('[data-teste="os-levar-ejetar"]', { state: 'detached', timeout: 5000 }).then(() => true, () => false), 'Ejetar solta a mídia');
         await r.tecla('Escape');
         r.ok((await r.esperar('os-menu-atualizacoes', 3000)) && (await r.focoEm('os-menu-atualizacoes')), 'Esc volta ao menu, no item "Atualizações"');
         // o teclado (30/12): testar uma tecla, desligar o Num Lock e levar o diagnóstico numa mídia

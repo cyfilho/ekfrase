@@ -183,13 +183,35 @@ export interface EstadoAtualizacoes {
    * só do app que não abriu (U3, docs/ATUALIZACOES.md §8).
    */
   voltou: { de: string; para: string; tipo?: 'app' } | null;
-  /** Writer OS: a nova (ou a última busca que valeu) veio de uma mídia ligada ao computador, não da internet. */
+  /** A nova (ou a última busca que valeu) veio de uma mídia ligada ao computador, não da internet. */
   daMidia?: boolean;
   /**
    * Writer OS (U3): o que a nova troca. `app` = só o app (vale em poucos segundos, ao reabrir o Writer, sem pedir a senha);
    * `sistema` = a imagem inteira (vale ao ligar de novo). Sem o campo: a imagem inteira (e o computador).
    */
   tipo?: 'app' | 'sistema';
+}
+
+export type ErroDeLevar = 'sem-rede' | 'lacre' | 'sem-espaco' | 'falhou';
+
+/** Um Writer OS levando a última versão a uma mídia, para outro Writer OS (docs/ATUALIZACOES.md §9). */
+export interface EstadoDeLevar {
+  situacao: 'parado' | 'levando' | 'pronto' | 'erro';
+  /** O `id` do disco (`DiscoUSB`). */
+  disco: string | null;
+  versao: string | null;
+  /** Em bytes. */
+  feito: number;
+  total: number;
+  erro: ErroDeLevar | null;
+}
+
+export interface PonteDeLevar {
+  estado(): Promise<EstadoDeLevar>;
+  /** Grava no disco USB `id` da lista do sistema; o andamento vem pelo `aoMudar`. */
+  comecar(id: string): Promise<EstadoDeLevar>;
+  parar(): Promise<EstadoDeLevar>;
+  aoMudar(f: (e: EstadoDeLevar) => void): () => void;
 }
 
 export interface PonteAtualizacoes {
@@ -205,6 +227,8 @@ export interface PonteAtualizacoes {
    * segundos, no mesmo lugar e sem pedir a senha (a imagem inteira continua valendo ao ligar de novo).
    */
   reiniciar?(): Promise<void>;
+  /** Só no Writer OS: levar a versão nova a outro, numa mídia. */
+  levar?: PonteDeLevar;
   /** Cada mudança (o andamento, pronta, erro). Devolve o "parar de ouvir". */
   aoMudar(f: (e: EstadoAtualizacoes) => void): () => void;
 }

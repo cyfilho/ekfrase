@@ -17,7 +17,7 @@ import { ed25519 } from '@noble/curves/ed25519.js';
 import { blake2b } from '@noble/hashes/blake2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { gerarBlockmap, lerBlockmap, nomeDoManifesto } from '@ekfrase/atualizacoes';
+import { gerarBlockmap, lerBlockmap, nomeDoManifesto, PASTA_NA_MIDIA } from '@ekfrase/atualizacoes';
 import { gravarEkfr } from '../packages/arquivo/src/ekfr.ts';
 import { entradasDoPacoteApp, envelopeDoPacote, lerChaveMinisign, lerManifestoApp, type ManifestoApp } from '../packages/motor/src/index.ts';
 import { AndamentoDoApp, type Andamento } from '../sistema/motor/src/andamento.ts';
@@ -154,11 +154,11 @@ afterEach(async () => {
   for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true });
 });
 
-async function motor(agora = () => Date.parse('2026-12-21T12:00:00Z')) {
+async function motor(agora = () => Date.parse('2026-12-21T12:00:00Z'), midias?: string[]) {
   const raiz = novaPasta('raiz');
   const g = new Gerenciador(raiz, T.chave);
   await g.abrir();
-  const a = new AtualizacoesDoMotor({ raiz, gerenciador: g, buscar: (u, i) => fetch(u, i), api: base, agora });
+  const a = new AtualizacoesDoMotor({ raiz, gerenciador: g, buscar: (u, i) => fetch(u, i), api: base, agora, ...(midias ? { midias: () => Promise.resolve(midias) } : {}) });
   await a.abrir();
   return { raiz, g, a };
 }
@@ -459,6 +459,70 @@ describe('as atualizações pelo Release do público', () => {
     publicar('motor-v0.1.0', [{ id: 'notas', versao: '0.2.0' }], '2026-12-21');
     (releases[0] as { assets: Array<{ browser_download_url: string }> }).assets.forEach((x) => (x.browser_download_url = x.browser_download_url.replace('127.0.0.1', 'localhost')));
     expect(await a.procurar()).toMatchObject({ erro: 'sem-rede' });
+  });
+});
+
+describe('M2: sem internet, pelas mídias ligadas (docs/ATUALIZACOES.md §9)', () => {
+  /** Os Releases publicados até aqui, copiados para uma mídia; depois a internet cai. */
+  function soNaMidia(mexer?: string): string {
+    const midia = novaPasta('midia');
+    for (const [caminho, b] of arquivos) {
+      const [, tag, nome] = caminho.split('/');
+      mkdirSync(join(midia, PASTA_NA_MIDIA, tag!), { recursive: true });
+      writeFileSync(join(midia, PASTA_NA_MIDIA, tag!, nome!), nome === mexer ? new Uint8Array(b.length) : b);
+    }
+    foraDoAr = true;
+    return midia;
+  }
+
+  it('acha a versão nova e os apps que não estão instalados, e instala pela mídia', async () => {
+    publicar('motor-v0.2.0', [{ id: 'notas', versao: '0.2.0' }, { id: 'maker', versao: '0.1.0' }], '2026-12-21');
+    const { g, a, raiz } = await motor(undefined, [soNaMidia()]);
+    await g.instalar(pastaDePacotes([{ id: 'notas', versao: '0.1.0' }]), 'notas');
+    expect(await a.procurar()).toMatchObject({ erro: null, daMidia: true, disponiveis: [{ id: 'notas', de: '0.1.0', para: '0.2.0' }] });
+    expect(a.estado().novos.map((x) => x.id)).toEqual(['maker']);
+    expect(await a.atualizar('notas')).toMatchObject({ ok: true });
+    expect(await a.instalar('maker', novaPasta('vazia'))).toMatchObject({ ok: true });
+    expect((await g.instalados()).map((x) => x.versao).sort()).toEqual(['0.1.0', '0.2.0']);
+    // o endereço de uma mídia não fica guardado para a próxima vez
+    expect(JSON.parse(readFileSync(join(raiz, 'atualizacoes.json'), 'utf8')).release ?? null).toBeNull();
+    // a falta de internet continua contando: a próxima tentativa sai logo
+    expect(a.proximaEm()).toBeLessThanOrEqual(60_000);
+  });
+
+  it('o pacote mexido não se instala; o catálogo mexido é recusado, e vale o da outra versão', async () => {
+    publicar('motor-v0.2.0', [{ id: 'notas', versao: '0.2.0' }], '2026-12-21');
+    const x = await motor(undefined, [soNaMidia('notas-0.2.0.ekfr')]);
+    await x.g.instalar(pastaDePacotes([{ id: 'notas', versao: '0.1.0' }]), 'notas');
+    await x.a.procurar();
+    expect(await x.a.atualizar('notas')).toMatchObject({ ok: false });
+    expect((await x.g.instalados())[0]!.versao).toBe('0.1.0');
+    foraDoAr = false;
+    publicar('motor-v0.3.0', [{ id: 'notas', versao: '0.3.0' }], '2026-12-22', OUTRA);
+    const y = await motor(undefined, [soNaMidia()]);
+    await y.g.instalar(pastaDePacotes([{ id: 'notas', versao: '0.1.0' }]), 'notas');
+    expect(await y.a.procurar()).toMatchObject({ erro: null, daMidia: true, disponiveis: [{ id: 'notas', de: '0.1.0', para: '0.2.0' }] });
+  });
+
+  it('uma mídia velha não faz voltar versão, e sem mídia nenhuma o erro é o da internet', async () => {
+    publicar('motor-v0.1.0', [{ id: 'notas', versao: '0.1.0' }], '2026-12-19');
+    const { g, a } = await motor(undefined, [soNaMidia()]);
+    await g.instalar(pastaDePacotes([{ id: 'notas', versao: '0.2.0' }], '2026-12-21'), 'notas');
+    expect(await a.procurar()).toMatchObject({ erro: null, daMidia: true, disponiveis: [] });
+    expect((await g.instalados())[0]!.versao).toBe('0.2.0');
+    const vazia = await motor(undefined, [novaPasta('midia')]);
+    expect(await vazia.a.procurar()).toMatchObject({ erro: 'sem-rede', daMidia: false });
+  });
+
+  it('com internet, vale a internet, e a mídia nem é lida', async () => {
+    publicar('motor-v0.3.0', [{ id: 'notas', versao: '0.3.0' }], '2026-12-22');
+    const midia = soNaMidia();
+    foraDoAr = false;
+    releases = [];
+    publicar('motor-v0.2.0', [{ id: 'notas', versao: '0.2.0' }], '2026-12-21');
+    const { g, a } = await motor(undefined, [midia]);
+    await g.instalar(pastaDePacotes([{ id: 'notas', versao: '0.1.0' }]), 'notas');
+    expect(await a.procurar()).toMatchObject({ daMidia: false, disponiveis: [{ id: 'notas', de: '0.1.0', para: '0.2.0' }] });
   });
 });
 
@@ -775,7 +839,7 @@ describe('o castelo lê o estado das atualizações conferido', () => {
         disponiveis: [{ id: 'notas', de: '0.1.0', para: '0.2.0' }, { id: '../x', de: '0.1.0', para: '0.2.0' }],
         voltas: [{ id: 'notas', falhou: '0.2.0', versao: '0.1.0' }, { id: 'notas', falhou: 'x', versao: '0.1.0' }],
       }),
-    ).toEqual({ modo: 'perguntar', procurando: false, ultimaBusca: 5, erro: null, disponiveis: [{ id: 'notas', de: '0.1.0', para: '0.2.0' }], voltas: [{ id: 'notas', falhou: '0.2.0', versao: '0.1.0' }], semLista: null });
+    ).toEqual({ modo: 'perguntar', procurando: false, ultimaBusca: 5, erro: null, daMidia: false, disponiveis: [{ id: 'notas', de: '0.1.0', para: '0.2.0' }], voltas: [{ id: 'notas', falhou: '0.2.0', versao: '0.1.0' }], semLista: null });
     // D4: o que a tela dos apps diz sem a lista; um valor que não existe vira null
     expect(lerEstado({ modo: 'automaticas', semLista: 'procurando' })?.semLista).toBe('procurando');
     expect(lerEstado({ modo: 'automaticas', semLista: 'sem-rede' })?.semLista).toBe('sem-rede');
