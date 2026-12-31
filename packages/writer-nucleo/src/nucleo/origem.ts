@@ -45,6 +45,13 @@ export async function marcarOrigens(local: LocalDoAparelho, ids: Iterable<string
   await local.gravarConfig(CHAVE_ORIGENS, o);
 }
 
+/** O que saiu daqui não precisa mais de origem. */
+export async function esquecerOrigens(local: LocalDoAparelho, ids: Iterable<string>): Promise<void> {
+  const o: Record<string, Origem> = { ...(await lerOrigens(local)) };
+  for (const id of ids) delete o[id];
+  await local.gravarConfig(CHAVE_ORIGENS, o);
+}
+
 /** As histórias e ideias soltas que NÃO vão para `conta`: as de outra conta e as que ela mesma já levou. */
 export function naoVaoPara(origens: Origens, conta: string): Set<string> {
   const saida = new Set<string>();

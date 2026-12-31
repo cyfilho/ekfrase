@@ -25,7 +25,8 @@ import { useContaDoWriter } from './conta.ts';
 import { comandosDeAgora, emCampo, teclaDe, useComandos } from './comandos.ts';
 import { registrarDiagnostico } from './diagnostico.ts';
 import { Estante, novaHistoria } from './Estante.tsx';
-import { ProvedorDeSessao, abrirSessao, fecharSessao, levarLocais, perguntaDoSair, prepararNoNucleoPorTras, proximaEsperaPorTras, recuperarDeRevogado, textosLocais, trocarSessao, useSessao, type Sessao } from './estado.ts';
+import { Levar, jaPerguntouDeLevar } from './Levar.tsx';
+import { ProvedorDeSessao, abrirSessao, fecharSessao, perguntaDoSair, prepararNoNucleoPorTras, proximaEsperaPorTras, recuperarDeRevogado, textosLocais, trocarSessao, useSessao, type Sessao } from './estado.ts';
 import { Historia } from './Historia.tsx';
 import { Historico } from './Historico.tsx';
 import { IconeEngrenagem, IconeLampada, IconeLupa, IconePena, IconeSanduiche, IconeTeclado } from './icones.tsx';
@@ -37,8 +38,8 @@ import { aoPedido, definirRecuperarNuvem, definirTentarAgora, esperarTentativaEm
 import { Personagens } from './Personagens.tsx';
 import { mudarPrefs, usePrefs } from './prefs.ts';
 import { ir, lerRota, useRota, type Rota } from './rotas.ts';
-import { t, tr, textoDoErro } from './textos.ts';
-import { Avisos, Camada, Confirmacoes, avisar, camadaAberta, confirmar, focarTela } from './ui.tsx';
+import { t, tr } from './textos.ts';
+import { Avisos, Confirmacoes, camadaAberta, confirmar, focarTela } from './ui.tsx';
 import { docsDaCasca, naCasca, noOS } from './computador/casca.ts';
 import { AlertaDeBateria } from './bateria.tsx';
 import { PendriveOS } from './computador/PendriveOS.tsx';
@@ -601,19 +602,14 @@ function Casca() {
   useEffect(() => {
     if (!s.conta) return;
     let vivo = true;
-    void textosLocais(s.dono).then((n) => {
-      if (!vivo || (!n.historias && !n.ideias)) return;
-      try {
-        if (sessionStorage.getItem('ekfrase.writer.levar') === s.dono) return;
-      } catch {
-        // sem sessionStorage: pergunta
-      }
+    void textosLocais(s).then((n) => {
+      if (!vivo || !n.perguntar || jaPerguntouDeLevar(s.dono)) return;
       setAberta((a) => a ?? 'levar');
     });
     return () => {
       vivo = false;
     };
-  }, [s.dono]);
+  }, [s]);
 
   useComandos(() => [
     { id: 'paleta', rotulo: t('writer.cmd.paleta'), atalho: 'Ctrl+K', fazer: () => pedir('paleta') },
@@ -693,66 +689,6 @@ function Casca() {
       <RodapeEkfrase t={t} />
       {camadas}
     </div>
-  );
-}
-
-/** Levar para a conta o que foi escrito neste aparelho sem conta (`adotar`). */
-function Levar({ fechar }: { fechar: () => void }) {
-  const s = useSessao();
-  const [n, setN] = useState<{ historias: number; ideias: number } | null>(null);
-  const [levando, setLevando] = useState(false);
-  useEffect(() => void textosLocais(s.dono).then(setN), []);
-  const lembrar = () => {
-    try {
-      sessionStorage.setItem('ekfrase.writer.levar', s.dono);
-    } catch {
-      // sem sessionStorage: pergunta de novo na próxima visita
-    }
-  };
-  const levar = async () => {
-    setLevando(true);
-    try {
-      // no núcleo, antes de levar, este aparelho baixa o que a conta já tem (sem rede, fica para depois)
-      if (!(await levarLocais(s))) {
-        avisar(t('writer.levar.sem-rede'), 'erro');
-        setLevando(false);
-        return;
-      }
-      avisar(t('writer.levar.feito'));
-      lembrar();
-      fechar();
-    } catch (e) {
-      avisar(textoDoErro((e as { codigo?: string }).codigo), 'erro');
-      setLevando(false);
-    }
-  };
-  return (
-    <Camada
-      titulo={t('writer.levar.titulo')}
-      fechar={() => {
-        lembrar();
-        fechar();
-      }}
-      teste="levar"
-    >
-      <p>{n ? t('writer.levar.texto', { historias: n.historias, ideias: n.ideias, nome: s.conta?.nome ?? '' }) : t('writer.carregando')}</p>
-      <div class="acoes-linha">
-        <button
-          type="button"
-          class="botao"
-          onClick={() => {
-            lembrar();
-            fechar();
-          }}
-          data-teste="levar-nao"
-        >
-          {t('writer.levar.nao')}
-        </button>
-        <button type="button" class="botao principal" disabled={!n || levando} aria-busy={levando} onClick={() => void levar()} data-foco-inicial data-teste="levar-sim">
-          {t('writer.levar.botao')}
-        </button>
-      </div>
-    </Camada>
   );
 }
 

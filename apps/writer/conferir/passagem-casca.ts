@@ -17,7 +17,9 @@
  *
  * Com `--conta-ja-passou` (o Writer OS simulado, a ponte e o MariaDB de verdade): um navegador passa a conta ao núcleo; o OS
  * entra nela e abre a estante; Sair pelo menu da engrenagem deixa a história em "sem conta" (FB-0065); aberto de novo, a
- * tela da senha tem Desligar, Reiniciar e "Esqueci a senha", que apaga os textos e volta a "Crie a senha" (FB-0064).
+ * tela da senha tem Desligar, Reiniciar e "Esqueci a senha", que apaga os textos e volta a "Crie a senha" (FB-0064). No meio (W-LEVAR): o
+ * navegador apaga a história na conta, o OS entra de novo, a janela "levar" diz que ela foi apagada na conta, e "Apagar deste aparelho" tira a
+ * cópia daqui e o `.md` dela.
  *
  * Precisa do Electron da casca (`npm ci` em sistema/writer-os/casca). Sai com 0 se tudo aconteceu; 1 senão.
  */
@@ -28,7 +30,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { _electron, chromium, type ElectronApplication, type Page } from 'playwright';
+import { _electron, chromium, type Browser, type ElectronApplication, type Page } from 'playwright';
 import { banco, escreverSegredos, esperarPorta, garantirMariaDB, instalarPonte, ligarPonte } from '../../../scripts/ambiente.ts';
 import { trocarContasDeExemplo } from '../../../scripts/contas-exemplo.ts';
 import { electron, montar } from '../../../sistema/writer-os/casca/scripts/montar.ts';
@@ -40,6 +42,7 @@ const ANTES = 'Escrito no formato de antes.';
 const DEPOIS = ' E mais isto, logo antes de fechar.';
 const DIA = 24 * 60 * 60 * 1000;
 const CONTA_JA_PASSOU = process.argv.includes('--conta-ja-passou');
+const PRINTS = process.env['EKFRASE_PRINTS_LEVAR'] ?? '';
 const CONTA = process.argv.find((a) => a.startsWith('--conta='))?.slice(8) ?? 'perfil@exemplo.local';
 
 function arquivos(pasta: string): string[] {
@@ -111,6 +114,7 @@ async function rodarContaJaPassou(): Promise<void> {
   let ponteProc: ChildProcess | null = null;
   let proxy: Server | null = null;
   let app: ElectronApplication | null = null;
+  let nav: Browser | null = null;
 
   const contar = (r: Roteiro) => {
     passos += r.passos;
@@ -120,6 +124,51 @@ async function rodarContaJaPassou(): Promise<void> {
     passos++;
     console.log(`${certo ? '✓' : '✗'} ${frase}`);
     if (!certo) falhas.push(frase);
+  };
+
+  /** W-LEVAR, o caso do Alcy (31/12/2026): a cópia que ficou aqui ao sair, a história apagada na conta por outro aparelho, e entrar de novo. */
+  const levarComAApagada = async (p: Page, pg: Page, r: Roteiro): Promise<void> => {
+    const FAROL = 'O farol do fim do mundo';
+    const md = () => arquivos(join(dadosOS, 'espelho')).filter((f) => f.endsWith('.md') && f.includes('farol'));
+    const espera = async (f: () => boolean | Promise<boolean>, ms = 20_000) => {
+      for (const fim = Date.now() + ms; Date.now() < fim; await p.waitForTimeout(250)) if (await f()) return true;
+      return false;
+    };
+    ok(await espera(() => md().length > 0), `W-LEVAR: a cópia de sem conta tem o .md (${md().length})`);
+    // apagada na conta, pelo navegador
+    await pg.locator('[data-teste="livro"]', { hasText: FAROL }).first().click();
+    await pg.waitForSelector('[data-teste="tela-historia"]', { timeout: 30_000 });
+    await pg.keyboard.press('Control+k');
+    await pg.click('[data-teste="cmd-apagar-historia"]');
+    await pg.locator('[data-ekf-secao="apagar-espaco"]').getByRole('button', { name: 'Apagar', exact: true }).click();
+    ok(await espera(async () => !(await pg.evaluate(() => document.querySelector('[data-teste="livros"]')?.textContent ?? '')).includes(FAROL)), 'o navegador apaga a história na conta');
+    await pg.waitForTimeout(3000);
+    // entrar de novo no OS
+    await r.tecla('Control+Alt+s');
+    await p.click('[data-teste="os-conta-entrar"]');
+    await p.waitForSelector('form input[name="email"]', { timeout: 15_000 });
+    await p.fill('form input[name="email"]', CONTA);
+    await p.fill('form input[type="password"]', 'vernakula');
+    await p.press('form input[type="password"]', 'Enter');
+    await p.waitForFunction(() => !document.querySelector('form input[name="email"]'), undefined, { timeout: 60_000 });
+    await p.waitForFunction(() => document.querySelector('[data-teste="tela-estante"]') && !document.querySelector('[data-teste="aviso-sem-conta"]'), undefined, { timeout: 60_000 });
+    await p.waitForTimeout(4000);
+    ok((await p.$('[data-teste="levar"]')) === null, 'a janela não se abre sozinha: nada daqui falta na conta');
+    await r.tecla('Control+k');
+    await p.click('[data-teste="cmd-levar"]');
+    ok(await espera(async () => (await p.$('[data-teste="levar-apagadas"]')) !== null), 'pela paleta, a janela mostra a parte das apagadas');
+    const dito = await p.evaluate(() => document.querySelector('[data-teste="levar"]')?.textContent ?? '');
+    ok(dito.includes(FAROL) && dito.includes('Você apagou este texto na conta'), `com o nome e o porquê ("${dito.slice(0, 220)}")`);
+    if (PRINTS) await p.screenshot({ path: join(PRINTS, 'levar-apagada-os.png') });
+    const linha = p.locator('[data-teste="levar-linha"]', { hasText: FAROL });
+    await linha.locator('[data-teste="levar-apagar"]').click();
+    await p.waitForSelector('[data-teste="confirmar-sim"]', { timeout: 5000 });
+    if (PRINTS) await p.screenshot({ path: join(PRINTS, 'levar-pergunta-os.png') });
+    await p.click('[data-teste="confirmar-sim"]');
+    ok(await espera(async () => !(await p.evaluate(() => document.querySelector('[data-teste="levar-apagadas"]')?.textContent ?? '')).includes(FAROL)), '"Apagar deste aparelho" tira a linha');
+    ok(await espera(() => md().length === 0), `e o .md dela sai da pasta (${md().length})`);
+    ok(!(await p.evaluate(() => document.querySelector('[data-teste="livros"]')?.textContent ?? '')).includes(FAROL), 'e a história não volta para a conta');
+    if (await p.$('[data-teste="levar-nao"]')) await p.click('[data-teste="levar-nao"]');
   };
 
   try {
@@ -216,10 +265,11 @@ DELETE FROM id_aparelhos WHERE conta_id = ${id};
     console.log(`· conta ${CONTA} (${id}) semeada com ${seq} registros v1`);
 
     // 1. Um navegador passa a conta para o núcleo
-    const nav = await chromium.launch();
-    try {
+    nav = await chromium.launch();
+    let pg: Page;
+    {
       const ctx = await nav.newContext({ viewport: { width: 1280, height: 860 }, locale: 'pt-BR' });
-      const pg = await ctx.newPage();
+      pg = await ctx.newPage();
       await pg.goto(`http://127.0.0.1:${portaProxy}/writer/`, { waitUntil: 'load', timeout: 60_000 });
       await pg.getByRole('button', { name: /^(Entrar|Sign in|Log in)$/ }).first().click({ timeout: 30_000 });
       await pg.waitForSelector('form input[name="email"]', { timeout: 30_000 });
@@ -232,8 +282,6 @@ DELETE FROM id_aparelhos WHERE conta_id = ${id};
       await pg.waitForFunction(() => (document.querySelector('[data-teste="tela-estante"]')?.textContent ?? '').includes('O farol do fim do mundo'), undefined, { timeout: 60_000 });
       await pg.waitForTimeout(2000);
       ok(true, 'navegador passou a conta ao núcleo e abriu a estante');
-    } finally {
-      await nav.close();
     }
 
     // 2. Casca no modo OS simulado entra nessa mesma conta como aparelho novo
@@ -268,7 +316,8 @@ DELETE FROM id_aparelhos WHERE conta_id = ${id};
       await r.tecla('Enter');
       r.ok(await r.esperar('casca-espelho', 15000), 'OS pergunta do espelho');
       await r.passo('casca-espelho: foco na opção padrão');
-      await r.tecla('Enter');
+      // ligado, para conferir que o `.md` do que se apaga daqui sai junto (W-LEVAR)
+      await p.click('[data-teste="casca-espelho-sim"]');
       r.ok(await r.esperar('os-wifi', 15000), 'OS mostra Wi-Fi');
       await r.passo('os-wifi: foco na opção padrão');
       await r.tecla('Enter');
@@ -334,6 +383,7 @@ DELETE FROM id_aparelhos WHERE conta_id = ${id};
             () => false,
           );
         ok(semConta, 'FB-0065: depois de Sair pelo menu da engrenagem, a estante de sem conta tem "O farol do fim do mundo"');
+        await levarComAApagada(p, pg, r);
       }
     } finally {
       contar(r);
@@ -377,6 +427,7 @@ DELETE FROM id_aparelhos WHERE conta_id = ${id};
   } catch (e) {
     falhas.push(`parou: ${e instanceof Error ? e.stack : String(e)}`);
   } finally {
+    await nav?.close().catch(() => undefined);
     proxy?.closeAllConnections?.();
     proxy?.close();
     ponteProc?.kill();

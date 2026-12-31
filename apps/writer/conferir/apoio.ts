@@ -103,13 +103,19 @@ export async function comecar<Q extends string>(prefixo: string, pessoas: Readon
       console.log(`${certo ? '✓' : '✗'} ${frase}`);
       ok &&= certo;
     },
-    async entrar(q: Q, nome: string): Promise<Page> {
+    /** Um navegador novo, na tela inicial, ainda sem conta. */
+    async abrir(nome: string): Promise<Page> {
       const ctx = await nav.newContext({ viewport: { width: 1280, height: 860 }, locale: 'pt-BR' });
       const p = await ctx.newPage();
       p.on('pageerror', (e) => erros.push(`${nome}: ${e.message}`));
       p.on('console', (m) => m.type() === 'error' && !/favicon|40[1349]|410|Failed to load resource/.test(m.text()) && erros.push(`${nome}: ${m.text()}`));
       await p.goto(BASE, { waitUntil: 'load', timeout: 120_000 });
-      await p.getByRole('button', { name: 'Entrar', exact: true }).first().click({ timeout: 60_000 });
+      return p;
+    },
+    async entrar(q: Q, nome: string, jaAberta?: Page): Promise<Page> {
+      const p = jaAberta ?? (await this.abrir(nome));
+      // quem já escreve sem conta entra pelo botão do topo, que tem outro nome
+      await p.getByRole('button', { name: jaAberta ? /^Entrar/ : 'Entrar', exact: !jaAberta }).first().click({ timeout: jaAberta ? 15_000 : 60_000 });
       await p.fill('form input[name="email"]', emailDe(q));
       await p.fill('form input[type="password"]', SENHA_DE_EXEMPLO);
       await p.press('form input[type="password"]', 'Enter');

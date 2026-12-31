@@ -3,31 +3,38 @@
 import { chaves, ponte, type Conta } from '@ekfrase/interface';
 import type { EstadoDaRede, PorqueDoTransporte } from '@ekfrase/transporte';
 import { ehDaNuvem } from '@ekfrase/transporte/caminhos';
-import { ArmazemIndexedDB, ArmazemMemoria, DONO_LOCAL, Escrita, Sincronizador, TransporteHttp, adotar, type Armazem, type EstadoSinc, type Mudanca } from '@ekfrase/writer-nucleo';
+import { ArmazemIndexedDB, ArmazemMemoria, DONO_LOCAL, Escrita, Sincronizador, TransporteHttp, type Armazem, type EstadoSinc, type Mudanca } from '@ekfrase/writer-nucleo';
 import {
-  CHAVE_ORIGENS,
   ESPERAS_POR_TRAS,
+  apagarDaqui,
   conferirParaLimpar,
   copiarNucleoParaV1,
+  esquecerOrigens,
   lerOrigens,
+  levarDaqui,
   levarMetaEDias,
+  levarMetaEDiasDaqui,
   levarParaAConta,
   marcarLevados,
   marcarOrigens,
   migrar,
-  naoVaoPara,
   passosDoV1,
   porCima,
   proximaEsperaPorTras,
-  semOQueFica,
-  topoDe,
+  sobrouAlgoAqui,
+  textosDaqui,
   topoDosRegistros,
+  trazerDeVolta,
+  type ComoFoi,
   type EscritaNoNucleo,
   type LocalDoAparelho,
   type MembrosDaHistoria,
+  type OpcoesDeLevar,
   type PassosV1,
   type PresencaNaHistoria,
   type ProgressoDaNuvem,
+  type ResultadoDeLevar,
+  type TextoDaqui,
 } from '@ekfrase/writer-nucleo/nucleo';
 export { ESPERAS_POR_TRAS, proximaEsperaPorTras };
 import { entrouPorMidia } from '@ekfrase/interface/por-midia.ts';
@@ -717,7 +724,7 @@ export async function trocarSessao(antiga: Sessao | null, nova: Sessao, mostrar:
 const abrirLocal = (): Promise<Armazem> => (naCasca ? armazemDaCasca(DONO_LOCAL) : ArmazemIndexedDB.abrir({ dono: DONO_LOCAL }));
 
 /** Os textos de sem conta: no formato de antes, ou no núcleo de sem conta (o que este navegador usou). */
-async function comOsLocais<T>(f: (de: { v1: Armazem } | { nucleo: EscritaNoNucleo; local: LocalNoNavegador }) => Promise<T>): Promise<T> {
+async function comOsLocais<T>(f: (de: LugarDaqui) => Promise<T>): Promise<T> {
   if (nucleoPossivel && passouSemConta()) {
     const local = new LocalNoNavegador(DONO_LOCAL);
     const w = await ligarSemConta(DONO_LOCAL, local);
@@ -736,95 +743,119 @@ async function comOsLocais<T>(f: (de: { v1: Armazem } | { nucleo: EscritaNoNucle
 }
 
 /** O cantinho de sem conta (onde mora a origem das cópias, RA-3/M3). */
-const cantinhoDe = (de: { v1: Armazem } | { nucleo: EscritaNoNucleo; local: LocalNoNavegador }): LocalNoNavegador =>
+const cantinhoDe = (de: LugarDaqui): LocalNoNavegador =>
   'nucleo' in de ? de.local : new LocalNoNavegador(DONO_LOCAL);
 
-/**
- * Quantas histórias e ideias estão guardadas só neste aparelho e podem ir para a conta `dono`: as escritas sem conta e as
- * cópias que essa conta deixou ao sair. As cópias de outra conta nunca entram (RA-3/M3; decisão do Alcy, 12/12/2026).
- */
-export async function textosLocais(dono: string): Promise<{ historias: number; ideias: number }> {
-  try {
-    return await comOsLocais(async (de) => {
-      const deixar = naoVaoPara(await lerOrigens(cantinhoDe(de)), dono);
-      const vai = (id: string, historia: unknown) => !deixar.has(topoDe(id, historia));
-      if ('v1' in de) {
-        return {
-          historias: (await de.v1.listar('historias')).filter((r) => vai(r.id, null)).length,
-          ideias: (await de.v1.listar('ideias')).filter((r) => vai(r.id, (r.dados as Record<string, unknown>)['historia'])).length,
-        };
-      }
-      if (!de.nucleo.pronta) return { historias: 0, ideias: 0 };
-      return {
-        historias: (await de.nucleo.historias()).filter((h) => vai(h.id, null)).length,
-        ideias: (await de.nucleo.ideias()).filter((i) => vai(i.id, i.historia)).length,
-      };
-    });
-  } catch {
-    return { historias: 0, ideias: 0 };
-  }
+type LugarDaqui = { v1: Armazem } | { nucleo: EscritaNoNucleo; local: LocalNoNavegador };
+
+/** O que o `levar.ts` do núcleo pede. `null` = a conta ainda não abriu no núcleo, ou não há nada aqui. */
+async function paraLevar(s: Sessao, de: LugarDaqui): Promise<OpcoesDeLevar | null> {
+  if (!s.conta || !s.nucleo?.pronta || ('nucleo' in de && !de.nucleo.pronta)) return null;
+  return { de: 'v1' in de ? de.v1 : de.nucleo, para: s.nucleo, conta: s.dono, origens: await lerOrigens(cantinhoDe(de)) };
+}
+
+/** Quem entrou por uma mídia não baixa a conta antes: só vai o que nunca esteve numa conta (a cópia que ela deixou ao sair tem os mesmos ids). */
+const semBaixarCom = (o: OpcoesDeLevar): boolean => entrouPorMidia() && Object.keys(o.origens).length === 0;
+
+/** No cantinho de sem conta: por conta, os textos de que a pessoa não quer mais que o Writer pergunte sozinho. */
+const NAO_PERGUNTAR = 'levar-nao-perguntar';
+
+async function lerNaoPerguntar(local: LocalNoNavegador): Promise<Record<string, string[]>> {
+  const v = await local.lerConfig(NAO_PERGUNTAR);
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, string[]>) : {};
+}
+
+export interface TextosLocais {
+  /** O que a conta não tem igual: para levar, ou apagado lá (inteiro ou em parte). Só com algo escrito. */
+  readonly textos: readonly TextoDaqui[];
+  /** Há algo para levar de que a pessoa ainda não disse "não perguntar de novo". */
+  readonly perguntar: boolean;
 }
 
 /**
- * Leva tudo o que foi escrito sem conta para a conta (§14.6, as duas portas): a conta no formato de antes recebe pelo
- * `adotar` de sempre (e sobe na sincronização); a conta no núcleo recebe como o "por cima" (os mesmos ids, nada duplica),
- * e a cópia de sem conta sai daqui. `false` = sem rede para baixar o que a conta já tem antes (tentar de novo).
- *
- * RA-3/M3: as cópias que outra conta deixou ao sair nunca vão (decisão do Alcy, 12/12/2026). Se há alguma aqui, sem conta
- * fica como está (nada sai nem é apagado, para a outra conta as achar), e o que esta conta levou fica marcado como levado.
+ * Os textos guardados só neste aparelho que interessam à conta desta sessão: os escritos sem conta e as cópias que ela deixou ao sair. As
+ * de outra conta nunca entram (RA-3/M3; decisão do Alcy, 12/12/2026), nem as iguais às da conta (W-LEVAR).
  */
-export async function levarLocais(s: Sessao): Promise<boolean> {
-  if (!s.conta) return false;
-  let parcial = false;
-  const levou = await comOsLocais(async (de) => {
+export async function textosLocais(s: Sessao): Promise<TextosLocais> {
+  try {
+    if (!s.conta || !s.nucleo) return { textos: [], perguntar: false };
+    return await comOsLocais(async (de) => {
+      const o = await paraLevar(s, de);
+      if (!o) return { textos: [], perguntar: false };
+      const textos = (await textosDaqui(o)).filter((x) => x.situacao !== 'igual');
+      const nao = new Set((await lerNaoPerguntar(cantinhoDe(de)))[s.dono] ?? []);
+      return { textos, perguntar: textos.some((x) => x.situacao === 'levar' && !nao.has(x.id)) };
+    });
+  } catch {
+    return { textos: [], perguntar: false };
+  }
+}
+
+/** "Não perguntar de novo": nada sai daqui, e os Ajustes continuam oferecendo. O que for escrito depois pergunta. */
+export async function naoPerguntarDeNovo(s: Sessao, ids: readonly string[]): Promise<void> {
+  const local = new LocalNoNavegador(DONO_LOCAL);
+  const nao = await lerNaoPerguntar(local);
+  await local.gravarConfig(NAO_PERGUNTAR, { ...nao, [s.dono]: [...new Set([...(nao[s.dono] ?? []), ...ids])] });
+}
+
+/** Roda `f` e arruma a casa: a origem do que saiu e, se não sobrou nada, a meta, os dias e o banco de sem conta. `null` = a conta não abriu. */
+async function mexerNosLocais<T>(s: Sessao, f: (o: OpcoesDeLevar) => Promise<{ readonly r: T; readonly sairam: readonly string[] }>): Promise<T | null> {
+  let acabou = false;
+  const r = await comOsLocais(async (de) => {
+    const o = await paraLevar(s, de);
+    if (!o) return null;
+    const { r, sairam } = await f(o);
+    if (sairam.length === 0) return r;
+    // na casca, a cópia `.md` de sem conta acompanha (com a conta aberta, ninguém tinha dito ao espelho onde ela mora)
+    if ('nucleo' in de) await casca?.docs?.espelhar?.(de.nucleo.pessoa, DONO_LOCAL, de.nucleo.estante.id).catch(() => undefined);
     const cantinho = cantinhoDe(de);
-    const origens = await lerOrigens(cantinho);
-    const deixar = naoVaoPara(origens, s.dono);
-    // quem entrou por uma mídia não baixa a conta antes: só vai o que nunca esteve numa conta (a cópia que a conta deixou ao sair tem os mesmos ids)
-    const semBaixar = entrouPorMidia() && Object.keys(origens).length === 0;
-    if (entrouPorMidia() && !semBaixar && !s.nucleo) return false;
-    // há aqui alguma cópia que não vai? (as origens de algo que já saiu não contam)
-    const aqui = 'v1' in de ? topoDosRegistros((await de.v1.despejar()).registros) : de.nucleo.pronta ? [...(await de.nucleo.lerTudo()).values()].map((l) => topoDe(l.entidade.id, (l.entidade as { historia?: unknown }).historia)) : [];
-    parcial = aqui.some((t) => deixar.has(t));
-    const levados = (topo: readonly string[]) => (parcial ? marcarOrigens(cantinho, topo, s.dono, true) : undefined);
-    if (s.modo === 'v1' && s.armazem) {
-      if (!('v1' in de)) return false;
-      if (!parcial) {
-        await adotar(de.v1, s.armazem);
-        await cantinho.gravarConfig(CHAVE_ORIGENS, {});
-        return true;
-      }
-      // só o que vai, por um armazém de passagem: o `adotar` tira da origem o que levou, e aqui nada sai
-      const d = await de.v1.despejar();
-      const registros = semOQueFica(d.registros, deixar);
-      const vao = new Set(registros.map((r) => r.id));
-      const passagem = new ArmazemMemoria({ dono: DONO_LOCAL });
-      await passagem.receber({ registros, versoes: d.versoes.filter((v) => vao.has(v.cena)), dias: [], config: {} });
-      await adotar(passagem, s.armazem);
-      passagem.fechar();
-      await levados(topoDosRegistros(registros));
-      return true;
+    await esquecerOrigens(cantinho, sairam);
+    if (!(await sobrouAlgoAqui(o.de))) {
+      await levarMetaEDiasDaqui('v1' in de ? de.v1 : de.local, new LocalNoNavegador(s.dono));
+      if ('v1' in de) await de.v1.esquecer(await de.v1.despejar());
+      cantinho.apagar();
+      acabou = 'nucleo' in de;
     }
-    if (!s.nucleo) return false;
-    const conta = new LocalNoNavegador(s.dono);
-    // parcial, a meta e os dias ficam (somariam de novo a cada vez que esta conta levasse)
-    const local = parcial ? undefined : { de: 'v1' in de ? de.v1 : de.local, para: conta };
-    const r = await levarParaAConta('v1' in de ? de.v1 : de.nucleo, s.nucleo, local, undefined, { deixar, aoLevar: levados, semBaixar });
-    if (!r.feito) return false;
-    if (parcial) return true;
-    // o que levou sai daqui, como no `adotar`
-    if ('v1' in de) {
-      await de.v1.esquecer(await de.v1.despejar());
-      await cantinho.gravarConfig(CHAVE_ORIGENS, {});
-    } else de.local.apagar();
-    return true;
+    return r;
   });
-  if (!levou) return false;
-  if (!parcial && s.modo === 'nucleo' && passouSemConta()) await apagarSemConta();
-  // uma aba que ainda escreve sem conta passa a escrever na conta
-  avisarQueLevou();
+  if (acabou && passouSemConta()) await apagarSemConta();
+  return r;
+}
+
+/**
+ * Leva para a conta o que está aqui (W-LEVAR, `levar.ts` do núcleo): história por história, e a cópia de cada uma só sai depois de conferida na
+ * conta. `null` = a conta ainda está abrindo.
+ */
+export async function levarLocais(s: Sessao, aoComecar?: (t: TextoDaqui, i: number, n: number) => void): Promise<ResultadoDeLevar | null> {
+  if (s.soMemoria) return null;
+  const r = await mexerNosLocais(s, async (o) => {
+    const r = await levarDaqui({ ...o, semBaixar: semBaixarCom(o), espera: 20_000, ...(aoComecar ? { aoComecar } : {}) });
+    return { r, sairam: r.textos.filter((x) => x.como === 'levado').map((x) => x.texto.id) };
+  });
+  if (r?.textos.some((x) => x.como === 'levado')) {
+    // uma aba que ainda escreve sem conta passa a escrever na conta
+    avisarQueLevou();
+    void s.sinc.sincronizar();
+  }
+  return r;
+}
+
+/** A cópia deste aparelho sai porque a pessoa mandou. A conta não muda. */
+export const apagarLocal = async (s: Sessao, id: string): Promise<boolean> =>
+  (await mexerNosLocais(s, async (o) => {
+    const r = await apagarDaqui(o, id);
+    return { r, sairam: r ? [id] : [] };
+  })) === true;
+
+/** A cópia deste aparelho volta para a conta como um texto novo. */
+export async function trazerLocal(s: Sessao, id: string): Promise<ComoFoi | 'sem-rede'> {
+  if (s.soMemoria) return 'nao-coube';
+  const r = await mexerNosLocais(s, async (o) => {
+    const r = await trazerDeVolta({ ...o, semBaixar: semBaixarCom(o), espera: 20_000 }, id);
+    return { r: r.como, sairam: r.como === 'levado' ? [id] : [] };
+  });
   void s.sinc.sincronizar();
-  return true;
+  return r ?? 'sem-rede';
 }
 
 // ---------- a sessão nas telas ----------

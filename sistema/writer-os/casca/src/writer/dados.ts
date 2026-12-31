@@ -430,11 +430,21 @@ export class DadosDoWriter {
     // o banco fica aberto até trancar (como os do Writer)
   }
 
-  /** Apaga os documentos de uma pessoa (as notas sem conta, depois de levadas à conta). */
+  /**
+   * Apaga os documentos de uma pessoa (as notas ou os textos de sem conta, depois de levados à conta ou apagados daqui). O espelho lido
+   * deles esvazia junto (W-LEVAR): um `.md` que ficasse seria o texto em claro de algo que não existe mais aqui.
+   */
   async apagarDocs(pessoa: string): Promise<void> {
     if (!this.cofre?.aberto || typeof pessoa !== 'string' || !PESSOA.test(pessoa)) return;
     const d = this.docs.get(pessoa);
-    for (const [disco, n] of [...this.noNucleo]) if (n.pessoa === pessoa) this.noNucleo.delete(disco);
+    for (const [disco, n] of [...this.noNucleo]) {
+      if (n.pessoa !== pessoa) continue;
+      this.noNucleo.delete(disco);
+      clearTimeout(this.agendados.get(disco));
+      this.agendados.delete(disco);
+      await this.escrevendo.get(disco);
+      this.esvaziarEspelho(disco);
+    }
     if (d) {
       for (const a of d.alcas) this.alcasDocs.delete(a);
       d.banco.close();
@@ -511,6 +521,18 @@ export class DadosDoWriter {
     });
     this.escrevendo.set(disco, fim);
     return fim;
+  }
+
+  /** Tira da pasta do espelho o que ele mesmo escreveu (o que a pessoa pôs lá fica). Desligado, não mexe em nada. */
+  private esvaziarEspelho(disco: string): void {
+    if (!this.pasta || !this.espelhoLigado) return;
+    const pasta = join(this.pasta, pastaDoEspelho(disco));
+    if (!existsSync(pasta)) return;
+    try {
+      new EspelhoDePasta(pasta).sincronizar({});
+    } catch {
+      this.espelhoEmDia = false;
+    }
   }
 
   /** Escreve AGORA o espelho que estava esperando (antes de fechar, de trancar, e nos testes). */

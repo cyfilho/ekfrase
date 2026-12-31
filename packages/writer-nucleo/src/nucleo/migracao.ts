@@ -417,6 +417,27 @@ async function todasAsVersoes(a: Armazem): Promise<VersaoCena[]> {
   return saida;
 }
 
+/** A meta e os dias de um cantinho para outro (os dias somam: só quando os de cá saem logo depois). */
+export async function levarMetaEDiasDaqui(de: LocalDoAparelho | Armazem, para: LocalDoAparelho): Promise<void> {
+  if ('despejar' in de) return void (await levarMetaEDias(de, para));
+  const meta = await de.lerConfig('meta_dia');
+  if (typeof meta === 'number' && meta > 0 && (await para.lerConfig('meta_dia')) === undefined) await para.gravarConfig('meta_dia', meta);
+  for (const d of await de.dias()) await para.somarDia(d.data, d.palavras);
+}
+
+/** Tudo o que um lugar guarda, como registros do formato de antes. Do núcleo, sem as histórias de outras pessoas. */
+export async function lerLote(de: Armazem | EscritaNoNucleo): Promise<{ readonly registros: Registro[]; readonly versoes: VersaoCena[] }> {
+  if ('despejar' in de) return despejoBemFormado(de);
+  const registros: Registro[] = [];
+  const versoes: VersaoCena[] = [];
+  if (!de.pronta) return { registros, versoes };
+  for (const [id, l] of await de.lerTudo({ soDaPessoa: true })) {
+    registros.push(registroDoLido(id, l.colecao, l.entidade as unknown as Record<string, unknown>, l.versoes));
+    if (l.colecao === 'cenas') for (const h of await de.historicoDaCena(id)) versoes.push({ ...h, id: `${id}:${h.criado_em}` });
+  }
+  return { registros, versoes };
+}
+
 /**
  * Leva os textos de "sem conta" para a conta, que já está no núcleo (`para.pronta`): o que veio do formato de antes (um
  * `Armazem`) ou do núcleo de sem conta (uma `EscritaNoNucleo`). Tudo entra com os mesmos ids, como no "por cima" (o que a
@@ -427,6 +448,10 @@ async function todasAsVersoes(a: Armazem): Promise<VersaoCena[]> {
  * fica fora; e nenhuma história que `para` tem como de outra pessoa é mexida (uma cópia antiga ao conserto não vira dela).
  * `o.aoLevar` recebe as histórias e ideias soltas que foram. `o.semBaixar`: quem chama sabe que nada disto já esteve numa conta (os ids só
  * existem aqui) e que o servidor não responde, porque o aparelho entrou por uma mídia.
+ *
+ * W-LEVAR: do aparelho para a conta, o app usa o `levarDaqui` (`levar.ts`), que confere cada história antes de tirar a cópia. Este é o da saída
+ * da conta (a cópia que fica aqui). A história que a pessoa apagou em sem conta não recebe nada (`sem-permissao`, e a cópia de todas parava
+ * ali): se a da conta está viva, a daqui sai antes e volta inteira.
  */
 export async function levarParaAConta(
   de: Armazem | EscritaNoNucleo,
@@ -437,37 +462,23 @@ export async function levarParaAConta(
 ): Promise<ResultadoDoPorCima> {
   if (!para.pronta) throw new Error('sem-migracao');
   if (!o?.semBaixar && !(await baixarTudo(para, espera))) return { feito: false, motivo: 'sem-rede' };
-  let registros: Registro[];
-  let versoes: VersaoCena[];
-  if ('despejar' in de) {
-    const d = await despejoBemFormado(de);
-    registros = d.registros;
-    versoes = d.versoes;
-  } else {
-    registros = [];
-    versoes = [];
-    for (const [id, l] of await de.lerTudo({ soDaPessoa: true })) {
-      registros.push(registroDoLido(id, l.colecao, l.entidade as unknown as Record<string, unknown>, l.versoes));
-      if (l.colecao === 'cenas') {
-        for (const h of await de.historicoDaCena(id)) versoes.push({ ...h, id: `${id}:${h.criado_em}` });
-      }
-    }
-  }
+  let { registros, versoes } = await lerLote(de);
   const deixar = new Set(o?.deixar ?? []);
   for (const t of topoDosRegistros(registros)) if (para.historiaDeOutraPessoa(t)) deixar.add(t);
   registros = semOQueFica(registros, deixar);
+  // a apagada na conta não vira cópia; a apagada só em `para` abre lugar para a da conta (se `para` tem nuvem, o fim dela vale, e fica)
+  const mortas = new Set<string>();
+  for (const r of registros) {
+    if (r.colecao !== 'historias') continue;
+    if (r.apagado) mortas.add(r.id);
+    else if ((await para.situacaoDaHistoria(r.id)) === 'apagada' && !(await para.esquecerDaqui(r.id).then(() => true, () => false))) mortas.add(r.id);
+  }
+  registros = semOQueFica(registros, mortas);
   const vao = new Set(registros.map((r) => r.id));
   versoes = versoes.filter((v) => vao.has(v.cena));
   const aplicado = await para.aplicarRegistros(registros, { modo: 'porCima', versoes });
   await o?.aoLevar?.(topoDosRegistros(registros));
-  if (local) {
-    if ('despejar' in local.de) await levarMetaEDias(local.de, local.para);
-    else {
-      const meta = await local.de.lerConfig('meta_dia');
-      if (typeof meta === 'number' && meta > 0 && (await local.para.lerConfig('meta_dia')) === undefined) await local.para.gravarConfig('meta_dia', meta);
-      for (const d of await local.de.dias()) await local.para.somarDia(d.data, d.palavras);
-    }
-  }
+  if (local) await levarMetaEDiasDaqui(local.de, local.para);
   await para.descarregar();
   return { feito: true, aplicado };
 }

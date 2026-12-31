@@ -1296,6 +1296,44 @@ describe('X8-3: o Writer no núcleo, no SQLite cifrado da pasta', { timeout: 120
   /** O que está na pasta do espelho (só os arquivos que o espelho escreve). */
   const naPasta = (pasta: string, nomes: readonly string[]) => Object.fromEntries(nomes.map((n) => [n, existsSync(join(pasta, n)) ? readFileSync(join(pasta, n), 'utf8') : null]));
 
+  it('W-LEVAR: a cópia de sem conta que sai leva o .md dela, e o que a pessoa pôs na pasta fica; desligado, nada é mexido', async () => {
+    for (const espelhar of ['sim', 'nao'] as const) {
+      const d = novo(temp());
+      await d.usarPasta(d.estado().sugerida);
+      await d.criarSenha('senha dos testes');
+      await d.responderEspelho('sim');
+      const w = await ligar(d);
+      const v1 = await v1De(d);
+      expect(await migrar({ escrita: w, v1: { armazem: v1, sincronizar: async () => true, puxar: async () => true }, arbitro: null, local: new LocalNaMemoria() })).toMatchObject({ resultado: 'migrou' });
+      const h = await w.criarHistoria({ titulo: 'Romance' });
+      const c = await w.criarCena(h.id, { titulo: 'Um' });
+      await w.gravarTexto(c.id, 'um texto que vai sair daqui');
+      await w.criarHistoria({ titulo: 'Outra' });
+      await w.descarregar();
+      await d.espelharDoNucleo(pessoa.endereco, DONO_LOCAL, w.estante.id);
+      await d.descarregar();
+      const espelho = join(d.pastaDoApp!, 'espelho');
+      const daqui = () => todos(espelho).filter((f) => f.endsWith('.md'));
+      const comOTexto = () => daqui().filter((f) => readFileSync(f, 'utf8').includes('vai sair daqui')).length;
+      expect(comOTexto()).toBeGreaterThan(0);
+      writeFileSync(join(espelho, 'meu.md'), 'posto à mão');
+      await d.responderEspelho(espelhar);
+      const antes = daqui().length;
+
+      // uma história só: o espelho acompanha
+      await w.esquecerDaqui(h.id);
+      await w.descarregar();
+      await d.descarregar();
+      expect(comOTexto() > 0).toBe(espelhar === 'nao');
+      // e, com o banco inteiro, sai o que o espelho escreveu
+      await w.fechar();
+      await d.apagarDocs(pessoa.endereco);
+      expect(daqui().length).toBe(espelhar === 'nao' ? antes : 1);
+      expect(readFileSync(join(espelho, 'meu.md'), 'utf8')).toBe('posto à mão');
+      await d.trancar();
+    }
+  });
+
   it('passa ao núcleo pela pasta, o espelho passa a ler o núcleo (igual), trancar depois de descarregar guarda tudo, e o banco de antes sai', async () => {
     const base = temp();
     const d = novo(base);
