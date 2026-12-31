@@ -8,6 +8,9 @@
  * nenhum navegador manda a chave sozinho. O aparelho tem de estar numa conta, sem revogação nem "tirar", ser da pessoa de agora e
  * ter entrado depois da última troca de senha (`sessao_versao`): o que derruba uma sessão derruba o fio. Isso se confere ao abrir, a
  * cada pedido, a cada aviso e depois de tudo o que mexe em conta e chaves (`rever`).
+ *
+ * O BALCÃO (X13-8; `GET rede/entrar`): o mesmo aperto de mão para o aparelho que este servidor ainda não conhece. Por ele passa um pedido só, o
+ * `POST rede/entrar` (`rede.ts`), e o fio fecha. É por aqui, e não pelo HTTP, para o código do servidor não andar à vista na rede da casa.
  */
 import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
@@ -31,6 +34,15 @@ export interface Avisar {
   mudou(espaco: string, docs: Iterable<string>): void;
   /** Uma presença que acabou de chegar. */
   presenca(espaco: string, doc: string, aparelho: string, envelope: Uint8Array): void;
+  /** A lista de membros do espaço mudou; `antes` são as contas que estavam nela, para quem saiu também saber. */
+  lista(espaco: string, antes: ReadonlySet<number>): void;
+}
+
+/** O aparelho que chegou ao balcão, provado pelo aperto de mão: o endereço que ele diz ter e a chave X25519 que usou. */
+export interface NoBalcao {
+  readonly aparelho: string;
+  /** Em base64url, como no certificado. */
+  readonly cifrar: string;
 }
 
 /** O que o servidor faz com um pedido do fio; `depois` roda com a resposta já mandada. */
@@ -40,8 +52,15 @@ export type Atender = (o: { readonly quem: QuemPede; readonly metodo: string; re
   depois(): void;
 };
 
+/** O que o balcão faz com o pedido de quem chegou. */
+export type AtenderNoBalcao = (o: { readonly quem: NoBalcao; readonly corpo: Corpo; readonly ip: string }) => { readonly status: number; readonly corpo: Corpo };
+
 /** O maior pedido: o do `docs/enviar` (8 MiB) com o que o embrulha. */
 const PEDIDO_MAXIMO = 8 * 1024 * 1024 + 4096;
+/** O maior pedido do balcão: os certificados e as revogações de uma pessoa. */
+const BALCAO_MAXIMO = 512 * 1024;
+/** Quanto o balcão espera pelo pedido depois do aperto de mão. */
+const BALCAO_ESPERA = 10_000;
 /** Os fios de um aparelho: um por página aberta. Passando disto, sai o mais antigo. */
 const FIOS_POR_APARELHO = 16;
 /** Os que ainda estão no aperto de mão, ao todo e por endereço. */
@@ -57,6 +76,8 @@ interface Ligacao {
   readonly soquete: SoqueteDoServidor;
   readonly ip: string;
   quem: { readonly aparelho: string; readonly pessoa: string; readonly conta: number } | null;
+  /** Só no balcão: `null` até o aperto de mão acabar. */
+  readonly balcao: { quem: NoBalcao | null; atendido: boolean } | null;
   ouvindo: ReadonlySet<string>;
   /** Os espaços com aviso por mandar. */
   readonly mudou: Set<string>;
@@ -77,6 +98,7 @@ const hexDe = (b: Uint8Array): string => Buffer.from(b.buffer, b.byteOffset, b.b
 export class AoVivo {
   readonly #b: Banco;
   readonly #atender: Atender;
+  readonly #noBalcao: AtenderNoBalcao;
   readonly #aoErrar: (e: unknown) => void;
   readonly #chave: ParX25519;
   readonly #tempos: Partial<TemposDoFio>;
@@ -86,9 +108,10 @@ export class AoVivo {
   readonly #porIp = new Map<string, number>();
   #relogio: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(o: { readonly b: Banco; readonly chave: ParX25519; readonly atender: Atender; readonly aoErrar: (e: unknown) => void; readonly tempos?: Partial<TemposDoFio> }) {
+  constructor(o: { readonly b: Banco; readonly chave: ParX25519; readonly atender: Atender; readonly noBalcao: AtenderNoBalcao; readonly aoErrar: (e: unknown) => void; readonly tempos?: Partial<TemposDoFio> }) {
     this.#b = o.b;
     this.#atender = o.atender;
+    this.#noBalcao = o.noBalcao;
     this.#aoErrar = o.aoErrar;
     this.#tempos = o.tempos ?? {};
     this.#chave = o.chave;
@@ -96,12 +119,12 @@ export class AoVivo {
 
   get quantas(): number {
     let n = 0;
-    for (const l of this.#ligacoes) if (l.fio.aberto()) n++;
+    for (const l of this.#ligacoes) if (!l.balcao && l.fio.aberto()) n++;
     return n;
   }
 
-  /** Um pedido de WebSocket em `GET fio`. */
-  aceitar(req: IncomingMessage, socket: Socket, resto: Buffer): void {
+  /** Um pedido de WebSocket em `GET fio` ou, com `balcao`, em `GET rede/entrar`. */
+  aceitar(req: IncomingMessage, socket: Socket, resto: Buffer, balcao = false): void {
     socket.on('error', () => socket.destroy());
     const recusar = (linha: string, extra: string) => {
       socket.write(`HTTP/1.1 ${linha}\r\nConnection: close\r\nContent-Length: 0\r\n${extra}\r\n`);
@@ -119,15 +142,19 @@ export class AoVivo {
       soquete,
       comeca: false,
       chave: this.#chave,
-      maximo: PEDIDO_MAXIMO,
+      maximo: balcao ? BALCAO_MAXIMO : PEDIDO_MAXIMO,
       tempos: this.#tempos,
       conferir: (chave, apresentou) => {
+        if (l?.balcao) {
+          l.balcao.quem = { aparelho: hexDe(apresentou), cifrar: paraBase64url(chave) };
+          return { aparelho: l.balcao.quem.aparelho, pessoa: '' };
+        }
         const quem = this.#seguro(() => this.#quemE(hexDe(apresentou), chave)) ?? null;
         if (l) l.quem = quem;
         return quem;
       },
     });
-    l = { fio, soquete, ip, quem: null, ouvindo: new Set(), mudou: new Set() };
+    l = { fio, soquete, ip, quem: null, balcao: balcao ? { quem: null, atendido: false } : null, ouvindo: new Set(), mudou: new Set() };
     this.#ligacoes.add(l);
     const ligacao = l;
     fio.aoMudar((aberto) => {
@@ -142,6 +169,7 @@ export class AoVivo {
     return {
       mudou: (espaco, docs) => this.#mudou(espaco, [...docs], menos),
       presenca: (espaco, doc, aparelho, envelope) => this.#presenca(espaco, doc, aparelho, envelope),
+      lista: (espaco, antes) => this.#lista(espaco, antes, menos),
     };
   }
 
@@ -183,7 +211,7 @@ export class AoVivo {
     let apertos = 0;
     let daqui = 0;
     for (const l of this.#ligacoes) {
-      if (l.fio.aberto()) continue;
+      if (l.fio.aberto() && !l.balcao) continue;
       apertos++;
       if (l.ip === ip) daqui++;
     }
@@ -214,12 +242,14 @@ export class AoVivo {
   }
 
   #abriu(l: Ligacao): void {
+    if (l.balcao) return void setTimeout(() => l.fio.fechar('demorou'), BALCAO_ESPERA).unref();
     const dele = [...this.#ligacoes].filter((x) => x.fio.aberto() && x.quem?.aparelho === l.quem?.aparelho);
     for (const x of dele.slice(0, Math.max(0, dele.length - FIOS_POR_APARELHO))) x.fio.fechar('cheio');
   }
 
   #chegou(l: Ligacao, bytes: Uint8Array): void {
     const r = lerRecado(bytes);
+    if (l.balcao) return this.#chegouNoBalcao(l, l.balcao, r);
     if (r?.tipo === 'ouvir') l.ouvindo = new Set(r.espacos);
     if (r?.tipo !== 'pedido') return;
     const quem: QuemPede = { contaId: () => this.#contaDe(l), aparelho: l.quem?.aparelho ?? null };
@@ -228,6 +258,17 @@ export class AoVivo {
     this.#mandar(l, { tipo: 'resposta', n: r.n, status: resposta.status, corpo: resposta.corpo });
     resposta.depois();
     if (resposta.corpo['erro'] === 'login') l.fio.fechar('recusado');
+  }
+
+  /** Um pedido só, e o fio fecha: quem entrou volta pelo `GET fio`, que agora o reconhece. */
+  #chegouNoBalcao(l: Ligacao, balcao: NonNullable<Ligacao['balcao']>, r: Recado | null): void {
+    if (balcao.atendido || !balcao.quem || r?.tipo !== 'pedido') return;
+    balcao.atendido = true;
+    const corpo = typeof r.corpo === 'object' && r.corpo !== null && !Array.isArray(r.corpo) ? (r.corpo as Corpo) : {};
+    const resposta = r.metodo === 'POST' && r.rota === 'rede/entrar' ? this.#noBalcao({ quem: balcao.quem, corpo, ip: l.ip }) : { status: 404, corpo: { ok: false, erro: 'rota' } };
+    this.#mandar(l, { tipo: 'resposta', n: r.n, status: resposta.status, corpo: resposta.corpo });
+    // quem pediu fecha ao ler a resposta; o que não fecha sai daqui a pouco
+    setTimeout(() => l.fio.fechar(), 1000).unref();
   }
 
   #mandar(l: Ligacao, r: Recado): void {
@@ -254,6 +295,14 @@ export class AoVivo {
       if (l === menos) continue;
       l.mudou.add(espaco);
       this.#soltar(l);
+    }
+  }
+
+  #lista(espaco: string, antes: ReadonlySet<number>, menos: Ligacao | null): void {
+    for (const l of [...this.#ligacoes]) {
+      if (l === menos || !l.ouvindo.has(espaco) || !l.fio.aberto()) continue;
+      const conta = this.#contaDe(l);
+      if (conta !== null && (antes.has(conta) || acharEspaco(this.#b, espaco, conta))) this.#mandar(l, { tipo: 'lista', espaco });
     }
   }
 

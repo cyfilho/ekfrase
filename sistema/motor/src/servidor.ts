@@ -83,13 +83,16 @@ export class ServidorDoDesktop {
     return this.#base;
   }
 
-  /** A pessoa já deixou o Desktop falar com esta origem? (O padrão e o servidor de agora não precisam de pergunta.) */
-  autorizada(origem: string): boolean {
-    return this.#autorizadas.has(origem) || origem === new URL(this.padrao).origin || origem === new URL(this.#base).origin;
+  /**
+   * A pessoa já deixou o Desktop falar com esta origem, para isto? (O padrão e o servidor de agora não precisam de pergunta.) Deixar para a
+   * rede não vale para a conta: a pergunta é outra, porque ali vão a senha e a sessão.
+   */
+  autorizada(origem: string, para: 'conta' | 'rede' = 'conta'): boolean {
+    return this.#autorizadas.has(origem) || (para === 'rede' && this.#autorizadas.has(`rede ${origem}`)) || origem === new URL(this.padrao).origin || origem === new URL(this.#base).origin;
   }
 
-  autorizar(origem: string): void {
-    this.#autorizadas.add(origem);
+  autorizar(origem: string, para: 'conta' | 'rede' = 'conta'): void {
+    this.#autorizadas.add(para === 'rede' ? `rede ${origem}` : origem);
   }
 
   /** Este endereço respondeu como servidor Ekfrase: pode ser escolhido. */

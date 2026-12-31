@@ -340,4 +340,12 @@ export const MIGRACOES: readonly string[] = [
   `
   ALTER TABLE doc_bases ADD COLUMN podou INTEGER NOT NULL DEFAULT 0;
   `,
+
+  // 8 (X13-8): a conta de quem só usa este servidor como segundo caminho. Ela não tem senha, cofre nem e-mail: quem entra é o aparelho, pela
+  // chave dele, e a conta de verdade fica no servidor de sempre (`rede.ts`). `id_saidas`: as pessoas trocadas por outra e os aparelhos revogados ou
+  // tirados de uma conta que já não os lembra. Quem está nela não volta por esse caminho, e ela nunca se limpa.
+  `
+  ALTER TABLE contas ADD COLUMN pela_rede INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE id_saidas (endereco TEXT NOT NULL PRIMARY KEY) STRICT;
+  `,
 ];

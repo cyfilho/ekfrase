@@ -1151,5 +1151,9 @@
   "atualizacoes.levar.erro.sem-rede": "The latest version could not be downloaded. Check that this computer is online and try again. What was already saved stays on the drive.",
   "atualizacoes.levar.erro.lacre": "The downloaded file does not have the Ekfrase seal, so it was not kept on the drive. Try again.",
   "atualizacoes.levar.erro.sem-espaco": "It does not fit on this drive. Free some space or use another one.",
-  "atualizacoes.levar.erro.falhou": "Could not write to this drive. Check that it is plugged in and allows writing."
+  "atualizacoes.levar.erro.falhou": "Could not write to this drive. Check that it is plugged in and allows writing.",
+  "nuvem.rede.as-duas": "Up to date with the cloud and the local network",
+  "nuvem.rede.so-ela": "Up to date with the local network. The cloud catches up when the internet comes back.",
+  "nuvem.rede.em-dia": "Local network: up to date",
+  "nuvem.rede.fora": "Local network: {porque}"
 }

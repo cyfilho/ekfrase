@@ -35,6 +35,8 @@ export type PorqueDoTransporte =
   | 'pela-tela'
   /** a ligação com o outro aparelho caiu (ou ainda não abriu) */
   | 'sem-ligacao'
+  /** o servidor da rede está ligado, mas não guarda este documento: quem o criou não está nele (X13-8) */
+  | 'nao-e-dali'
   /** o servidor respondeu com erro; tenta de novo sozinho */
   | 'erro'
   | 'fechado';
@@ -122,10 +124,12 @@ export interface Fonte {
   lista?(espaco: string): Promise<ListaDoEspaco | null>;
   /** Chegou uma lista por este caminho: o app a confere e fica com a que vale. Vem antes dos envelopes. */
   chegouLista?(espaco: string, lista: ListaDoEspaco): Promise<void>;
+  /** A nuvem avisou que a lista de membros deste espaço mudou lá: o app a lê de novo (os nomes só ela diz). */
+  nuvemMudouALista?(espaco: string): void;
 }
 
 export interface Transporte {
-  /** `aparelho`, `ponte`, `servidor`, `pacote`, `par:<nome>`… */
+  /** `aparelho`, `ponte`, `servidor`, `rede`, `pacote`, `par:<nome>`… */
   readonly id: string;
   readonly limite: Limite;
   capacidade(): Capacidade;

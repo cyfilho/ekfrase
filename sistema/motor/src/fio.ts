@@ -5,12 +5,20 @@
  * processo principal abre o WebSocket até o servidor do Desktop e leva os bytes de um lado ao outro sem ler. A cifra e a conferência
  * são da página: aqui só passa o que já vem cifrado para o servidor.
  *
- * A página nunca diz o endereço: é sempre o fio do servidor de agora. O WebSocket sai sem cookie nenhum.
+ * A página nunca diz o endereço, só qual dos fios quer (`QualFio`): o do servidor da conta ou, desde a X13-8, o do servidor da rede e o
+ * balcão dele. O WebSocket sai sem cookie nenhum.
  */
 import { CODIGOS_DO_FIO, MENSAGEM_DO_NOISE, soqueteWeb, type Soquete } from '@ekfrase/transporte';
 
-/** Um app usa um fio por vez; a folga é para o que está fechando enquanto o seguinte abre. */
-const POR_APP = 4;
+/** Um app usa um fio com cada servidor e, às vezes, o balcão; a folga é para o que está fechando enquanto o seguinte abre. */
+const POR_APP = 6;
+
+/**
+ * Os fios que uma página pode pedir: o do servidor da `conta`, o do servidor da `rede`, o `balcao` dele (onde a pessoa apresenta os
+ * aparelhos) e o `balcao-novo`, o do servidor que a pessoa acabou de conferir e ainda não escolheu.
+ */
+export type QualFio = 'conta' | 'rede' | 'balcao' | 'balcao-novo';
+const QUAIS: readonly unknown[] = ['conta', 'rede', 'balcao', 'balcao-novo'] satisfies QualFio[];
 /** A maior mensagem: a do Noise, com os dois bytes da frente da primeira. */
 const MAIOR = MENSAGEM_DO_NOISE + 2;
 /** Com bytes esperando para sair, a página sabe quanto falta de tanto em tanto tempo (ms). */
@@ -30,9 +38,9 @@ interface Fio {
   relogio: ReturnType<typeof setInterval> | null;
 }
 
-/** O fio de um servidor, a partir da base da API (`https://ekfrase.com/api/v1/` → `wss://ekfrase.com/api/v1/fio`). */
-export function enderecoDoFio(base: string): string {
-  const u = new URL('fio', base);
+/** O fio de um servidor, a partir da base da API (`https://ekfrase.com/api/v1/` → `wss://ekfrase.com/api/v1/fio`), ou o balcão dele. */
+export function enderecoDoFio(base: string, qual: QualFio = 'conta'): string {
+  const u = new URL(qual === 'balcao' || qual === 'balcao-novo' ? 'rede/entrar' : 'fio', base);
   u.protocol = u.protocol === 'http:' ? 'ws:' : 'wss:';
   return u.href;
 }
@@ -40,12 +48,12 @@ export function enderecoDoFio(base: string): string {
 const codigoValido = (c: unknown): number => (typeof c === 'number' && Number.isInteger(c) && c >= 4000 && c <= 4999 ? c : CODIGOS_DO_FIO.normal);
 
 export class FiosDosApps {
-  readonly #base: (app: string) => string | null;
+  readonly #base: (app: string, qual: QualFio) => string | null;
   readonly #abrir: (endereco: string) => Soquete;
   readonly #apps = new Map<string, Map<number, Fio>>();
 
-  /** `base`: a API do servidor de agora, ou `null` se este app não pode falar com ele neste momento. */
-  constructor(o: { base: (app: string) => string | null; abrir?: (endereco: string) => Soquete }) {
+  /** `base`: a API do servidor desse fio agora, ou `null` se não há, ou se este app não pode falar com ele neste momento. */
+  constructor(o: { base: (app: string, qual: QualFio) => string | null; abrir?: (endereco: string) => Soquete }) {
     this.#base = o.base;
     this.#abrir = o.abrir ?? soqueteWeb;
   }
@@ -55,7 +63,9 @@ export class FiosDosApps {
     if (typeof n !== 'number' || !Number.isSafeInteger(n)) return;
     const fio = this.#apps.get(app)?.get(n);
     if (acao === 'abrir') {
-      if (!fio) this.#novo(app, n, avisar);
+      // (a página de um app de antes da X13-8 não diz qual)
+      const qual = dado === undefined ? 'conta' : dado;
+      if (!fio && QUAIS.includes(qual)) this.#novo(app, n, qual as QualFio, avisar);
     } else if (!fio) return;
     else if (acao === 'fechar') {
       // some da conta já: numa rede que caiu, a despedida do WebSocket pode não ter resposta
@@ -90,13 +100,13 @@ export class FiosDosApps {
     return [...this.#apps.values()].reduce((s, m) => s + m.size, 0);
   }
 
-  #novo(app: string, n: number, avisar: (a: AvisoDoFio) => void): void {
-    const base = this.#base(app);
+  #novo(app: string, n: number, qual: QualFio, avisar: (a: AvisoDoFio) => void): void {
+    const base = this.#base(app, qual);
     const fios = this.#apps.get(app) ?? new Map<number, Fio>();
     if (base === null || fios.size >= POR_APP) return avisar([n, 'fechou', CODIGOS_DO_FIO.normal]);
     let soquete: Soquete;
     try {
-      soquete = this.#abrir(enderecoDoFio(base));
+      soquete = this.#abrir(enderecoDoFio(base, qual));
     } catch {
       return avisar([n, 'fechou', CODIGOS_DO_FIO.normal]);
     }

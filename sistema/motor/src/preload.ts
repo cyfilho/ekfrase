@@ -51,8 +51,8 @@ const argumento = (nome: string): string => (process.argv.find((a) => a.startsWi
 /** Os fios do ao vivo desta página (X13-5). O número é sorteado: um aviso atrasado da página de antes não acha dono aqui. */
 const fios = new Map<number, (tipo: unknown, a: unknown, b: unknown) => void>();
 
-/** Um WebSocket até o servidor do Desktop, que o processo principal abre e leva sem ler. */
-function abrirFio(o: { aoAbrir: () => void; aoChegar: (b: Uint8Array) => void; aoFechar: (codigo: number) => void }): object {
+/** Um WebSocket até o servidor da conta ou o da rede (`qual`), que o processo principal abre e leva sem ler. */
+function abrirFio(o: { aoAbrir: () => void; aoChegar: (b: Uint8Array) => void; aoFechar: (codigo: number) => void }, qual?: unknown): object {
   const n = crypto.getRandomValues(new Uint32Array(1))[0]!;
   let mandados = 0;
   // o que o processo principal já recebeu, e quanto disso ainda não saiu do computador
@@ -69,7 +69,7 @@ function abrirFio(o: { aoAbrir: () => void; aoChegar: (b: Uint8Array) => void; a
       o.aoFechar(Number(a));
     }
   });
-  ipcRenderer.send(CANAIS.fio, n, 'abrir');
+  ipcRenderer.send(CANAIS.fio, n, 'abrir', typeof qual === 'string' ? qual : undefined);
   return {
     mandar: (bytes: Uint8Array): void => {
       if (!fios.has(n)) return;
@@ -98,6 +98,10 @@ if (location.protocol === 'app:') {
       usarServidor: (base: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.usarServidor, base === null ? null : String(base)),
       lembrarEmail: (email: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.lembrarEmail, email === null ? null : String(email)),
       abrirFio,
+      // X13-8: o servidor da rede, ao lado do da conta
+      servidorDaRede: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.servidorDaRede),
+      conferirRede: (endereco: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.conferirRede, String(endereco)),
+      usarRede: (no: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.usarRede, no === null ? null : String(no)),
       haAtualizacao: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.haAtualizacao),
       aoMudarAtualizacao: (f: unknown): (() => void) => {
         if (typeof f !== 'function') return () => undefined;

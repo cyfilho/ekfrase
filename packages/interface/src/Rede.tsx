@@ -8,15 +8,21 @@
  * sozinha o que existe: o canal entre as abas, a internet, a conta e se o servidor conhece as rotas `docs/*` (e tem o
  * sodium). O pendrive é sempre "só quando você pede".
  *
+ * No Ekfrase Desktop, também o servidor da rede (X13-8): a linha dele na lista e, embaixo, pôr ou tirar (`ServidorDaRede.tsx`).
+ *
  * Os AVISOS (X4c-3, R2e M7, A4 e M4) vêm do `estado`: o aparelho que assinou duas histórias, a base que não bate e o
  * certificado em conflito. Para os aparelhos da própria pessoa (`aparelhos`, endereço → nome), menos este e menos no
  * certificado (o aparelho continua de quem era), aparece
  * "Tirar este aparelho": o app passa `aoTirar` (tirar pede a senha, na seção "Seus aparelhos").
  */
-import type { AvisoDaRede, EstadoDaRede, PorqueDoTransporte } from '@ekfrase/transporte';
+import type { AvisoDaRede, EstadoDaRede, PorqueDoTransporte, SituacaoDaLigacao } from '@ekfrase/transporte';
+import { REDE } from '@ekfrase/transporte/caminhos';
+import type { FunctionComponent } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { SecaoDaMidia } from './abrir-por-midia.tsx';
+import { ponteDoDesktop } from './motor.ts';
 import { aoMudarConta, contaAtual, noServidorEkfrase, pedir } from './ponte.ts';
+import type { PropsDoServidorDaRede } from './ServidorDaRede.tsx';
 import type { T } from './tipos.ts';
 
 interface Caminho {
@@ -26,7 +32,34 @@ interface Caminho {
 }
 
 /** Os caminhos que a tela conhece (os outros, quando existirem, entram com o nome deles). */
-const NOMES: Readonly<Record<string, string>> = { aparelho: 'aparelho', ponte: 'ponte', servidor: 'servidor', pacote: 'pacote' };
+const NOMES: Readonly<Record<string, string>> = { aparelho: 'aparelho', ponte: 'ponte', servidor: 'servidor', [REDE]: REDE, pacote: 'pacote' };
+
+/** O porquê do servidor da rede tem texto próprio onde o da nuvem falaria de outra coisa. */
+const DA_REDE: ReadonlySet<PorqueDoTransporte> = new Set(['ao-vivo', 'sem-ligacao', 'aparelho-recusado', 'servidor-mudou']);
+export const chaveDoPorque = (id: string, porque: PorqueDoTransporte): string => `nucleo.rede.${id === REDE && DA_REDE.has(porque) ? 'porque_rede' : 'porque'}.${porque}`;
+
+const DA_SITUACAO: Readonly<Record<SituacaoDaLigacao, PorqueDoTransporte>> = { aberta: 'ao-vivo', fechada: 'sem-ligacao', recusada: 'aparelho-recusado', 'servidor-mudou': 'servidor-mudou' };
+/** A linha do servidor da rede, pela ligação desta página; vem depois da nuvem. */
+function comARede(caminhos: Caminho[], s: SituacaoDaLigacao | null): Caminho[] {
+  if (s === null || caminhos.some((c) => c.id === REDE)) return caminhos;
+  const i = caminhos.findIndex((c) => c.id === 'pacote');
+  const linha: Caminho = { id: REDE, disponivel: s === 'aberta', porque: DA_SITUACAO[s] };
+  return i < 0 ? [...caminhos, linha] : [...caminhos.slice(0, i), linha, ...caminhos.slice(i)];
+}
+
+/** A parte de pôr e tirar o servidor da rede: só no Desktop que sabe dele, e só então o que está atrás dela carrega. */
+function SecaoDoServidorDaRede(p: PropsDoServidorDaRede) {
+  const [Tela, setTela] = useState<FunctionComponent<PropsDoServidorDaRede> | null>(null);
+  useEffect(() => {
+    if (!ponteDoDesktop()?.servidorDaRede) return;
+    let vivo = true;
+    void import('./ServidorDaRede.tsx').then((m) => vivo && setTela(() => m.ServidorDaRede));
+    return () => {
+      vivo = false;
+    };
+  }, []);
+  return Tela ? <Tela {...p} /> : null;
+}
 
 /** O que existe neste navegador agora, sem ligar nada. */
 export async function conferirRede(): Promise<Caminho[]> {
@@ -102,6 +135,7 @@ function Aviso({ t, aviso, nome, eDaPessoa, eEste, aoTirar, idioma }: { t: T; av
 
 export function RedeEAparelhos({ t, classe = 'ekf-secao', estado, aparelhos, esteAparelho, aoTirar, idioma }: OpcoesDaRede) {
   const [conferidos, setConferidos] = useState<Caminho[] | null>(null);
+  const [rede, setRede] = useState<SituacaoDaLigacao | null>(null);
   useEffect(() => {
     if (estado) return;
     let vivo = true;
@@ -117,7 +151,7 @@ export function RedeEAparelhos({ t, classe = 'ekf-secao', estado, aparelhos, est
       globalThis.removeEventListener?.('offline', conferir);
     };
   }, [estado]);
-  const caminhos: Caminho[] | null = estado ? estado.caminhos.map((c) => ({ id: c.id, disponivel: c.capacidade.disponivel, porque: c.capacidade.porque })) : conferidos;
+  const caminhos: Caminho[] | null = estado ? estado.caminhos.map((c) => ({ id: c.id, disponivel: c.capacidade.disponivel, porque: c.capacidade.porque })) : conferidos && comARede(conferidos, rede);
   return (
     <section class={classe} data-ekf-secao="rede">
       <h2>{t('nucleo.rede.titulo')}</h2>
@@ -137,7 +171,7 @@ export function RedeEAparelhos({ t, classe = 'ekf-secao', estado, aparelhos, est
                     <strong>{t(`nucleo.rede.caminho.${NOMES[c.id]}`)}</strong>
                     <span class="ekf-etiqueta">{t(c.disponivel ? 'nucleo.rede.ligado' : 'nucleo.rede.desligado')}</span>
                   </span>
-                  <small>{t(`nucleo.rede.porque.${c.porque}`)}</small>
+                  <small>{t(chaveDoPorque(c.id, c.porque))}</small>
                 </li>
               ))}
           </ul>
@@ -162,6 +196,7 @@ export function RedeEAparelhos({ t, classe = 'ekf-secao', estado, aparelhos, est
             </ul>
           </div>
         )}
+        <SecaoDoServidorDaRede t={t} aoSaber={setRede} />
         <SecaoDaMidia t={t} {...(idioma ? { idioma } : {})} />
       </div>
     </section>

@@ -32,7 +32,7 @@ import { usar } from './cotas.ts';
 import { Recusa, type Corpo } from './http.ts';
 import { anotar, exigirLimite, limiteDaLista } from './limites.ts';
 import { faltaNoMarco, tirarOQuePassa } from './marco.ts';
-import { exigirConta, type Pedido } from './pedido.ts';
+import { exigirConta, type Pedido, type PedidoDosDocs } from './pedido.ts';
 
 /** Na lista `v: 2`, estes não recebem o nome uns dos outros (DEC-P097). */
 const SEM_NOMES_ENTRE_SI: readonly (string | null | undefined)[] = ['comentador', 'leitor'];
@@ -79,7 +79,7 @@ function autorAindaCuida(b: Banco, espaco: number, c: ConviteDoEspaco): boolean 
 }
 
 /** GET docs/membros?espaco=: a lista inteira e o que o app precisa para conferi-la e entregar chaves. */
-export function listar(p: Pedido): Corpo {
+export function listar(p: PedidoDosDocs): Corpo {
   const { b, busca } = p;
   const conta = exigirConta(p);
   const esp = acharEspaco(b, busca.get('espaco'), conta);
@@ -186,7 +186,7 @@ function exigirLugarDosMarcos(b: Banco, espaco: number, novas: readonly EntradaD
 }
 
 /** POST docs/membros {espaco, entrada}: a entrada seguinte da lista. Com `registro` no lugar dela, a lista inteira (`levar`). */
-export function escrever(p: Pedido): Corpo {
+export function escrever(p: PedidoDosDocs): Corpo {
   const { b, corpo } = p;
   const conta = exigirConta(p);
   const esp = acharEspaco(b, corpo['espaco'], conta);
@@ -216,12 +216,14 @@ export function escrever(p: Pedido): Corpo {
     const linhas = faltaNoMarco(b, esp.id, estado!, e.marco!);
     if (linhas.length > 0) throw new Recusa('atrasado', 409, { linhas });
   }
+  const antes = contasDoEspaco(b, esp.id);
   const id = b.transacao(() => {
     const id = gravarEntrada(b, esp.id, e);
     seguirALista(b, esp, conta, e, novo.estado);
     if (e.acao === 'marco') tirarOQuePassa(b, esp.id, novo.estado, new Ciclo(b, esp, p.registrar));
     return id;
   });
+  p.avisar.lista(esp.nome, antes);
   return { n: e.n, id };
 }
 
@@ -232,7 +234,7 @@ export function escrever(p: Pedido): Corpo {
  * (`escolherRamo`) e confere o que não tinha, até a primeira pessoa que entrou por um convite vencido sem ninguém que responda por ela
  * (`quantasValem`). Quem não é membro na lista daqui não a traz.
  */
-function levar(p: Pedido, esp: Espaco, conta: number): Corpo {
+function levar(p: PedidoDosDocs, esp: Espaco, conta: number): Corpo {
   const { b, corpo } = p;
   if (esp.papel === null) throw new Recusa('espaco', 404);
   const trazida = corpo['registro'];
@@ -270,12 +272,14 @@ function levar(p: Pedido, esp: Espaco, conta: number): Corpo {
   if (!novo || contaDaPessoa(b, novo.dono.endereco) !== esp.dono) throw new Recusa('quem', 403);
   exigirLugarDosMarcos(b, esp.id, novas, ramo.comum);
   const vale = novo;
+  const antes = contasDoEspaco(b, esp.id);
   b.transacao(() => {
     b.executar('DELETE FROM doc_registro WHERE espaco_id = ? AND n > ?', esp.id, ramo.comum);
     for (const e of novas) gravarEntrada(b, esp.id, e);
     refazerOsMembros(b, esp, vale);
     tirarOQuePassa(b, esp.id, vale, new Ciclo(b, esp, p.registrar));
   });
+  p.avisar.lista(esp.nome, antes);
   return { ficou: 'nova', n: vale.ultimo.n, id: vale.ultimo.id };
 }
 
@@ -285,6 +289,21 @@ function escolher(daqui: readonly unknown[], trazida: readonly unknown[]): Retur
     return escolherRamo(daqui as EntradaDeMembros[], trazida as EntradaDeMembros[]);
   } catch {
     throw new Recusa('formato');
+  }
+}
+
+const contasDoEspaco = (b: Banco, espaco: number): Set<number> => new Set(b.linhas('SELECT conta_id FROM doc_membros WHERE espaco_id = ?', espaco).map((l) => Number(l['conta_id'])));
+
+/**
+ * Uma pessoa acabou de chegar a este servidor: ela passa a ser membro dos espaços cuja lista, trazida antes por outro, já a tinha. `assinar`
+ * é a chave pública dela, que aparece em toda entrada que fala dela.
+ */
+export function porNosEspacosDaLista(b: Banco, assinar: string): void {
+  const espacos = b.linhas('SELECT DISTINCT e.id, e.nome, e.dono_conta FROM doc_registro r JOIN doc_espacos e ON e.id = r.espaco_id WHERE instr(r.entrada, ?) > 0', assinar);
+  for (const l of espacos) {
+    const esp: Espaco = { id: Number(l['id']), nome: String(l['nome']), dono: Number(l['dono_conta']), papel: null };
+    const { estado } = guardada(b, esp.id, esp.nome);
+    if (estado) refazerOsMembros(b, esp, estado);
   }
 }
 

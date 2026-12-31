@@ -1151,5 +1151,9 @@
   "atualizacoes.levar.erro.sem-rede": "Não deu para baixar a última versão. Veja se este computador está com internet e tente de novo, porque o que já veio continua na mídia.",
   "atualizacoes.levar.erro.lacre": "O arquivo que veio não tem o lacre da Ekfrase, então ele não ficou na mídia. Tente de novo.",
   "atualizacoes.levar.erro.sem-espaco": "Não cabe nesta mídia. Libere espaço nela ou use outra.",
-  "atualizacoes.levar.erro.falhou": "Não deu para gravar nesta mídia. Veja se ela está ligada e se aceita gravação."
+  "atualizacoes.levar.erro.falhou": "Não deu para gravar nesta mídia. Veja se ela está ligada e se aceita gravação.",
+  "nuvem.rede.as-duas": "Em dia com a nuvem e com a rede local",
+  "nuvem.rede.so-ela": "Em dia com a rede local. A nuvem recebe quando a internet voltar.",
+  "nuvem.rede.em-dia": "Rede local: em dia",
+  "nuvem.rede.fora": "Rede local: {porque}"
 }

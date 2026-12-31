@@ -242,6 +242,8 @@ export function pessoaNova(p: Pedido): Corpo {
     // a lista de cada espaço é da pessoa, não da conta: ela sai dos espaços dos outros e só volta por um convite
     b.executar(`DELETE FROM doc_membros WHERE conta_id = ? AND papel <> 'dono'`, conta);
     b.executar('DELETE FROM doc_presenca WHERE aparelho IN (SELECT endereco FROM id_aparelhos WHERE conta_id = ?)', conta);
+    // nem pelo balcão da rede: o aparelho perdido que a fez recomeçar ainda tem as chaves da pessoa de antes (X13-8)
+    b.executar('INSERT OR IGNORE INTO id_saidas (endereco) SELECT endereco FROM id_pessoas WHERE conta_id = ?', conta);
     for (const tabela of ['id_aparelhos', 'id_entradas', 'id_caixa_chaves', 'id_pedidos', 'id_cofres', 'id_declaracoes', 'id_pessoas'] as const) b.executar(`DELETE FROM ${tabela} WHERE conta_id = ?`, conta);
     gravarPacoteNovo(b, conta, k);
   });

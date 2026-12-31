@@ -12,6 +12,7 @@
  * navegador (um servidor não rebaixa o login deles para a senha em claro); só o hash, nunca o e-mail.
  * `ekfrase.aparelho-servidor` = em qual servidor o aparelho de cada pessoa se abriu (só no computador, X13-5).
  * `ekfrase.midia.<endereço da pessoa>` = o que se sabe pelas mídias (`lembrado-da-midia.ts`, M1).
+ * `ekfrase.conta-lembrada` = a conta que estava aberta, para abrir o app sem o servidor (só no computador, X13-8).
  */
 
 export interface AparelhoGuardado {
@@ -229,6 +230,34 @@ export interface ContaDaMidia {
   readonly equipe: boolean;
 }
 
+const CONTA = 'ekfrase.conta-lembrada';
+const SO_AGORA = 'so-agora';
+
+/** A pessoa tirou o "manter conectado": a conta dela não fica lembrada ao fechar. A próxima entrada decide de novo. */
+export function manterConta(manter: boolean): void {
+  if (manter) tirar(CONTA);
+  else gravar(CONTA, SO_AGORA);
+}
+
+/** Lembra a conta aberta neste servidor (`base`), para o app abrir quando ele não responder (X13-8). */
+export function lembrarConta(base: string, { id, nome, email, papeis, equipe }: ContaDaMidia): void {
+  if (ler(CONTA) !== SO_AGORA) gravar(CONTA, JSON.stringify({ v: 1, base, conta: { id, nome, email, papeis, equipe } }));
+}
+
+export const esquecerConta = (): void => tirar(CONTA);
+
+/** A conta lembrada deste servidor, se as chaves dela ainda estão aqui. */
+export function contaLembrada(base: string): ContaDaMidia | null {
+  const p = pessoaDesteAparelho();
+  if (!base || !p || !lerAparelho(p)) return null;
+  try {
+    const l = JSON.parse(ler(CONTA) ?? 'null') as { v?: unknown; base?: unknown; conta?: ContaDaMidia } | null;
+    return l?.v === 1 && l.base === base && l.conta && Number.isSafeInteger(l.conta.id) && estadoLembrado(l.conta.id)?.['pessoa'] ? l.conta : null;
+  } catch {
+    return null; // "so-agora", ou estragado
+  }
+}
+
 /** O que o `ponte.ts` precisa saber sem carregar a cifra: quem escreveu isto foi o `por-midia.ts`, que já conferiu. */
 export function contaQueEntrouPorMidia(): ContaDaMidia | null {
   const p = pessoaDesteAparelho();
@@ -269,6 +298,7 @@ export function esquecerChavesDesteAparelho(base: string | null = null): void {
   }
   if (p === ultima) tirar(ATUAL);
   tirar(LEMBRADO);
+  tirar(CONTA);
 }
 
 function lembrados(): string[] {

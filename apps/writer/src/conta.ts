@@ -55,7 +55,7 @@ export function useContaDoWriter(): ContaDoWriter {
   if (e.conta) {
     // quem entrou por uma mídia (M1) não perde a conta porque o servidor diz que ninguém entrou nele
     if (!e.semServidor) lembrar(e.conta);
-    return { carregando: false, conta: e.conta, semRede: e.semServidor === true };
+    return { carregando: false, conta: e.conta, semRede: e.semServidor === true || e.erro !== undefined };
   }
   if (e.erro === 'rede' || e.erro === 'servidor') {
     const c = lembrada();

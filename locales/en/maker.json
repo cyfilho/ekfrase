@@ -271,5 +271,7 @@
   "celular.curto": "Maker",
   "celular.descricao": "Draw whole worlds: continents, mountain ranges, forests and seas, from the whole globe down to a city street.",
   "cloud.core.gone": "The world \"{name}\" was deleted or left your list. Another one was opened in its place.",
-  "cloud.core.back": "Back to My worlds"
+  "cloud.core.back": "Back to My worlds",
+  "cloud.core.both": "Saved on this device, up to date with the cloud and the local network",
+  "cloud.core.networkOnly": "Saved on this device and up to date with the local network. The cloud: {why}"
 }

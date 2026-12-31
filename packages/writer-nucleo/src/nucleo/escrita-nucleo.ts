@@ -97,6 +97,7 @@ import {
   nomeDoEspaco,
   NOS_DOIS_SENTIDOS,
   novoEspaco,
+  REDE,
   resumoDoArmazem,
   Sincronizador,
   subiuTudo,
@@ -107,6 +108,7 @@ import {
   type EstadoDaRede,
   type ListaDoEspaco,
   type AppNaMidia,
+  type PorqueDoTransporte,
   type ResumoDaNuvem,
   type Sentido,
   type Transporte,
@@ -2357,6 +2359,11 @@ export class EscritaNoNucleo {
           const h = this.#historiaDoEspaco(esp);
           if (h) await this.#recebeuLista(h, lista);
         },
+        nuvemMudou: (esp) => {
+          const h = this.#historiaDoEspaco(esp);
+          // (a busca que já ia pode ter lido a lista de antes)
+          if (h) void (h.buscando ?? Promise.resolve()).then(() => this.#atualizarLista(h)).catch(() => undefined);
+        },
       },
     });
     const l: Ligacao = { espaco, sinc, lider, parar: [], vigiados: new Map(), documentos: documentos().join(','), refazer: null };
@@ -2712,6 +2719,21 @@ export class EscritaNoNucleo {
 
   estadoDaRede(): EstadoDaRede | null {
     return this.#indice?.sinc.estado() ?? null;
+  }
+
+  /**
+   * Como está o servidor da rede (X13-8) para a estante e o que está aberto: `ao-vivo` só se todos estão em dia por ele. `null` = não há, ou
+   * outra aba cuida.
+   */
+  servidorDaRede(): PorqueDoTransporte | null {
+    let pior: PorqueDoTransporte | null = null;
+    for (const l of this.#ligacoes.values()) {
+      const e = l.sinc.estado();
+      const c = e.lider ? e.caminhos.find((x) => x.id === REDE)?.capacidade : undefined;
+      if (!c) return null;
+      if (pior === null || pior === 'ao-vivo') pior = c.porque;
+    }
+    return pior;
   }
 
   aoMudarRede(f: (e: EstadoDaRede) => void): () => void {

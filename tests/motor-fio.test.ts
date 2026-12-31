@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { novoAparelho } from '@ekfrase/identidade';
 import { CODIGOS_DO_FIO, FioCifrado, MENSAGEM_DO_NOISE, type FimDoFio, type Soquete } from '@ekfrase/transporte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { enderecoDoFio, FiosDosApps, type AvisoDoFio } from '../sistema/motor/src/fio.ts';
+import { enderecoDoFio, FiosDosApps, type AvisoDoFio, type QualFio } from '../sistema/motor/src/fio.ts';
 import { criarServidor } from '../sistema/servidor/src/index.ts';
 
 const BASE = 'https://escola.exemplo/ekfrase/api/v1/';
@@ -47,7 +47,7 @@ class SoqueteDeTeste implements Soquete {
   }
 }
 
-function casa(base: (app: string) => string | null = () => BASE) {
+function casa(base: (app: string, qual: QualFio) => string | null = () => BASE) {
   const soquetes: SoqueteDeTeste[] = [];
   const avisos: AvisoDoFio[] = [];
   const fios = new FiosDosApps({
@@ -91,7 +91,9 @@ describe('o fio que o processo principal leva', () => {
     const { fios, soquetes, avisos, pedir } = casa();
     for (const [n, acao, dado] of [['7', 'abrir'], [1.5, 'abrir'], [NaN, 'abrir'], [null, 'abrir'], [7, 'outra'], [7, 'mandar', new Uint8Array(1)], [7, 'fechar', 1000]] as const) pedir(n, acao, dado);
     expect([soquetes.length, avisos.length]).toEqual([0, 0]);
-    pedir(7, 'abrir', 'wss://outro.exemplo/fio');
+    for (const dado of ['wss://outro.exemplo/fio', 'outro', null, 1, {}]) pedir(7, 'abrir', dado);
+    expect(soquetes).toEqual([]);
+    pedir(7, 'abrir');
     pedir(7, 'abrir'); // o mesmo número não abre outro
     expect(soquetes.map((s) => s.endereco)).toEqual([enderecoDoFio(BASE)]);
     pedir(7, 'mandar', 'texto');
@@ -103,6 +105,14 @@ describe('o fio que o processo principal leva', () => {
     fios.fecharTudo();
   });
 
+  it('X13-8: a página diz qual dos fios quer, e cada um vai ao servidor dele (o balcão tem outro endereço)', () => {
+    const rede = 'http://192.168.0.10:4747/api/v1/';
+    const { soquetes, avisos, pedir } = casa((_app, qual) => (qual === 'conta' ? BASE : qual === 'balcao-novo' ? null : rede));
+    (['conta', 'rede', 'balcao', 'balcao-novo'] satisfies QualFio[]).forEach((qual, i) => pedir(i, 'abrir', qual));
+    expect(soquetes.map((s) => s.endereco)).toEqual([enderecoDoFio(BASE), 'ws://192.168.0.10:4747/api/v1/fio', 'ws://192.168.0.10:4747/api/v1/rede/entrar']);
+    expect(avisos).toEqual([[3, 'fechou', CODIGOS_DO_FIO.normal]]); // nenhum servidor foi conferido
+  });
+
   it('uma mensagem maior que a do Noise fecha o fio, sem chegar à página', () => {
     const { soquetes, avisos, pedir } = casa();
     pedir(1, 'abrir');
@@ -111,21 +121,21 @@ describe('o fio que o processo principal leva', () => {
     expect(avisos).toEqual([]);
   });
 
-  it('sem servidor para o app, ou com quatro abertos, não abre; os fios de um app não são os do outro', () => {
+  it('sem servidor para o app, ou com seis abertos, não abre; os fios de um app não são os do outro', () => {
     const { fios, soquetes, avisos, pedir } = casa((app) => (app === 'maker' ? null : BASE));
     pedir(1, 'abrir', undefined, 'maker');
     expect([soquetes.length, avisos.splice(0)]).toEqual([0, [[1, 'fechou', CODIGOS_DO_FIO.normal]]]);
-    for (let n = 1; n <= 5; n++) pedir(n, 'abrir');
-    expect([soquetes.length, avisos.splice(0)]).toEqual([4, [[5, 'fechou', CODIGOS_DO_FIO.normal]]]);
+    for (let n = 1; n <= 7; n++) pedir(n, 'abrir');
+    expect([soquetes.length, avisos.splice(0)]).toEqual([6, [[7, 'fechou', CODIGOS_DO_FIO.normal]]]);
     // o mesmo número noutro app é outro fio, e um app não manda nem fecha no do outro
     pedir(9, 'mandar', new Uint8Array(1), 'writer');
     pedir(1, 'fechar', 1000, 'writer');
     pedir(1, 'abrir', undefined, 'writer');
-    expect([soquetes.length, fios.quantos(), soquetes[0]!.mandados.length, soquetes[0]!.fechadoCom.length]).toEqual([5, 5, 0, 0]);
+    expect([soquetes.length, fios.quantos(), soquetes[0]!.mandados.length, soquetes[0]!.fechadoCom.length]).toEqual([7, 7, 0, 0]);
     fios.fecharDoApp('notas');
-    expect([fios.quantos(), soquetes.map((s) => s.fechadoCom.length)]).toEqual([1, [1, 1, 1, 1, 0]]);
+    expect([fios.quantos(), soquetes.map((s) => s.fechadoCom.length)]).toEqual([1, [1, 1, 1, 1, 1, 1, 0]]);
     fios.fecharTudo();
-    expect([fios.quantos(), soquetes[4]!.fechadoCom]).toEqual([0, [CODIGOS_DO_FIO.normal]]);
+    expect([fios.quantos(), soquetes[6]!.fechadoCom]).toEqual([0, [CODIGOS_DO_FIO.normal]]);
   });
 
   it('quem fecha é ouvido na hora, com um código que o WebSocket aceita, e nada mais chega dele', () => {

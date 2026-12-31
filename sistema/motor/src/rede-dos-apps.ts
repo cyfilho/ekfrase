@@ -12,12 +12,16 @@ import { cookiesParaGuardar } from '../../writer-os/casca/src/motor/cookies.ts';
 import { anotar } from '../../writer-os/casca/src/motor/janela.ts';
 import { origemDe, Rede } from '../../writer-os/casca/src/motor/rede.ts';
 import type { ContasDosApps } from './contas.ts';
+import { quemE, type DaRede } from './servidor-da-rede.ts';
 import { destinoPermitido, respostaDaApi, type ServidorDoDesktop } from './servidor.ts';
 
 export type ServidorConferido = Awaited<ReturnType<typeof conferirServidor>> | { ok: false; erro: 'recusado' };
 
-/** A pergunta do Desktop (uma janela do sistema, fora do alcance da página): pode falar com esta origem? */
-export type PerguntarOrigem = (origem: string, app: string) => Promise<boolean>;
+/** O servidor da rede que respondeu, ou por que não serve (X13-8; `antigo`: um servidor de antes, sem o caminho da rede). */
+export type RedeConferida = { readonly ok: true; readonly rede: DaRede } | { readonly ok: false; readonly erro: string };
+
+/** A pergunta do Desktop (uma janela do sistema, fora do alcance da página): pode falar com esta origem? Para a conta, ou como o da rede. */
+export type PerguntarOrigem = (origem: string, app: string, para: 'conta' | 'rede') => Promise<boolean>;
 
 interface RedeDoApp {
   rede: Rede;
@@ -92,22 +96,36 @@ export class RedeDosApps {
    * contato com uma origem nova, a pessoa autoriza (uma pergunta por vez); sem isso, nada sai do computador.
    */
   async conferir(endereco: string, app: string): Promise<ServidorConferido> {
+    const r = await this.#comLicenca(endereco, app, 'conta', (buscar) => conferirServidor(endereco, buscar));
+    if (r.ok) this.#servidor.conferido(r.base);
+    return r;
+  }
+
+  /** O mesmo, para o servidor da rede (X13-8): ele também tem de dizer quem é, com a assinatura. Não vira escolha para a conta. */
+  conferirRede(endereco: string, app: string): Promise<RedeConferida> {
+    return this.#comLicenca(endereco, app, 'rede', async (buscar): Promise<RedeConferida> => {
+      const r = await conferirServidor(endereco, buscar);
+      if (!r.ok) return r;
+      const rede = await quemE(r.base, buscar);
+      return rede ? { ok: true, rede } : { ok: false, erro: 'antigo' };
+    });
+  }
+
+  async #comLicenca<R>(endereco: string, app: string, para: 'conta' | 'rede', conferir: (buscar: typeof fetch) => Promise<R>): Promise<R | { ok: false; erro: 'endereco' | 'recusado' }> {
     this.#conferencia ??= this.#nova('ekfrase-rede-conferir');
     const base = baseDoServidor(endereco);
     const origem = base ? origemDe(base) : null;
     if (!origem) return { ok: false, erro: 'endereco' };
-    if (!this.#servidor.autorizada(origem)) {
+    if (!this.#servidor.autorizada(origem, para)) {
       if (this.#perguntando) return { ok: false, erro: 'recusado' };
       this.#perguntando = true;
-      const sim = await this.#perguntar(origem, app)
+      const sim = await this.#perguntar(origem, app, para)
         .catch(() => false)
         .finally(() => (this.#perguntando = false));
       if (!sim) return { ok: false, erro: 'recusado' };
-      this.#servidor.autorizar(origem);
+      this.#servidor.autorizar(origem, para);
     }
-    const r = await this.#conferencia.conferir(origem, (buscar) => conferirServidor(endereco, buscar));
-    if (r.ok) this.#servidor.conferido(r.base);
-    return r;
+    return this.#conferencia.conferir(origem, conferir);
   }
 
   /** O servidor mudou: os cookies do servidor de antes ficam guardados, e a sessão passa a ter só os do novo. */

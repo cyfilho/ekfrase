@@ -71,7 +71,8 @@ import { AtualizacoesNaMidia, type MidiaLigada, type MidiaNaTela } from './midia
 import { FiosDosApps } from './fio.ts';
 import { ligarGravador } from './gravador.ts';
 import { configurarProgramaDoMotor } from './programa.ts';
-import { RedeDosApps, type ServidorConferido } from './rede-dos-apps.ts';
+import { RedeDosApps, type RedeConferida, type ServidorConferido } from './rede-dos-apps.ts';
+import { ServidorDaRede, type DaRede } from './servidor-da-rede.ts';
 import { semCifraNoCaminho, SERVIDOR_PADRAO, ServidorDoDesktop } from './servidor.ts';
 import { carregaPagina, VigiaDaAbertura } from './vigia.ts';
 import { herdarDaCasca, lembradoDaCasca, lembradoDoMotor } from './writer-herdar.ts';
@@ -143,8 +144,16 @@ const pendentes = new Set<string>();
 const servidas = new Map<string, { readonly versao: string; readonly pasta: string }>();
 /** As janelas que ainda mostram a página do servidor de antes (D5): nenhum pedido delas sai até carregarem de novo. */
 const doServidorDeAntes = new Set<string>();
-/** X13-5: o ao vivo de cada app com o servidor do Desktop; os bytes passam sem ser lidos. */
-const fios = new FiosDosApps({ base: (id) => (servidor && pastas.has(id) && !doServidorDeAntes.has(id) ? servidor.base : null) });
+/** O servidor da rede (X13-8), ao lado do da conta. */
+let daRede: ServidorDaRede | null = null;
+/** X13-5: o ao vivo de cada app com o servidor da conta e, desde a X13-8, com o da rede; os bytes passam sem ser lidos. */
+const fios = new FiosDosApps({
+  base: (id, qual) => {
+    if (!servidor || !pastas.has(id) || doServidorDeAntes.has(id)) return null;
+    if (qual === 'conta') return servidor.base;
+    return (qual === 'balcao-novo' ? daRede?.proposto : daRede?.agora)?.base ?? null;
+  },
+});
 function anotarServida(id: string): void {
   const pasta = pastas.get(id);
   if (pasta) servidas.set(id, { versao: versoes.get(id) ?? '', pasta });
@@ -562,11 +571,29 @@ async function trocarServidor(base: unknown): Promise<boolean> {
     await redes?.mudarServidor();
     await biblioteca?.mudarServidor();
   } finally {
-    // espera a resposta chegar à página que pediu
-    setTimeout(() => {
-      for (const j of janelas.values()) if (!j.isDestroyed()) j.webContents.reload();
-    }, 50);
+    recarregarTudo();
   }
+  return true;
+}
+
+/** Todas as janelas abertas carregam de novo, depois de a resposta chegar à página que pediu. */
+function recarregarTudo(): void {
+  setTimeout(() => {
+    for (const j of janelas.values()) if (!j.isDestroyed()) j.webContents.reload();
+  }, 50);
+}
+
+/** Passa a usar o servidor da rede que acabou de ser conferido (`no`, o endereço dele), ou tira o de agora (`null`), em todos os apps. */
+function trocarRede(no: unknown): boolean {
+  if (!daRede) return false;
+  try {
+    if (no === null) daRede.esquecer();
+    else if (!daRede.usar(no)) return false;
+  } catch {
+    return false; // o disco não deixou guardar a escolha
+  }
+  fios.fecharTudo();
+  recarregarTudo();
   return true;
 }
 
@@ -574,16 +601,17 @@ async function trocarServidor(base: unknown): Promise<boolean> {
  * A pergunta antes do primeiro contato com um servidor novo (D5, da revisão de segurança): é uma janela do sistema, com o
  * endereço inteiro, e não da página, que poderia responder por ela mesma. O Cancelar é o botão que vale no Enter e no Esc.
  */
-async function perguntarOrigem(origem: string, id: string): Promise<boolean> {
+async function perguntarOrigem(origem: string, id: string, para: 'conta' | 'rede'): Promise<boolean> {
   const j = janelas.get(id);
   if (!j || j.isDestroyed()) return false;
   const msgs = app.getLocale().toLowerCase().startsWith('pt') ? ptNucleo : enNucleo;
-  const detalhe = msgs['desktop.servidor.pergunta.detalhe'].replace('{app}', nomeDoApp(id));
+  const detalhe = msgs[para === 'rede' ? 'desktop.rede.pergunta.detalhe' : 'desktop.servidor.pergunta.detalhe'].replace('{app}', nomeDoApp(id));
   const r = await dialog.showMessageBox(j, {
     type: 'warning',
     title: msgs['desktop.nome'],
     message: msgs['desktop.servidor.pergunta.mensagem'].replace('{origem}', origem),
-    detail: semCifraNoCaminho(origem) ? `${detalhe}\n\n${msgs['desktop.servidor.pergunta.http']}` : detalhe,
+    // (à rede só vai o que já sai cifrado da página: o http não expõe a sessão)
+    detail: para === 'conta' && semCifraNoCaminho(origem) ? `${detalhe}\n\n${msgs['desktop.servidor.pergunta.http']}` : detalhe,
     buttons: [msgs['desktop.servidor.pergunta.continuar'], msgs['cancelar']],
     defaultId: 1,
     cancelId: 1,
@@ -742,6 +770,16 @@ ipcMain.handle(CANAIS.lembrarEmail, (e, email: unknown): boolean => {
   contas.lembrarEmail(origemDe(servidor.base) ?? '', email);
   return true;
 });
+
+/** X13-8: o servidor da rede, ao lado do da conta. */
+ipcMain.handle(CANAIS.servidorDaRede, (e): DaRede | null => (appQuePediu(e) ? (daRede?.agora ?? null) : null));
+ipcMain.handle(CANAIS.conferirRede, async (e, endereco: unknown): Promise<RedeConferida> => {
+  const quem = appQuePediu(e);
+  if (!quem || !redes || !daRede || typeof endereco !== 'string' || endereco.length > 500) return { ok: false, erro: 'endereco' };
+  const r = await redes.conferirRede(endereco, quem);
+  return r.ok && !daRede.propor(r.rede) ? { ok: false, erro: 'da-conta' } : r;
+});
+ipcMain.handle(CANAIS.usarRede, (e, no: unknown): boolean => !!appQuePediu(e) && trocarRede(no));
 
 /** X13-5: o ao vivo de um app. */
 ipcMain.on(CANAIS.fio, (e, n: unknown, acao: unknown, dado: unknown) => {
@@ -1091,6 +1129,7 @@ void app.whenReady().then(async () => {
     padrao: baseDoServidor(env('EKFRASE_MOTOR_SERVIDOR') ?? env('EKFRASE_MOTOR_WRITER_SERVIDOR') ?? '') ?? SERVIDOR_PADRAO,
     herdar: () => lerLembrado(lembrado).servidor,
   });
+  daRede = new ServidorDaRede({ arquivo: join(app.getPath('userData'), 'motor', 'servidor-da-rede.json'), daConta: () => servidor?.base ?? SERVIDOR_PADRAO });
   contas = new ContasDosApps(join(app.getPath('userData'), 'motor', 'contas.cofre'), {
     // o `basic_text` do Linux sem chaveiro é uma senha fixa, igual em todo computador: não conta como cifra
     pode: () => safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),

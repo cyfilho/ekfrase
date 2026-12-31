@@ -20,12 +20,15 @@
  * - AO VIVO (X13-5): com um Servidor Ekfrase que tem o fio, o app passa a `aoVivo` (`ao-vivo.ts`), e este é o caminho `servidor`. Os
  *   mesmos pedidos vão pelo fio (sem ele, pelo `pedir`), e as consultas curtas param: só se lê o espaço que o servidor avisou que
  *   mudou, e todos de 5 em 5 minutos, por garantia. A presença sai e chega na hora.
+ * - UM SERVIDOR DA REDE AO LADO DA NUVEM (X13-8): com a `rede` (o endereço dele), este é o caminho `rede`, só pelo fio. Quem decide o
+ *   que acabou segue sendo a nuvem. Ele também leva e traz a lista de membros, porque aquele servidor só sabe dela pelos aparelhos.
  */
 import { ehEnvelopeDeVolta, ehEnvelopeDoCiclo, idDoEnvelope, lerEnvelope } from '@ekfrase/sincronia';
 import { doBase64url, paraBase64url } from '@ekfrase/identidade';
-import { faltaAqui, intervalosDoServidor, RESUMO_VAZIO, resumoDeIntervalos, temNoResumo, type Intervalo, type Resumo, type ResumoDaNuvem, type ResumoDoDoc } from './troca.ts';
-import type { LigacaoAoVivo, UsoDaLigacao } from './ao-vivo.ts';
-import type { CaminhoDaNuvem } from './caminhos.ts';
+import { faltaAqui, intervalosDe, intervalosDoServidor, RESUMO_VAZIO, resumoDeIntervalos, temNoResumo, type Intervalo, type Resumo, type ResumoDaNuvem, type ResumoDoDoc } from './troca.ts';
+import type { LigacaoAoVivo, SituacaoDaLigacao, UsoDaLigacao } from './ao-vivo.ts';
+import { REDE, type CaminhoDaNuvem } from './caminhos.ts';
+import { lerListaDoEspaco, pontaDaLista } from './lista.ts';
 import { Avisos, desligado, ligado, SEM_LIMITE, type Capacidade, type Chegada, type Definitivo, type Fonte, type Limite, type PorqueDoTransporte, type Recusa, type Transporte } from './transporte.ts';
 
 /** A resposta da ponte: `{ok: true, …}` ou `{ok: false, erro}`. */
@@ -79,6 +82,11 @@ export interface OpcoesDaPonte {
   readonly aoVivo?: LigacaoAoVivo;
   /** Quem responde é um Servidor Ekfrase, mesmo sem o ao vivo: o caminho se chama `servidor`. */
   readonly servidor?: boolean;
+  /**
+   * O endereço de um servidor da rede da pessoa (X13-8). Com ele, este é o caminho `rede`, ao lado da nuvem: tudo vai pelo `aoVivo`, que é
+   * obrigatório, e o que fica lembrado é só desse servidor.
+   */
+  readonly rede?: string;
   /** Avisa quando envelopes estão subindo/descendo ou quando uma volta termina (FB-0054). */
   readonly aoProgredir?: (p: ProgressoDaPonte) => void;
 }
@@ -95,9 +103,14 @@ const ERROS_QUE_DESLIGAM: Readonly<Record<string, Exclude<PorqueDoTransporte, 'l
   rota: 'servidor-antigo',
   sem_sodium: 'sem-sodium',
   antiga: 'sem-conta',
+  'sem-ligacao': 'sem-ligacao',
 };
+/** No servidor da rede, o que não é defeito: o dono do espaço não o usa, ou este aparelho lê e não escreve ali. */
+const NAO_E_DALI: ReadonlySet<string> = new Set(['espaco', 'espaco-alheio', 'sem-permissao']);
 /** Os erros que passam sozinhos (a volta seguinte tenta de novo). Numa mudança grande, os outros são recusa (RA-1/M3). */
 const ERROS_DE_PASSAGEM: ReadonlySet<string> = new Set(['devagar', 'servidor', 'csrf']);
+/** Por que o caminho `rede`, que só tem o fio, está sem ele. */
+const PORQUE_SEM_O_FIO: Readonly<Partial<Record<SituacaoDaLigacao, Exclude<PorqueDoTransporte, 'ligado'>>>> = { 'servidor-mudou': 'servidor-mudou', recusada: 'aparelho-recusado' };
 /** As recusas do ciclo de vida: o documento acabou. (`apagado` é a da ponte de antes, sem um fim assinado.) */
 const MOTIVOS_DO_CICLO: readonly unknown[] = ['fim', 'definitivo', 'apagado'] satisfies Array<Recusa['motivo']>;
 const ehMotivoDoCiclo = (x: unknown): x is Recusa['motivo'] => MOTIVOS_DO_CICLO.includes(x);
@@ -224,6 +237,12 @@ interface EspacoAberto {
   /** Os documentos com uma base deste aparelho no servidor que ainda não podou tudo o que cobre (X13-7). */
   readonly podar: Set<string>;
   acompanhado: boolean;
+  /** No servidor da rede: a lista de membros pode ser outra lá. */
+  verLista: boolean;
+  /** O servidor da rede não tem este espaço, ou não o mostra a esta pessoa. */
+  fora: boolean;
+  /** E não o recebe dela: o dono não usa aquele servidor. */
+  alheio: boolean;
   /** Há o que ler (ao vivo, o servidor avisa; nas consultas curtas, olha-se sempre). */
   olhar: boolean;
   /** Ao vivo, a presença dos outros chega sozinha; pergunta-se por ela só ao abrir e quando a ligação volta. */
@@ -236,7 +255,7 @@ interface EspacoAberto {
 }
 
 export class TransportePonte implements Transporte {
-  readonly id: CaminhoDaNuvem;
+  readonly id: CaminhoDaNuvem | typeof REDE;
   /** O maior pedaço (e a maior atualização) que o servidor recebe; ele diz na `docs/fronteira`. */
   #pedaco = 1024 * 1024;
   #porPedido = 200;
@@ -260,7 +279,8 @@ export class TransportePonte implements Transporte {
 
   constructor(o: OpcoesDaPonte) {
     this.#o = o;
-    this.id = o.aoVivo || o.servidor ? 'servidor' : 'ponte';
+    if (o.rede && !o.aoVivo) throw new Error('o caminho da rede precisa do fio');
+    this.id = o.rede ? REDE : o.aoVivo || o.servidor ? 'servidor' : 'ponte';
     this.#lembranca = o.lembranca ?? lembrancaNaMemoria();
     this.#avisos = new Avisos(this.#antes() ?? ligado);
   }
@@ -308,6 +328,9 @@ export class TransportePonte implements Transporte {
       semFim: new Map(),
       podar: new Set(),
       acompanhado: false,
+      verLista: true,
+      fora: false,
+      alheio: false,
       olhar: true,
       verPresenca: true,
       lidoEm: 0,
@@ -323,11 +346,16 @@ export class TransportePonte implements Transporte {
   async enviar(espaco: string, envelopes: readonly Uint8Array[]): Promise<void> {
     const e = this.#espacos.get(espaco);
     if (!e) return;
-    if (this.#antes()) return this.ficouParaTras(espaco);
+    if (e.alheio || this.#antes()) return this.ficouParaTras(espaco);
     try {
       await this.#mandar(espaco, e, envelopes);
+      // o espaço acabou de nascer lá: a lista de membros vai atrás
+      if (e.fora) {
+        e.fora = false;
+        this.listaMudou(espaco);
+      }
     } catch (x) {
-      this.#falhou(e, x);
+      if (!this.#naoEDali(e, x)) this.#falhou(e, x);
     }
   }
 
@@ -356,6 +384,14 @@ export class TransportePonte implements Transporte {
     }
   }
 
+  /** A lista daqui mudou: o servidor da rede só fica sabendo por este aparelho. À nuvem, quem conta é o app. */
+  listaMudou(espaco: string): void {
+    const e = this.#espacos.get(espaco);
+    if (!e || !this.#o.rede) return;
+    e.verLista = e.olhar = true;
+    this.#acordar?.();
+  }
+
   aoRecusar(f: (r: Recusa) => void): () => void {
     return this.#avisos.aoRecusar(f);
   }
@@ -369,7 +405,7 @@ export class TransportePonte implements Transporte {
    * sem rede não sabe se está com a conta (`temConta`), e o aparelho que só troca por uma mídia nunca sabe. Sem conta não há este caminho.
    */
   contaAsHoras(): boolean {
-    return this.#lembranca.ler(this.#chaveDoCiclo()) === '1';
+    return !this.#o.rede && this.#lembranca.ler(this.#chaveDoCiclo()) === '1';
   }
 
   soubeDaNuvem(): void {
@@ -378,7 +414,7 @@ export class TransportePonte implements Transporte {
 
   /** O servidor tem o `docs/podar`? Fica lembrado, como o `contaAsHoras`. */
   sabePodar(): boolean {
-    return this.#o.temConta() && this.#lembranca.ler(this.#chaveDaPoda()) === '1';
+    return (!!this.#o.rede || this.#o.temConta()) && this.#lembranca.ler(this.#chaveDaPoda()) === '1';
   }
 
   /** O espaço recomeça como se tivesse sido aberto agora: nada do que foi recusado (aqui ou lá) fica lembrado. */
@@ -414,6 +450,7 @@ export class TransportePonte implements Transporte {
   /** O que impede de tentar, antes de qualquer pedido. */
   #antes(): Capacidade | null {
     if (this.#fechado) return desligado('fechado');
+    if (this.#o.rede) return this.#o.aoVivo!.aberta() ? null : desligado(PORQUE_SEM_O_FIO[this.#o.aoVivo!.situacao()] ?? 'sem-ligacao');
     if (this.#o.online && !this.#o.online()) return desligado('sem-internet');
     if (!this.#o.temConta()) return desligado('sem-conta');
     return null;
@@ -424,7 +461,8 @@ export class TransportePonte implements Transporte {
     try {
       const vivo = this.#vivo() ? await this.#o.aoVivo!.pedir(metodo, rota, corpo) : null;
       // o fio que caiu no meio, ou que não reconhece mais este aparelho: quem responde é o HTTP
-      r = vivo && (vivo.ok || vivo.erro !== 'login') ? vivo : await this.#o.pedir(metodo, rota, corpo);
+      if (this.#o.rede) r = vivo ?? { ok: false, erro: 'sem-ligacao' };
+      else r = vivo && (vivo.ok || vivo.erro !== 'login') ? vivo : await this.#o.pedir(metodo, rota, corpo);
     } catch {
       throw new ErroDaPonte('rede');
     }
@@ -445,6 +483,16 @@ export class TransportePonte implements Transporte {
           const e = this.#espacos.get(qual);
           if (!e) return;
           e.olhar = true;
+          // o espaço nasceu lá: o que há aqui ainda não foi
+          if (e.fora) e.precisaTroca = e.verLista = true;
+          this.#acordar?.();
+        },
+        lista: (qual) => {
+          const e = this.#espacos.get(qual);
+          if (!e) return;
+          if (!this.#o.rede) return e.fonte.nuvemMudouALista?.(qual);
+          // quem entrou na lista agora tinha o texto recusado lá
+          e.verLista = e.precisaTroca = true;
           this.#acordar?.();
         },
         presenca: (qual, b) => {
@@ -469,6 +517,7 @@ export class TransportePonte implements Transporte {
 
   /** O porquê de quando está tudo certo. */
   #comoEsta(): Capacidade {
+    if (this.#o.rede && this.#espacos.size > 0 && [...this.#espacos.values()].every((e) => e.alheio)) return desligado('nao-e-dali');
     switch (this.#o.aoVivo?.situacao()) {
       case 'aberta':
         return { disponivel: true, porque: 'ao-vivo' };
@@ -479,6 +528,14 @@ export class TransportePonte implements Transporte {
       default:
         return ligado;
     }
+  }
+
+  /** O servidor da rede não cuida deste espaço (ou não aceita isto desta pessoa): nada a avisar. */
+  #naoEDali(e: EspacoAberto, x: unknown): boolean {
+    if (!this.#o.rede || !(x instanceof ErroDaPonte) || !NAO_E_DALI.has(x.codigo)) return false;
+    if (x.codigo !== 'sem-permissao') e.fora = true;
+    if (x.codigo === 'espaco-alheio') e.alheio = true;
+    return true;
   }
 
   #falhou(e: EspacoAberto | null, x: unknown): void {
@@ -516,7 +573,8 @@ export class TransportePonte implements Transporte {
         for (const [espaco, e] of this.#espacos) {
           try {
             const trocou = e.precisaTroca;
-            if (trocou) await this.#trocar(espaco, e);
+            if (this.#o.rede) await this.#trocarNaRede(espaco, e);
+            else if (trocou) await this.#trocar(espaco, e);
             const conferir = Date.now() - e.lidoEm >= CONFERENCIA;
             if (conferir || trocou) e.verPresenca = true;
             if (!this.#vivo() || trocou || e.olhar || conferir || procuraFim(e)) await this.#ler(espaco, e);
@@ -536,7 +594,7 @@ export class TransportePonte implements Transporte {
             const todos = [...this.#espacos.values()];
             espera = todos.some(procuraFim) ? curta : CONFERENCIA;
             // o aviso que chegou enquanto se lia
-            deNovo = todos.some((e) => e.olhar || e.precisaTroca);
+            deNovo = todos.some((e) => e.olhar || e.precisaTroca || this.#podeAgora(e));
           }
         } else espera = this.#o.depoisDoErro ?? 10_000;
       }
@@ -556,12 +614,58 @@ export class TransportePonte implements Transporte {
     for (const f of this.#aoTerminarVolta.splice(0)) f();
   }
 
+  /**
+   * A volta de um espaço no servidor da rede: a lista de membros, a troca e, se o espaço nasceu nela, a lista outra vez. Com a lista nova, o
+   * servidor passa a aceitar o que recusou antes, e a troca é refeita.
+   */
+  async #trocarNaRede(espaco: string, e: EspacoAberto): Promise<void> {
+    if (e.verLista && (await this.#acertarLista(espaco, e))) e.precisaTroca = true;
+    if (!e.precisaTroca) return;
+    e.alheio = false;
+    for (let vez = 0; vez < 2; vez++) {
+      try {
+        await this.#trocar(espaco, e);
+      } catch (x) {
+        if (!this.#naoEDali(e, x)) throw x;
+        return;
+      }
+      if (!e.fora || !(await this.#acertarLista(espaco, e))) return;
+    }
+  }
+
+  /**
+   * As duas listas de membros, a daqui e a do servidor da rede, ficam iguais: a que falta aqui vai ao app, e a que falta lá sobe inteira.
+   * Diz se a de lá mudou. O servidor confere tudo de novo, e pode ficar com a dele.
+   */
+  async #acertarLista(espaco: string, e: EspacoAberto): Promise<boolean> {
+    e.verLista = false;
+    try {
+      const r = await this.#pedir('GET', `docs/membros?espaco=${encodeURIComponent(espaco)}`);
+      e.fora = false;
+      if (!e.fonte.lista) return false;
+      const dela = lerListaDoEspaco({ v: 1, desde: 0, registro: r['registro'], aparelhos: r['aparelhos'], declaracoes: r['declaracoes'] });
+      const ponta = pontaDaLista(dela);
+      const antes = await e.fonte.lista(espaco);
+      if (dela && ponta.id !== pontaDaLista(antes).id) await e.fonte.chegouLista?.(espaco, dela);
+      const minha = await e.fonte.lista(espaco);
+      if (!minha || pontaDaLista(minha).id === ponta.id) return false;
+      return (await this.#pedir('POST', 'docs/membros', { espaco, registro: minha.registro }))['ficou'] === 'nova';
+    } catch (x) {
+      if (!(x instanceof ErroDaPonte) || Object.hasOwn(ERROS_QUE_DESLIGAM, x.codigo)) throw x;
+      if (x.codigo === 'espaco') e.fora = true;
+      // (passa sozinho: fica para a próxima vez em que houver o que olhar)
+      else if (ERROS_DE_PASSAGEM.has(x.codigo)) e.verLista = true;
+      return false;
+    }
+  }
+
   /** A troca "o que eu tenho" com o servidor. */
   async #trocar(espaco: string, e: EspacoAberto): Promise<void> {
     // no começo, e não no fim: o que ficar para trás durante a troca pede outra (a que falha também: `#falhou`)
     e.precisaTroca = false;
     const f = await this.#fronteiraELimites(espaco);
     const servidor = f ? resumoDoServidor(f) : RESUMO_VAZIO;
+    if (!f && this.#o.rede) e.fora = true;
     const meu = await e.fonte.resumo(espaco);
     const conhecidos = new Set([...Object.keys(meu.docs), ...(await e.fonte.documentos(espaco))]);
     // o servidor tem o que falta aqui (de um documento que este aparelho conhece, mesmo vazio): lê tudo de novo desde o começo
@@ -577,14 +681,14 @@ export class TransportePonte implements Transporte {
     this.#anotarPodas(f, e);
     // tudo o que falta lá (sem limite de tamanho: o que passa do pedaço vai em pedaços em #mandar)
     const falta = await e.fonte.faltaNoOutro(espaco, servidor, { maxEnvelope: Number.MAX_SAFE_INTEGER, presenca: false, bases: true });
-    const bases = this.#basesQueFaltam(f, falta);
+    const bases = this.#basesQueFaltam(f, falta, servidor);
     // a mudança grande que uma dessas bases cobre espera por ela: no `#mandar`, faria outra base (`#mandarGrande`)
     const cobertas: Array<{ readonly b: Uint8Array; readonly base: string }> = [];
     const resto: Uint8Array[] = [];
     for (const b of falta) {
       const env = lerEnvelope(b);
       if (!env || env.tipo === 'base') continue;
-      const base = bases.get(env.doc);
+      const base = bases.get(`${env.doc}:${env.aparelho}`);
       if (base && env.tipo === 'atualizacao' && b.length > this.#pedaco && env.aparelho === this.#o.eu && env.seq < base.seq) cobertas.push({ b, base: base.id });
       else resto.push(b);
     }
@@ -601,16 +705,22 @@ export class TransportePonte implements Transporte {
   /**
    * As bases deste aparelho que a nuvem não tem, porque foram feitas sem ela (sem internet, ou antes de o espaço se ligar): o
    * `aoSair` só as leva na hora em que nascem. De cada documento, a mais nova: o servidor guarda uma por aparelho.
+   *
+   * E as dos outros aparelhos, quando a nuvem não tem o que elas cobrem (X13-8): o autor a mandou a outro servidor, que podou o resto, e
+   * só com ela o texto dele fica inteiro neste.
    */
-  #basesQueFaltam(f: FronteiraDoServidor | null, falta: readonly Uint8Array[]): Map<string, BaseQueFalta> {
+  #basesQueFaltam(f: FronteiraDoServidor | null, falta: readonly Uint8Array[], la: Resumo): Map<string, BaseQueFalta> {
     const novas = new Map<string, BaseQueFalta>();
     for (const b of falta) {
       const env = lerEnvelope(b);
-      if (env?.tipo === 'base' && env.aparelho === this.#o.eu && env.seq > (novas.get(env.doc)?.seq ?? 0)) novas.set(env.doc, { id: env.id, seq: env.seq, b });
+      if (env?.tipo !== 'base' || env.seq <= (novas.get(`${env.doc}:${env.aparelho}`)?.seq ?? 0)) continue;
+      const tem = intervalosDe(la.docs[env.doc], env.aparelho)[0];
+      if (env.aparelho !== this.#o.eu && tem?.[0] === 1 && tem[1] >= env.seq - 1) continue;
+      novas.set(`${env.doc}:${env.aparelho}`, { id: env.id, seq: env.seq, b });
     }
     for (const d of f?.docs ?? []) {
-      const nova = ehObjeto(d) ? novas.get(d.doc) : undefined;
-      if (nova && Array.isArray(d.bases) && d.bases.some((x) => ehObjeto(x) && x.aparelho === this.#o.eu && x.seq >= nova.seq)) novas.delete(d.doc);
+      if (!ehObjeto(d) || !Array.isArray(d.bases)) continue;
+      for (const x of d.bases) if (ehObjeto(x) && x.seq >= (novas.get(`${d.doc}:${x.aparelho}`)?.seq ?? Infinity)) novas.delete(`${d.doc}:${x.aparelho}`);
     }
     return novas;
   }
@@ -622,6 +732,8 @@ export class TransportePonte implements Transporte {
       if (r?.['completa'] === true && !e.mandados.has(id)) e.recusados.add(id);
     } catch (x) {
       if (!(x instanceof ErroDaPonte) || Object.hasOwn(ERROS_QUE_DESLIGAM, x.codigo) || ERROS_DE_PASSAGEM.has(x.codigo)) throw x;
+      // (o espaço que ainda não é de lá: ela sobe quando ele for)
+      if (this.#o.rede && x.codigo.startsWith('espaco')) throw x;
       e.recusados.add(id);
     }
   }
@@ -709,7 +821,7 @@ export class TransportePonte implements Transporte {
   }
 
   #chaveDoCursor(espaco: string): string {
-    return `ekfrase.docs.cursor:${this.#o.eu}:${espaco}`;
+    return `ekfrase.docs.cursor:${this.#o.eu}:${espaco}${this.#deQualServidor()}`;
   }
 
   #chaveDoCiclo(): string {
@@ -717,11 +829,16 @@ export class TransportePonte implements Transporte {
   }
 
   #chaveDaPoda(): string {
-    return `ekfrase.docs.poda:${this.#o.eu}`;
+    return `ekfrase.docs.poda:${this.#o.eu}${this.#deQualServidor()}`;
+  }
+
+  /** O que se lembra de um servidor da rede não vale para outro. A nuvem segue com as chaves de sempre. */
+  #deQualServidor(): string {
+    return this.#o.rede ? `:${this.#o.rede}` : '';
   }
 
   #soubeDoCiclo(conta: boolean): void {
-    this.#lembrar(this.#chaveDoCiclo(), conta);
+    if (!this.#o.rede) this.#lembrar(this.#chaveDoCiclo(), conta);
   }
 
   #lembrar(chave: string, sim: boolean): void {
@@ -746,7 +863,7 @@ export class TransportePonte implements Transporte {
    * aparelho, pelo que tem aqui. O pedido recusado (a base já é outra, falta um envelope lá) fica para a próxima troca.
    */
   async #podar(espaco: string, e: EspacoAberto): Promise<void> {
-    if (e.podar.size === 0 || !e.fonte.poda || !this.sabePodar()) return;
+    if (!this.#podeAgora(e) || !e.fonte.poda) return;
     for (const doc of [...e.podar]) {
       e.podar.delete(doc);
       const p = await e.fonte.poda(espaco, doc, this.#o.eu);
@@ -759,7 +876,14 @@ export class TransportePonte implements Transporte {
     }
   }
 
+  /** Há o que podar, e o servidor sabe. */
+  #podeAgora(e: EspacoAberto): boolean {
+    return e.podar.size > 0 && !!e.fonte.poda && this.sabePodar();
+  }
+
   #definitivo(espaco: string, doc: unknown, fim: unknown): void {
+    // só a nuvem diz que as 48 h passaram: o servidor da rede pode ter recebido o fim noutra hora, e a volta nunca
+    if (this.#o.rede) return;
     if (typeof doc === 'string' && DOC.test(doc) && typeof fim === 'string' && ID.test(fim)) this.#avisos.definitivo({ espaco, doc, fim });
   }
 
@@ -941,7 +1065,7 @@ export class TransportePonte implements Transporte {
       falta.ids.add(env.id);
       e.semFim.set(fim, falta);
     }
-    for (const x of porDoc.values()) this.#avisos.recusou({ de: this.id, espaco, ...x });
+    for (const x of porDoc.values()) if (!this.#o.rede || x.motivo === 'fim') this.#avisos.recusou({ de: this.id, espaco, ...x });
   }
 
   /**
@@ -1027,7 +1151,11 @@ export class TransportePonte implements Transporte {
         if (ultima['r'] === 'aceito' || ultima['r'] === 'repetido') {
           e.mandados.add(id);
           const env = tipo === 'base' ? lerEnvelope(b) : null;
-          if (env?.aparelho === this.#o.eu) e.podar.add(env.doc);
+          if (env?.aparelho === this.#o.eu) {
+            e.podar.add(env.doc);
+            // (ao vivo, a próxima volta podia demorar minutos)
+            if (this.#podeAgora(e)) this.#acordar?.();
+          }
         } else if (ehMotivoDoCiclo(ultima['motivo'])) await this.#recusados(espaco, e, [{ b, motivo: ultima['motivo'], fim: ultima['fim'] }]);
       }
     } finally {

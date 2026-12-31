@@ -57,7 +57,7 @@ describe('os documentos pelo fio: a mesma bateria do HTTP', { timeout: 30_000 },
   const apoio = prepararDocumentos(aqui.alvo);
   const fios = new Map<Cliente, AparelhoAoVivo>();
   let pelo = 0;
-  const DOCS = /^docs\/(espacos|enviar|mudancas|fronteira|base|presenca)(\?|$)/;
+  const DOCS = /^docs\/(espacos|enviar|mudancas|fronteira|base|presenca|podar|membros)(\?|$)/;
   beforeAll(async () => {
     // a Ana e o Leo falam pelo fio; as outras contas dos testes seguem no HTTP
     for (const { c, k } of [apoio.ana, apoio.leo]) {
@@ -178,7 +178,7 @@ describe('o fio ao vivo', { timeout: 30_000 }, () => {
 
   it('só atende os documentos; o resto continua no HTTP', async () => {
     const a = await abrir(ana.k.aparelho);
-    for (const [metodo, rota] of [['GET', 'conta/eu'], ['POST', 'conta/sair'], ['POST', 'docs/apagar'], ['GET', 'docs/membros'], ['GET', 'fio'], ['POST', 'docs/espacos'], ['GET', '../docs/espacos'], ['GET', '']] as const) {
+    for (const [metodo, rota] of [['GET', 'conta/eu'], ['POST', 'conta/sair'], ['POST', 'docs/apagar'], ['POST', 'docs/convite'], ['GET', 'fio'], ['POST', 'docs/espacos'], ['GET', '../docs/espacos'], ['GET', '']] as const) {
       expect([rota, await a.pedir(metodo, rota, metodo === 'POST' ? {} : undefined)]).toEqual([rota, { status: 404, dados: { ok: false, erro: 'rota' } }]);
     }
     expect((await a.pedir('POST', 'docs/enviar', 'não é um objeto')).dados).toEqual({ ok: false, erro: 'vazio' });
@@ -348,7 +348,7 @@ describe('o fio ao vivo', { timeout: 30_000 }, () => {
       lembranca: o.lembranca ?? lembrancaNaMemoria(),
       esperas: [50],
     });
-  const nada = () => ({ mudou: vi.fn(), presenca: vi.fn(), aoMudar: vi.fn() });
+  const nada = () => ({ mudou: vi.fn(), presenca: vi.fn(), lista: vi.fn(), aoMudar: vi.fn() });
 
   it('a ligação abre no primeiro uso, guarda a chave do servidor, volta quando cai e fecha no último', async () => {
     const lembranca = lembrancaNaMemoria();

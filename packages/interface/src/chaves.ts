@@ -74,6 +74,7 @@ import {
   gravarTexto,
   guardarPendente,
   lembrarContaComChaves,
+  manterConta,
   lembrarEstadoDasChaves,
   lerAparelho,
   lerPendente,
@@ -687,6 +688,7 @@ export async function entrar(email: string, senha: string, o: Opcoes = {}): Prom
     const r = await pedir<{ conta: Conta; chaves: unknown }>('POST', 'conta/entrar', { email: e, entrar: b64(k.entrar), lembrar: o.lembrar !== false });
     if (!r.ok) return r;
     const est = lerEstado(r.chaves);
+    manterConta(o.lembrar !== false);
     lembrarContaComChaves(hashDoEmail(e));
     const situacao = await preparando<Situacao>(async () => {
       mudarConta(r.conta);

@@ -3,16 +3,20 @@
 /**
  * Liga o servidor pela linha de comando:
  *
- *   node sistema/servidor/src/principal.ts --pasta <pasta dos dados> [--porta 4747] [--endereco 127.0.0.1] [--nome <nome>] [--trocar-codigo]
+ *   node sistema/servidor/src/principal.ts --pasta <pasta dos dados> [--porta 4747] [--endereco 127.0.0.1] [--nome <nome>]
+ *     [--caminho <endereço>]… [--trocar-codigo]
  *
- * O endereço de sempre só atende este computador. O e-mail é opcional: um `email.json` na pasta dos dados, com
+ * O endereço de sempre só atende este computador; `--endereco 0.0.0.0` atende a rede. O `--caminho` diz por onde se chega a ele (pode vir mais de
+ * uma vez); sem nenhum, ele diz os da rede em que o computador está. O e-mail é opcional: um `email.json` na pasta dos dados, com
  * `{"site": "https://…", "host": "smtp…", "porta": 465, "usuario": "…", "senha": "…", "remetente": "…"}`.
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { hostname } from 'node:os';
+import { hostname, networkInterfaces } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import type { CaminhoDoNo } from '@ekfrase/identidade';
 import { lerOpcoesDeEmail, type OpcoesDeEmail } from './correio.ts';
+import { caminhosDaRede } from './no.ts';
 import { criarServidor } from './servidor.ts';
 
 const { values: v } = parseArgs({
@@ -21,6 +25,7 @@ const { values: v } = parseArgs({
     porta: { type: 'string', default: '4747' },
     endereco: { type: 'string', default: '127.0.0.1' },
     nome: { type: 'string', default: hostname() },
+    caminho: { type: 'string', multiple: true, default: [] },
     'trocar-codigo': { type: 'boolean', default: false },
   },
 });
@@ -39,7 +44,18 @@ try {
   process.exit(2);
 }
 
-const servidor = criarServidor({ arquivo: join(pasta, 'ekfrase.db'), nome: v.nome, ...(email ? { email } : {}) });
+const ditos: CaminhoDoNo[] = [];
+for (const c of v.caminho) {
+  const u = URL.canParse(c) ? new URL(c) : null;
+  if (!u || !/^https?:$/.test(u.protocol)) {
+    console.error(`Este caminho não é um endereço da web: ${c}`);
+    process.exit(2);
+  }
+  ditos.push({ tipo: 'http', rede: u.protocol === 'https:' ? 'internet' : 'local', url: `${u.origin}/` });
+}
+const caminhos = (): readonly CaminhoDoNo[] => (ditos.length > 0 ? ditos : caminhosDaRede(v.endereco, Number(v.porta), networkInterfaces()));
+
+const servidor = criarServidor({ arquivo: join(pasta, 'ekfrase.db'), nome: v.nome, caminhos, ...(email ? { email } : {}) });
 const codigo = v['trocar-codigo'] ? servidor.trocarCodigo() : servidor.codigo();
 const onde = await servidor.ligar(Number(v.porta), v.endereco);
 console.log(`Servidor Ekfrase em http://${onde.endereco}:${onde.porta}/api/v1/`);

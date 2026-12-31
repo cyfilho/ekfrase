@@ -25,7 +25,7 @@ import { oferecerApp, sempreAberto } from '@ekfrase/interface/troca-por-midia.ts
 import { DocStore, loadFile, missingPlugins } from '@ekfrase/maker-doc';
 import type { Documento as DocDoNucleo, Papel } from '@ekfrase/sincronia';
 import type { EstadoDaRede } from '@ekfrase/transporte';
-import { ehDaNuvem } from '@ekfrase/transporte/caminhos';
+import { ehDaNuvem, REDE } from '@ekfrase/transporte/caminhos';
 import { render } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import logoMaker from './img/logo-maker.png';
@@ -327,8 +327,12 @@ async function restaurarNoNucleo(conta: number): Promise<void> {
 function mostrarEstado(): void {
   const n = nucleo?.nucleo;
   if (!n || !editor) return;
-  const c = n.estadoDaRede()?.caminhos.find((x) => ehDaNuvem(x.id))?.capacidade;
-  editor.estadoNuvem(c?.disponivel ? t('cloud.core.synced') : t('cloud.core.offline', { why: tn(`nucleo.rede.porque.${c?.porque ?? 'erro'}`) }));
+  const caminhos = n.estadoDaRede()?.caminhos ?? [];
+  const c = caminhos.find((x) => ehDaNuvem(x.id))?.capacidade;
+  // o servidor da rede, ao lado da nuvem (X13-8)
+  const pelaRede = caminhos.find((x) => x.id === REDE)?.capacidade.disponivel === true;
+  if (c?.disponivel) return editor.estadoNuvem(t(pelaRede ? 'cloud.core.both' : 'cloud.core.synced'));
+  editor.estadoNuvem(t(pelaRede ? 'cloud.core.networkOnly' : 'cloud.core.offline', { why: tn(`nucleo.rede.porque.${c?.porque ?? 'erro'}`) }));
 }
 
 /** O mundo pede plugins que não estão instalados aqui (o catálogo; nada roda): avisa uma vez ao abrir. */

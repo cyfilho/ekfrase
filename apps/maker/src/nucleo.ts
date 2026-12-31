@@ -1129,6 +1129,8 @@ export class MakerNoNucleo {
               porteiro: () => mundo.porteiro,
               ler: async () => (mundo.estado && mundo.lista && !mundo.fora ? { registro: mundo.lista.registro as EntradaDeMembros[], aparelhos: mundo.lista.aparelhos, declaracoes: mundo.lista.declaracoes } : null),
               recebeu: (_, lista) => this.#recebeuLista(mundo, lista),
+              // (a busca que já ia pode ter lido a lista de antes)
+              nuvemMudou: () => void (mundo.buscando ?? Promise.resolve()).then(() => this.#atualizar(mundo)).catch(() => undefined),
             },
           }
         : {}),

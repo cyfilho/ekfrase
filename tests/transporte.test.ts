@@ -1164,20 +1164,28 @@ describe('a base feita sem a nuvem sobe na troca seguinte (X13-4)', () => {
     expect(ponte.progresso().naoSubiram).toBe(0);
   });
 
-  it('a base que outro aparelho fez não sobe por este', async () => {
+  it.each([
+    ['não sobe se a nuvem já tem o que ela cobre', true],
+    ['sobe, uma vez, se só ela traz o que falta lá (X13-8)', false],
+  ])('a base que outro aparelho fez %s', async (_nome, tem) => {
     const n = nuvem();
     const cel = aparelho(AP.anaCel);
     const nota = novoId();
     await cel.escrever(nota, 'do celular');
-    await (await cel.abrir(nota)).fazerBase();
+    const base = await (await cel.abrir(nota)).fazerBase();
+    const pedir: PedirAPonte = async (metodo, rota, corpo) => {
+      const r = await n.pedir(metodo, rota, corpo);
+      const la = { doc: nota, aparelhos: [{ aparelho: AP.anaCel.endereco, ate: base.seq - 1, n: base.seq - 1 }], bases: [] };
+      return tem && rota.startsWith('docs/fronteira') ? { ...r, docs: [la] } : r;
+    };
     const pc = aparelho(AP.anaPC);
     const d = await pc.abrir(nota);
     await d.receber((await cel.armazem.registros(nota)).map((r) => r.bytes));
     expect(await pc.texto(nota)).toBe('do celular');
-    await pc.ligar([new TransportePonte({ pedir: n.pedir, eu: AP.anaPC.endereco, temConta: () => true, sozinho: 60_000 })]);
+    await pc.ligar([new TransportePonte({ pedir, eu: AP.anaPC.endereco, temConta: () => true, sozinho: 60_000 })]);
     await umRespiro();
     expect(n.trocas()).toBe(1);
-    expect(n.subiram).toEqual([]);
+    expect(n.subiram).toEqual(tem ? [] : [base.id]);
   });
 
   it('a mudança grande que a base já cobre não faz outra base; num espaço que acaba de nascer, a base vai no pedaço que o servidor diz', async () => {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { chaves, ponte, type Conta } from '@ekfrase/interface';
-import type { EstadoDaRede } from '@ekfrase/transporte';
+import type { EstadoDaRede, PorqueDoTransporte } from '@ekfrase/transporte';
 import { ehDaNuvem } from '@ekfrase/transporte/caminhos';
 import { ArmazemIndexedDB, ArmazemMemoria, DONO_LOCAL, Escrita, Sincronizador, TransporteHttp, adotar, type Armazem, type EstadoSinc, type Mudanca } from '@ekfrase/writer-nucleo';
 import {
@@ -84,6 +84,8 @@ const nucleoPossivel = !naCasca || docsDaCasca !== null;
 export interface NuvemDaSessao {
   readonly estado: EstadoSinc;
   readonly progresso?: ProgressoDaNuvem;
+  /** O servidor da rede, ao lado da nuvem (X13-8; só no Desktop): `ao-vivo` = em dia por ele também. */
+  readonly rede?: PorqueDoTransporte | null;
   aoMudar(f: (e: EstadoSinc) => void): () => void;
   sincronizar(): Promise<unknown>;
   desligar(): void;
@@ -522,6 +524,9 @@ function nuvemDoNucleo(w: EscritaNoNucleo, comConta: boolean): NuvemDaSessao {
     },
     get progresso() {
       return w.progressoDaNuvem();
+    },
+    get rede() {
+      return comConta ? w.servidorDaRede() : null;
     },
     aoMudar: (f) => {
       const p1 = w.aoMudarRede((e) => f(estadoDoNucleo(e, w.progressoDaNuvem(), comConta)));

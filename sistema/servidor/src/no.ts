@@ -6,14 +6,28 @@
  *
  * A chave de assinar nasce na primeira vez e fica no banco; a de cifrar é a do fio ao vivo. Copiar a pasta leva as duas, e o nó continua o mesmo.
  */
-import { assinarDescritor, doBase64url, enderecoDe, identidadeDaSemente, novaSementeDeAparelho, paraBase64url, type CaminhoDoNo, type DescritorDeNo, type Identidade } from '@ekfrase/identidade';
+import { assinarDescritor, CAMINHOS_DO_NO, doBase64url, enderecoDe, identidadeDaSemente, novaSementeDeAparelho, paraBase64url, type CaminhoDoNo, type DescritorDeNo, type Identidade } from '@ekfrase/identidade';
 import type { ParX25519 } from '@ekfrase/transporte';
+import type { NetworkInterfaceInfo } from 'node:os';
 import type { Banco } from './banco.ts';
 import { doServidor } from './segredo.ts';
 
 const VALIDADE = 30 * 86_400_000;
 /** De quanto em quanto tempo ele se assina de novo, se nada mudou. */
 const RENOVAR = 3_600_000;
+
+/** Um IPv4 que só existe dentro de uma rede (casa, escola, VPN). */
+const daRedeLocal = (ip: string): boolean => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(ip);
+
+/**
+ * Por onde se chega a este computador na rede em que ele está, para o descritor. Quem escuta só para si não diz nada, e um endereço da
+ * internet nunca sai daqui sozinho: esse, quem cuida do servidor escreve.
+ */
+export function caminhosDaRede(escuta: string, porta: number, placas: NodeJS.Dict<NetworkInterfaceInfo[]>): CaminhoDoNo[] {
+  const todos = escuta === '0.0.0.0' || escuta === '::';
+  const ips = todos ? Object.values(placas).flatMap((p) => p ?? []).filter((p) => p.family === 'IPv4' && !p.internal).map((p) => p.address) : [escuta];
+  return ips.filter(daRedeLocal).slice(0, CAMINHOS_DO_NO).map((ip) => ({ tipo: 'http', rede: 'local', url: `http://${ip}:${porta}/` }));
+}
 
 export class NoDoServidor {
   readonly #b: Banco;

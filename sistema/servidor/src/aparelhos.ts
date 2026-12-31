@@ -24,9 +24,9 @@ import { exigirConta, type Pedido } from './pedido.ts';
 import { esquecerAparelho, esquecerTodos } from './sessao.ts';
 
 /** Quantos aparelhos não revogados cabem numa conta. */
-const APARELHOS_MAXIMO = 30;
+export const APARELHOS_MAXIMO = 30;
 
-type Certificado = Extract<AparelhoConferido, { ok: true }>;
+export type Certificado = Extract<AparelhoConferido, { ok: true }>;
 
 /** GET chaves/aparelhos: os aparelhos da conta, com as revogações. */
 export function listar(p: Pedido): Corpo {
@@ -67,9 +67,23 @@ export function listar(p: Pedido): Corpo {
 }
 
 /** O aparelho saiu desta conta (revogado ou tirado), já registrado ou ainda esperando voltar pela mídia? */
-const saiuDaConta = (b: Banco, conta: number, e: string): boolean =>
+export const saiuDaConta = (b: Banco, conta: number, e: string): boolean =>
   b.linha('SELECT 1 FROM id_aparelhos WHERE conta_id = ? AND endereco = ? AND (revogado_em IS NOT NULL OR tirado_em IS NOT NULL)', conta, e) !== null ||
   b.linha('SELECT 1 FROM id_entradas WHERE conta_id = ? AND endereco = ? AND revogado_em IS NOT NULL', conta, e) !== null;
+
+/**
+ * A conta vai esquecer os aparelhos dela (a pessoa trocada por outra, a conta excluída). Os que já tinham saído ficam anotados à parte: o
+ * certificado deles segue assinado, e sem isso entrariam de novo pelo balcão da rede (`rede.ts`).
+ */
+export function anotarSaidas(b: Banco, conta: number): void {
+  for (const tabela of ['id_aparelhos', 'id_entradas'] as const) {
+    const saiu = tabela === 'id_aparelhos' ? 'revogado_em IS NOT NULL OR tirado_em IS NOT NULL' : 'revogado_em IS NOT NULL';
+    b.executar(`INSERT OR IGNORE INTO id_saidas (endereco) SELECT endereco FROM ${tabela} WHERE conta_id = ? AND (${saiu})`, conta);
+  }
+}
+
+/** Uma pessoa trocada por outra, ou um aparelho que saiu de uma conta que já não existe? */
+export const jaSaiuDaqui = (b: Banco, endereco: string): boolean => b.linha('SELECT 1 FROM id_saidas WHERE endereco = ?', endereco) !== null;
 
 const registrado = (b: Banco, conta: number, e: string): boolean => b.linha('SELECT 1 FROM id_aparelhos WHERE conta_id = ? AND endereco = ?', conta, e) !== null;
 
@@ -80,7 +94,7 @@ function exigirLugar(b: Banco, conta: number, menos: string): void {
 }
 
 /** Põe um aparelho na conta ou atualiza o que já está nela. */
-function gravar(b: Banco, conta: number, c: Certificado, json: string, guarda: string | null): void {
+export function gravar(b: Banco, conta: number, c: Certificado, json: string, guarda: string | null): void {
   if (b.linha('SELECT 1 FROM id_aparelhos WHERE endereco = ? AND conta_id <> ?', c.aparelho, conta) !== null) throw new Recusa('aparelho_alheio', 409);
   const antes = b.linha('SELECT certificado FROM id_aparelhos WHERE conta_id = ? AND endereco = ?', conta, c.aparelho);
   // sem a prova de posse, o certificado é de um app de antes: só vale para o aparelho que já está aqui
