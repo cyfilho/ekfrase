@@ -306,7 +306,12 @@ export async function percorrerCascaOS(abrir: Abrir, falar: (linha: string) => v
   if (await r.esperar('os-conta-entrar', 5000)) {
     const ativar = async (alvo: string) => {
       await p.waitForSelector(alvo, { timeout: 10_000 });
-      await p.focus(alvo);
+      // a janela que acabou de abrir ainda puxa o foco para o primeiro campo dela: o Enter só vale com o foco parado no alvo
+      for (let i = 0; i < 20; i++) {
+        await p.focus(alvo);
+        await p.waitForTimeout(200);
+        if (await p.evaluate((s) => document.activeElement === document.querySelector(s), alvo)) break;
+      }
       await p.keyboard.press('Enter');
     };
     const sincronia = join(raiz1, 'media', 'OUTRO', 'Ekfrase', 'sincronia');
