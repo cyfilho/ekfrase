@@ -20,6 +20,7 @@ import {
   pessoaDa,
   sairDoAparelho,
 } from './chaves.ts';
+import { anotarSaidas } from './aparelhos.ts';
 import { reverDaConta } from './ciclo.ts';
 import { conferirCodigo } from './codigo.ts';
 import { dataEscrita } from './correio.ts';
@@ -210,6 +211,7 @@ export function apagarVencidas(b: Banco): void {
   if (id === null) return;
   b.transacao(() => {
     reverDaConta(b, Number(id));
+    anotarSaidas(b, Number(id));
     b.executar('DELETE FROM contas WHERE id = ?', id);
   });
 }

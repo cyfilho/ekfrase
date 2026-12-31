@@ -14,9 +14,9 @@ export class AparelhoAoVivo {
   #n = 0;
 
   /** `como` = o que ele apresenta (para se passar por outro). */
-  constructor(raiz: string, quem: Identidade, como: { readonly endereco?: string; readonly doOutro?: Uint8Array } = {}) {
+  constructor(raiz: string, quem: Identidade, como: { readonly endereco?: string; readonly doOutro?: Uint8Array; readonly rota?: string } = {}) {
     this.fio = new FioCifrado({
-      soquete: soqueteWeb(enderecoDoFio(raiz)),
+      soquete: soqueteWeb(como.rota ? enderecoDoFio(raiz).replace(/fio$/, como.rota) : enderecoDoFio(raiz)),
       comeca: true,
       chave: { segredo: quem.segredos.cifrar, publica: quem.publicas.cifrar },
       apresentar: bytesDoEndereco(como.endereco ?? quem.endereco),

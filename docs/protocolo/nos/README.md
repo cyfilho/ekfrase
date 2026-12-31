@@ -55,6 +55,9 @@ meia-noite de domingo vira duas. Fora do horário o nó pode responder ou não: 
 o anterior, mesmo que o relógio volte. Os caminhos saem só se quem ligou o servidor mandou dizê-los: a rota é aberta, e um endereço da casa não deve sair sozinho. A ponte do ekfrase.com
 não tem descritor.
 
+Desde a X13-8 o Ekfrase Desktop o lê ao pôr um servidor da rede (`../transporte/README.md` §5.13) e guarda o servidor pelo endereço da chave. O servidor ligado com
+`--endereco 0.0.0.0` diz os endereços de rede local (IPv4) do computador. O da internet só sai se quem cuida dele o escrever em `--caminho`.
+
 ## 5. Os casos (`casos.json`)
 - `validos`: a semente de quem assina, o descritor em JSON canônico e o que se lê dele.
 - `recusados`: descritores que não valem, quase todos com a assinatura certa, para testar cada regra e não só a assinatura.

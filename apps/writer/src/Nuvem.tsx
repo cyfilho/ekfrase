@@ -9,7 +9,8 @@
  * aparece ao lado do ícone; apertar (dedo, mouse ou teclado) mostra o motivo inteiro num aviso e,
  * com conta, sincroniza agora.
  */
-import { ChavesNesteAparelho, IconeNuvem, chaves } from '@ekfrase/interface';
+import { ChavesNesteAparelho, IconeNuvem, chaveDoPorque, chaves } from '@ekfrase/interface';
+import { REDE } from '@ekfrase/transporte/caminhos';
 import type { EstadoSinc } from '@ekfrase/writer-nucleo';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { noOS } from './computador/casca.ts';
@@ -20,8 +21,11 @@ import { aparelhosRevogados, type AparelhoRevogado } from './nucleo.ts';
 import { diaEHora, t, textoDaRecuperacao, textoDoErro, tr } from './textos.ts';
 import { avisar } from './ui.tsx';
 
-export function textoDaNuvem(e: EstadoSinc, soMemoria: boolean): string {
+/** `comRede`: em dia também pelo servidor da rede (X13-8). */
+export function textoDaNuvem(e: EstadoSinc, soMemoria: boolean, comRede = false): string {
   if (soMemoria) return t('writer.nuvem.memoria');
+  if (comRede && e.situacao === 'em-dia') return t('writer.nuvem.rede.as-duas');
+  if (comRede && e.situacao === 'sem-rede') return t('writer.nuvem.rede.so-ela');
   if (e.situacao === 'erro') return t('writer.nuvem.erro', { erro: textoDoErro(e.erro) });
   if (e.situacao === 'enviando' && e.pendentes > 0) return t('writer.nuvem.pendentes', { count: e.pendentes, n: e.pendentes });
   return t(`writer.nuvem.${e.situacao}`);
@@ -148,6 +152,7 @@ export function Nuvem() {
   const semChaves = useSemChavesAqui();
   const comPainel = esperando || (!s.soMemoria && s.conta !== null);
   const pr = s.sinc.progresso;
+  const rede = s.sinc.rede ?? null;
   const lugar = useLugarDoPainel(aberto, caixa);
 
   useEffect(() => {
@@ -183,7 +188,7 @@ export function Nuvem() {
   }, [aberto, comPainel, esperando]);
 
   const recebendo = Boolean(pr && pr.recebendo > 0);
-  const texto = esperando ? t('writer.nuvem.esperando') : recebendo && e.situacao !== 'erro' ? t('writer.nuvem.recebendo') : textoDaNuvem(e, s.soMemoria);
+  const texto = esperando ? t('writer.nuvem.esperando') : recebendo && e.situacao !== 'erro' ? t('writer.nuvem.recebendo') : textoDaNuvem(e, s.soMemoria, rede === 'ao-vivo');
   const situacao = s.soMemoria ? 'memoria' : esperando ? 'esperando' : e.situacao;
   const problema = situacao === 'erro' || situacao === 'memoria';
   const icone = problema ? <IconeAviso tamanho={16} /> : e.situacao === 'enviando' && !esperando ? <IconeSobe tamanho={16} /> : <IconeNuvem tamanho={20} />;
@@ -317,6 +322,11 @@ export function Nuvem() {
               <div class="nuvem-linha">
                 <span>{t('writer.nuvem.progresso.historias', { feitas: pr.historiasConcluidas, total: pr.historiasTotal })}</span>
                 <progress max={pr.historiasTotal} value={pr.historiasConcluidas} />
+              </div>
+            )}
+            {rede !== null && (
+              <div class="nuvem-linha" data-teste="nuvem-rede" data-porque={rede}>
+                <span>{rede === 'ao-vivo' ? t('writer.nuvem.rede.em-dia') : t('writer.nuvem.rede.fora', { porque: t(chaveDoPorque(REDE, rede)) })}</span>
               </div>
             )}
             {ultima !== null && <p class="nuvem-ultima">{t('writer.nuvem.progresso.ultima', { quando: formatarHora(ultima) })}</p>}

@@ -14,7 +14,7 @@ export { TelaDoKit } from './Kit.tsx';
 export { ChavesDaConta, ChavesNesteAparelho, CofreTrancado, mostrarKit, mostrarSituacao } from './Chaves.tsx';
 export { ApagarEspaco, FaixaDeConflitos, Lixeira, ResolverConflitos, type CicloNasTelas, type DadosDoCicloNasTelas, type OpcoesDosConflitos } from './Ciclo.tsx';
 export type { NomesDoCiclo } from './ciclo-textos.ts';
-export { conferirRede, RedeEAparelhos, type OpcoesDaRede } from './Rede.tsx';
+export { chaveDoPorque, conferirRede, RedeEAparelhos, type OpcoesDaRede } from './Rede.tsx';
 export { abrirPorMidia, ligarSincroniaPorMidia, SecaoDaMidia } from './abrir-por-midia.tsx';
 export { PluginsDaConta } from './Plugins.tsx';
 export { aoMudarPlugins, CHAVE_DOS_PLUGINS, desinstalarPlugin, guardarPlugin, ligarPluginsGuardados, pluginsInstalados, tirarPermissao, type PluginInstalado } from './plugins.ts';

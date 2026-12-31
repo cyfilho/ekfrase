@@ -112,10 +112,11 @@ const RECADOS: Array<[string, Recado]> = [
   ['o que ouvir', { tipo: 'ouvir', espacos: [ESPACO, 'outro-espaco'] }],
   ['há o que ler', { tipo: 'mudou', espaco: ESPACO }],
   ['uma presença', { tipo: 'presenca', espaco: ESPACO, b: 'AAEC' }],
+  ['a lista de membros mudou', { tipo: 'lista', espaco: ESPACO }],
 ];
 const cru = (tipo: number, texto: string) => new Uint8Array([tipo, ...new TextEncoder().encode(texto)]);
 const RECADOS_IGNORADOS: Array<[string, Uint8Array]> = [
-  ['um tipo que não existe', cru(6, '{"espaco":"espaco-dos-casos"}')],
+  ['um tipo que não existe', cru(7, '{"espaco":"espaco-dos-casos"}')],
   ['vazio', new Uint8Array(0)],
   ['JSON cortado', cru(4, '{"espaco":')],
   ['um método que não é GET nem POST', cru(1, '{"n":1,"metodo":"PUT","rota":"docs/enviar"}')],

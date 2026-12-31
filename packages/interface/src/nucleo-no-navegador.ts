@@ -35,6 +35,7 @@ import { ligacaoAoVivo } from './fio-no-navegador.ts';
 import { lerLembrado } from './lembrado-da-midia.ts';
 import { abrirSemInternet } from './por-midia.ts';
 import * as ponte from './ponte.ts';
+import { aprenderPelaRede, caminhoDaRede, levarAparelhos } from './servidor-da-rede.ts';
 
 const pedir = ponte.pedir as PedirAPonte;
 
@@ -75,8 +76,25 @@ export interface ChavesAbertas {
 /** As chaves da conta abertas neste aparelho, ou `null` (sem conta, trancadas, ou o aparelho ainda não é dela). */
 export async function chavesDaConta(): Promise<ChavesAbertas | null> {
   // quem entrou por uma mídia abre as chaves daqui, sem o servidor (M1)
-  if ((await chaves.verChaves()).ok === false && !abrirSemInternet()) return null;
+  const r = await chaves.verChaves();
+  if (!r.ok && !abrirSemInternet() && !abrirComALembrada(r.erro)) return null;
   return chavesDeAgora();
+}
+
+/**
+ * O servidor não respondeu, e já se sabe qual é a conta (no computador, também a da última vez; X13-8): valem as chaves lembradas. Quando ele responder, a
+ * página pergunta por elas.
+ */
+function abrirComALembrada(erro: string): boolean {
+  const c = ponte.contaAtual();
+  if ((erro !== 'rede' && erro !== 'servidor') || c.carregando || !c.conta || !chaves.usarChavesLembradas(c.conta.id)) return false;
+  const parar = ponte.aoMudarConta(() => {
+    const agora = ponte.contaAtual();
+    if (agora.carregando || agora.erro) return;
+    parar();
+    if (agora.conta) void chaves.verChaves();
+  });
+  return true;
 }
 
 /** O mesmo, sem perguntar à ponte. */
@@ -190,9 +208,15 @@ export async function ligarNucleoNoNavegador({ ap }: ChavesAbertas, o: OpcoesDoN
   const aprender = async (): Promise<void> => {
     if (Date.now() - ultimaVez < INTERVALO_DE_APRENDER) return;
     ultimaVez = Date.now();
-    const novo = await chaves.aparelhosDaConta(ap.pessoa);
-    Object.assign(nomes, novo.nomes);
-    conhecer(novo);
+    const juntar = (a: chaves.AparelhosDaConta): void => {
+      Object.assign(nomes, a.nomes);
+      conhecer(a);
+    };
+    // os dois ao mesmo tempo: sem internet, a nuvem pode demorar a dizer que não responde (X13-8)
+    await Promise.all([
+      chaves.aparelhosDaConta(ap.pessoa).then(juntar),
+      aprenderPelaRede(ap.pessoa).then((novos) => novos && juntar(chaves.aparelhosGuardados(ap.pessoa))),
+    ]);
   };
   const conhecer: NucleoDoNavegador['conhecer'] = (a) => {
     for (const c of a.certificados) {
@@ -200,6 +224,7 @@ export async function ligarNucleoNoNavegador({ ap }: ChavesAbertas, o: OpcoesDoN
       if (x.ok && x.pessoa === ap.pessoa) nomes[x.aparelho] ??= x.nome;
     }
     if (!aprenderDe(simples, a)) return;
+    levarAparelhos();
     if (avisar) avisar();
     else aprendeuCedo = true;
   };
@@ -218,6 +243,8 @@ export async function ligarNucleoNoNavegador({ ap }: ChavesAbertas, o: OpcoesDoN
     return x.ok && x.pessoa === ap.pessoa;
   };
   const lembranca = o.lembranca ?? lembrancaEm(guardaDoNavegador);
+  // o servidor da rede, ao lado da nuvem (X13-8; só no Desktop)
+  const daRede = o.grava ? await caminhoDaRede(ap, lembranca, daPessoa) : null;
   return {
     dependencias: {
       pessoa: ap.pessoa,
@@ -226,7 +253,7 @@ export async function ligarNucleoNoNavegador({ ap }: ChavesAbertas, o: OpcoesDoN
       armazem,
       porteiro,
       canal: canalDoNavegador(nomeDasAbas(ap.pessoa)),
-      caminhos: () => (o.grava ? [caminhoDaPonte({ identidade: ap.identidade, lembranca, daPessoa, aoProgredir: o.aoProgredir })] : []),
+      caminhos: () => (o.grava ? [caminhoDaPonte({ identidade: ap.identidade, lembranca, daPessoa, aoProgredir: o.aoProgredir }), ...(daRede ? [daRede()] : [])] : []),
       lider: (nome) => new Lider(nome),
       conflitos: () => simples.conflitos(),
       ...(o.grava ? { nuvem: nuvemPelaPonte } : {}),

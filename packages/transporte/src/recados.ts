@@ -19,9 +19,11 @@ export type Recado =
   /** servidor → app: há o que ler em `docs/mudancas`. */
   | { readonly tipo: 'mudou'; readonly espaco: string }
   /** servidor → app: um aviso de presença que acabou de chegar (o envelope, em base64url). */
-  | { readonly tipo: 'presenca'; readonly espaco: string; readonly b: string };
+  | { readonly tipo: 'presenca'; readonly espaco: string; readonly b: string }
+  /** servidor → app: a lista de membros do espaço mudou (também para quem acabou de sair dela). */
+  | { readonly tipo: 'lista'; readonly espaco: string };
 
-const NUMERO: Readonly<Record<Recado['tipo'], number>> = { pedido: 1, resposta: 2, ouvir: 3, mudou: 4, presenca: 5 };
+const NUMERO: Readonly<Record<Recado['tipo'], number>> = { pedido: 1, resposta: 2, ouvir: 3, mudou: 4, presenca: 5, lista: 6 };
 const ESPACO = /^[A-Za-z0-9_-]{1,64}$/;
 /** Quantos espaços um fio ouve. */
 export const ESPACOS_OUVIDOS = 1000;
@@ -55,6 +57,8 @@ export function lerRecado(bytes: Uint8Array): Recado | null {
       return ehEspaco(espaco) ? { tipo: 'mudou', espaco } : null;
     case NUMERO.presenca:
       return ehEspaco(espaco) && typeof b === 'string' ? { tipo: 'presenca', espaco, b } : null;
+    case NUMERO.lista:
+      return ehEspaco(espaco) ? { tipo: 'lista', espaco } : null;
     default:
       return null;
   }

@@ -1044,7 +1044,7 @@ só conta quando uma página carrega de verdade, e a versão que falhou é tenta
 | **X13-5** (feita em 26/12/2026) | ao vivo: o WebSocket cifrado com as chaves dos aparelhos (Noise) e o caminho `servidor` no `packages/transporte` | duas pessoas no mesmo texto se veem sem as consultas curtas; aparelho desconhecido não passa do aperto de mão | Opus, Extra High |
 | **X13-6** (feita em 26/12/2026) | o marco da saída (até onde vai a cadeia de cada aparelho de quem sai ou perde um capítulo), a lista de membros por qualquer caminho e a regra dos dois ramos | quem foi tirado no ekfrase.com não escreve mais por um servidor da rede que ficou sem internet, depois que a lista chega; casos em `docs/protocolo/membros/` | Opus, Extra High |
 | **X13-7** (feita em 31/12/2026) | o descritor de nó (`docs/protocolo/nos/`), o papel `guarda` na lista e a poda (o servidor apaga o que uma base cobre) | casos em JSON; um aparelho novo monta tudo depois da poda | Opus, alto |
-| **X13-8** | os dois caminhos ao mesmo tempo: o servidor da rede ao lado do ekfrase.com, com a entrada pela chave do aparelho e o código | sem internet, dois computadores seguem juntos pela rede; ela volta, e tudo chega ao ekfrase.com | Opus, alto |
+| **X13-8** (feita em 31/12/2026) | os dois caminhos ao mesmo tempo: o servidor da rede ao lado do ekfrase.com, com a entrada pela chave do aparelho e o código | sem internet, dois computadores seguem juntos pela rede; ela volta, e tudo chega ao ekfrase.com | Opus, alto |
 | **X13-9** | a conta que muda de servidor: nasce na rede e vai ao ekfrase.com ou à comunidade com a mesma pessoa (as mesmas 12 palavras), os documentos e as histórias compartilhadas; o pedido de senha nova pelo kit passa a dizer o servidor (identidade §15) | a conta só da rede entra no ekfrase.com com tudo, sem documento repetido nem coautor perdido | Opus, Extra High |
 | **X13-10** | dentro do Desktop: "Este computador é o servidor", o endereço, o código, quem está ligado, desligar | o roteiro no Electron liga o servidor e outro Desktop entra por ele | Opus, alto |
 | **X13-11** | celulares e tablets: o servidor entrega os apps ao navegador, com o botão e o aviso; o que falta aos apps numa página sem HTTPS (`crypto.randomUUID`, a área de transferência) | um celular escreve no Writer pelo endereço da rede; desligado, a porta não entrega página nenhuma | Opus, alto |
@@ -1054,7 +1054,8 @@ só conta quando uma página carrega de verdade, e a versão que falhou é tenta
 personagem (§5.4). Na X13, a pessoa digita o endereço e o código. **Para a X22:** os nós da comunidade usando o papel `guarda`.
 
 **A ordem.** O marco da saída (X13-6) vem antes dos dois caminhos (X13-8). Com um servidor só, ele é o árbitro da lista. Com dois, o que
-ficou sem internet ainda aceitaria quem o outro já tirou. Até a X13-9, nada aparece para quem usa o Desktop.
+ficou sem internet ainda aceitaria quem o outro já tirou. Até a X13-7, nada aparecia para quem usa o Desktop. Desde a X13-8 há "Usar um servidor da rede…" em "Rede e
+aparelhos", que serve a quem já tem um servidor ligado. Ligar um de dentro do Desktop é da X13-10.
 
 **Como ficou a X13-6 (26/12/2026; DEC-P103; `docs/protocolo/membros/README.md` §8 e §9).** Quem cuida da lista assina uma tabela com o último
 número da cadeia de cada aparelho de quem saiu, e o que passa dele é recusado. O que quem continua já tinha recebido além disso fica no documento em
@@ -1074,6 +1075,20 @@ ela onde o navegador tem o Ed25519 (`sistema/servidor/CLAUDE.md`, a medida). O s
   chave, e não pelo da rede. A poda é pedida a cada servidor em separado, e a lembrança `ekfrase.docs.poda` é uma por aparelho: com dois servidores, tem de ser uma por servidor.
 - **X13-9:** ao levar um espaço para outro servidor, os envelopes podados não existem mais. Vão as bases, que cobrem o que saiu.
 - **X22:** o papel `guarda` está no protocolo e nos dois servidores, mas nenhum app o escreve. Um app de antes da X13-7 não lê uma lista com essa entrada.
+
+**Como ficou a X13-8 (31/12/2026; `docs/protocolo/transporte/README.md` §5.13).** O caminho `rede` anda ao lado da nuvem, só pelo fio cifrado. A pessoa dá o endereço e o código uma vez, em Minha conta, "Rede e
+aparelhos", no castelo do Desktop, e vale para todos os apps dele. O servidor não recebe senha nem e-mail: o aparelho mostra os certificados que a pessoa assinou. Um aparelho novo dela entra sem o código. O
+Desktop guarda o servidor pelo endereço da chave, e a página nunca diz para onde ir. A mudança na lista de membros avisa pelo fio, e o app acerta a lista dos dois lados. O roteiro de dois Desktops
+(`npm run motor:dois-caminhos`) derruba a nuvem, confere que os dois seguem juntos e a traz de volta. Roda contra a ponte com `--ponte`.
+**O que o roteiro mostrou e foi consertado:** o Notas, o Maker e o castelo pediam para entrar na conta quando abriam no Desktop sem a internet. Agora abrem com a última conta. E o computador que tinha acabado de
+entrar na conta era desconhecido do outro enquanto a nuvem estava fora (`GET docs/aparelhos`).
+**O que ela deixa para as próximas partes:**
+- **X13-9:** a conta só pela rede (`contas.pela_rede`) não tem senha nem cofre. Quem quiser passar a ter conta de verdade nesse servidor precisa desse caminho.
+- **X13-10:** o servidor dentro do Desktop pode se oferecer aos apps daquele computador sem a pessoa digitar endereço e código.
+- **X14:** o primeiro contato confia em quem respondeu naquele endereço. O QR com a chave resolve.
+- Sem data: o Writer no computador (a casca) e o Writer OS não têm o segundo caminho, porque não têm o fio. O site também não: uma página HTTPS não abre um endereço da rede local.
+- Uma história cujo dono não usa aquele servidor não vai por ele. A que tem um coautor de fora vai, sem o que esse coautor escreve, que segue chegando pela nuvem.
+- O servidor da rede só fica sabendo que um aparelho foi tirado da conta quando outro, que viu a revogação, fala com ele.
 
 ---
 

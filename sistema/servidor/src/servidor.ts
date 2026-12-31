@@ -8,7 +8,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo, Socket } from 'node:net';
 import type { CaminhoDoNo } from '@ekfrase/identidade';
 import type { TemposDoFio } from '@ekfrase/transporte';
-import { AoVivo, chaveDoServidor, type Atender, type Avisar } from './aovivo.ts';
+import { AoVivo, chaveDoServidor, type Atender, type AtenderNoBalcao, type Avisar } from './aovivo.ts';
 import * as aparelhos from './aparelhos.ts';
 import { Banco } from './banco.ts';
 import * as cadastro from './cadastro.ts';
@@ -25,17 +25,20 @@ import { NoDoServidor } from './no.ts';
 import * as passagem from './passagem.ts';
 import type { Pedido, PedidoDosDocs } from './pedido.ts';
 import * as perfil from './perfil.ts';
+import * as rede from './rede.ts';
 import * as redefinir from './redefinir.ts';
 import { SERVICOS } from './servicos.ts';
 import { Sessao, Sessoes } from './sessao.ts';
 
-export const VERSAO = '0.8.0';
+export const VERSAO = '0.9.0';
 /** A mesma `VERSAO_PROTOCOLO` do `packages/writer-nucleo` (o teste confere). */
 export const VERSAO_PROTOCOLO = 1;
 const PREFIXO = '/api/v1/';
 const CORPO_MAXIMO = 256 * 1024;
 /** O endereço do fio ao vivo: um WebSocket, e nada mais. */
 const FIO = 'GET fio';
+/** O balcão: também um WebSocket, para o aparelho que este servidor ainda não conhece (`rede.ts`). */
+const BALCAO = 'GET rede/entrar';
 /** As rotas com corpo grande. Nelas, a sessão é conferida antes de o corpo ficar na memória. */
 const CORPO_GRANDE: ReadonlyMap<string, number> = new Map([
   ['POST docs/enviar', 8 * 1024 * 1024],
@@ -94,6 +97,10 @@ const DOCS: ReadonlyMap<string, RotaDosDocs> = new Map<string, RotaDosDocs>([
   ['POST docs/base', documentos.enviarBase],
   ['GET docs/presenca', documentos.presenca],
   ['POST docs/presenca', documentos.avisarPresenca],
+  ['POST docs/podar', documentos.podar],
+  ['GET docs/aparelhos', rede.aparelhos],
+  ['GET docs/membros', membros.listar],
+  ['POST docs/membros', membros.escrever],
 ]);
 
 /** Todo POST daqui exige o token CSRF. Um número no meio do endereço vira `<id>`. */
@@ -131,9 +138,6 @@ const COM_SESSAO: ReadonlyMap<string, RotaComSessao> = new Map<string, RotaComSe
   ['POST chaves/guarda', caixas.guarda],
   ...DOCS,
   ['POST docs/apagar', documentos.apagar],
-  ['POST docs/podar', documentos.podar],
-  ['GET docs/membros', membros.listar],
-  ['POST docs/membros', membros.escrever],
   ['POST docs/convite', membros.verConvite],
   ['GET escrita/migracao', passagem.ver],
   ['POST escrita/migracao', passagem.mudar],
@@ -147,7 +151,7 @@ const COM_SESSAO: ReadonlyMap<string, RotaComSessao> = new Map<string, RotaComSe
 ]);
 
 /** Para o teste conferir que `SERVICOS` diz a verdade. */
-export const ROTAS: readonly string[] = [...ABERTAS.keys(), ...COM_SESSAO.keys(), FIO];
+export const ROTAS: readonly string[] = [...ABERTAS.keys(), ...COM_SESSAO.keys(), FIO, BALCAO];
 
 function lerEndereco(req: Pick<IncomingMessage, 'url' | 'method'>): { readonly rota: string; readonly id: number; readonly busca: URLSearchParams } {
   const [caminho = '', busca = ''] = (req.url ?? '').split(/\?(.*)/s, 2);
@@ -192,7 +196,7 @@ export function criarServidor(o: Opcoes): Servidor {
 
   const fio = chaveDoServidor(b);
   const no = new NoDoServidor(b, fio, o.nome, o.caminhos ?? (() => []));
-  const vivo: AoVivo = new AoVivo({ b, chave: fio, atender: atenderNoFio, aoErrar: (e) => aoErrar(e, 'fio'), ...(o.temposDoFio ? { tempos: o.temposDoFio } : {}) });
+  const vivo: AoVivo = new AoVivo({ b, chave: fio, atender: atenderNoFio, noBalcao, aoErrar: (e) => aoErrar(e, 'fio'), ...(o.temposDoFio ? { tempos: o.temposDoFio } : {}) });
 
   /** O que toda rota recebe além de quem pede, e a lista do que ela deixou para depois da resposta. */
   function preparar(rota: string, ip: string, avisar: Avisar) {
@@ -219,7 +223,7 @@ export function criarServidor(o: Opcoes): Servidor {
       const aberta = ABERTAS.get(rota);
       if (aberta) return responder(res, 200, { ok: true, ...aberta(o, b, busca, no) });
       // o fio é só para WebSocket (o `upgrade`, abaixo)
-      if (rota === FIO) throw new Recusa('websocket', 426);
+      if (rota === FIO || rota === BALCAO) throw new Recusa('websocket', 426);
       const comSessao = COM_SESSAO.get(rota);
       if (!comSessao) throw new Recusa('rota', 404);
       const abrir = (): Sessao => new Sessao(b, sessoes, lerCookies(req.headers.cookie));
@@ -268,9 +272,24 @@ export function criarServidor(o: Opcoes): Servidor {
     }
   }
 
+  /** O pedido de quem chegou ao balcão: entrar neste servidor como segundo caminho. */
+  function noBalcao(o: Parameters<AtenderNoBalcao>[0]): ReturnType<AtenderNoBalcao> {
+    try {
+      return { status: 200, corpo: { ok: true, ...rede.entrar({ b, ...o }) } };
+    } catch (e) {
+      if (e instanceof Recusa) return { status: e.status, corpo: { ok: false, erro: e.erro, ...e.extra } };
+      aoErrar(e, BALCAO);
+      return { status: 500, corpo: { ok: false, erro: 'servidor' } };
+    } finally {
+      // uma revogação que chegou por aqui derruba o fio de quem ela tira
+      vivo.rever();
+    }
+  }
+
   const http = createServer((req, res) => void atender(req, res));
   http.on('upgrade', (req, socket: Socket, resto) => {
-    if (lerEndereco(req).rota === FIO) return vivo.aceitar(req, socket, resto);
+    const { rota } = lerEndereco(req);
+    if (rota === FIO || rota === BALCAO) return vivo.aceitar(req, socket, resto, rota === BALCAO);
     socket.on('error', () => socket.destroy());
     socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
     socket.destroySoon();

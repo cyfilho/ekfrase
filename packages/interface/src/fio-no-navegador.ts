@@ -7,11 +7,11 @@
  */
 import type { Identidade } from '@ekfrase/identidade';
 import { LigacaoAoVivo, soqueteWeb, type Lembranca, type Soquete } from '@ekfrase/transporte';
-import { ponteDoDesktop, type PonteDoDesktop } from './motor.ts';
+import { ponteDoDesktop, type FioPedido, type PonteDoDesktop } from './motor.ts';
 import * as ponte from './ponte.ts';
 
 /** O fio que o processo principal do Desktop leva, como soquete. */
-function soqueteDoDesktop(abrir: NonNullable<PonteDoDesktop['abrirFio']>): Soquete {
+function soqueteDoDesktop(abrir: NonNullable<PonteDoDesktop['abrirFio']>, qual: FioPedido = 'conta'): Soquete {
   let aberto = false;
   let codigo: number | null = null;
   let aoAbrir: () => void = () => undefined;
@@ -28,7 +28,7 @@ function soqueteDoDesktop(abrir: NonNullable<PonteDoDesktop['abrirFio']>): Soque
       codigo = c;
       aoFechar(c);
     },
-  });
+  }, qual);
   return {
     mandar: (b) => {
       if (aberto && codigo === null) fio.mandar(b);
@@ -45,6 +45,13 @@ function soqueteDoDesktop(abrir: NonNullable<PonteDoDesktop['abrirFio']>): Soque
     },
     fechar: (c) => fio.fechar(c),
   };
+}
+
+/** Um dos fios do servidor da rede (X13-8); `null` = este Desktop é de antes dele, e levaria o fio ao servidor da conta. */
+export function fioPeloDesktop(qual: FioPedido): (() => Soquete) | null {
+  const p = ponteDoDesktop();
+  const abrir = p?.servidorDaRede ? p.abrirFio : undefined;
+  return abrir ? () => soqueteDoDesktop(abrir, qual) : null;
 }
 
 /** Como esta página abre um soquete até o fio do servidor; `null` = não há como. */

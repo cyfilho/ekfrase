@@ -271,5 +271,7 @@
   "celular.curto": "Maker",
   "celular.descricao": "Desenhe mundos inteiros: continentes, cordilheiras, matas e mares, do globo inteiro até a rua de uma cidade.",
   "cloud.core.gone": "O mundo \"{name}\" foi apagado ou saiu da sua lista. Outro foi aberto no lugar.",
-  "cloud.core.back": "Voltar a Meus mundos"
+  "cloud.core.back": "Voltar a Meus mundos",
+  "cloud.core.both": "Salvo neste aparelho, em dia com a nuvem e com a rede local",
+  "cloud.core.networkOnly": "Salvo neste aparelho e em dia com a rede local. A nuvem: {why}"
 }

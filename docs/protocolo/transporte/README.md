@@ -13,7 +13,7 @@ canônico** é o da identidade (`../identidade/README.md` §3).
 
 Cada caminho diz, a cada momento, se existe e o porquê (`capacidade`): `ligado`, `sem-canal`, `sem-internet`,
 `sem-conta`, `servidor-antigo`, `sem-sodium`, `outra-aba`, `pela-tela`, `sem-ligacao`, `erro`, `fechado`; no caminho `servidor`,
-também `ao-vivo`, `servidor-mudou` e `aparelho-recusado`. **O que não existe não aparece nas telas dos apps**; a tela "Rede e
+também `ao-vivo`, `servidor-mudou` e `aparelho-recusado`, e no `rede`, ainda `nao-e-dali`. **O que não existe não aparece nas telas dos apps**; a tela "Rede e
 aparelhos" mostra a lista com o porquê.
 
 | Caminho | O quê | Liga quando |
@@ -21,6 +21,7 @@ aparelhos" mostra a lista com o porquê.
 | `aparelho` | as abas e os apps do mesmo aparelho (o `BroadcastChannel`; no Motor, o IPC) | sempre (sem o canal: `sem-canal`) |
 | `ponte` | a nuvem, por consultas curtas às rotas `docs/*` (§5) | há internet e conta, e o servidor conhece as rotas |
 | `servidor` | um Servidor Ekfrase: as mesmas rotas, pelo fio cifrado ao vivo (§4.1 e §5.11) quando ele abre, e por HTTP quando não | há conta nele (o servidor diz o que oferece, §5.10) |
+| `rede` | um Servidor Ekfrase da rede da pessoa, **ao lado** do servidor da conta dela (§5.13; X13-8): só pelo fio cifrado, sem sessão nem senha | o aparelho já se apresentou a ele, e o fio está aberto |
 | `pacote` | o `.ekfr` tipo `pacote` (§3): pendrive, cartão, e-mail | nunca sozinho: `pela-tela` ("Levar" e "Trazer") |
 | `par:<nome>` | um fio de bytes entre dois aparelhos (§4): o WebRTC (X15), o LXMF (X18) | o fio está aberto |
 
@@ -429,7 +430,7 @@ de antes (§5.1) seguem o papel e os escopos de cada conta.
 ### 5.10 O que o servidor oferece: o campo `servicos` (X13-4)
 Um servidor pode ter só uma parte das rotas. O que tem só uma parte diz qual em `servicos`, uma lista de textos que vai nas respostas de `GET saude`,
 `GET escrita/servidor` e `GET conta/eu`. Cada item é uma rota (`avatar`) ou o começo dela até uma barra (`docs` vale para `docs/enviar` e todas as
-outras `docs/…`). O Servidor Ekfrase manda `["saude", "conta", "chaves", "docs", "fio", "escrita/servidor", "escrita/migracao", "avatar", "inventario", "no"]`.
+outras `docs/…`). O Servidor Ekfrase manda `["saude", "conta", "chaves", "docs", "fio", "no", "rede", "escrita/servidor", "escrita/migracao", "avatar", "inventario"]`.
 Com `fio` na lista, o app abre o fio cifrado (§4.1); sem ele, ou se o fio não abre, segue pelas consultas curtas (§5.8).
 - **Sem o campo, o servidor oferece tudo.** É o caso da ponte do ekfrase.com.
 - O app esconde o que não está na lista e não faz o pedido. O que a pessoa escreveu e ainda não saiu (um feedback guardado sem internet) continua
@@ -448,13 +449,16 @@ Cada mensagem do fio (§4.1) é um recado: `tipo (1) ‖ JSON em UTF-8`.
 | 3 `ouvir` | o app | `{espacos}`: a lista inteira do que quer ouvir (até 1000); a de antes deixa de valer |
 | 4 `mudou` | o servidor | `{espaco}`: há o que ler em `docs/mudancas` |
 | 5 `presenca` | o servidor | `{espaco, b}`: um envelope de presença que acabou de chegar, em b64u |
+| 6 `lista` | o servidor | `{espaco}` (X13-8): a lista de membros do espaço mudou, e há o que ler em `docs/membros` |
 
-- **Pelo fio só vão as rotas dos documentos:** `docs/espacos`, `docs/enviar`, `docs/mudancas`, `docs/fronteira`, `docs/base` e `docs/presenca`, com
-  as mesmas regras do HTTP. As outras dão `rota` 404 e continuam no HTTP, com a sessão e o CSRF. Um pedido inteiro vai até 8 MiB e 4 KiB,
+- **Pelo fio só vão as rotas dos documentos:** `docs/espacos`, `docs/enviar`, `docs/mudancas`, `docs/fronteira`, `docs/base`, `docs/presenca`,
+  `docs/podar` e, desde a X13-8, `docs/membros` e `docs/aparelhos` (§5.13), com as mesmas regras do HTTP. As outras dão `rota` 404 e continuam no HTTP, com a sessão e o CSRF. Um pedido inteiro vai até 8 MiB e 4 KiB,
   e uma resposta até 32 MiB.
 - **O `mudou` não diz o quê**, só o espaço, e vários se juntam num só. Vai a quem ouve o espaço **e pode ver algum dos documentos que
   mudaram**: quem não vê um capítulo fechado não fica sabendo que alguém escreve nele. O fio por onde a mudança veio não recebe o seu próprio
   aviso. Ouvir um espaço de que não se é membro, ou que ainda não nasceu, não dá erro nem conta nada.
+- **O `lista` vai a quem ouve o espaço e está na lista nova ou estava na de antes:** quem acabou de sair também fica sabendo. Quem recebe lê a lista de novo, e o servidor
+  confere a permissão nessa leitura. O app de antes da X13-8 ignora o recado.
 - **A presença vai com o envelope**, a todos os que a podem ver menos o aparelho dela. Com mais de 256 KiB esperando para sair, ela se perde (vem
   outra logo) e o `mudou` espera.
 - **O aparelho se confere de novo** a cada pedido, a cada aviso e depois de tudo o que mexe em conta e chaves. Se já não pode estar ali, o fio
@@ -478,6 +482,47 @@ de 1 a 1000 intervalos `[de, até]`, em ordem, sem se tocar, todos abaixo do `se
   fica inteiro até as 48 h). Em todos eles nada muda, e o app deixa para a próxima troca.
 - O app só pede a um servidor que disse `poda: 1` na `docs/fronteira`, e lembra disso no aparelho. Depois de podar, um envelope antigo que outro aparelho
   mande de novo é `repetido`, porque está coberto.
+
+### 5.13 O servidor da rede, ao lado do servidor da conta (X13-8)
+Uma casa ou uma escola pode ter um Servidor Ekfrase, e a pessoa continua com a conta que já tem no ekfrase.com. Os documentos vão aos dois. Sem internet, os
+computadores da mesma rede seguem juntos por esse servidor, e quando ela volta cada aparelho manda à nuvem o que falta lá. O servidor da rede não recebe
+senha, e-mail nem cookie. Ele reconhece os aparelhos pela chave.
+
+**Quem é o servidor.** O aparelho lê o descritor (`GET no`, `../nos/README.md`), confere a assinatura e guarda o endereço que sai da chave e a chave do fio. Daí em diante só essa chave
+serve, em qualquer endereço de rede. A primeira leitura do descritor é confiança na primeira vez, como no §4.1. O pareamento por QR é da X14.
+
+**O balcão: `GET rede/entrar`.** Um WebSocket com o mesmo aperto de mão do §4.1, sempre no IK, que aceita um aparelho desconhecido. O pedido vai por
+dentro da cifra porque leva o código do servidor, que não deve andar à vista na rede. Pelo balcão passa um recado só, de até 512 KiB e em até 10 s:
+
+`POST rede/entrar {codigo?, caixa, aparelhos: [{certificado, revogacao}]}`
+- `caixa`: a declaração da chave de caixa mais nova que o aparelho conhece da pessoa. `aparelhos`: de 1 a 200, com o de quem fala entre eles, cada um com a
+  revogação ou `null`.
+- O servidor confere o certificado de quem fala, com a prova de posse, e que o endereço e a chave são os do aperto de mão. Os outros certificados precisam ser da mesma
+  pessoa, e o que não confere fica de fora sem derrubar o pedido.
+- **A pessoa nova precisa do código** (`codigo_servidor` 403). O sem código não conta como tentativa errada: é o app perguntando se já o conhecem. A pessoa que o servidor já conhece traz
+  aparelhos, revogações e a chave de caixa nova sem o código, porque foi ela que assinou tudo.
+- Resposta: `{nova, aparelhos}` (se a pessoa entrou agora, e quantos aparelhos dela valem ali). Erros: `chaves` 400; `revogado` 409 (o aparelho saiu da conta, também de uma já excluída ali, ou a pessoa foi trocada por outra);
+  `conta_daqui` 409 (a pessoa tem naquele servidor uma conta com senha, e por aqui um aparelho passaria por cima dela); `bloqueado` 429 (600 por hora por IP, e os
+  limites do código e de criar conta).
+- Passando de 30 aparelhos, saem primeiro os que o pedido não trouxe, do que não aparece há mais tempo ao mais novo. O que ainda é da pessoa volta quando se apresentar.
+- A conta feita assim não entra com senha nem troca a senha pelo kit.
+
+**`GET docs/aparelhos`** (também pelo fio): `{aparelhos: [{certificado, revogacao}]}`, até 200, só os da pessoa de quem pergunta. Sem a internet, é por aqui que um
+aparelho aceita o que outro, novo na conta, escreveu. Quem recebe confere a assinatura da pessoa em cada um.
+
+**O que muda no caminho `rede`:**
+- Não há HTTP no lugar do fio que caiu. Sem o fio, o caminho está fora (`sem-ligacao`).
+- O cursor e a lembrança de que o servidor sabe podar são de cada servidor (`ekfrase.docs.cursor:<aparelho>:<espaço>:<nó>` e `ekfrase.docs.poda:<aparelho>:<nó>`). Os da nuvem seguem sem o `<nó>`.
+- **A base de outro aparelho também sobe**, quando este servidor não tem as mudanças que ela cobre: o autor pode tê-la mandado só ao outro, que podou o resto.
+- **Quem decide o que acabou é a nuvem.** O `definitivo` e as recusas `definitivo` e `apagado` do servidor da rede não valem: ele pode ter recebido o fim noutra hora, e a volta nunca. O
+  app também não manda `docs/apagar` a ele.
+- **A lista de membros** ele só conhece pelos aparelhos. A cada volta em que ela pode ter mudado, o app compara a última entrada das duas: a que falta aqui passa pela
+  conferência do app, e a que falta lá sobe inteira (`docs/membros {espaco, registro}`).
+- **Um espaço só nasce ali pela conta dona.** O de um dono que não usa aquele servidor dá `espaco-alheio`, e o app mostra `nao-e-dali`. O que um coautor desconhecido daquele servidor escreveu
+  também é recusado por ele. Quando a pessoa entra no servidor, passa a ser membro dos espaços cuja lista já a tinha.
+
+**O que isto não resolve.** O servidor da rede não fica sabendo quando um aparelho sai da conta: isso chega com o próximo aparelho dela que tenha visto a revogação. Até lá, o que saiu ainda lê ali. O mesmo vale para quem recomeçou no
+ekfrase.com com uma pessoa nova: o servidor da rede segue reconhecendo a de antes até o dono de cada espaço a tirar da lista. O que o aparelho revogado escrever depois disso os outros aparelhos recusam assim que souberem.
 
 ## 6. O que vem depois
 - O pareamento do servidor por código ou QR (X14), que tira a confiança na primeira vez do §4.1.

@@ -844,8 +844,16 @@
       }
     },
     {
-      "nome": "um tipo que não existe",
+      "nome": "a lista de membros mudou",
       "bytes": "067b2265737061636f223a2265737061636f2d646f732d6361736f73227d",
+      "recado": {
+        "tipo": "lista",
+        "espaco": "espaco-dos-casos"
+      }
+    },
+    {
+      "nome": "um tipo que não existe",
+      "bytes": "077b2265737061636f223a2265737061636f2d646f732d6361736f73227d",
       "recado": null
     },
     {

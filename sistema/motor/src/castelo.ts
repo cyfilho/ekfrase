@@ -82,7 +82,13 @@ export const CANAIS = {
   usarServidor: 'motor:usar-servidor',
   /** pedido de QUALQUER app (D5): o e-mail que acabou de entrar (para os outros apps) ou `null` (saiu) → `boolean` */
   lembrarEmail: 'motor:lembrar-email',
-  /** pedido de QUALQUER app (X13-5): abrir, mandar ou fechar um fio do ao vivo (`n`, `abrir` | `mandar` | `fechar`, os bytes ou o código) */
+  /** pedido de QUALQUER app (X13-8): o servidor da rede de agora → `DaRede` ou null */
+  servidorDaRede: 'motor:servidor-da-rede',
+  /** pedido de QUALQUER app (X13-8): há um servidor Ekfrase neste endereço, e quem é ele? → `RedeConferida` */
+  conferirRede: 'motor:conferir-rede',
+  /** pedido de QUALQUER app (X13-8): usar o servidor da rede que acabou de ser conferido (o endereço da chave) ou `null` (tirar) → `boolean` */
+  usarRede: 'motor:usar-rede',
+  /** pedido de QUALQUER app (X13-5): abrir, mandar ou fechar um fio do ao vivo (`n`, `abrir` | `mandar` | `fechar`, o `QualFio`, os bytes ou o código) */
   fio: 'motor:fio',
   /** aviso do processo principal ao app dono do fio (X13-5): `AvisoDoFio` */
   avisoDoFio: 'motor:aviso-do-fio',

@@ -91,6 +91,8 @@ export interface OpcoesDasListas {
   readonly ler: (espaco: string) => Promise<ListaDoEspaco | null>;
   /** Chegou uma lista: conferir (`lerRegistro`), ficar com o ramo que vale (`escolherRamo`) e, se mudou, chamar `listaMudou`. */
   readonly recebeu: (espaco: string, lista: ListaDoEspaco) => Promise<unknown>;
+  /** A nuvem avisou que a lista mudou lá (X13-8): lê-la de novo, como ao abrir o espaço. */
+  readonly nuvemMudou?: (espaco: string) => unknown;
 }
 
 export interface OpcoesDoSincronizador {
@@ -253,6 +255,7 @@ export class Sincronizador {
         ? {
             lista: async (espaco: string) => (this.#espacos.has(espaco) ? ((await o.listas?.ler(espaco).catch(() => null)) ?? null) : null),
             chegouLista: async (espaco: string, lista: ListaDoEspaco) => void (this.#espacos.has(espaco) && (await o.listas?.recebeu(espaco, lista).catch(() => undefined))),
+            nuvemMudouALista: (espaco: string) => void (this.#espacos.has(espaco) && o.listas?.nuvemMudou?.(espaco)),
           }
         : {}),
     };
@@ -736,15 +739,16 @@ export class Sincronizador {
     }
     const espaco = espacoDado ?? (await this.#espacoDe(e.doc));
     if (!espaco) return;
-    for (const t of this.#o.transportes) {
-      if (t === de || !cabe(t.limite, bytes)) continue;
-      if (!t.capacidade().disponivel) {
-        if (e.tipo !== 'presenca') t.ficouParaTras?.(espaco);
-        continue;
-      }
-      if (e.tipo === 'presenca') t.presenca(espaco, bytes);
-      else await t.enviar(espaco, [bytes]).catch(() => undefined);
-    }
+    // ao mesmo tempo: a internet que morreu calada não segura o que vai pela rede da casa
+    await Promise.all(
+      this.#o.transportes.map(async (t) => {
+        if (t === de || !cabe(t.limite, bytes)) return;
+        if (!t.capacidade().disponivel) {
+          if (e.tipo !== 'presenca') t.ficouParaTras?.(espaco);
+        } else if (e.tipo === 'presenca') t.presenca(espaco, bytes);
+        else await t.enviar(espaco, [bytes]).catch(() => undefined);
+      }),
+    );
     // a volta deste aparelho (a que chegou de fora já foi tratada em `#receber`)
     if (e.tipo === 'volta' && de === null && espacoDado === undefined) await this.#voltou(espaco);
   }

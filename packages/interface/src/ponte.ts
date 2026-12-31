@@ -10,7 +10,7 @@
  * app e o castelo veem a mesma coisa, e entrar num lugar vale para todos.
  */
 
-import { contaQueEntrouPorMidia, esquecerChavesDesteAparelho } from './aparelho.ts';
+import { contaLembrada, contaQueEntrouPorMidia, esquecerChavesDesteAparelho, esquecerConta, lembrarConta, type ContaDaMidia } from './aparelho.ts';
 import { ponteDoDesktop } from './motor.ts';
 import { servidorDeAgora } from './servidor-de-agora.ts';
 
@@ -116,7 +116,10 @@ export function aoMudarServicos(f: () => void): () => void {
 
 // ---------- a conta, num lugar só ----------
 
-/** `semServidor` (M1): ninguém entrou no servidor, e a conta é a de quem entrou neste aparelho por uma mídia. */
+/**
+ * `semServidor` (M1): ninguém entrou no servidor, e a conta é a de quem entrou neste aparelho por uma mídia. `erro` com uma conta (X13-8, só no
+ * computador): o servidor não respondeu, e vale a que estava aberta aqui da última vez.
+ */
 type EstadoConta = { carregando: true } | { carregando: false; conta: Conta | null; erro?: string; semServidor?: true };
 let estado: EstadoConta = { carregando: true };
 let pedido: Promise<EstadoConta> | null = null;
@@ -136,14 +139,43 @@ export function aoMudarConta(f: () => void): () => void {
   return () => ouvintes.delete(f);
 }
 
+const comoConta = (c: ContaDaMidia | null): Conta | null => (c ? { ...c, papeis: [...c.papeis], organizacoes: [], equipe: false } : null);
+
+/** No computador, a conta aberta fica lembrada para quando o servidor não responder; se ele diz que ninguém entrou, ela sai. */
+async function guardarConta(conta: Conta | null): Promise<void> {
+  const base = (await servidorDeAgora())?.base;
+  if (!conta) esquecerConta();
+  else if (base) lembrarConta(base, conta);
+}
+
+const DE_NOVO = 30_000;
+let marcado: ReturnType<typeof setTimeout> | null = null;
+/** O app abriu com a conta lembrada: pergunta ao servidor de tempo em tempo, e na hora quando a internet volta. */
+function perguntarDeNovo(): void {
+  if (marcado !== null) return;
+  const perguntar = (): void => {
+    if (marcado !== null) clearTimeout(marcado);
+    marcado = null;
+    globalThis.removeEventListener?.('online', perguntar);
+    void eu(true);
+  };
+  marcado = setTimeout(perguntar, DE_NOVO);
+  globalThis.addEventListener?.('online', perguntar);
+}
+
 /** Pergunta à ponte quem está logado (uma vez; `forcar` pergunta de novo). */
 export function eu(forcar = false): Promise<EstadoConta> {
   if (!pedido || forcar) {
-    pedido = bruto<{ conta: Conta | null }>('GET', 'conta/eu').then((r) => {
+    pedido = bruto<{ conta: Conta | null }>('GET', 'conta/eu').then(async (r) => {
       const daMidia = r.ok && r.conta ? null : contaQueEntrouPorMidia();
-      const conta = r.ok && r.conta ? r.conta : daMidia ? { ...daMidia, papeis: [...daMidia.papeis], organizacoes: [], equipe: false } : null;
+      const semResposta = !r.ok && (r.erro === 'rede' || r.erro === 'servidor');
+      const lembrada = !daMidia && semResposta ? contaLembrada((await servidorDeAgora())?.base ?? '') : null;
+      const conta = r.ok && r.conta ? r.conta : comoConta(daMidia ?? lembrada);
       const novo: EstadoConta = { carregando: false, conta, ...(r.ok ? {} : { erro: r.erro }), ...(daMidia ? { semServidor: true as const } : {}) };
-      mudar(novo);
+      if (r.ok) await guardarConta(r.conta);
+      if (lembrada) perguntarDeNovo();
+      // perguntou de novo e o servidor segue sem responder: para as telas, nada mudou
+      if (!lembrada || estado.carregando || estado.conta?.id !== lembrada.id) mudar(novo);
       if (r.ok && r.conta) avisarAppAberto(r.conta.id);
       return novo;
     });
@@ -180,6 +212,7 @@ function avisarAppAberto(conta: number): void {
  */
 export function mudarConta(conta: Conta | null): void {
   mudar({ carregando: false, conta });
+  void guardarConta(conta);
   // D5: no Desktop, os outros apps já abrem com este e-mail no formulário de entrar
   if (conta) void ponteDoDesktop()?.lembrarEmail?.(conta.email).catch(() => undefined);
   if (conta) avisarAppAberto(conta.id);

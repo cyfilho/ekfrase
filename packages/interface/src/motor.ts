@@ -11,7 +11,7 @@ import { LINKS } from './config.ts';
 import { site } from './enderecos.ts';
 
 /** A versão do Motor que a página `/desktop` oferece (a tag `motor-v<versão>` do público). */
-export const MOTOR_VERSAO = '0.1.34';
+export const MOTOR_VERSAO = '0.1.35';
 
 /** Os arquivos do instalador no Release `motor-v<versão>` (os `artifactName` do `electron-builder.yml` do Motor). */
 export const INSTALADOR_DO_MOTOR = { windows: 'Ekfrase-Setup.exe', linux: 'Ekfrase.AppImage' } as const;
@@ -45,6 +45,17 @@ export interface ServidorDoDesktop {
   readonly padrao: string;
   readonly email: string;
 }
+
+/** O servidor da rede (X13-8), ao lado do da conta: a base da API, o endereço e a chave X25519 dele (hex) e o nome que ele se deu. */
+export interface RedeDoDesktop {
+  readonly base: string;
+  readonly no: string;
+  readonly chave: string;
+  readonly nome: string;
+}
+
+/** Qual fio a página pede: o do servidor da conta, o do da rede, o balcão dele, ou o balcão do que acabou de ser conferido. */
+export type FioPedido = 'conta' | 'rede' | 'balcao' | 'balcao-novo';
 
 /** Um fio do ao vivo, como a página o vê: os bytes já vão e vêm cifrados. */
 export interface FioDoDesktop {
@@ -81,7 +92,11 @@ export interface PonteDoDesktop {
    * X13-5 (o Desktop de antes da 0.1.21 não tem): um WebSocket até o fio do servidor do Desktop, aberto pelo processo principal,
    * que leva os bytes sem ler. A página não escolhe o endereço.
    */
-  abrirFio?(o: { aoAbrir(): void; aoChegar(bytes: Uint8Array): void; aoFechar(codigo: number): void }): FioDoDesktop;
+  abrirFio?(o: { aoAbrir(): void; aoChegar(bytes: Uint8Array): void; aoFechar(codigo: number): void }, qual?: FioPedido): FioDoDesktop;
+  /** X13-8 (o Desktop de antes da 0.1.35 não tem): o servidor da rede de agora, conferir um endereço, usar o conferido (`null` = tirar). */
+  servidorDaRede?(): Promise<unknown>;
+  conferirRede?(endereco: string): Promise<unknown>;
+  usarRede?(no: string | null): Promise<unknown>;
 }
 
 /** A ponte do Desktop, ou null (no site, ou um preload que não a pôs). */
@@ -89,4 +104,19 @@ export function ponteDoDesktop(): PonteDoDesktop | null {
   if (!noMotor()) return null;
   const p = (globalThis as { ekfraseDesktop?: Partial<PonteDoDesktop> }).ekfraseDesktop;
   return p && typeof p.versao === 'string' && typeof p.atualizacoes === 'function' && typeof p.receber === 'function' ? (p as PonteDoDesktop) : null;
+}
+
+let redePedida: Promise<RedeDoDesktop | null> | null = null;
+/** O servidor da rede deste Desktop, lido uma vez por página (trocar recarrega as janelas); `null` = não há, ou é o site. */
+export function lerRedeDoDesktop(): Promise<RedeDoDesktop | null> {
+  const p = ponteDoDesktop();
+  if (!p?.servidorDaRede) return Promise.resolve(null);
+  redePedida ??= p.servidorDaRede().then(
+    (x) => {
+      const r = (x ?? {}) as Partial<RedeDoDesktop>;
+      return typeof r.base === 'string' && typeof r.no === 'string' && typeof r.chave === 'string' && /^[0-9a-f]{64}$/.test(r.chave) ? { base: r.base, no: r.no, chave: r.chave, nome: typeof r.nome === 'string' ? r.nome : '' } : null;
+    },
+    () => null,
+  );
+  return redePedida;
 }

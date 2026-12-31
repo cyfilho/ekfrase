@@ -29,6 +29,10 @@ export type SituacaoDaLigacao =
   | 'recusada';
 
 export interface OpcoesDaLigacaoAoVivo {
+  /** A chave do servidor, quando já se sabe qual é (o descritor de um servidor da rede; X13-8). Só ela vale, e nada fica guardado aqui. */
+  readonly servidor?: Uint8Array;
+  /** O servidor não reconheceu este aparelho: apresentá-lo (`entrarNaRede`). `true` = agora ele o conhece, e a ligação tenta de novo já. */
+  readonly apresentar?: () => Promise<boolean>;
   /** Abre um soquete até o fio do servidor; lança se não há como. */
   abrir(): Soquete;
   /** O endereço deste aparelho (hex). */
@@ -51,6 +55,8 @@ export interface OuvinteDaLigacao {
   /** Há o que ler neste espaço. */
   mudou(espaco: string): void;
   presenca(espaco: string, envelope: Uint8Array): void;
+  /** A lista de membros do espaço mudou no servidor (também para quem acabou de sair dela). */
+  lista(espaco: string): void;
   /** A situação mudou. */
   aoMudar(): void;
 }
@@ -85,6 +91,8 @@ export class LigacaoAoVivo {
   #n = 0;
   #tentativa = 0;
   #semIK = false;
+  /** Este aparelho já se apresentou desde a última vez em que o fio abriu. */
+  #apresentou = false;
   /** Quando o fio de agora abriu, e a última vez em que algo andou por ele. */
   #abriuEm = 0;
   #andou = 0;
@@ -149,6 +157,7 @@ export class LigacaoAoVivo {
 
   /** A chave deste servidor que este aparelho já viu. */
   #guardada(): Uint8Array | null {
+    if (this.#o.servidor) return this.#o.servidor;
     const b = doBase64url(this.#o.lembranca.ler(this.#chaveNaLembranca()) ?? '');
     return b?.length === 32 ? b : null;
   }
@@ -190,6 +199,7 @@ export class LigacaoAoVivo {
 
   #abriu(fio: FioCifrado): void {
     this.#abriuEm = this.#andou = this.#sessaoEm = Date.now();
+    this.#apresentou = false;
     const chave = fio.chaveDoOutro();
     if (chave && !this.#guardada()) this.#o.lembranca.gravar(this.#chaveNaLembranca(), paraBase64url(chave));
     this.#vigia = setInterval(() => this.#vigiar(), 5000);
@@ -210,7 +220,19 @@ export class LigacaoAoVivo {
     }
     if (fim === 'desconhecido' || fim === 'recusado' || fim === 'cheio') this.#depois(ESPERA_DA_RECUSA);
     else this.#depois();
+    if (fim === 'recusado') this.#apresentarSe();
     this.#mudar(fim === 'desconhecido' ? 'servidor-mudou' : fim === 'recusado' ? 'recusada' : 'fechada');
+  }
+
+  /** Uma vez por recusa: o servidor que recusa quem acabou de se apresentar espera a hora dele. */
+  #apresentarSe(): void {
+    if (!this.#o.apresentar) return;
+    this.#apresentou = !this.#apresentou;
+    if (!this.#apresentou) return;
+    void this.#o.apresentar().then(
+      (ok) => ok && this.acordar(),
+      () => undefined,
+    );
   }
 
   /** O fio de agora acabou: quem esperava resposta segue por outro caminho. */
@@ -273,6 +295,7 @@ export class LigacaoAoVivo {
       this.#pendentes.delete(r.n);
       f?.(typeof r.corpo['ok'] === 'boolean' ? (r.corpo as RespostaDaPonte) : null);
     } else if (r?.tipo === 'mudou') for (const u of this.#quemOuve(r.espaco)) u.mudou(r.espaco);
+    else if (r?.tipo === 'lista') for (const u of this.#quemOuve(r.espaco)) u.lista(r.espaco);
     else if (r?.tipo === 'presenca') {
       const b = doBase64url(r.b);
       if (b) for (const u of this.#quemOuve(r.espaco)) u.presenca(r.espaco, b);
