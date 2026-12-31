@@ -4,12 +4,14 @@
  * Conversa mínima com a ponte (`/api/v1/…`), comum a todos os apps: quem sou eu, sair, esqueci a senha, feedback e
  * os documentos na nuvem. Entrar, criar conta e redefinir a senha estão no `chaves.ts` (X2: a senha não vai à ponte).
  * Guarda o token CSRF; falha de rede vira o código `rede`. O erro é sempre um
- * CÓDIGO: o texto sai dos idiomas (`nucleo.erro.<código>`).
+ * CÓDIGO: o texto sai dos idiomas (`nucleo.erro.<código>`). O servidor que se cala também vira `rede` (o prazo está em
+ * `packages/transporte/src/prazo.ts`): nenhum pedido fica sem resposta, e nenhum lança.
  *
  * A conta fica num lugar só (`contaAtual`, `aoMudarConta`): o topo, a entrada do
  * app e o castelo veem a mesma coisa, e entrar num lugar vale para todos.
  */
 
+import { comPrazo, lerBytes, lerJson, tamanhoDoCorpo } from '@ekfrase/transporte/prazo';
 import { contaLembrada, contaQueEntrouPorMidia, esquecerChavesDesteAparelho, esquecerConta, lembrarConta, type ContaDaMidia } from './aparelho.ts';
 import { ponteDoDesktop } from './motor.ts';
 import { servidorDeAgora } from './servidor-de-agora.ts';
@@ -26,6 +28,9 @@ export interface Conta {
   email_confirmado?: boolean;
 }
 
+/** Para o app que fala com a ponte por conta própria (o Vernákula). */
+export { comPrazo, lerJson } from '@ekfrase/transporte/prazo';
+
 export type Resposta<T = object> = ({ ok: true } & T) | { ok: false; erro: string; [extra: string]: unknown };
 
 const BASE = '/api/v1/';
@@ -34,22 +39,29 @@ let csrf = '';
 async function bruto<T>(metodo: 'GET' | 'POST', rota: string, corpo?: unknown): Promise<Resposta<T>> {
   try {
     const multipart = corpo instanceof FormData;
-    const r = await fetch(BASE + rota, {
-      method: metodo,
-      credentials: 'same-origin',
-      headers: {
-        Accept: 'application/json',
-        ...(metodo === 'POST' ? { 'X-CSRF-Token': csrf } : {}),
-        ...(metodo === 'POST' && !multipart ? { 'Content-Type': 'application/json' } : {}),
-      },
-      ...(corpo === undefined ? {} : { body: multipart ? corpo : JSON.stringify(corpo) }),
+    const body = corpo === undefined ? undefined : multipart ? corpo : JSON.stringify(corpo);
+    const lido = await comPrazo(tamanhoDoCorpo(body), async (signal, andou) => {
+      const r = await fetch(BASE + rota, {
+        method: metodo,
+        credentials: 'same-origin',
+        headers: {
+          Accept: 'application/json',
+          ...(metodo === 'POST' ? { 'X-CSRF-Token': csrf } : {}),
+          ...(metodo === 'POST' && !multipart ? { 'Content-Type': 'application/json' } : {}),
+        },
+        ...(body === undefined ? {} : { body }),
+        signal,
+      });
+      andou();
+      try {
+        return (await lerJson(r, andou)) as Record<string, unknown>;
+      } catch (e) {
+        if (!(e instanceof SyntaxError)) throw e; // a rede caiu no meio da resposta
+        return r.status === 413 ? 'grande' : 'servidor';
+      }
     });
-    let dados: Record<string, unknown>;
-    try {
-      dados = (await r.json()) as Record<string, unknown>;
-    } catch {
-      return { ok: false, erro: r.status === 413 ? 'grande' : 'servidor' };
-    }
+    if (typeof lido === 'string') return { ok: false, erro: lido };
+    const dados = lido;
     if (typeof dados['csrf'] === 'string') csrf = dados['csrf'];
     if (rota === 'conta/eu' && dados['ok'] === true) aprenderServicos(dados['servicos']);
     return dados as Resposta<T>;
@@ -350,8 +362,11 @@ export function salvarDocumento(app: string, nome: string, bytes: Uint8Array, id
 
 export async function abrirDocumento(id: number): Promise<Uint8Array | null> {
   try {
-    const r = await fetch(`${BASE}documentos/${id}`, { credentials: 'same-origin' });
-    return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+    return await comPrazo(0, async (signal, andou) => {
+      const r = await fetch(`${BASE}documentos/${id}`, { credentials: 'same-origin', signal });
+      andou();
+      return r.ok ? await lerBytes(r, andou) : null;
+    });
   } catch {
     return null;
   }

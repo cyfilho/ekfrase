@@ -561,5 +561,16 @@
   "rede.servidor.erro.disco": "Não deu para guardar a escolha neste computador. Confira se há espaço no disco e tente de novo.",
   "desktop.rede.pergunta.detalhe": "O pedido veio do app {app}, para usar esse endereço como servidor da rede. Só continue se foi você que o digitou. Seus documentos vão cifrados até ele, e sua conta não muda.",
   "rede.servidor.codigo.ajuda": "8 letras e números, como KQ7M-3XPA. Se outro computador seu já usa este servidor, pode deixar em branco.",
-  "rede.servidor.erro.sem-codigo": "Esse servidor ainda não conhece você. Peça o código a quem cuida dele e digite aqui."
+  "rede.servidor.erro.sem-codigo": "Esse servidor ainda não conhece você. Peça o código a quem cuida dele e digite aqui.",
+  "conta.servidor": "Senha protegida. Falando com o servidor…",
+  "conta.servidor.demora": "O servidor está demorando a responder. Se ele não responder, esta tela avisa e você pode tentar de novo.",
+  "conta.erro.inesperado": "Algo deu errado neste aparelho. Tente de novo.",
+  "midia.aprovar.passo.servidor": "Falando com o servidor…",
+  "midia.aprovar.demora.servidor": "O servidor está demorando a responder. Você pode esperar, ou cancelar e tentar de novo.",
+  "midia.aprovar.passo.gravar": "Gravando a resposta em “{midia}”. Não tire ainda.",
+  "midia.aprovar.demora.gravar": "“{midia}” está demorando a responder. Você pode esperar. Se não andar, cancele, tire a mídia, ligue de novo e aprove outra vez.",
+  "midia.aprovar.passo.textos": "Aprovado, e a resposta já está em “{midia}”. Agora vai o que é deste app. Não tire ainda.",
+  "midia.aprovar.demora.textos": "Se quiser, feche aqui. A gravação continua, e a tela avisa quando já pode tirar.",
+  "midia.aprovar.parou": "Você cancelou a aprovação. O aparelho “{nome}” pode já aparecer em “Seus aparelhos”. Para ele não entrar, tire-o de lá. Para continuar, aprove de novo.",
+  "midia.aprovado.indo": "“{nome}” aprovado. A resposta está na mídia, e o resto ainda está sendo gravado. Espere a tela dizer que já pode tirar."
 }

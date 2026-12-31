@@ -10,12 +10,12 @@
  * - **O arquivo que veio pelo navegador** costuma ficar solto na raiz da mídia. Ele também aparece na lista.
  * - **A página nunca recebe nem manda um caminho:** só o `id` da mídia e o nome de um arquivo que passe no `NOME`.
  * - **Tudo o que está na mídia é de fora:** só arquivos e pastas comuns (nunca links nem junções), com teto de tamanho e de quantidade.
+ * - **Nada aqui espera o disco parando o programa (M1c):** um SSD que não responde segura o Windows por um minuto ou mais, e um `readdirSync`
+ *   nele parava todas as janelas e a internet delas junto.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { lstatSync, mkdirSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
-import { open, rename, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
-import { descerAoDisco, ehPastaComum } from '@ekfrase/atualizacoes';
+import { lstat, mkdir, open, readdir, realpath, rename, rmdir, unlink } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 
 /** Uma mídia ligada e montada. A `raiz` não sai do processo principal. */
 export interface MidiaMontada {
@@ -52,14 +52,29 @@ const QUANTOS = 200;
 export const idDaMidia = (m: MidiaMontada): string => createHash('sha256').update(`textos\0${m.raiz}\0${m.nome}`).digest('hex').slice(0, 16);
 
 const pastaDe = (raiz: string): string => join(raiz, DE_CIMA, DENTRO);
-const temPasta = (raiz: string): boolean => ehPastaComum(join(raiz, DE_CIMA)) && ehPastaComum(pastaDe(raiz));
+/** Uma pasta de verdade, nunca um atalho (o `ehPastaComum` do `packages/atualizacoes`, sem parar o programa). */
+async function ehPasta(p: string): Promise<boolean> {
+  try {
+    if (!(await lstat(p)).isDirectory()) return false;
+    const igual = (x: string) => (process.platform === 'win32' ? x.toLowerCase() : x);
+    return igual(await realpath(p)) === igual(join(await realpath(dirname(p)), basename(p)));
+  } catch {
+    return false;
+  }
+}
+const ehArquivo = (p: string): Promise<boolean> =>
+  lstat(p).then(
+    (s) => s.isFile(),
+    () => false,
+  );
+const temPasta = async (raiz: string): Promise<boolean> => (await ehPasta(join(raiz, DE_CIMA))) && (await ehPasta(pastaDe(raiz)));
 
-function arquivosEm(pasta: string): ArquivoNaMidia[] {
+async function arquivosEm(pasta: string): Promise<ArquivoNaMidia[]> {
   const saida: ArquivoNaMidia[] = [];
   try {
-    for (const nome of readdirSync(pasta)) {
+    for (const nome of await readdir(pasta)) {
       if (!NOME.test(nome) || saida.length >= QUANTOS) continue;
-      const s = lstatSync(join(pasta, nome));
+      const s = await lstat(join(pasta, nome));
       if (s.isFile() && s.size > 0 && s.size <= MAXIMO) saida.push({ nome, tamanho: s.size, mudou: Math.round(s.mtimeMs) });
     }
   } catch {
@@ -69,15 +84,19 @@ function arquivosEm(pasta: string): ArquivoNaMidia[] {
 }
 
 /** O arquivo com este nome: o da pasta vale antes do que está solto na raiz. */
-function ondeEsta(raiz: string, nome: string): string | null {
-  for (const pasta of [...(temPasta(raiz) ? [pastaDe(raiz)] : []), raiz]) {
-    try {
-      if (lstatSync(join(pasta, nome)).isFile()) return join(pasta, nome);
-    } catch {
-      // não está aqui
-    }
-  }
+async function ondeEsta(raiz: string, nome: string): Promise<string | null> {
+  for (const pasta of [...((await temPasta(raiz)) ? [pastaDe(raiz)] : []), raiz]) if (await ehArquivo(join(pasta, nome))) return join(pasta, nome);
   return null;
+}
+
+/** O nome do arquivo desce ao disco. O Windows não deixa fazer isso com uma pasta (e lá a mídia que se tira grava na hora). */
+async function descerPasta(pasta: string): Promise<void> {
+  const f = await open(pasta, 'r').catch(() => null);
+  try {
+    await f?.sync().catch(() => undefined);
+  } finally {
+    await f?.close();
+  }
 }
 
 export interface OpcoesDosTextos {
@@ -93,18 +112,25 @@ export class TextosNaMidia {
   #lendo: Promise<void> | null = null;
   #lerDeNovo = false;
   #disse = '';
+  /** Uma leitura de cada vez: num disco parado, várias juntas ocupariam todas as linhas de leitura de arquivo do programa. */
+  #mudando: Promise<void> | null = null;
+  #mudarDeNovo = false;
+  /** Quem mexe no mesmo arquivo espera a vez (uma aprovação repetida enquanto a primeira ainda grava). */
+  readonly #vez = new Map<string, Promise<unknown>>();
 
   constructor(o: OpcoesDosTextos) {
     this.#o = o;
   }
 
-  estado(): MidiaDosTextos[] {
-    return [...this.#midias].map(([id, m]) => {
-      const escolhida = temPasta(m.raiz);
-      const dentro = escolhida ? arquivosEm(pastaDe(m.raiz)) : [];
-      const nomes = new Set(dentro.map((a) => a.nome));
-      return { id, nome: m.nome, escolhida, arquivos: [...dentro, ...arquivosEm(m.raiz).filter((a) => !nomes.has(a.nome))] };
-    });
+  estado(): Promise<MidiaDosTextos[]> {
+    return Promise.all(
+      [...this.#midias].map(async ([id, m]) => {
+        const escolhida = await temPasta(m.raiz);
+        const dentro = escolhida ? await arquivosEm(pastaDe(m.raiz)) : [];
+        const nomes = new Set(dentro.map((a) => a.nome));
+        return { id, nome: m.nome, escolhida, arquivos: [...dentro, ...(await arquivosEm(m.raiz)).filter((a) => !nomes.has(a.nome))] };
+      }),
+    );
   }
 
   /** Relê o que está ligado. Dois pedidos juntos viram um, e o que chegou no meio lê de novo. */
@@ -123,54 +149,51 @@ export class TextosNaMidia {
       } finally {
         this.#lendo = null;
       }
-      this.#mudou();
+      await this.#mudou();
     })();
     return this.#lendo;
   }
 
   /** A pessoa escolheu esta mídia. */
-  escolher(id: unknown): boolean {
+  async escolher(id: unknown): Promise<boolean> {
     const raiz = this.#raiz(id);
     if (raiz === null) return false;
-    try {
-      // uma de cada vez: a de cima não pode ser um link para fora da mídia
-      for (const p of [join(raiz, DE_CIMA), pastaDe(raiz)]) {
-        if (!ehPastaComum(p)) mkdirSync(p);
-        if (!ehPastaComum(p)) return false;
-      }
-    } catch {
-      return false;
+    // uma de cada vez: a de cima não pode ser um link para fora da mídia
+    for (const p of [join(raiz, DE_CIMA), pastaDe(raiz)]) {
+      // duas janelas podem escolher juntas: a pasta que a outra acabou de criar serve
+      if (!(await ehPasta(p))) await mkdir(p).catch(() => undefined);
+      if (!(await ehPasta(p))) return false;
     }
-    this.#mudou();
+    await this.#mudou();
     return true;
   }
 
   /** A pessoa não quer mais: saem os arquivos da sincronia e as pastas que ficarem vazias. */
-  largar(id: unknown): boolean {
+  async largar(id: unknown): Promise<boolean> {
     const raiz = this.#raiz(id);
     if (raiz === null) return false;
     let ok = true;
-    if (temPasta(raiz)) {
+    if (await temPasta(raiz)) {
       try {
-        for (const nome of readdirSync(pastaDe(raiz))) if ((NOME.test(nome) || ehSobra(nome)) && lstatSync(join(pastaDe(raiz), nome)).isFile()) unlinkSync(join(pastaDe(raiz), nome));
-        rmdirSync(pastaDe(raiz));
+        for (const nome of await readdir(pastaDe(raiz))) if ((NOME.test(nome) || ehSobra(nome)) && (await ehArquivo(join(pastaDe(raiz), nome)))) await unlink(join(pastaDe(raiz), nome));
+        await rmdir(pastaDe(raiz));
       } catch {
         // sobrou algo que não é nosso, ou a mídia não deixa apagar
         ok = false;
       }
       try {
-        if (ok) rmdirSync(join(raiz, DE_CIMA));
+        if (ok) await rmdir(join(raiz, DE_CIMA));
       } catch {
         // a pasta de cima tem outras coisas: fica
       }
     }
-    this.#mudou();
+    await this.#mudou();
     return ok;
   }
 
   async lerArquivo(id: unknown, nome: unknown): Promise<Uint8Array | null> {
     const raiz = this.#raiz(id);
-    const onde = raiz !== null && typeof nome === 'string' && NOME.test(nome) ? ondeEsta(raiz, nome) : null;
+    const onde = raiz !== null && typeof nome === 'string' && NOME.test(nome) ? await ondeEsta(raiz, nome) : null;
     if (!onde) return null;
     try {
       const f = await open(onde, 'r');
@@ -187,10 +210,14 @@ export class TextosNaMidia {
   }
 
   /** Grava na pasta da mídia. Só devolve `ok` com tudo no disco: dali em diante já pode tirar. */
-  async gravar(id: unknown, nome: unknown, bytes: unknown): Promise<Gravou> {
+  gravar(id: unknown, nome: unknown, bytes: unknown): Promise<Gravou> {
+    return this.#naVezDe(id, nome, () => this.#gravar(id, nome, bytes));
+  }
+
+  async #gravar(id: unknown, nome: unknown, bytes: unknown): Promise<Gravou> {
     const raiz = this.#raiz(id);
     if (raiz === null) return 'saiu';
-    if (typeof nome !== 'string' || !NOME.test(nome) || !(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > MAXIMO || !temPasta(raiz)) return 'falhou';
+    if (typeof nome !== 'string' || !NOME.test(nome) || !(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > MAXIMO || !(await temPasta(raiz))) return 'falhou';
     const pasta = pastaDe(raiz);
     const temp = join(pasta, `.${nome}.${randomBytes(4).toString('hex')}.parte`);
     try {
@@ -202,42 +229,68 @@ export class TextosNaMidia {
         await f.close();
       }
       await rename(temp, join(pasta, nome));
-      descerAoDisco(pasta, true);
+      await descerPasta(pasta);
       // o que uma mídia tirada no meio deixou pela metade
-      for (const x of readdirSync(pasta)) if (ehSobra(x) && x.startsWith(`.${nome}.`)) unlinkSync(join(pasta, x));
+      for (const x of await readdir(pasta)) if (ehSobra(x) && x.startsWith(`.${nome}.`)) await unlink(join(pasta, x));
     } catch (e) {
       await unlink(temp).catch(() => undefined);
       if ((e as NodeJS.ErrnoException).code === 'ENOSPC') return 'sem-espaco';
-      return temPasta(raiz) ? 'falhou' : 'saiu';
+      return (await temPasta(raiz)) ? 'falhou' : 'saiu';
     }
-    this.#mudou();
+    await this.#mudou();
     return 'ok';
   }
 
   /** Tira um arquivo que já serviu (o pedido aprovado, a resposta recebida, o pacote de antes). */
-  apagar(id: unknown, nome: unknown): boolean {
-    const raiz = this.#raiz(id);
-    const onde = raiz !== null && typeof nome === 'string' && NOME.test(nome) ? ondeEsta(raiz, nome) : null;
-    if (!onde) return false;
-    try {
-      unlinkSync(onde);
-    } catch {
-      return false;
-    }
-    this.#mudou();
-    return true;
+  apagar(id: unknown, nome: unknown): Promise<boolean> {
+    return this.#naVezDe(id, nome, async () => {
+      const raiz = this.#raiz(id);
+      const onde = raiz !== null && typeof nome === 'string' && NOME.test(nome) ? await ondeEsta(raiz, nome) : null;
+      if (!onde) return false;
+      try {
+        await unlink(onde);
+      } catch {
+        return false;
+      }
+      await this.#mudou();
+      return true;
+    });
+  }
+
+  #naVezDe<T>(id: unknown, nome: unknown, f: () => Promise<T>): Promise<T> {
+    const qual = `${String(id)} ${String(nome)}`;
+    const vez = (this.#vez.get(qual) ?? Promise.resolve()).then(f);
+    const fim = vez.catch(() => undefined);
+    this.#vez.set(qual, fim);
+    void fim.then(() => this.#vez.get(qual) === fim && this.#vez.delete(qual));
+    return vez;
   }
 
   #raiz(id: unknown): string | null {
     return (typeof id === 'string' ? this.#midias.get(id)?.raiz : undefined) ?? null;
   }
 
-  #mudou(): void {
-    const e = this.estado();
-    const agora = JSON.stringify(e);
-    if (agora === this.#disse) return;
-    this.#disse = agora;
-    this.#o.aoMudar(e);
+  #mudou(): Promise<void> {
+    if (this.#mudando) {
+      this.#mudarDeNovo = true;
+      return this.#mudando;
+    }
+    this.#mudando = (async () => {
+      try {
+        do {
+          this.#mudarDeNovo = false;
+          const e = await this.estado();
+          if (this.#mudarDeNovo) continue;
+          const agora = JSON.stringify(e);
+          if (agora === this.#disse) return;
+          this.#disse = agora;
+          this.#o.aoMudar(e);
+        } while (this.#mudarDeNovo);
+      } finally {
+        this.#mudando = null;
+      }
+    })();
+    return this.#mudando;
   }
 }
 

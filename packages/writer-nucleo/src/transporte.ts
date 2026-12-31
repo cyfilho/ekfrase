@@ -8,6 +8,7 @@
  * de sessão, token CSRF em `X-CSRF-Token` (vem no campo `csrf` das respostas), erro sempre como
  * CÓDIGO (`rede`, `servidor`, `login`…). A base do endereço é parâmetro: é o "outro servidor".
  */
+import { comPrazo, lerJson, tamanhoDoCorpo } from '@ekfrase/transporte/prazo';
 import { ehHlc } from './hlc.ts';
 import { ehColecao, type RegistroEnvio, type RegistroServidor } from './modelo.ts';
 
@@ -95,18 +96,24 @@ export function criarPedir(opcoes: OpcoesHttp = {}): Pedir {
 
   const bruto: Pedir = async (metodo, rota, corpo) => {
     try {
-      const r = await buscar(base + rota, {
-        method: metodo,
-        credentials,
-        headers: { Accept: 'application/json', ...(metodo === 'POST' ? { 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' } : {}) },
-        ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }),
+      const body = corpo === undefined ? undefined : JSON.stringify(corpo);
+      const dados = await comPrazo(tamanhoDoCorpo(body), async (signal, andou) => {
+        const r = await buscar(base + rota, {
+          method: metodo,
+          credentials,
+          headers: { Accept: 'application/json', ...(metodo === 'POST' ? { 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' } : {}) },
+          ...(body === undefined ? {} : { body }),
+          signal,
+        });
+        andou();
+        try {
+          return (await lerJson(r, andou)) as Record<string, unknown>;
+        } catch (e) {
+          if (!(e instanceof SyntaxError)) throw e; // a rede caiu no meio da resposta
+          return r.status === 413 ? 'grande' : 'servidor';
+        }
       });
-      let dados: Record<string, unknown>;
-      try {
-        dados = (await r.json()) as Record<string, unknown>;
-      } catch {
-        return { ok: false, erro: r.status === 413 ? 'grande' : 'servidor' };
-      }
+      if (typeof dados === 'string') return { ok: false, erro: dados };
       if (!dados || typeof dados !== 'object') return { ok: false, erro: 'servidor' };
       if (typeof dados['csrf'] === 'string') csrf = dados['csrf'];
       if (dados['ok'] === true) return dados as Resposta<Record<string, unknown>>;
@@ -180,14 +187,13 @@ export async function conferirServidor(endereco: string, buscar: typeof fetch = 
   if (!base) return { ok: false, erro: 'endereco' };
   let dados: Record<string, unknown>;
   try {
-    const r = await buscar(`${base}escrita/servidor`, { method: 'GET', credentials: 'omit', headers: { Accept: 'application/json' } });
-    try {
-      dados = (await r.json()) as Record<string, unknown>;
-    } catch {
-      return { ok: false, erro: 'nao-e-ekfrase' };
-    }
-  } catch {
-    return { ok: false, erro: 'rede' };
+    dados = await comPrazo(0, async (signal, andou) => {
+      const r = await buscar(`${base}escrita/servidor`, { method: 'GET', credentials: 'omit', headers: { Accept: 'application/json' }, signal });
+      andou();
+      return (await lerJson(r, andou)) as Record<string, unknown>;
+    });
+  } catch (e) {
+    return { ok: false, erro: e instanceof SyntaxError ? 'nao-e-ekfrase' : 'rede' };
   }
   if (!dados || dados['ok'] !== true || typeof dados['nome'] !== 'string' || typeof dados['versaoProtocolo'] !== 'number') return { ok: false, erro: 'nao-e-ekfrase' };
   if (dados['versaoProtocolo'] !== VERSAO_PROTOCOLO) return { ok: false, erro: 'protocolo' };

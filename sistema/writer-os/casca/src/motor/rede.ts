@@ -11,6 +11,7 @@
  * pessoa confere um endereço novo, para ele). Todo o resto é cancelado.
  */
 import type { Session } from 'electron';
+import { comPrazo, corpoComPrazo } from '@ekfrase/transporte/prazo';
 import { FilaDosCookies, type CookiePersistido } from './cookies.ts';
 import { destinoDaApi } from './destino.ts';
 
@@ -90,7 +91,8 @@ export class Rede {
 
   /**
    * Leva um pedido da página (`app://writer/api/v1/...`) ao servidor escolhido. Sem rede (ou com o
-   * servidor fora), o pedido FALHA como falha uma rede de verdade: o `ponte.ts` da página entende `rede`.
+   * servidor fora), o pedido FALHA como falha uma rede de verdade: o `ponte.ts` da página entende `rede`. O servidor que se
+   * cala também (M1c), e a resposta segue aos pedaços: a página mede o silêncio dela, e uma resposta grande que anda não é cortada.
    */
   async levar(pedido: Request, caminhoDaApi: string): Promise<Response> {
     const destino = destinoDaApi(caminhoDaApi, this.base);
@@ -99,16 +101,24 @@ export class Rede {
     for (const [k, v] of pedido.headers) if (VAI.includes(k.toLowerCase())) cabecalhos.set(k, v);
     const temCorpo = pedido.method !== 'GET' && pedido.method !== 'HEAD';
     try {
-      const r = await this.sessao.fetch(destino, {
-        method: pedido.method,
-        headers: cabecalhos,
-        credentials: 'include',
-        redirect: 'error',
-        ...(temCorpo ? { body: await pedido.arrayBuffer() } : {}),
+      const body = temCorpo ? await pedido.arrayBuffer() : undefined;
+      const parar = new AbortController();
+      const r = await comPrazo(body?.byteLength ?? 0, (sinal) => {
+        sinal.addEventListener('abort', () => parar.abort());
+        return this.sessao.fetch(destino, {
+          method: pedido.method,
+          headers: cabecalhos,
+          credentials: 'include',
+          redirect: 'error',
+          ...(body ? { body } : {}),
+          signal: parar.signal,
+        });
       });
       const volta = new Headers();
       for (const [k, v] of r.headers) if (VOLTA.includes(k.toLowerCase())) volta.set(k, v);
-      return new Response(await r.arrayBuffer(), { status: r.status, statusText: r.statusText, headers: volta });
+      // o corpo já vem aberto: o tamanho do comprimido não é o dele
+      if (r.headers.has('content-encoding')) volta.delete('content-length');
+      return new Response(r.body ? corpoComPrazo(r.body, () => parar.abort()) : null, { status: r.status, statusText: r.statusText, headers: volta });
     } catch {
       return Response.error();
     }

@@ -5,6 +5,7 @@
  * ou `{ ok: false, erro: '<código>', … }`. O código do erro vira texto pelos
  * arquivos de idioma, nunca pela mensagem do servidor.
  */
+import { comPrazo, lerJson } from '@ekfrase/interface/ponte.ts';
 
 export interface Conta {
   id: number;
@@ -96,26 +97,26 @@ async function pedir<T>(metodo: 'GET' | 'POST', caminho: string, corpo?: unknown
 }
 
 async function pedirUmaVez<T>(metodo: 'GET' | 'POST', caminho: string, corpo?: unknown): Promise<Resultado<T>> {
-  let resposta: Response;
-  try {
-    resposta = await fetch(`/api/v1/${caminho}`, {
-      method: metodo,
-      credentials: 'same-origin',
-      headers: {
-        Accept: 'application/json',
-        ...(corpo === undefined ? {} : { 'Content-Type': 'application/json' }),
-        ...(metodo === 'POST' ? { 'X-CSRF-Token': csrf } : {}),
-      },
-      ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }),
-    });
-  } catch {
-    return { ok: false, erro: 'rede' };
-  }
+  const body = corpo === undefined ? undefined : JSON.stringify(corpo);
   let dados: unknown;
   try {
-    dados = await resposta.json();
-  } catch {
-    return { ok: false, erro: 'servidor' };
+    dados = await comPrazo(body?.length ?? 0, async (signal, andou) => {
+      const resposta = await fetch(`/api/v1/${caminho}`, {
+        method: metodo,
+        credentials: 'same-origin',
+        headers: {
+          Accept: 'application/json',
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(metodo === 'POST' ? { 'X-CSRF-Token': csrf } : {}),
+        },
+        ...(body === undefined ? {} : { body }),
+        signal,
+      });
+      andou();
+      return lerJson(resposta, andou);
+    });
+  } catch (e) {
+    return { ok: false, erro: e instanceof SyntaxError ? 'servidor' : 'rede' };
   }
   if (typeof dados !== 'object' || dados === null || !('ok' in dados)) return { ok: false, erro: 'servidor' };
   const d = dados as Resultado<T> & { csrf?: string };

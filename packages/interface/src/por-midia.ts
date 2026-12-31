@@ -153,6 +153,29 @@ export async function pedirEntrada(o: { readonly nome?: string; readonly aoProgr
 
 // ---------- aprovar (o aparelho com internet) ----------
 
+/** Onde a aprovação está: a senha (com a barra), a conversa com o servidor, a gravação da resposta e, no fim, os textos. */
+export type PassoDaAprovacao = 'senha' | 'servidor' | 'gravar' | 'textos';
+
+export interface OpcoesDeAprovar extends chaves.Opcoes {
+  readonly aoPasso?: (p: PassoDaAprovacao) => void;
+  /** A pessoa cancelou: devolve `cancelado` na hora, com `registrado` se o servidor já pode conhecer o aparelho. */
+  readonly sinal?: AbortSignal;
+}
+
+class Cancelado extends Error {}
+
+/** Espera `p`, ou para de esperar quando a pessoa cancela. O que já saiu daqui segue sozinho até o fim. */
+export function ouCancelar<T>(p: Promise<T>, sinal: AbortSignal | undefined): Promise<T> {
+  if (!sinal) return p;
+  return new Promise<T>((resolver, recusar) => {
+    const parar = () => recusar(new Cancelado());
+    if (sinal.aborted) parar();
+    sinal.addEventListener('abort', parar, { once: true });
+    p.then(resolver, recusar).finally(() => sinal.removeEventListener('abort', parar));
+  });
+}
+export const foiCancelado = (e: unknown): boolean => e instanceof Cancelado;
+
 /** Os dados da conta como o servidor os diz agora; sem ele, os últimos que se sabe. */
 async function dadosDeAgora(pessoa: string): Promise<DadosDaConta | null> {
   const antes = lerLembrado(pessoa).dados;
@@ -177,37 +200,66 @@ async function dadosDeAgora(pessoa: string): Promise<DadosDaConta | null> {
 /**
  * "Este código é o que aparece no outro aparelho?" e a senha da conta: registra o aparelho novo no servidor como quem ainda vai
  * voltar e faz o arquivo da resposta. O servidor vem antes: sem o registro, o aparelho não poderia ser tirado se a mídia se perdesse.
+ *
+ * **Pode ser repetida:** se o servidor registrou e a resposta dele se perdeu (`rede`), a pessoa aprova de novo e o registro é o mesmo.
  */
-export async function aprovarEntrada(pedido: PedidoDeEntrada, codigo: string, senha: string, o: chaves.Opcoes = {}): Promise<Resposta<{ arquivo: ArquivoPronto; aparelho: string; nome: string }>> {
+export async function aprovarEntrada(pedido: PedidoDeEntrada, codigo: string, senha: string, o: OpcoesDeAprovar = {}): Promise<Resposta<{ arquivo: ArquivoPronto; aparelho: string; nome: string }>> {
   const lido = lerPedidoDeEntrada(pedido);
   if (!lido) return falha('formato');
   if (!senha) return falha('vazio');
-  const metade = (de: number) => (o.aoProgredir ? (f: number) => o.aoProgredir?.(de + f / 2) : undefined);
-  const doCodigo = await conferirCodigo(lido.pedido, codigo, noWorker(metade(0)));
-  if (!doCodigo) return falha('codigo_errado');
-  const daSenha = metade(0.5);
-  const a = await abrirComSenhaAtual(senha, daSenha ? { ...o, aoProgredir: daSenha } : {});
-  if (!a.ok) {
-    apagar(doCodigo.pedido, doCodigo.resposta);
-    return a;
-  }
-  apagar(a.senha.entrar, a.senha.cofre);
+  const { sinal } = o;
+  let passo: PassoDaAprovacao | null = null;
+  const noPasso = (p: PassoDaAprovacao) => {
+    if (p === passo || sinal?.aborted) return;
+    passo = p;
+    o.aoPasso?.(p);
+  };
+  const metade = (de: number) => (f: number) => {
+    if (sinal?.aborted) return;
+    noPasso('senha');
+    o.aoProgredir?.(de + f / 2);
+  };
+  // o que a pessoa não esperou ainda vai chegar, e tem segredos: apaga ao chegar
+  let deixados: (() => void) | null = null;
+  const segredos: Uint8Array[] = [];
+  let registrado = false;
   try {
+    noPasso('senha');
+    const conferindo = conferirCodigo(lido.pedido, codigo, noWorker(metade(0)));
+    deixados = () => void conferindo.then((c) => c && apagar(c.pedido, c.resposta), () => undefined);
+    const doCodigo = await ouCancelar(conferindo, sinal);
+    if (!doCodigo) return falha('codigo_errado');
+    segredos.push(doCodigo.pedido, doCodigo.resposta);
+    // o cofre vem do servidor antes de a senha o abrir: a segunda metade da barra só anda depois disto
+    noPasso('servidor');
+    const abrindo = abrirComSenhaAtual(senha, { ...o, aoProgredir: metade(0.5) });
+    deixados = () => void abrindo.then((x) => x.ok && apagar(x.senha.entrar, x.senha.cofre, ...(x.semente ? [x.semente] : [])), () => undefined);
+    const a = await ouCancelar(abrindo, sinal);
+    deixados = null;
+    if (!a.ok) return a;
+    apagar(a.senha.entrar, a.senha.cofre);
+    if (a.semente) segredos.push(a.semente);
     const pessoa = a.estado.pessoa?.endereco;
     if (!a.semente || !pessoa) return falha('trancado');
-    const dados = await dadosDeAgora(pessoa);
+    noPasso('servidor');
+    const dados = await ouCancelar(dadosDeAgora(pessoa), sinal);
     if (!dados) return falha('rede');
     const geracao = Math.max(1, a.estado.geracao);
     const resposta = responderEntrada({ semente: a.semente, pedido: lido.pedido, chaves: doCodigo, geracao, dados });
-    const r = await pedir('POST', 'chaves/aparelhos/esperar', { ficha: lido.pedido.ficha, certificado: resposta.certificado });
+    // daqui em diante o servidor pode ter registrado, mesmo que a resposta dele não chegue
+    registrado = true;
+    const r = await ouCancelar(pedir('POST', 'chaves/aparelhos/esperar', { ficha: lido.pedido.ficha, certificado: resposta.certificado }), sinal);
     if (!r.ok) return r.erro === 'rota' ? falha('servidor_antigo') : r;
     declararPara(pessoa, a.semente, geracao);
     const { aparelho, publicas, nome } = lido.ficha;
     mudarLembrado(pessoa, (l) => ({ aprovados: { ...l.aprovados, [aparelho]: b64(publicas.cifrar) } }));
     return { ok: true, arquivo: { nome: nomeDaResposta(aparelho), bytes: gravarRespostaDeEntrada(resposta, GRAVADO_POR) }, aparelho, nome };
+  } catch (e) {
+    if (!foiCancelado(e)) throw e;
+    deixados?.();
+    return falha('cancelado', { registrado });
   } finally {
-    if (a.semente) apagar(a.semente);
-    apagar(doCodigo.pedido, doCodigo.resposta);
+    apagar(...segredos);
   }
 }
 

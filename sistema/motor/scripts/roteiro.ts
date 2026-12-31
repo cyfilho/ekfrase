@@ -33,7 +33,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { createServer } from 'node:http';
+import { createServer, ServerResponse } from 'node:http';
 import { createServer as createCanal } from 'node:net';
 import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1586,12 +1586,43 @@ try {
     await daAna.fill('.ekf-janela form[data-midia-parte="aprovar"] input[name="codigo"]', codigoDele);
     await daAna.fill('.ekf-janela form[data-midia-parte="aprovar"] input[name="senha"]', 'uma senha comprida 1');
     await retrato(daAna, 'aprovar');
+    // M1c: o servidor registra o aparelho e a resposta dele se perde. A tela diz o que espera, o Cancelar solta e aprovar de novo dá certo
+    const terminar = ServerResponse.prototype.end;
+    let perdidas = 0;
+    let mudo = true;
+    ServerResponse.prototype.end = function (this: ServerResponse, ...a: unknown[]) {
+      if (this.req.url?.startsWith('/api/v1/chaves/aparelhos/esperar')) {
+        if (mudo) perdidas++;
+        else setTimeout(() => (terminar as (...x: unknown[]) => ServerResponse).apply(this, a), 2000); // devagar: o recado de antes não pode passar pelo do fim
+        return this;
+      }
+      return (terminar as (...x: unknown[]) => ServerResponse).apply(this, a);
+    } as typeof terminar;
+    try {
+      await daAna.click('.ekf-janela form[data-midia-parte="aprovar"] button[type="submit"]');
+      const parada = await ateQue(() => perdidas === 1, 30_000);
+      const noServidor = await daAna.waitForSelector('.ekf-janela form[data-passo="servidor"] [data-teste="andamento"]', { timeout: 5000 }).then((e) => e.textContent(), () => null);
+      ok(parada && !!noServidor, `com o servidor mudo, a tela da aprovação diz o que está esperando ("${noServidor?.trim() ?? ''}")`);
+      await daAna.waitForSelector('.ekf-janela [data-teste="andamento"] small', { timeout: 20_000 });
+      await retrato(daAna, 'aprovar-parado');
+      await daAna.click('.ekf-janela [data-teste="aprovar-cancelar"]');
+      const recado = await daAna.waitForSelector('.ekf-janela [data-ekf-secao="midia"] .ekf-ok', { timeout: 5000 }).then((e) => e.textContent(), () => null);
+      await retrato(daAna, 'aprovar-cancelado');
+      ok(!!recado && (await daAna.locator('.ekf-janela form[data-midia-parte="aprovar"]').count()) === 0 && !naSincronia().some((n) => n.startsWith('ekfrase-resposta-')), 'o Cancelar solta a tela na hora, avisa do aparelho e não deixa resposta na mídia');
+    } finally {
+      mudo = false;
+    }
+    await daAna.locator('.ekf-janela [data-ekf-secao="midia"] .ekf-aviso button').click({ timeout: 20_000 });
+    ok((await daAna.locator('.ekf-janela [data-ekf-secao="midia"] .ekf-ok').count()) === 0, 'e o recado do cancelamento sai ao abrir o pedido de novo');
+    await daAna.fill('.ekf-janela form[data-midia-parte="aprovar"] input[name="codigo"]', codigoDele);
+    await daAna.fill('.ekf-janela form[data-midia-parte="aprovar"] input[name="senha"]', 'uma senha comprida 1');
     await daAna.click('.ekf-janela form[data-midia-parte="aprovar"] button[type="submit"]');
     // a fase "pronta" sozinha não basta: a troca automática do castelo pode acabar antes da aprovação. O recado só vem depois de tudo gravado
     await daAna.waitForSelector('.ekf-janela [data-ekf-secao="midia"] .ekf-ok', { timeout: 60_000 });
     await daAna.waitForSelector('.ekf-janela [data-fase="pronta"]', { timeout: 30_000 });
+    ServerResponse.prototype.end = terminar;
     await retrato(daAna, 'pronta');
-    ok(naSincronia().length === 2 && naSincronia()[0]?.startsWith('ekfrase-castelo-') === true && naSincronia()[1]?.startsWith('ekfrase-resposta-') === true, `aprovado com o código e a senha, a resposta e os textos já estão na mídia (${naSincronia().join()})`);
+    ok(naSincronia().length === 2 && naSincronia()[0]?.startsWith('ekfrase-castelo-') === true && naSincronia()[1]?.startsWith('ekfrase-resposta-') === true, `aprovado de novo com o mesmo código, a resposta e os textos já estão na mídia (${naSincronia().join()})`);
     await app.close();
 
     isolado = await comTextos('perfil-isolado', SEM_SERVIDOR);

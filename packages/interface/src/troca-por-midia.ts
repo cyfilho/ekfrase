@@ -26,13 +26,16 @@ import {
   entrarPelasPalavras,
   entregarOsQueFaltam,
   esteSaiuDaConta,
+  foiCancelado,
   levarParaAMidia,
   marcaDaConta,
+  ouCancelar,
   pedidoEsperando,
   receberEntrada,
   trazerDaMidia,
   type AppDaMidia,
   type ArquivoPronto,
+  type OpcoesDeAprovar,
   type TrouxeDaMidia,
 } from './por-midia.ts';
 import { aoMudarConta, contaAtual, eu, type Conta, type Resposta } from './ponte.ts';
@@ -479,10 +482,12 @@ export async function largarMidia(id: string): Promise<boolean> {
 export const levarParaMidia = (id: string): Promise<void> => rodar({ id, o: 'levar' });
 export const trazerDeMidia = (id: string): Promise<void> => rodar({ id, o: 'trazer' });
 
+/**
+ * O pedido e a resposta não esperam a vez na `fila` (M1c): são arquivos só deles, e uma troca parada (um pedido sem resposta, um disco que
+ * não responde) segurava a aprovação por minutos.
+ */
 async function gravarNaEscolhida(p: PonteDaMidia, id: string, a: ArquivoPronto): Promise<Resposta> {
-  if (!(await p.escolher(id))) return falha('midia_falhou');
-  const g = await p.gravar(id, a.nome, a.bytes);
-  await reler(p);
+  const g = await p.escolher(id).then((sim) => (sim ? p.gravar(id, a.nome, a.bytes) : 'falhou')).catch(() => 'falhou' as const);
   return g === 'ok' ? { ok: true } : falha(g === 'sem-espaco' ? 'midia_sem_espaco' : 'midia_falhou');
 }
 
@@ -491,7 +496,9 @@ export async function gravarPedidoNaMidia(id: string): Promise<Resposta> {
   const p = ponteDaMidia();
   const meu = pedidoEsperando();
   if (!p || !meu) return falha('sem_pedido');
-  return naVez(() => gravarNaEscolhida(p, id, meu.arquivo));
+  const r = await gravarNaEscolhida(p, id, meu.arquivo);
+  await reler(p);
+  return r;
 }
 
 /** A pessoa desistiu: o pedido sai daqui e das mídias ligadas, para nenhum aparelho continuar oferecendo a aprovação. */
@@ -506,17 +513,39 @@ export async function desistirDoPedido(): Promise<void> {
   });
 }
 
-/** Aprova o pedido que está na mídia, grava nela a resposta e os textos desta página. */
-export async function aprovarNaMidia(q: PedidoNaMidia, codigo: string, senha: string, o: chaves.Opcoes = {}): Promise<Resposta> {
+/** Quantas respostas já foram gravar: a que a pessoa cancelou não apaga a resposta que uma mais nova gravou. */
+let aprovacoes = 0;
+
+/**
+ * Aprova o pedido que está na mídia, grava nela a resposta e os textos desta página. `levou: false` = a pessoa fechou depois de a resposta
+ * estar gravada, e os textos ainda vão. Cancelada antes disso, a resposta que ainda chegar à mídia sai dela.
+ */
+export async function aprovarNaMidia(q: PedidoNaMidia, codigo: string, senha: string, o: OpcoesDeAprovar = {}): Promise<Resposta<{ levou: boolean }>> {
   const p = ponteDaMidia();
   if (!p) return falha('midia_falhou');
+  const { sinal } = o;
   const r = await aprovarEntrada(q.pedido, codigo, senha, o);
   if (!r.ok) return r;
-  const g = await naVez(async () => {
-    const ok = await gravarNaEscolhida(p, q.midia, r.arquivo);
-    if (ok.ok) await p.apagar(q.midia, q.arquivo);
-    return ok;
-  });
-  if (g.ok) await levarParaMidia(q.midia);
-  return g;
+  o.aoPasso?.('gravar');
+  const esta = ++aprovacoes;
+  const gravando = gravarNaEscolhida(p, q.midia, r.arquivo);
+  try {
+    const g = await ouCancelar(gravando, sinal);
+    if (!g.ok) return g;
+  } catch (e) {
+    if (!foiCancelado(e)) throw e;
+    void gravando.then((g) => g.ok && esta === aprovacoes && p.apagar(q.midia, r.arquivo.nome)).catch(() => undefined);
+    return { ok: false, erro: 'cancelado', registrado: true };
+  }
+  // aprovado: o que falhar daqui em diante a lista das mídias mostra
+  o.aoPasso?.('textos');
+  const levando = p
+    .apagar(q.midia, q.arquivo)
+    .catch(() => false)
+    .then(() => levarParaMidia(q.midia))
+    .catch(() => undefined);
+  return ouCancelar(levando, sinal).then(
+    () => ({ ok: true, levou: true }),
+    () => ({ ok: true, levou: false }),
+  );
 }

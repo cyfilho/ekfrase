@@ -561,5 +561,16 @@
   "rede.servidor.erro.disco": "Could not save the choice on this computer. Check for free disk space and try again.",
   "desktop.rede.pergunta.detalhe": "The request came from the app {app}, to use this address as a network server. Only continue if you typed it yourself. Your documents travel encrypted to it, and your account does not change.",
   "rede.servidor.codigo.ajuda": "8 letters and numbers, like KQ7M-3XPA. If another computer of yours already uses this server, you can leave it blank.",
-  "rede.servidor.erro.sem-codigo": "This server does not know you yet. Ask whoever runs it for the code and type it here."
+  "rede.servidor.erro.sem-codigo": "This server does not know you yet. Ask whoever runs it for the code and type it here.",
+  "conta.servidor": "Password protected. Talking to the server…",
+  "conta.servidor.demora": "The server is taking a while to answer. If it doesn’t, this screen will tell you and you can try again.",
+  "conta.erro.inesperado": "Something went wrong on this device. Try again.",
+  "midia.aprovar.passo.servidor": "Talking to the server…",
+  "midia.aprovar.demora.servidor": "The server is taking a while to answer. You can wait, or cancel and try again.",
+  "midia.aprovar.passo.gravar": "Writing the answer to “{midia}”. Don’t remove it yet.",
+  "midia.aprovar.demora.gravar": "“{midia}” is taking a while to respond. You can wait. If nothing happens, cancel, remove the drive, plug it back in and approve again.",
+  "midia.aprovar.passo.textos": "Approved, and the answer is already on “{midia}”. Now this app’s data is going. Don’t remove it yet.",
+  "midia.aprovar.demora.textos": "You can close this if you like. Writing continues, and the screen tells you when it’s safe to remove the drive.",
+  "midia.aprovar.parou": "You canceled the approval. The device “{nome}” may already appear under “Your devices”. To keep it out, remove it there. To continue, approve it again.",
+  "midia.aprovado.indo": "“{nome}” approved. The answer is on the drive, and the rest is still being written. Wait until the screen says it’s safe to remove it."
 }
