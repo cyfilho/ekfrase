@@ -15,6 +15,7 @@ import { modoDoCadastro, pedirCadastro, pedirConfirmacaoDoEmail, terminarCadastr
 import { mostrarSituacao } from './Chaves.tsx';
 import { BarraDaSenha, textoDoErro } from './Conta.tsx';
 import { esqueciSenha, type Conta } from './ponte.ts';
+import { tentar } from './tentar.ts';
 import type { T } from './tipos.ts';
 
 type Falha = { readonly erro: string; readonly [k: string]: unknown };
@@ -119,7 +120,7 @@ export function PassosDoCadastro({
     const s = String(new FormData(e.currentTarget as HTMLFormElement).get('senha') ?? senha);
     setErro('');
     setOcupado(true);
-    const r = await terminarCadastro(c, s, { idioma, aoProgredir: setProgresso });
+    const r = await tentar(() => terminarCadastro(c, s, { idioma, aoProgredir: setProgresso }));
     setOcupado(false);
     setProgresso(null);
     if (!r.ok) {
@@ -262,7 +263,7 @@ export function TelaDoCadastro({ t, codigo, idioma, app, aoEntrar }: { t: T; cod
       const s = String(new FormData(e.currentTarget as HTMLFormElement).get('senha') ?? senha);
       setErro('');
       setOcupado(true);
-      const r = await terminarCadastro({ codigo }, s, { idioma, aoProgredir: setProgresso });
+      const r = await tentar(() => terminarCadastro({ codigo }, s, { idioma, aoProgredir: setProgresso }));
       setOcupado(false);
       setProgresso(null);
       if (!r.ok) {

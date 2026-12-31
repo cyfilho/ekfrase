@@ -12,6 +12,7 @@
 import { BarraDaSenha, ChavesDaConta, ConfirmarEmail, FormConta, PluginsDaConta, RedeEAparelhos, acervo, chaves, ponte, textoDoErro, useConta, type Avatar, type Livro } from '@ekfrase/interface';
 import type { Tradutor } from '@ekfrase/nucleo';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { tentar } from '@ekfrase/interface/tentar.ts';
 import { useMeusLivros } from './biblioteca';
 import { exemploDaRede } from './exemplo-rede';
 import { TORRES } from './mundo';
@@ -296,7 +297,7 @@ function ExcluirConta({ t, aoExcluir }: { t: T; aoExcluir: (ate: string) => void
     setOcupado(true);
     setErro('');
     // a senha não vai à ponte: vai a prova dela (a chave de entrar; a senha só na conta de antes)
-    const prova = await chaves.provaDaSenha(senha, { aoProgredir: setProgresso });
+    const prova = await tentar(() => chaves.provaDaSenha(senha, { aoProgredir: setProgresso }));
     setProgresso(null);
     const r = prova.ok ? await ponte.excluirConta(prova.campos, palavra) : prova;
     setOcupado(false);
