@@ -186,6 +186,36 @@ export function bateriaDosMembros(apoio: ApoioDosDocumentos): void {
       expect(erroDe(await mandar(ana.c, esp, { ...mexida, sal }))).toBe('formato');
       expect((await ana.c.pedir('POST', 'docs/apagar', { espaco: esp })).dados['ok']).toBe(true);
     }, 60_000);
+
+    it('X13-7: a dona diz que nó guarda o espaço; ele não vira membro, e um membro não mexe nisso', async () => {
+      const esp = novoEspaco();
+      const doc = novoDoc();
+      const k0 = novaChaveDeDocumento(doc);
+      await enviar(ana.c, esp, cadeia(ana.k.aparelho, doc, k0, 1));
+      const escrever = async (p: { c: Cliente; k: Chaves }, acao: EntradaDeMembros['acao'], campos: CamposDaEntrada) =>
+        mandar(p.c, esp, montarEntrada(quem(p), esp, await ultimo(ana.c, esp), acao, campos));
+      expect(erroDe(await escrever(ana, 'dono', { pessoa: publicasParaJson(ana.k.pessoa.publicas), papel: 'dono', sal: sais.get(esp) as string, epoca: 0 }))).toBe('ok');
+      const c = novoSegredoDeConvite();
+      expect(erroDe(await escrever(ana, 'convite', { papel: 'editor', codigo: c.codigo, ate: Date.now() + 60_000 }))).toBe('ok');
+      expect(erroDe(await escrever(leo, 'aceita', { pessoa: publicasParaJson(leo.k.pessoa.publicas), papel: 'editor', alvo: 2, segredo: b64(c.segredo) }))).toBe('ok');
+
+      const no = '00112233445566778899aabbccddeeff';
+      const antes = (await leo.c.pedir('GET', 'docs/espacos')).dados;
+      expect(erroDe(await escrever(leo, 'guarda', { guarda: { no, vale: true } }))).toBe('quem');
+      expect(erroDe(await escrever(ana, 'guarda', { guarda: { no: leo.k.pessoa.endereco, vale: true } }))).toBe('regra');
+      expect(erroDe(await escrever(ana, 'guarda', { guarda: { no: 'aqui', vale: true } }))).toBe('formato');
+      expect(erroDe(await escrever(ana, 'guarda', { guarda: { no, vale: true } }))).toBe('ok');
+      expect(erroDe(await escrever(ana, 'guarda', { guarda: { no, vale: true } }))).toBe('regra');
+      const lista = (await leo.c.pedir('GET', `docs/membros?espaco=${esp}`)).dados;
+      const lido = lerRegistro(esp, lista['registro'] as unknown[]);
+      if (!lido.ok || !lido.estado) throw new Error('lista');
+      expect([...lido.estado.guardas]).toEqual([no]);
+      expect([...lido.estado.membros.keys()]).toEqual([leo.k.pessoa.endereco]);
+      expect(Object.keys(lista['nomes'] as object)).not.toContain(no);
+      expect((await leo.c.pedir('GET', 'docs/espacos')).dados).toEqual(antes);
+      expect(erroDe(await escrever(ana, 'guarda', { guarda: { no, vale: false } }))).toBe('ok');
+      expect(resultados((await enviar(leo.c, esp, cadeia(leo.k.aparelho, doc, k0, 1))).dados)[0]?.r).toBe('aceito');
+    });
   });
 
   describe('X9-1: membros v2, escopos por capítulo e filtragem', () => {
@@ -377,28 +407,35 @@ export function bateriaDosMembros(apoio: ApoioDosDocumentos): void {
 
       // Validações de escrita em docs/enviar e docs/base:
       // 1. Comentador (Caio): aceito em c.<TAG1>.* e c.<hist>, recusado em cena1, hist, plan, e c.<TAG2>.*
-      expect(resultados((await enviar(caio.c, esp, [envelope({ aparelho: caio.k.aparelho, doc: com1, chave: khCom1, seq: 1 })])).dados)[0]?.r).toBe('aceito');
+      const doCaio = envelope({ aparelho: caio.k.aparelho, doc: com1, chave: khCom1, seq: 1 });
+      expect(resultados((await enviar(caio.c, esp, [doCaio])).dados)[0]?.r).toBe('aceito');
       expect(resultados((await enviar(caio.c, esp, [envelope({ aparelho: caio.k.aparelho, doc: conversa, chave: khConv, seq: 1 })])).dados)[0]?.r).toBe('aceito');
       expect(resultados((await enviar(caio.c, esp, [envelope({ aparelho: caio.k.aparelho, doc: cena1, chave: khCena1, seq: 1 })])).dados)[0]).toEqual({ r: 'recusado', motivo: 'sem-permissao' });
       expect(resultados((await enviar(caio.c, esp, [envelope({ aparelho: caio.k.aparelho, doc: hist, chave: khHist, seq: 1 })])).dados)[0]).toEqual({ r: 'recusado', motivo: 'sem-permissao' });
       expect(resultados((await enviar(caio.c, esp, [envelope({ aparelho: caio.k.aparelho, doc: com2, chave: khCom2, seq: 1 })])).dados)[0]).toEqual({ r: 'recusado', motivo: 'sem-permissao' });
-      const baseCaio = envelope({ aparelho: caio.k.aparelho, doc: com1, chave: khCom1, seq: 1, tipo: 'base' });
-      expect((await caio.c.pedir('POST', 'docs/base', { espaco: esp, id: baseCaio.id, parte: 0, partes: 1, b: paraBase64url(baseCaio.bytes) })).dados['erro']).toBe('sem-permissao');
+      // a base (X13-7) segue a escrita: cada um faz a dele onde escreve
+      const mandarBase = async (de: typeof caio, x: ReturnType<typeof envelope>) => (await de.c.pedir('POST', 'docs/base', { espaco: esp, id: x.id, parte: 0, partes: 1, b: paraBase64url(x.bytes) })).dados;
+      const baseCaio = envelope({ aparelho: caio.k.aparelho, doc: com1, chave: khCom1, seq: 2, anterior: doCaio.id, tipo: 'base' });
+      expect(await mandarBase(caio, baseCaio)).toMatchObject({ completa: true, r: 'aceito' });
+      expect(await mandarBase(caio, envelope({ aparelho: caio.k.aparelho, doc: cena1, chave: khCena1, seq: 1, tipo: 'base' }))).toMatchObject({ r: 'recusado', motivo: 'sem-permissao' });
 
-      // 2. Escritor restrito (Davi, ['capa', 'cap:TAG1']): escreve em cena1 e com1, mas NÃO em hist (capa) nem cena2, e NÃO faz base
-      expect(resultados((await enviar(davi.c, esp, [envelope({ aparelho: davi.k.aparelho, doc: cena1, chave: khCena1, seq: 1 })])).dados)[0]?.r).toBe('aceito');
+      // 2. Escritor restrito (Davi, ['capa', 'cap:TAG1']): escreve em cena1 e com1, mas NÃO em hist (capa) nem cena2
+      const doDavi = envelope({ aparelho: davi.k.aparelho, doc: cena1, chave: khCena1, seq: 1 });
+      expect(resultados((await enviar(davi.c, esp, [doDavi])).dados)[0]?.r).toBe('aceito');
       expect(resultados((await enviar(davi.c, esp, [envelope({ aparelho: davi.k.aparelho, doc: hist, chave: khHist, seq: 1 })])).dados)[0]).toEqual({ r: 'recusado', motivo: 'sem-permissao' });
       expect(resultados((await enviar(davi.c, esp, [envelope({ aparelho: davi.k.aparelho, doc: cena2, chave: khCena2, seq: 1 })])).dados)[0]).toEqual({ r: 'recusado', motivo: 'sem-permissao' });
-      const baseDavi = envelope({ aparelho: davi.k.aparelho, doc: cena1, chave: khCena1, seq: 1, tipo: 'base' });
-      expect((await davi.c.pedir('POST', 'docs/base', { espaco: esp, id: baseDavi.id, parte: 0, partes: 1, b: paraBase64url(baseDavi.bytes) })).dados['erro']).toBe('sem-permissao');
+      const baseDavi = envelope({ aparelho: davi.k.aparelho, doc: cena1, chave: khCena1, seq: 2, anterior: doDavi.id, tipo: 'base' });
+      expect(await mandarBase(davi, envelope({ aparelho: davi.k.aparelho, doc: hist, chave: khHist, seq: 1, tipo: 'base' }))).toMatchObject({ r: 'recusado', motivo: 'sem-permissao' });
+      expect(await mandarBase(davi, envelope({ aparelho: davi.k.aparelho, doc: cena2, chave: khCena2, seq: 1, tipo: 'base' }))).toMatchObject({ r: 'recusado', motivo: 'sem-permissao' });
 
       // 3. Editor antigo (Leo, ['*']): desde a B7 (ponte 0.24.0), na `v: 2` vale como coautor: escreve na cena, mas não
-      // faz base, não escreve no `historia` nem no capítulo fechado
-      expect(resultados((await enviar(leo.c, esp, [envelope({ aparelho: leo.k.aparelho, doc: cena1, chave: khCena1, seq: 1 })])).dados)[0]?.r).toBe('aceito');
+      // no `historia` nem no capítulo fechado
+      const doLeoNaCena = envelope({ aparelho: leo.k.aparelho, doc: cena1, chave: khCena1, seq: 1 });
+      expect(resultados((await enviar(leo.c, esp, [doLeoNaCena])).dados)[0]?.r).toBe('aceito');
       expect(resultados((await enviar(leo.c, esp, [envelope({ aparelho: leo.k.aparelho, doc: hist, chave: khHist, seq: 1 })])).dados)[0]).toEqual({ r: 'recusado', motivo: 'sem-permissao' });
       expect(resultados((await enviar(leo.c, esp, [envelope({ aparelho: leo.k.aparelho, doc: cena2, chave: khCena2, seq: 1 })])).dados)[0]).toEqual({ r: 'recusado', motivo: 'sem-permissao' });
-      const baseLeoCena1 = envelope({ aparelho: leo.k.aparelho, doc: cena1, chave: khCena1, seq: 1, tipo: 'base' });
-      expect((await leo.c.pedir('POST', 'docs/base', { espaco: esp, id: baseLeoCena1.id, parte: 0, partes: 1, b: paraBase64url(baseLeoCena1.bytes) })).dados['erro']).toBe('sem-permissao');
+      expect(await mandarBase(leo, envelope({ aparelho: leo.k.aparelho, doc: hist, chave: khHist, seq: 1, tipo: 'base' }))).toMatchObject({ r: 'recusado', motivo: 'sem-permissao' });
+      expect(await mandarBase(leo, envelope({ aparelho: leo.k.aparelho, doc: cena1, chave: khCena1, seq: 2, anterior: doLeoNaCena.id, tipo: 'base' }))).toMatchObject({ r: 'aceito' });
 
       // 4. Leitor (Davi temporariamente como leitor): recusado em enviar e base, presença só onde pode ver
       expect(
@@ -788,10 +825,10 @@ export function bateriaDosMembros(apoio: ApoioDosDocumentos): void {
       expect(await docsDe(caio.c)).toEqual([hist, cena1, cena3].sort());
       expect(await docsDe(davi.c)).toEqual([hist, plan, cena1, cena3].sort());
 
-      // quem escreve e quem faz base: a coautora com '*' não escreve no `historia` nem faz base; o administrador sim
+      // quem escreve e quem faz base (X13-7: quem escreve no documento): a coautora com '*' não, no `historia`; o administrador sim
       expect(await mandarEnv(bia, hist)).toEqual({ r: 'recusado', motivo: 'sem-permissao' });
       expect(await mandarEnv(bia, cena1)).toMatchObject({ r: 'aceito' });
-      expect((await base(bia, cena1))['erro']).toBe('sem-permissao');
+      expect(await base(bia, hist)).toMatchObject({ r: 'recusado', motivo: 'sem-permissao' });
       expect(await mandarEnv(leo, hist)).toMatchObject({ r: 'aceito' });
       expect(await base(leo, cena2)).toMatchObject({ completa: true, r: 'aceito' });
       expect(await mandarEnv(caio, cena3)).toEqual({ r: 'recusado', motivo: 'sem-permissao' });

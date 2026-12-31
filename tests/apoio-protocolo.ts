@@ -20,7 +20,7 @@ import {
 } from '@ekfrase/identidade';
 
 /** A ponte que o `ponte.test.ts` liga. */
-const PONTE_DO_TESTE = 'http://127.0.0.1:8091/api/v1/';
+const PONTE_DO_TESTE = `http://127.0.0.1:${8091 + 20 * Number(process.env['EKFRASE_PONTE_PARTE'] ?? 0)}/api/v1/`;
 
 /** Um "navegador" mínimo: guarda o cookie da sessão e o token CSRF. */
 export class Cliente {

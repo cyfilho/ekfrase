@@ -455,3 +455,23 @@ novo. Casos: `vencidos` em `casos-marco.json` (as entradas novas vêm depois das
 
 ### 9.5 Os nomes
 Os nomes das pessoas não vão na lista nem nesses caminhos. Só o servidor os diz, a quem pode vê-los (§7).
+
+## 10. O guarda: quem guarda sem ler (X13-7, 31/12/2026)
+Um nó pode guardar os envelopes de um espaço e repassá-los sem ter chave nenhuma: o computador de uma escola, a página de um amigo, um rádio. O dono
+diz na lista quais nós ele autoriza. O nó se apresenta com o descritor dele (`../nos/README.md`), e o endereço que está ali é o que entra na lista.
+
+**A entrada.** Ação `guarda`, com um campo a mais, que só ela tem: `"guarda": {"no": "<32 letras hex>", "vale": true | false}`. `true` = passa a guardar, `false` =
+deixa de guardar. Os outros campos são `null` e `chaves` é `[]`. Na `v: 1` são 18 campos; na `v: 2`, 22, e só na entrada com o `arvore` (`null` nela). Outra forma: `formato`.
+
+**As regras.**
+- Só o dono assina (`quem` para todos os outros, também para o administrador).
+- `regra`: o nó que já guarda, com `true`; o que não guarda, com `false`; o endereço do dono ou de um membro; mais de 20 ao mesmo tempo.
+- Quem é guarda não entra no espaço pelo `aceita` (`regra`). O dono tira o guarda antes. Assim, quem guarda sem ler nunca passa a ler com a mesma chave.
+- **Um guarda não é membro.** Não recebe chave, nenhuma época muda quando ele entra ou sai, e um envelope assinado por ele é recusado como o de qualquer desconhecido.
+
+**O que um guarda vê:** o que o servidor de hoje já vê, ou seja, os envelopes cifrados, de que aparelho são, quando chegam e o tamanho. O texto, não.
+**Tirar um guarda** não apaga o que ele já tem. Ele deixa de receber o que é novo.
+
+**Quando se usa.** Nenhum app escreve esta entrada ainda: ela serve à X22 (os nós que guardam e repassam). Um app de antes da X13-7 não lê uma lista que a tenha
+(`formato`), então ela só pode aparecer quando todos já se atualizaram. Os casos: `casos-guarda.json`, conferidos no TypeScript e no PHP por
+`tests/guarda-conformidade.test.ts`.

@@ -54,9 +54,9 @@ import { PAPEIS_QUE_ESCREVEM, PorteiroSimples, type AparelhoDoPorteiro, type Con
 export const CONTEXTO_MEMBROS = 'membros-espaco';
 export const VERSAO_DOS_MEMBROS = 1;
 export const VERSAO_DOS_MEMBROS_V2 = 2;
-export const ACOES_DE_MEMBROS_V1 = ['dono', 'convite', 'cancela', 'aceita', 'papel', 'sai', 'epoca', 'marco'] as const;
+export const ACOES_DE_MEMBROS_V1 = ['dono', 'convite', 'cancela', 'aceita', 'papel', 'sai', 'epoca', 'marco', 'guarda'] as const;
 export type AcaoDeMembrosV1 = (typeof ACOES_DE_MEMBROS_V1)[number];
-export const ACOES_DE_MEMBROS = ['dono', 'convite', 'cancela', 'aceita', 'papel', 'sai', 'epoca', 'escopo', 'sair', 'marco'] as const;
+export const ACOES_DE_MEMBROS = ['dono', 'convite', 'cancela', 'aceita', 'papel', 'sai', 'epoca', 'escopo', 'sair', 'marco', 'guarda'] as const;
 export type AcaoDeMembros = (typeof ACOES_DE_MEMBROS)[number];
 /** Os papéis de convite da v1 (Maker). */
 export const PAPEIS_DE_CONVITE: readonly Papel[] = ['editor', 'leitor'];
@@ -74,6 +74,8 @@ export const ENTRADAS_MAXIMO = 1000;
 export const ENTREGAS_MAXIMO = 200;
 export const ESCOPOS_MAXIMO = 100;
 export const ENTRADA_BYTES = 64 * 1024;
+/** Quantos nós guardam um espaço ao mesmo tempo (X13-7). */
+export const GUARDAS_MAXIMO = 20;
 const CAIXA_MAXIMA = 256;
 
 const SAL_DA_PESSOA = utf8ToBytes('ekfrase/da-pessoa/v1');
@@ -94,6 +96,17 @@ export interface Entrega {
 
 export interface EntregaV2 extends Entrega {
   readonly escopo: string;
+}
+
+/**
+ * X13-7 (README §10): o nó que o dono autoriza a guardar e repassar o espaço. Ele não é membro: nunca recebe chave, e nada do que
+ * assine vale como escrita.
+ */
+export interface GuardaDoEspaco {
+  /** O endereço do nó (o do descritor dele, `docs/protocolo/nos/`). */
+  readonly no: string;
+  /** `true` = passa a guardar; `false` = deixa de guardar. */
+  readonly vale: boolean;
 }
 
 export interface EntradaDeMembrosV1 {
@@ -117,6 +130,8 @@ export interface EntradaDeMembrosV1 {
   readonly chaves: readonly Entrega[];
   /** Só na ação `marco` (X13-6), e nela sempre: as linhas da tabela. */
   readonly marco?: readonly LinhaDoMarco[];
+  /** Só na ação `guarda` (X13-7), e nela sempre: que nó passa a guardar o espaço, ou deixa de guardar. */
+  readonly guarda?: GuardaDoEspaco;
   readonly assinatura: string;
 }
 
@@ -149,6 +164,8 @@ export interface EntradaDeMembrosV2 {
   readonly arvore?: 2 | null;
   /** Só na ação `marco` (X13-6), e nela sempre: as linhas da tabela. */
   readonly marco?: readonly LinhaDoMarco[];
+  /** Só na ação `guarda` (X13-7), e nela sempre: que nó passa a guardar o espaço, ou deixa de guardar. */
+  readonly guarda?: GuardaDoEspaco;
   readonly assinatura: string;
 }
 
@@ -182,12 +199,15 @@ const CAMPOS_V2_ARVORE = [...CAMPOS_V2, 'arvore'] as const;
 /** A entrada `marco` (X13-6): os da `v: 1`, ou os da `v: 2` com a árvore, e a tabela. */
 const CAMPOS_V1_MARCO = [...CAMPOS_V1, 'marco'] as const;
 const CAMPOS_V2_MARCO = [...CAMPOS_V2_ARVORE, 'marco'] as const;
+/** A entrada `guarda` (X13-7), do mesmo jeito. */
+const CAMPOS_V1_GUARDA = [...CAMPOS_V1, 'guarda'] as const;
+const CAMPOS_V2_GUARDA = [...CAMPOS_V2_ARVORE, 'guarda'] as const;
 const CAMPOS_DA_ENTREGA_V1 = ['para', 'epoca', 'geracao', 'caixa'] as const;
 const CAMPOS_DA_ENTREGA_V2 = ['para', 'escopo', 'epoca', 'geracao', 'caixa'] as const;
 
 /** O que se preenche para montar uma entrada (o resto vem `null`/vazio). */
 export type CamposDaEntrada = Partial<
-  Pick<EntradaDeMembrosV2, 'pessoa' | 'papel' | 'escopos' | 'escopo' | 'fechado' | 'sal' | 'epoca' | 'codigo' | 'ate' | 'alvo' | 'segredo' | 'arvore' | 'marco'>
+  Pick<EntradaDeMembrosV2, 'pessoa' | 'papel' | 'escopos' | 'escopo' | 'fechado' | 'sal' | 'epoca' | 'codigo' | 'ate' | 'alvo' | 'segredo' | 'arvore' | 'marco' | 'guarda'>
 > & {
   readonly v?: 1 | 2;
   readonly chaves?: readonly Entrega[];
@@ -249,6 +269,8 @@ export interface EstadoDosMembros {
   readonly saidas: ReadonlyMap<string, SaidaDoEspaco>;
   /** Os capítulos fechados que já têm marco (X13-6): até onde ia a cadeia de cada um que escrevia neles. */
   readonly marcosDeCapitulo: ReadonlyMap<string, TabelaDoMarco>;
+  /** Os nós que guardam o espaço agora (X13-7): não são membros. */
+  readonly guardas: ReadonlySet<string>;
   /** Quem já foi administrador, coautor ou editor em algum momento, mesmo que o papel tenha mudado ou a pessoa tenha saído. */
   readonly jaEscreveram: ReadonlySet<string>;
   /** As épocas do espaço, em ordem: a de quando o dono compartilhou e as que nasceram depois. */
@@ -585,6 +607,7 @@ export function montarEntrada(
       // B7: sem `arvore` nos campos, a entrada da X9-1 (20 campos, os casos congelados não mudam)
       ...(campos.arvore !== undefined ? { arvore: campos.arvore } : {}),
       ...(campos.marco !== undefined ? { marco: campos.marco } : {}),
+      ...(campos.guarda !== undefined ? { guarda: campos.guarda } : {}),
     };
     return { ...corpo, assinatura: paraBase64url(assinar(quem.identidade, CONTEXTO_MEMBROS, corpoDe(corpo))) };
   }
@@ -594,6 +617,7 @@ export function montarEntrada(
     acao: acao as AcaoDeMembrosV1,
     chaves: campos.chaves ?? [],
     ...(campos.marco !== undefined ? { marco: campos.marco } : {}),
+    ...(campos.guarda !== undefined ? { guarda: campos.guarda } : {}),
   };
   return { ...corpo, assinatura: paraBase64url(assinar(quem.identidade, CONTEXTO_MEMBROS, corpoDe(corpo))) };
 }
@@ -662,6 +686,7 @@ const USA_V1: Record<AcaoDeMembrosV1, readonly string[]> = {
   sai: ['pessoa', 'epoca', 'chaves'],
   epoca: ['epoca', 'chaves'],
   marco: [],
+  guarda: [],
 };
 
 const USA_V2: Record<AcaoDeMembros, readonly string[]> = {
@@ -675,10 +700,15 @@ const USA_V2: Record<AcaoDeMembros, readonly string[]> = {
   epoca: ['epoca', 'chaves'],
   escopo: ['escopo', 'fechado', 'epoca', 'chaves'],
   marco: [],
+  guarda: [],
 };
 
 /** Confere a forma, o certificado e a assinatura de uma entrada (sem olhar a lista). Nunca lança. */
 export const lerEntrada = (x: unknown): Lida => ler(x, true);
+
+function guardaValida(x: unknown): x is GuardaDoEspaco {
+  return ehObjeto(x) && soEstes(x, ['no', 'vale']) && typeof x['no'] === 'string' && ENDERECO.test(x['no']) && typeof x['vale'] === 'boolean';
+}
 
 /** De quem é o certificado, sem conferir as assinaturas dele. */
 function certificadoSemConferir(c: unknown): { readonly pessoa: string; readonly publicas: ChavesPublicas } | null {
@@ -696,10 +726,15 @@ function ler(x: unknown, conferir: boolean): Lida {
     const comArvore = v === 2 && Object.prototype.hasOwnProperty.call(x, 'arvore');
     const acao = x['acao'];
     const comMarco = acao === 'marco';
-    if (comMarco && v === 2 && !comArvore) return { ok: false, erro: 'formato' };
-    const nomes = v === 1 ? (comMarco ? CAMPOS_V1_MARCO : CAMPOS_V1) : comMarco ? CAMPOS_V2_MARCO : comArvore ? CAMPOS_V2_ARVORE : CAMPOS_V2;
+    const comGuarda = acao === 'guarda';
+    if ((comMarco || comGuarda) && v === 2 && !comArvore) return { ok: false, erro: 'formato' };
+    const nomes: readonly string[] =
+      v === 1
+        ? comMarco ? CAMPOS_V1_MARCO : comGuarda ? CAMPOS_V1_GUARDA : CAMPOS_V1
+        : comMarco ? CAMPOS_V2_MARCO : comGuarda ? CAMPOS_V2_GUARDA : comArvore ? CAMPOS_V2_ARVORE : CAMPOS_V2;
     if (!soEstes(x, nomes)) return { ok: false, erro: 'formato' };
     if (comMarco && !lerMarco(x['marco'])) return { ok: false, erro: 'formato' };
+    if (comGuarda && !guardaValida(x['guarda'])) return { ok: false, erro: 'formato' };
     const acoes = v === 2 ? (ACOES_DE_MEMBROS as readonly string[]) : (ACOES_DE_MEMBROS_V1 as readonly string[]);
     if (typeof acao !== 'string' || !acoes.includes(acao)) return { ok: false, erro: 'formato' };
     if (comArvore && x['arvore'] !== ((ACOES_QUE_ABREM_EPOCA as readonly string[]).includes(acao) ? 2 : null)) return { ok: false, erro: 'formato' };
@@ -770,6 +805,7 @@ interface EstadoMutavel {
   membros: Map<string, MembroDoEspaco>;
   saidas: Map<string, SaidaDoEspaco>;
   marcosDeCapitulo: Map<string, TabelaDoMarco>;
+  guardas: Set<string>;
   jaEscreveram: Set<string>;
   epocas: number[];
   epocasGlobais: number[];
@@ -839,6 +875,7 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       membros: new Map(),
       saidas: new Map(),
       marcosDeCapitulo: new Map(),
+      guardas: new Set(),
       jaEscreveram: new Set(),
       epocas: [e.epoca as number],
       epocasGlobais: [e.epoca as number],
@@ -946,6 +983,8 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       if (codigoDoSegredo(b64uCom(e.segredo, 32) as Uint8Array) !== c.codigo) return 'regra';
       if (alvoDe !== autor) return 'quem';
       if (alvoDe === s.dono.endereco || s.membros.has(alvoDe) || e.papel !== c.papel) return 'regra';
+      // X13-7: quem guarda sem ler não vira quem lê com a mesma chave
+      if (s.guardas.has(alvoDe)) return 'regra';
       if (e.v === 2) {
         const escopos = e.escopos as readonly string[];
         if (!c.escopos || !escoposIguais(escopos, c.escopos)) return 'regra';
@@ -1065,6 +1104,16 @@ function aplicar(s: EstadoMutavel | null, l: Extract<Lida, { ok: true }>, espaco
       for (const tag of falta.capitulos) s.marcosDeCapitulo.set(tag, tabela);
       break;
     }
+    case 'guarda': {
+      // X13-7: só o dono diz quem guarda o que é dele. O nó não é membro, e a chave de ninguém muda
+      if (!doDono) return 'quem';
+      const { no, vale } = e.guarda as GuardaDoEspaco;
+      if (s.guardas.has(no) === vale) return 'regra';
+      if (vale && (no === s.dono.endereco || s.membros.has(no) || s.guardas.size >= GUARDAS_MAXIMO)) return 'regra';
+      if (vale) s.guardas.add(no);
+      else s.guardas.delete(no);
+      break;
+    }
   }
   if ((e.acao === 'aceita' || e.acao === 'papel') && alvoDe && PAPEIS_QUE_ESCREVEM.has(e.papel as Papel)) s.jaEscreveram.add(alvoDe);
   if (comArvore) s.comArvore = true;
@@ -1120,6 +1169,7 @@ function congelar(s: EstadoMutavel): EstadoDosMembros {
     membros: new Map(s.membros),
     saidas: new Map(s.saidas),
     marcosDeCapitulo: new Map(s.marcosDeCapitulo),
+    guardas: new Set(s.guardas),
     jaEscreveram: new Set(s.jaEscreveram),
     epocas: [...s.epocas],
     epocasGlobais: [...s.epocasGlobais],
@@ -1146,6 +1196,7 @@ function descongelar(s: EstadoDosMembros): EstadoMutavel {
     membros: new Map(s.membros),
     saidas: new Map(s.saidas),
     marcosDeCapitulo: new Map(s.marcosDeCapitulo),
+    guardas: new Set(s.guardas),
     jaEscreveram: new Set(s.jaEscreveram),
     epocas: [...s.epocas],
     epocasGlobais: [...s.epocasGlobais],

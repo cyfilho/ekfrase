@@ -596,7 +596,7 @@ describe('os consertos da R2e (X4c-3)', () => {
     expect((await armazem.clientes(doc.id)).map((v) => [v.cliente, v.aparelho, v.sessao])).toEqual([[a.y.clientID, AP.anaPC.endereco, a.sessao]]);
   });
 
-  it('A4: só o dono e o editor fazem base (o escritor manda mudanças)', async () => {
+  it('A4: só o dono e o editor fazem a base inteira; da de um escritor só entra o que é dele', async () => {
     const doc = novoDoc();
     const b = await abrir(doc, AP.bia);
     await escrever(b, 0, 'da bia');
@@ -606,10 +606,12 @@ describe('os consertos da R2e (X4c-3)', () => {
     const b2 = await abrir(doc, AP.bia, { porteiro: comoDona });
     await escrever(b2, 0, 'x');
     const base = await b2.fazerBase();
-    expect(motivos(await (await abrir(doc, AP.anaPC)).receber([base.bytes]))).toEqual(['sem-permissao']);
+    const pc = await abrir(doc, AP.anaPC);
+    expect(motivos(await pc.receber([base.bytes]))).toEqual([]);
+    expect(texto(pc)).toBe('x');
   });
 
-  it('A4: a base não traz de outro aparelho mais do que este tem (cedo) e entra quando o que falta chega; quem chega novo aceita', async () => {
+  it('A4: a base não traz de outro aparelho mais do que este tem, e o resto dela entra quando o que falta chega; quem chega novo aceita', async () => {
     const doc = novoDoc();
     const cel = await abrir(doc, AP.anaCel);
     await escrever(cel, 0, 'um');
@@ -621,7 +623,8 @@ describe('os consertos da R2e (X4c-3)', () => {
     // quem já tem o 1 do celular: a base traz mais do celular do que ele tem
     const x = await abrir(doc, AP.caio);
     await x.receber([c1!]);
-    expect(motivos(await x.receber([base.bytes]))).toEqual(['cedo']);
+    expect(motivos(await x.receber([base.bytes]))).toEqual([]);
+    expect(await x.fronteira()).toContainEqual({ aparelho: AP.anaCel.endereco, seq: 1, id: lerEnvelope(c1!)!.id });
     expect(texto(x)).toBe('um');
     await x.receber([c2!]);
     expect(texto(x)).toBe('um dois');

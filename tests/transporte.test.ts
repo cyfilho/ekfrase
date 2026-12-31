@@ -156,6 +156,9 @@ afterEach(async () => {
   for (const a of vivos.splice(0)) await a.fechar();
 });
 
+/** Um respiro para o que sairia por engano. */
+const umRespiro = () => new Promise((r) => setTimeout(r, 60));
+
 /** Os nomes dos arquivos de envelope de um pacote. */
 const envelopesDo = (pacote: Uint8Array) => Object.keys(unzipSync(pacote)).filter((n) => n.startsWith('envelopes/'));
 
@@ -578,6 +581,23 @@ describe('os consertos da R2e no transporte (X4c-2)', () => {
     for (const s of espiao.saidas) expect(s.espaco).toBe(s.doc === x ? 'espaco-s2' : 'espaco-s1');
     expect(Object.keys((await pc.sinc.fonte.resumo('espaco-s2')).docs)).toEqual([x]);
     expect(await pc.sinc.fonte.fazerBase('espaco-s1', x)).toBeNull();
+  });
+
+  it('X13-7: o documento que fecha no instante em que o texto chega não derruba a leva; o texto entra na próxima', async () => {
+    const cel = aparelho(AP.anaCel);
+    const pc = aparelho(AP.anaPC);
+    const x = novoId();
+    const y = novoId();
+    await cel.escrever(x, 'Este fechou.');
+    await cel.escrever(y, 'Este está aberto.');
+    const pacote = await montarPacote({ app: 'notas', identidade: AP.anaCel, certificado: CERT.anaCel, armazem: cel.armazem, espacos: [{ espaco: ESPACO, docs: [x, y] }], gravadoPor: 't@0' });
+    await pc.ligar([]);
+    await (await pc.abrir(x)).fechar();
+    expect(await pc.sinc.trazer(pacote)).toMatchObject({ ok: true, aceitos: 1 });
+    expect(await pc.texto(y)).toBe('Este está aberto.');
+    pc.abertos.delete(x);
+    expect(await pc.sinc.trazer(pacote)).toMatchObject({ ok: true, aceitos: 1, repetidos: 1 });
+    expect(await pc.texto(x)).toBe('Este fechou.');
   });
 
   it('M5: o par recusa quem não é membro (nada vai, nada se ouve) e fica calado sem saber quem é', async () => {
@@ -1208,12 +1228,162 @@ describe('a base feita sem a nuvem sobe na troca seguinte (X13-4)', () => {
     expect(new Set(pedacos.map((p) => p.id))).toEqual(new Set([base.id]));
     expect((await pc.armazem.registros(nota)).filter((r) => r.tipo === 'base')).toHaveLength(1);
   });
-
-  /** Um respiro para o que sairia por engano. */
-  const umRespiro = () => new Promise((r) => setTimeout(r, 60));
 });
 
 // --- o que veio de um aparelho que este ainda não conhece (X13-5) -----------------------------------------------------------
+
+describe('a internet que cai e volta entre duas voltas do caminho (X13-7)', () => {
+  it('o que se escreveu nesse meio sobe na volta seguinte', async () => {
+    const subiram: string[] = [];
+    let trocas = 0;
+    const pedir: PedirAPonte = async (_metodo, rota, corpo) => {
+      const r = rota.split('?')[0] as string;
+      if (r === 'docs/fronteira') return trocas++, { ok: true, docs: [], mais: false, pedaco: 1 << 20, envelopes_por_pedido: 200, bytes_por_pedido: 4 << 20 };
+      if (r === 'docs/mudancas') return { ok: true, envelopes: [], cursor: 0, mais: false, bases: [] };
+      if (r !== 'docs/enviar') return { ok: true, presenca: [] };
+      const ids = (corpo as { envelopes: string[] }).envelopes.map((b) => idDoEnvelope(doBase64url(b) as Uint8Array));
+      subiram.push(...ids);
+      return { ok: true, resultados: ids.map((id) => ({ r: 'aceito', id, seq: 1 })) };
+    };
+    const pc = aparelho(AP.anaPC);
+    const nota = novoId();
+    await pc.escrever(nota, 'com internet');
+    let conectado = true;
+    const ponte = new TransportePonte({ pedir, eu: AP.anaPC.endereco, temConta: () => true, online: () => conectado, sozinho: 60_000 });
+    await pc.ligar([ponte]);
+    await vi.waitFor(() => expect(subiram).toHaveLength(1));
+    // nenhuma volta roda enquanto a internet está fora
+    conectado = false;
+    await pc.escrever(nota, ', sem internet');
+    await umRespiro();
+    conectado = true;
+    expect(subiram).toHaveLength(1);
+    ponte.acordar();
+    await vi.waitFor(() => expect(subiram).toHaveLength(2));
+    expect(trocas).toBe(2);
+    // e o que já subiu não faz a troca de novo
+    ponte.acordar();
+    await umRespiro();
+    expect([trocas, subiram.length]).toEqual([2, 2]);
+  });
+});
+
+describe('a poda (X13-7): a base da própria cadeia e o pedido ao servidor', () => {
+  /** Uma nuvem que guarda os envelopes e poda; `poda: false` = o servidor de antes; `recusas` = o que ela responde antes de aceitar a poda. */
+  function nuvem(o: { poda?: boolean; recusas?: string[] } = {}) {
+    const guardados = new Map<string, NonNullable<ReturnType<typeof lerEnvelope>>>();
+    const podou = new Map<string, number>();
+    const pedidos: Array<{ doc: string; base: string; sai: [number, number][] }> = [];
+    let trocas = 0;
+    const guardar = (b64: string) => {
+      const e = lerEnvelope(doBase64url(b64) as Uint8Array);
+      if (!e) throw new Error('envelope');
+      const repetido = guardados.has(e.id);
+      guardados.set(e.id, e);
+      return { r: repetido ? 'repetido' : 'aceito', id: e.id, seq: guardados.size };
+    };
+    const fronteira = () =>
+      [...new Set([...guardados.values()].map((e) => e.doc))].map((doc) => {
+        const eu = AP.anaPC.endereco;
+        const p = podou.get(doc) ?? 0;
+        const seqs = [...guardados.values()].filter((e) => e.doc === doc && e.tipo !== 'base').map((e) => e.seq).filter((s) => s > p).sort((a, b) => a - b);
+        const base = [...guardados.values()].filter((e) => e.doc === doc && e.tipo === 'base').at(-1);
+        return {
+          doc,
+          aparelhos: [{ aparelho: eu, ate: Math.max(p, ...seqs), n: p + seqs.length, ...(p ? { podou: p } : {}), seqs }],
+          bases: base ? [{ id: base.id, aparelho: eu, seq: base.seq, tamanho: base.bytes.length, partes: 1 }] : [],
+        };
+      });
+    const pedir: PedirAPonte = async (_metodo, rota, corpo) => {
+      const r = rota.split('?')[0] as string;
+      if (r === 'docs/fronteira') return trocas++, { ok: true, docs: fronteira(), mais: false, ...(o.poda === false ? {} : { poda: 1 }), pedaco: 1 << 20, envelopes_por_pedido: 200, bytes_por_pedido: 4 << 20 };
+      if (r === 'docs/mudancas') return { ok: true, envelopes: [], cursor: 0, mais: false, bases: [] };
+      if (r === 'docs/presenca') return { ok: true, presenca: [] };
+      if (r === 'docs/enviar') return { ok: true, resultados: (corpo as { envelopes: string[] }).envelopes.map(guardar) };
+      if (r === 'docs/base') return { ok: true, completa: true, ...guardar((corpo as { b: string }).b) };
+      if (r !== 'docs/podar') return { ok: false, erro: 'rota' };
+      const p = corpo as (typeof pedidos)[number];
+      pedidos.push(p);
+      const recusa = o.recusas?.shift();
+      if (recusa) return { ok: false, erro: recusa };
+      const base = guardados.get(p.base);
+      if (!base) return { ok: false, erro: 'base' };
+      for (const [id, e] of guardados) if (e.doc === p.doc && p.sai.some(([de, ate]) => e.seq >= de && e.seq <= ate)) guardados.delete(id);
+      podou.set(p.doc, base.seq - 1);
+      return { ok: true, podou: base.seq - 1 };
+    };
+    return { pedir, pedidos, guardados, trocas: () => trocas };
+  }
+  const ponteDe = (n: ReturnType<typeof nuvem>, online = () => true) => new TransportePonte({ pedir: n.pedir, eu: AP.anaPC.endereco, temConta: () => true, online, sozinho: 60_000 });
+  async function escreverVezes(pc: Aparelho, nota: string, vezes: number) {
+    for (let i = 0; i < vezes; i++) await pc.escrever(nota, `${i} `);
+  }
+
+  it('a cada tantas mudanças faz a base, sobe e só então pede a poda; o que saiu não sobe de novo', async () => {
+    const n = nuvem();
+    const pc = aparelho(AP.anaPC);
+    const nota = novoId();
+    await pc.escrever(nota, 'começo ');
+    const ponte = ponteDe(n);
+    await pc.ligar([ponte], { mudancasPorBase: 5 });
+    await vi.waitFor(() => expect(n.guardados.size).toBe(1));
+    expect(ponte.sabePodar()).toBe(true);
+    await escreverVezes(pc, nota, 5);
+    await vi.waitFor(() => expect([...n.guardados.values()].some((e) => e.tipo === 'base')).toBe(true));
+    // o pedido sai na volta seguinte do caminho
+    ponte.acordar();
+    await vi.waitFor(() => expect(n.pedidos).toHaveLength(1));
+    const base = n.guardados.get(n.pedidos[0]?.base as string);
+    expect(base?.tipo).toBe('base');
+    expect(n.pedidos[0]?.sai).toEqual([[1, (base?.seq as number) - 1]]);
+    await vi.waitFor(() => expect([...n.guardados.values()].every((e) => e.seq >= (base?.seq as number))).toBe(true));
+    // aberto outra vez: a fronteira diz o que foi podado, e nada daquilo volta nem é podado de novo
+    await pc.sinc.fechar();
+    const antes = [...n.guardados.keys()];
+    await pc.ligar([ponteDe(n)], { mudancasPorBase: 5 });
+    await vi.waitFor(() => expect(n.trocas()).toBe(2));
+    await umRespiro();
+    expect([...n.guardados.keys()]).toEqual(antes);
+    expect(n.pedidos).toHaveLength(1);
+  });
+
+  it('o servidor de antes não recebe a base da própria cadeia nem o pedido', async () => {
+    const n = nuvem({ poda: false });
+    const pc = aparelho(AP.anaPC);
+    const nota = novoId();
+    await pc.escrever(nota, 'começo ');
+    const ponte = ponteDe(n);
+    await pc.ligar([ponte], { mudancasPorBase: 3 });
+    await vi.waitFor(() => expect(n.guardados.size).toBe(1));
+    await escreverVezes(pc, nota, 8);
+    await vi.waitFor(() => expect(n.guardados.size).toBe(9));
+    await umRespiro();
+    expect(ponte.sabePodar()).toBe(false);
+    expect([...n.guardados.values()].some((e) => e.tipo === 'base')).toBe(false);
+    expect(n.pedidos).toEqual([]);
+  });
+
+  it('a poda recusada não derruba o caminho e é pedida de novo na troca seguinte', async () => {
+    const n = nuvem({ recusas: ['falta'] });
+    const pc = aparelho(AP.anaPC);
+    const nota = novoId();
+    await escreverVezes(pc, nota, 3);
+    await (await pc.abrir(nota)).fazerBase();
+    let conectado = true;
+    const ponte = ponteDe(n, () => conectado);
+    await pc.ligar([ponte]);
+    await vi.waitFor(() => expect(n.pedidos).toHaveLength(1));
+    expect(ponte.capacidade()).toEqual({ disponivel: true, porque: 'ligado' });
+    expect(n.guardados.size).toBe(4);
+    conectado = false;
+    ponte.acordar();
+    await vi.waitFor(() => expect(ponte.capacidade().disponivel).toBe(false));
+    conectado = true;
+    ponte.acordar();
+    await vi.waitFor(() => expect(n.pedidos).toHaveLength(2));
+    await vi.waitFor(() => expect(n.guardados.size).toBe(1));
+  });
+});
 
 describe('o texto que chega antes do certificado de quem o escreveu (X13-5)', () => {
   /** Um caminho que entrega o que o teste mandar; pedir de novo entrega tudo outra vez, como a nuvem. */

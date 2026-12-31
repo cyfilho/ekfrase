@@ -34,7 +34,7 @@ require_once $base . '/src/Membros.php';
 require_once $base . '/src/Painel.php';
 require_once $base . '/src/Visitas.php';
 
-const VERSAO = '0.27.0';
+const VERSAO = '0.28.0';
 
 ini_set('display_errors', '0');
 date_default_timezone_set('America/Sao_Paulo');
@@ -129,6 +129,8 @@ $rotas = [
     'POST docs/presenca' => [Docs::class, 'avisarPresenca'],
     // X6: apagar um espaço inteiro (a dona)
     'POST docs/apagar' => [Docs::class, 'apagar'],
+    // X13-7: o aparelho pede para apagar as mudanças dele que a base dele cobre
+    'POST docs/podar' => [Docs::class, 'podar'],
     // X6b: a lista de membros assinada e o convite por link (docs/protocolo/membros/)
     'GET docs/membros' => [Membros::class, 'listar'],
     'POST docs/membros' => [Membros::class, 'escrever'],

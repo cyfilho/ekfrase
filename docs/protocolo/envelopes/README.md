@@ -97,8 +97,9 @@ Na ordem; a primeira que falha dá o motivo.
    (`desconhecido`, `revogado`). O revogado também perde a cobertura das bases dele (regra 8).
 3. A assinatura (§1); senão `assinatura`.
 4. O papel da pessoa no documento **na época do envelope** (quem saiu de um espaço vale no que escreveu antes de sair;
-   `../membros/README.md` §4): a atualização só de quem escreve (dono, escritor, editor; o comentador ainda não);
-   **a base só do dono e do editor** (o escritor escreve, mas não diz "este é o documento inteiro"); a presença de
+   `../membros/README.md` §4): a atualização só de quem escreve naquele documento (o comentador, só nos de comentários);
+   a base também (X13-7; antes, só do dono e do editor), mas **a base inteira só vale do dono e do editor** (na lista `v: 2`, do dono e do
+   administrador): da base dos outros entra só a parte do próprio autor (regra 7); a presença de
    qualquer membro; o fim, a volta e o ciente pela tabela de `../ciclo/README.md` §3. Senão `sem-permissao`. Logo depois, o
    documento que acabou: a presença, e a atualização ou a base além do retrato do fim, são `fim` (`../ciclo/README.md` §3).
    **Entre os dois, o marco da saída (X13-6):** o envelope de quem saiu do espaço, ou de quem ficou de fora de um capítulo fechado, que passa do limite dele
@@ -110,10 +111,13 @@ Na ordem; a primeira que falha dá o motivo.
    exatamente os dos vínculos. Cada cliente fica guardado com o aparelho dele no primeiro envelope aceito (a presença
    aceita também guarda); depois disso, o mesmo cliente vindo de outro aparelho é `cliente-alheio`. O cliente do
    próprio documento aberto aqui é sempre deste aparelho.
-7. **A base cedo demais.** A base não pode adiantar o que outro aparelho escreveu: para cada cliente de outro aparelho
-   (não o autor) que este aparelho **já conhece** (tem envelope ou cliente dele guardado), a base não pode trazer mais
-   do que o vetor de estado daqui. Senão é `cedo`: a base fica esperando (na memória, sem guardar) e é tentada de novo
-   quando os envelopes que faltam chegam. Quem chega novo (não conhece aquele aparelho) aceita na hora. A base também
+7. **A base em parte (X13-7).** Cada aparelho responde pela própria cadeia. A base não pode adiantar o que outro aparelho escreveu: para cada
+   cliente de outro aparelho (não o autor) que este aparelho **já conhece** (tem envelope ou cliente dele guardado), a base não pode trazer
+   mais do que o vetor de estado daqui. Se traz, ou se o autor só escreve (regra 4), entra **só a parte do autor**: os clientes dele, com os
+   vínculos deles, e o marco da cadeia dele. A base de quem pode fazer a inteira completa-se sozinha quando os envelopes que faltam chegam.
+   Quem chega novo (não conhece aquele aparelho) aceita a inteira na hora. Também não se espera por um aparelho revogado, nem por um que tem
+   um marco (`../membros/README.md` §8): deles não chega mais nada. (Até a X13-7 a base adiantada era o motivo `cedo` e ficava inteira de
+   fora. Com a poda, isso esconderia o texto do autor, porque as mudanças dele já não estão no servidor.) A base também
    não fala da cadeia do próprio autor além do envelope de antes dela (o marco dele é no máximo `seq − 1`, com o id do
    `anterior`); senão, `conteudo`.
 8. **A cadeia e as bases.**
@@ -125,7 +129,7 @@ Na ordem; a primeira que falha dá o motivo.
    - O envelope verdadeiro que contradiz o marco de uma base já guardada **entra**; a base fica com a prova `base` e
      deixa de cobrir.
    - A base **que vale** é ponto de partida da cadeia de cada aparelho que ela cobre: o que ela cobre não é lacuna,
-     mesmo sem os envelopes de antes. Não vale a base de um aparelho sem cobertura (revogado ou que assinou duas
+     mesmo sem os envelopes de antes. A que entrou em parte só cobre a cadeia do autor. Não vale a base de um aparelho sem cobertura (revogado ou que assinou duas
      histórias) nem a que tem prova `base`; e uma base que se apoia (`apoios`) numa que não vale perde os marcos que
      vieram de lá (fica só o do próprio autor). A ordem de chegada não importa: buraco não é erro, é **lacuna** (o que
      falta pedir). O repetido não muda nada.
@@ -141,7 +145,37 @@ que só existe em envelopes do revogado, sem base de outro, fica de fora.
 
 **Para fazer uma base:** o estado é o de agora, sem o conteúdo do que foi apagado (24/12/2026): juntar as mudanças com
 `mergeUpdates` guarda o texto apagado, e ele iria a quem entra depois. A implementação aplica tudo num documento Yjs, que joga fora
-o apagado, e codifica o estado dele. Uma base com o apagado dentro ainda se lê. Só o dono e o editor fazem base; o estado tem de
+o apagado, e codifica o estado dele. Uma base com o apagado dentro ainda se lê. O dono e o editor fazem a inteira; quem só escreve
+faz a da própria cadeia (§3.1), com o que é dele; o estado tem de
 ter a sessão de todo cliente (o aparelho conhece as dos
 envelopes e presenças que aceitou); um cliente sem sessão conhecida (o estado de antes da X4c-3, migrado) não entra
 numa base (`sem-sessao`): a migração da X6 refaz o estado com o cliente deste aparelho.
+
+### 3.1 A poda (X13-7, 31/12/2026)
+Um romance digitado letra a letra deixa centenas de milhares de envelopes no servidor, e um aparelho novo teria de conferir um por um. A poda
+apaga do servidor as mudanças que uma base já cobre. O servidor não abre a base, então não tem como saber sozinho o que ela cobre. Quem diz é o
+aparelho que a fez, e **cada aparelho só responde pela própria cadeia**.
+
+1. **A base da própria cadeia.** Quando um aparelho tem 200 mudanças suas no documento depois da última base sua, e elas já pesam tanto quanto essa
+   base, ele faz uma base nova (`Documento.basePropria`). O dono e o editor fazem a inteira. Quem só escreve faz a que leva a própria parte. As bases
+   crescem com o texto, e a segunda condição evita mandar uma base grande por causa de poucas letras.
+2. **O pedido.** Com a base guardada no servidor, o aparelho pede a poda das mudanças **dele** com `seq` menor que o da base, dizendo os números
+   um a um, em intervalos (`podaDe`, e `POST docs/podar` em `../transporte/README.md` §5.12). Só cita o que tem aqui e conferiu, e só se o marco
+   da base chega até o envelope logo antes dela.
+3. **O que nunca sai:** as adoções (§2.2), que levam dentro a assinatura de outra pessoa, e o fim, a volta e o ciente, que base nenhuma leva.
+4. **O servidor confere** que todo número de 1 até a base está no pedido ou guardado ali. Se falta um, recusa o pedido inteiro: aquele envelope
+   ainda não chegou, e apagar em volta dele esconderia o buraco.
+
+**Por que nada se perde.**
+- O aparelho que ficou meses sem internet recebe a base de cada um no lugar das mudanças. Se a base adianta o que é de outro, a parte do autor entra
+  na hora e o resto espera (§3, regra 7). O que ele escreveu nesse tempo sobe como sempre, porque ninguém pode podar a cadeia dele.
+- O `tests/poda.test.ts` e a `tests/bateria-documentos.ts` ("X13-7") montam isso com três aparelhos, em qualquer ordem de chegada.
+- Uma base que já podou é a única cópia do que cobre. Por isso o servidor continua a servi-la depois que o autor sai do espaço ou exclui a conta. A de
+  um aparelho revogado ou tirado, não: o que só existia nela fica de fora para quem chega depois, como já acontecia com os envelopes dele (§3).
+
+**Os limites.**
+- Um aparelho que mente na própria base só esconde o próprio texto, e só de quem chega depois. Quem já tinha as mudanças fica com elas.
+- Duas histórias do mesmo aparelho (`bifurcacao`) num trecho já podado não são mais vistas por quem não tem os envelopes daquele trecho.
+- Num aparelho novo, as Alterações do Writer mostram o trecho podado como um bloco só, porque as mudanças uma a uma não estão mais no servidor.
+- Um app de antes da X13-7 recusa a base de quem só escreve e deixa esperando a que adianta outro aparelho. Ele deixa de ver o texto que só está nelas
+  até se atualizar. O texto continua no servidor e nos outros aparelhos.

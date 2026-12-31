@@ -6,7 +6,7 @@
  * existe naquela hora e o porquê (`capacidade()`): o que não existe não aparece nas telas dos apps.
  */
 import type { ListaDoEspaco } from './lista.ts';
-import type { RecusaDoCiclo } from '@ekfrase/sincronia';
+import type { Poda, RecusaDoCiclo } from '@ekfrase/sincronia';
 import type { Resumo } from './troca.ts';
 
 /** Por que um caminho está (ou não) ligado. Cada um tem texto na tela "Rede e aparelhos" (`conta.rede.porque.*`). */
@@ -114,6 +114,8 @@ export interface Fonte {
    * cobre a mudança. `null` = este aparelho não escreve, não tem o documento ou o documento não é deste espaço.
    */
   fazerBase(espaco: string, doc: string): Promise<Uint8Array | null>;
+  /** O que o aparelho `eu` pode pedir para podar da cadeia dele no documento (X13-7); `null` = nada. */
+  poda?(espaco: string, doc: string, eu: string): Promise<Poda | null>;
   /** O fim `fim`, que barrou um envelope do documento, está guardado aqui (no próprio documento ou no reservado do espaço)? */
   temFim?(espaco: string, doc: string, fim: string): Promise<boolean>;
   /** A lista de membros que vale aqui (X13-6), para o caminho que não passa por um servidor; `null` = o espaço não tem uma. */
@@ -136,6 +138,8 @@ export interface Transporte {
   abrir(espaco: string, fonte: Fonte, sal?: string): Promise<void>;
   /** Manda envelopes (atualizações e bases) deste espaço. */
   enviar(espaco: string, envelopes: readonly Uint8Array[]): Promise<void>;
+  /** Uma mudança deste espaço não foi por este caminho, porque ele estava fora: quando voltar, ele faz a troca de novo. */
+  ficouParaTras?(espaco: string): void;
   /** Manda um aviso de presença (vale 30 s; pode ser descartado). */
   presenca(espaco: string, envelope: Uint8Array): void;
   aoReceber(f: (c: Chegada) => void): () => void;
@@ -145,6 +149,8 @@ export interface Transporte {
   aoDefinitivo?(f: (d: Definitivo) => void): () => void;
   /** As 48 h são contadas do outro lado (a ponte nova), e não pelo relógio deste aparelho? Vale também sem internet. */
   contaAsHoras?(): boolean;
+  /** O outro lado aceita a base de quem só escreve e apaga o que ela cobre (X13-7)? Vale também sem internet. */
+  sabePodar?(): boolean;
   /** Outro aparelho da pessoa disse, por uma mídia, que há uma nuvem que conta as 48 h: vale como se ela mesma tivesse dito (M1). */
   soubeDaNuvem?(): void;
   /**

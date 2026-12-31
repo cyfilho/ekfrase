@@ -18,9 +18,11 @@ export {
   publicasParaJson,
   segredoReticulum,
   TAMANHOS_DE_SEMENTE,
+  valemComCerteza,
   type ChavesPublicas,
   type ChavesPublicasJson,
   type Identidade,
+  type ParaConferir,
 } from './chaves.ts';
 export {
   completarCertificado,
@@ -139,3 +141,24 @@ export {
   type PedidoDeEntrada,
   type RespostaDeEntrada,
 } from './por-midia.ts';
+export {
+  assinarDescritor,
+  CAMINHOS_DO_NO,
+  CONTEXTO_NO,
+  DESCRITOR_BYTES,
+  descritorMaisNovo,
+  JANELAS_DO_NO,
+  lerDescritor,
+  MINUTOS_DA_SEMANA,
+  noAberto,
+  noVencido,
+  SERVICOS_DO_NO,
+  SERVICOS_NO_DESCRITOR,
+  VALIDADE_DO_DESCRITOR,
+  type CaminhoDoNo,
+  type DadosDoNo,
+  type DescritorDeNo,
+  type JanelaDoNo,
+  type NoConferido,
+  type ServicoDoNo,
+} from './no.ts';

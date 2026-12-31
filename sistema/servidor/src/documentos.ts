@@ -8,7 +8,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { doBase64url } from '@ekfrase/identidade';
 import { ehDocDoEspaco, ehDoCiclo, ENVELOPE_MAXIMO, lerEnvelope, type Envelope, type TipoDeEnvelope } from '@ekfrase/sincronia';
-import { acharEspaco, comenta, fazBase, podeVer, type Espaco } from './acesso.ts';
+import { acharEspaco, comenta, podeVer, type Espaco } from './acesso.ts';
 import { DE_BRASILIA, type Banco } from './banco.ts';
 import { Ciclo, doCiclo, FOLGA_DO_CICLO, finsDosEspacos, juntarPedacos } from './ciclo.ts';
 import { COTA_DO_ESPACO, cotaCheia, ESPACOS_POR_CONTA, exigirCotaDaConta, exigirTransito, faxina, MB, usar } from './cotas.ts';
@@ -36,9 +36,16 @@ const SEQS_LISTADAS = 2000;
 const MARCAS_POR_ESPACO = 100_000;
 const DEFINITIVOS_POR_PAGINA = 1000;
 
-/** A base de agora de um aparelho que ainda é de uma conta membro, sem revogação nem "tirar". */
-const BASE_VIVA = `b.atual = 1 AND EXISTS (SELECT 1 FROM id_aparelhos a JOIN doc_membros m ON m.conta_id = a.conta_id AND m.espaco_id = b.espaco_id
-  WHERE a.endereco = b.aparelho AND a.revogado_em IS NULL AND a.tirado_em IS NULL)`;
+/** Os intervalos de um pedido de poda. */
+const INTERVALOS_DA_PODA = 1000;
+
+/**
+ * A base de agora de um aparelho que ainda é de uma conta membro, sem revogação nem "tirar". A que já podou vale também depois que
+ * a conta saiu do espaço ou foi excluída: as mudanças que ela cobre, que ficariam aqui, só existem nela.
+ */
+const BASE_VIVA = `b.atual = 1 AND (EXISTS (SELECT 1 FROM id_aparelhos a JOIN doc_membros m ON m.conta_id = a.conta_id AND m.espaco_id = b.espaco_id
+  WHERE a.endereco = b.aparelho AND a.revogado_em IS NULL AND a.tirado_em IS NULL)
+  OR (b.podou > 0 AND NOT EXISTS (SELECT 1 FROM id_aparelhos a WHERE a.endereco = b.aparelho AND (a.revogado_em IS NOT NULL OR a.tirado_em IS NOT NULL))))`;
 
 // ---------- o que veio no pedido ----------
 
@@ -53,6 +60,7 @@ function deB64(v: unknown, maximo: number): Uint8Array | null {
 }
 
 const docValido = (d: string): boolean => /^[A-Za-z0-9._-]{1,128}$/.test(d);
+const inteiro = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 const id32 = (v: unknown): v is string => typeof v === 'string' && doBase64url(v)?.length === 32;
 
 function numero(v: string | null, padrao: number, min: number, max: number): number {
@@ -277,16 +285,34 @@ export function mudancas(p: PedidoDosDocs): Corpo {
   };
 }
 
-/** O que há de um documento, por aparelho: o maior número, quantos são e, se falta algum no meio, quais. */
-function aparelhosDoDoc(b: Banco, esp: Espaco, doc: string, escondido: boolean): readonly { readonly aparelho: string; readonly ate: number; readonly n: number; readonly seqs?: number[] }[] {
+interface NaFronteira {
+  readonly aparelho: string;
+  readonly ate: number;
+  readonly n: number;
+  readonly podou?: number;
+  readonly seqs?: number[];
+}
+
+/**
+ * O que há de um documento, por aparelho: o maior número, quantos são e, se falta algum no meio, quais. O que o aparelho podou conta
+ * como presente: de 1 a `podou`, o que não está guardado está na base dele.
+ */
+function aparelhosDoDoc(b: Banco, esp: Espaco, doc: string, escondido: boolean): readonly NaFronteira[] {
   // do que a dona apagou pelo docs/apagar só aparece o ciclo
   const sql = escondido
     ? 'SELECT aparelho, aseq FROM doc_envelopes WHERE espaco_id = ?1 AND doc = ?2 AND tipo >= 5'
     : `SELECT aparelho, aseq FROM doc_envelopes WHERE espaco_id = ?1 AND doc = ?2 UNION ALL SELECT b.aparelho, b.aseq FROM doc_bases b WHERE b.espaco_id = ?1 AND b.doc = ?2 AND ${BASE_VIVA}`;
+  const podas = new Map(
+    escondido ? [] : b.linhas(`SELECT b.aparelho, b.podou FROM doc_bases b WHERE b.espaco_id = ? AND b.doc = ? AND b.podou > 0 AND ${BASE_VIVA}`, esp.id, doc).map((l) => [String(l['aparelho']), Number(l['podou'])]),
+  );
   return b.linhas(`SELECT aparelho, MAX(aseq) AS ate, COUNT(*) AS n FROM (${sql}) GROUP BY aparelho ORDER BY aparelho`, esp.id, doc).map((l) => {
-    const item = { aparelho: String(l['aparelho']), ate: Number(l['ate']), n: Number(l['n']) };
-    if (item.n === item.ate || item.n > SEQS_LISTADAS) return item;
-    return { ...item, seqs: b.linhas(`SELECT aseq FROM (${sql}) WHERE aparelho = ?3 ORDER BY aseq`, esp.id, doc, item.aparelho).map((s) => Number(s['aseq'])) };
+    const aparelho = String(l['aparelho']);
+    const ate = Number(l['ate']);
+    const podou = podas.get(aparelho) ?? 0;
+    const acima = podou === 0 ? Number(l['n']) : Number(b.valor(`SELECT COUNT(*) FROM (${sql}) WHERE aparelho = ?3 AND aseq > ?4`, esp.id, doc, aparelho, podou));
+    const item = { aparelho, ate, n: podou + acima, ...(podou > 0 ? { podou } : {}) };
+    if (item.n === ate || acima > SEQS_LISTADAS) return item;
+    return { ...item, seqs: b.linhas(`SELECT aseq FROM (${sql}) WHERE aparelho = ?3 AND aseq > ?4 ORDER BY aseq`, esp.id, doc, aparelho, podou).map((s) => Number(s['aseq'])) };
   });
 }
 
@@ -333,6 +359,8 @@ export function fronteira(p: PedidoDosDocs): Corpo {
     envelopes_por_pedido: ENVELOPES_POR_PEDIDO,
     bytes_por_pedido: BYTES_POR_PEDIDO,
     ciclo: 1,
+    // aceita a base de quem só escreve ou comenta, e o `docs/podar`
+    poda: 1,
   };
 }
 
@@ -354,10 +382,9 @@ export function enviarBase(p: PedidoDosDocs): Corpo {
   const tipo = (corpo['tipo'] ?? 'base') as TipoEmPedacos;
   if (!TIPOS_EM_PEDACOS.includes(tipo)) throw new Recusa('dados');
   const esp = espacoOuNovo(b, corpo, conta);
-  // no fim, quem decide mesmo é o ciclo, com o envelope inteiro
-  if (!(tipo === 'base' ? fazBase(esp) : comenta(esp))) throw new Recusa('sem-permissao', 403);
+  // se ele escreve naquele documento (e, no fim, se pode apagar), quem decide é a conferência do envelope inteiro
+  if (!comenta(esp)) throw new Recusa('sem-permissao', 403);
   const { id, parte, partes } = corpo;
-  const inteiro = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
   if (!id32(id) || !inteiro(partes, 1, PARTES_MAXIMO) || !inteiro(parte, 0, partes - 1)) throw new Recusa('dados');
   const bytes = deB64(corpo['b'], PEDACO);
   if (!bytes) throw new Recusa('dados');
@@ -397,6 +424,61 @@ export function enviarBase(p: PedidoDosDocs): Corpo {
   });
   if (resposta['r'] === 'aceito') avisarQueMudou(p, esp, [String(guardadoEmPedacos(b, esp.id, id)?.['doc'])]);
   return resposta;
+}
+
+/** Os intervalos `[de, até]` de um pedido, em ordem, sem se tocar e todos abaixo de `teto`; senão, `null`. */
+function intervalos(v: unknown, teto: number): readonly (readonly [number, number])[] | null {
+  if (!Array.isArray(v) || v.length === 0 || v.length > INTERVALOS_DA_PODA) return null;
+  let livre = 1;
+  for (const x of v as unknown[]) {
+    if (!Array.isArray(x) || x.length !== 2 || !inteiro(x[0], livre, teto - 1) || !inteiro(x[1], x[0], teto - 1)) return null;
+    livre = x[1] + 2;
+  }
+  return v as [number, number][];
+}
+
+/**
+ * POST docs/podar {espaco, doc, base, sai}: o aparelho desta sessão pede para apagar as mudanças DELE que a base de agora dele cobre
+ * (`docs/protocolo/envelopes/` §3.1). O servidor não abre a base: ela leva tudo o que o próprio aparelho escreveu antes dela, e só ele
+ * responde por isso. O que o pedido não cita tem de estar guardado aqui (`falta`): depois da poda, todo número até a base ou está na
+ * base ou está aqui.
+ */
+export function podar(p: PedidoDosDocs): Corpo {
+  const { b, corpo } = p;
+  const conta = contaDosDocs(p);
+  const esp = exigirEspaco(b, corpo['espaco'], conta);
+  const { doc, base: id, sai: pedidos } = corpo;
+  if (typeof doc !== 'string' || !docValido(doc) || ehDocDoEspaco(doc) || !id32(id)) throw new Recusa('dados');
+  const { aparelho } = p.s;
+  if (aparelho === null || b.linha('SELECT 1 FROM id_aparelhos WHERE conta_id = ? AND endereco = ? AND revogado_em IS NULL AND tirado_em IS NULL', conta, aparelho) === null) {
+    throw new Recusa('aparelho', 403);
+  }
+  return b.transacao((): Corpo => {
+    const ciclo = cicloDe(p, esp);
+    if (ciclo.temFimQueVale(doc)) throw new Recusa('fim', 409);
+    const daqui = [esp.id, doc, aparelho] as const;
+    const base = b.linha('SELECT aseq, podou FROM doc_bases WHERE espaco_id = ? AND doc = ? AND aparelho = ? AND id = ? AND atual = 1', ...daqui, id);
+    if (!base) throw new Recusa('base', 409);
+    const seq = Number(base['aseq']);
+    const sai = intervalos(pedidos, seq);
+    if (!sai) throw new Recusa('dados');
+    const deste = 'espaco_id = ? AND doc = ? AND aparelho = ? AND aseq BETWEEN ? AND ?';
+    let livre = 1;
+    for (const [de, ate] of [...sai, [seq, seq] as const]) {
+      if (de > livre && Number(b.valor(`SELECT COUNT(*) FROM doc_envelopes WHERE ${deste}`, ...daqui, livre, de - 1)) !== de - livre) throw new Recusa('falta', 409);
+      livre = ate + 1;
+    }
+    let bytes = 0;
+    for (const [de, ate] of sai) {
+      const onde = [...daqui, de, ate] as const;
+      bytes += Number(b.valor(`SELECT COALESCE(SUM(tamanho), 0) FROM doc_envelopes WHERE ${deste} AND tipo < 5`, ...onde));
+      b.executar(`DELETE FROM doc_base_pedacos WHERE espaco_id = ? AND id IN (SELECT id FROM doc_envelopes WHERE ${deste} AND tipo < 5 AND partes > 0)`, esp.id, ...onde);
+      b.executar(`DELETE FROM doc_envelopes WHERE ${deste} AND tipo < 5`, ...onde);
+    }
+    ciclo.devolver(bytes);
+    b.executar('UPDATE doc_bases SET podou = ? WHERE espaco_id = ? AND doc = ? AND aparelho = ? AND aseq = ?', seq - 1, ...daqui, seq);
+    return { podou: seq - 1 };
+  });
 }
 
 /** Todos os pedaços chegaram: o envelope é conferido e entra. */

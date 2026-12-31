@@ -260,7 +260,8 @@ nenhuma; confere a forma do envelope (§1 de `../envelopes/`), a assinatura do a
 - **O aparelho do envelope** tem de estar apresentado por uma conta membro, ser da pessoa de agora dela e não estar
   revogado nem tirado (`desconhecido`, `revogado`). A atualização é só de quem pode escrever naquele documento (`dono`,
   `escritor`, `editor`, ou `comentador` em documentos `c.*`; `escritor`/`editor` sem `'*'` não escreve na capa; senão
-  `sem-permissao`); a **base** é só de `dono` e `editor` com escrita no documento (R2e A4); a **atualização grande**
+  `sem-permissao`); a **base** é de quem pode escrever naquele documento (até a ponte 0.28.0, só de `dono` e `editor`; quanto dela vale é o
+  aparelho que recebe quem decide, `../envelopes/README.md` §3, regras 4 e 7); a **atualização grande**
   em pedaços (`docs/base` com `tipo: "atualizacao"`, §5.6), de quem escreve ou comenta, com a mesma regra da
   atualização para o documento; a presença, de qualquer
   membro que possa ver o documento. Em espaços `v: 2` com escopos, `docs/mudancas`, `docs/fronteira`, `docs/base` e
@@ -324,16 +325,19 @@ inteiro igual ao `id`, como a base) e só depois segue; pula a que o resumo dele
 entrada sem `b`.
 
 ### 5.5 `GET docs/fronteira?espaco=&depois=`
-O que o servidor tem, para a troca (§2): `{docs: [{doc, aparelhos: [{aparelho, ate, n, seqs?}], bases}], mais, depois,
-cursor, pedaco, envelopes_por_pedido, bytes_por_pedido, ciclo: 1}`; o documento com um fim que passou das 48 h traz também
+O que o servidor tem, para a troca (§2): `{docs: [{doc, aparelhos: [{aparelho, ate, n, podou?, seqs?}], bases}], mais, depois,
+cursor, pedaco, envelopes_por_pedido, bytes_por_pedido, ciclo: 1, poda: 1}`; `poda: 1` = este servidor tem o `docs/podar` e aceita a base de
+quem só escreve (§5.12); o documento com um fim que passou das 48 h traz também
 `definitivo: [ids]`. **Em páginas por documento** (R2e M6): os documentos vêm em
 ordem de bytes do nome, só os depois de `depois` (vazio = desde o começo; um nome que não vale: `dados`), até 200 por
 página ou até a página passar de 20 000 números listados em `seqs` (o primeiro documento vai sempre inteiro; os
 números de outro servidor podem ser outros). `mais: true` = há outra página: o app pede de novo com `depois` = o
 `depois` da resposta (o último documento dela) e só faz a troca com todas as páginas juntas. `ate` = o maior `seq` daquele aparelho no documento; `n` = quantos (as bases
-que valem contam); `seqs` = a lista, quando falta algum no meio (até 2000; acima, o aparelho manda tudo de novo).
+que valem contam); `seqs` = a lista, quando falta algum no meio (até 2000; acima, o aparelho manda tudo de novo). `podou` (X13-7) = até que
+número aquele aparelho podou a própria cadeia: de 1 a `podou` conta como presente, no `n` também, e não vai nos `seqs`.
 `bases` = as bases que valem no documento, uma por aparelho (`[{id, aparelho, seq, tamanho, partes}]`): a de agora de
-cada aparelho que ainda é de uma conta membro, sem revogação nem "tirar". Uma base que saiu não conta mais. `pedaco` = o maior pedaço e a maior
+cada aparelho que ainda é de uma conta membro, sem revogação nem "tirar". A que já podou vale também depois que a conta sai do espaço ou é
+excluída, porque é a única cópia do que cobre. Uma base que saiu não conta mais. `pedaco` = o maior pedaço e a maior
 atualização que este servidor aceita (1 MiB, ou menos se o `max_allowed_packet` do banco for menor).
 Para virar um resumo (por intervalos, §2): com `n = ate`, a fronteira é `ate`; com `seqs`, a fronteira é o começo sem
 buraco e o resto que falta são lacunas; sem `seqs` (ou com mais números do que `n`), uma lacuna de 1 a `ate` (o
@@ -356,7 +360,7 @@ O GET sem `parte` diz as bases que valem do documento (`{bases: [{id, aparelho, 
 não tem um pedaço da cadeia coberto pela base do servidor baixa a base.
 **A base feita sem a nuvem** (sem internet, ou antes de o espaço nascer aqui) sobe na troca seguinte: de cada documento, a mais
 nova deste aparelho, se a `docs/fronteira` não lista uma dele com o `seq` igual ou maior.
-**A atualização grande em pedaços** (RA-1/M3, ponte 0.23.0): quem não faz base (`escritor`, `comentador`) manda a
+**A atualização grande em pedaços** (RA-1/M3, ponte 0.23.0): quem não faz a base inteira (`escritor`, `comentador`) manda a
 própria mudança grande pela mesma rota, com `tipo: "atualizacao"` no corpo (sem `tipo`, ou com `"base"`, é a base de
 sempre; outro valor: `dados`). Os pedaços são os mesmos (`partes`, `pedaco`, o SHA-256 `id`, os limites do trânsito);
 com o último, o envelope tem de ser uma atualização (a base mandada assim é `recusado` `tipo`, e vice-versa) e passa pela
@@ -374,9 +378,9 @@ a que o documento recusa (o aparelho que a fez foi revogado, falta a chave) ou q
 troca. Só a falha de rede no meio tenta de novo.
 **Qual base primeiro** (X4c-3, R2e A4): entre as bases que cobrem o que falta, descem primeiro as dos aparelhos da
 própria pessoa (este e os que o app diz que são dela), depois as dos outros, cada grupo na ordem em que veio. O servidor
-guarda a base de qualquer um que escreve; quem recebe só aceita a do dono e do editor, e a base de outro aparelho que
-traz de um terceiro mais do que este aparelho já tem espera os envelopes que faltam (`cedo`, `../envelopes/README.md`
-§3, regras 4 e 7). Por isso começar pela própria pessoa: a base dela entra na hora, e o que vem depois se apoia nela.
+guarda a base de qualquer um que escreve. De quem não faz a inteira, e da base que traz de um terceiro mais do que este aparelho já tem, entra
+só a parte do autor (`../envelopes/README.md` §3, regras 4 e 7). Por isso começar pela própria pessoa: a base dela entra na hora, e o que vem
+depois se apoia nela.
 
 ### 5.7 `POST docs/presenca {espaco, envelope}` e `GET docs/presenca?espaco=`
 O aviso de presença (até 16 KiB) vale 30 s: `{vale: 30}`; o GET devolve os que valem, `{presenca: [{doc, aparelho,
@@ -425,12 +429,14 @@ de antes (§5.1) seguem o papel e os escopos de cada conta.
 ### 5.10 O que o servidor oferece: o campo `servicos` (X13-4)
 Um servidor pode ter só uma parte das rotas. O que tem só uma parte diz qual em `servicos`, uma lista de textos que vai nas respostas de `GET saude`,
 `GET escrita/servidor` e `GET conta/eu`. Cada item é uma rota (`avatar`) ou o começo dela até uma barra (`docs` vale para `docs/enviar` e todas as
-outras `docs/…`). O Servidor Ekfrase manda `["saude", "conta", "chaves", "docs", "fio", "escrita/servidor", "escrita/migracao", "avatar", "inventario"]`.
+outras `docs/…`). O Servidor Ekfrase manda `["saude", "conta", "chaves", "docs", "fio", "escrita/servidor", "escrita/migracao", "avatar", "inventario", "no"]`.
 Com `fio` na lista, o app abre o fio cifrado (§4.1); sem ele, ou se o fio não abre, segue pelas consultas curtas (§5.8).
 - **Sem o campo, o servidor oferece tudo.** É o caso da ponte do ekfrase.com.
 - O app esconde o que não está na lista e não faz o pedido. O que a pessoa escreveu e ainda não saiu (um feedback guardado sem internet) continua
   guardado no aparelho.
 - Quem recebe a lista ignora os itens que não conhece.
+- `GET no` (X13-7, sem sessão): `{ok: true, descritor}`, o papel assinado em que o servidor diz quem é (`../nos/README.md`). A ponte do ekfrase.com não
+  tem essa rota.
 
 ### 5.11 Ao vivo: os recados dentro do fio (X13-5)
 Cada mensagem do fio (§4.1) é um recado: `tipo (1) ‖ JSON em UTF-8`.
@@ -461,11 +467,21 @@ cada 200 ms, e a última posição sempre vai. O fio que cai no meio de um pedid
 `docs/*` podem ser repetidos (o envelope que já está lá é `repetido`). Se o servidor não responde em 20 s, sem nada andando no fio, o app o fecha e
 segue pelo HTTP. Como a sessão do HTTP cairia sem uso, o app faz um `GET conta/eu` a cada 30 minutos.
 
+### 5.12 `POST docs/podar {espaco, doc, base, sai}` (X13-7, ponte 0.28.0)
+O aparelho da sessão pede para apagar as mudanças **dele** que a base de agora dele cobre (`../envelopes/README.md` §3.1). `base` = o id dela; `sai` =
+de 1 a 1000 intervalos `[de, até]`, em ordem, sem se tocar, todos abaixo do `seq` da base. Resposta: `{podou}`, o número logo antes da base.
+- O servidor confere que todo número de 1 até a base está no `sai` ou guardado ali. Então apaga as mudanças citadas, com os pedaços das grandes, e
+  devolve a cota. O fim, a volta e o ciente citados ficam.
+- Pedir de novo o mesmo dá a mesma resposta. A base seguinte do mesmo aparelho herda o `podou` da anterior.
+- Erros: `dados` 400 (também o documento reservado do espaço), `espaco` 404, `aparelho` 403 (a sessão sem aparelho, ou com um revogado ou tirado), `base` 409
+  (não é a base de agora deste aparelho), `falta` 409 (há um número que não está no pedido nem aqui) e `fim` 409 (o documento acabou: o que ele tinha
+  fica inteiro até as 48 h). Em todos eles nada muda, e o app deixa para a próxima troca.
+- O app só pede a um servidor que disse `poda: 1` na `docs/fronteira`, e lembra disso no aparelho. Depois de podar, um envelope antigo que outro aparelho
+  mande de novo é `repetido`, porque está coberto.
+
 ## 6. O que vem depois
 - O pareamento do servidor por código ou QR (X14), que tira a confiança na primeira vez do §4.1.
 - O ao vivo no Writer OS e na casca antiga do Writer, que seguem pelas consultas curtas: a página deles também não abre a rede, e o processo
   principal ainda não leva o fio.
 - O convite para uma pessoa pela caixa de entrada, sem link (X9).
-- A poda: o servidor apagar os envelopes que uma base cobre (precisa saber o que ela cobre sem abri-la; com o
-  Servidor Ekfrase, X13).
 - `blobs/*`: os arquivos grandes, cifrados e em pedaços.

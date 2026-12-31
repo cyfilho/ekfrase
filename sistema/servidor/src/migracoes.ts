@@ -335,4 +335,9 @@ export const MIGRACOES: readonly string[] = [
     PRIMARY KEY (conta_id, endereco)
   ) STRICT;
   `,
+
+  // 7 (X13-7): até que número o aparelho pediu a poda da cadeia dele no documento: o que falta aqui até ali está coberto pela base.
+  `
+  ALTER TABLE doc_bases ADD COLUMN podou INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

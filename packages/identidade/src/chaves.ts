@@ -123,3 +123,64 @@ export function conferirAssinatura(publicaDeAssinar: Uint8Array, contexto: strin
     return false;
   }
 }
+
+/** O que o `valemComCerteza` confere: os mesmos dados do `conferirAssinatura`. */
+export interface ParaConferir {
+  readonly publicaDeAssinar: Uint8Array;
+  readonly contexto: string;
+  readonly mensagem: Uint8Array;
+  readonly assinatura: Uint8Array;
+}
+
+/** O pouco do WebCrypto que se usa aqui (o tipo do navegador não existe em todo lugar em que este pacote compila). */
+interface Sutil {
+  importKey(formato: 'raw', chave: Uint8Array, algoritmo: string, extraivel: boolean, usos: readonly string[]): Promise<unknown>;
+  verify(algoritmo: string, chave: unknown, assinatura: Uint8Array, mensagem: Uint8Array): Promise<boolean>;
+}
+
+/** Quantas conferências vão ao navegador de cada vez. */
+const POR_VEZ = 64;
+
+/**
+ * Muitas assinaturas de uma vez pelo WebCrypto do aparelho, que é bem mais rápido do que o JavaScript. `true` = a assinatura vale;
+ * `false` = NÃO SE SABE, e quem chama pergunta ao `conferirAssinatura`, que decide. Nunca recusa nada por conta própria.
+ *
+ * Só serve para públicas que passaram pelo `publicasDoJson` (as de um certificado conferido): é ele que recusa a chave estragada ou de
+ * ordem pequena. Para uma chave dessas, o que o WebCrypto aceita (a conta sem o cofator) o `conferirAssinatura` também aceita.
+ *
+ * Sem `crypto.subtle` (a página `http://` da rede local) ou sem Ed25519 nele, tudo volta `false` e nada muda.
+ */
+export async function valemComCerteza(itens: readonly ParaConferir[]): Promise<boolean[]> {
+  const valem = itens.map(() => false);
+  const sutil = (globalThis as { crypto?: { subtle?: unknown } }).crypto?.subtle as Sutil | undefined;
+  if (!sutil || itens.length === 0) return valem;
+  const chaves = new Map<string, Promise<unknown>>();
+  const daPublica = (publica: Uint8Array): Promise<unknown> => {
+    const id = bytesToHex(publica);
+    let c = chaves.get(id);
+    if (!c) {
+      c = sutil.importKey('raw', publica, 'Ed25519', false, ['verify']);
+      chaves.set(id, c);
+    }
+    return c;
+  };
+  try {
+    // o primeiro sozinho: num navegador sem Ed25519 é uma tentativa só, e não uma por envelope
+    await daPublica((itens[0] as ParaConferir).publicaDeAssinar);
+  } catch {
+    return valem;
+  }
+  for (let i = 0; i < itens.length; i += POR_VEZ) {
+    await Promise.all(
+      itens.slice(i, i + POR_VEZ).map(async (x, k) => {
+        if (x.assinatura.length !== 64 || x.publicaDeAssinar.length !== 32) return;
+        try {
+          valem[i + k] = (await sutil.verify('Ed25519', await daPublica(x.publicaDeAssinar), x.assinatura, comContexto(x.contexto, x.mensagem))) === true;
+        } catch {
+          // não se sabe: o `conferirAssinatura` decide
+        }
+      }),
+    );
+  }
+  return valem;
+}

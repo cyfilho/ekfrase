@@ -119,13 +119,15 @@ interface BaseQueFalta {
 interface FronteiraDoServidor {
   readonly docs: Array<{
     readonly doc: string;
-    readonly aparelhos: Array<{ readonly aparelho: string; readonly ate: number; readonly n: number; readonly seqs?: number[] }>;
+    readonly aparelhos: Array<{ readonly aparelho: string; readonly ate: number; readonly n: number; readonly podou?: number; readonly seqs?: number[] }>;
     /** As bases que valem no servidor: uma por aparelho (a de agora de cada um). */
     readonly bases: ReadonlyArray<{ readonly id: string; readonly aparelho: string; readonly seq: number; readonly tamanho: number; readonly partes: number }>;
     /** Os fins do documento que passaram das 48 h (AP-2). */
     readonly definitivo?: readonly unknown[];
   }>;
   readonly ciclo?: unknown;
+  /** O servidor tem o `docs/podar` (X13-7). */
+  readonly poda?: unknown;
   readonly pedaco: number;
   readonly envelopes_por_pedido: number;
   readonly bytes_por_pedido: number;
@@ -219,6 +221,8 @@ interface EspacoAberto {
    * de novo desde o começo (`pedir`), e depois disso o que continua sem fim conta como não enviado.
    */
   readonly semFim: Map<string, { readonly doc: string; readonly ids: Set<string>; passo: 'pedir' | 'esperar' | 'faltou' }>;
+  /** Os documentos com uma base deste aparelho no servidor que ainda não podou tudo o que cobre (X13-7). */
+  readonly podar: Set<string>;
   acompanhado: boolean;
   /** Há o que ler (ao vivo, o servidor avisa; nas consultas curtas, olha-se sempre). */
   olhar: boolean;
@@ -302,6 +306,7 @@ export class TransportePonte implements Transporte {
       basesPedidas: new Map(),
       naoSubiram: new Map(),
       semFim: new Map(),
+      podar: new Set(),
       acompanhado: false,
       olhar: true,
       verPresenca: true,
@@ -317,12 +322,19 @@ export class TransportePonte implements Transporte {
 
   async enviar(espaco: string, envelopes: readonly Uint8Array[]): Promise<void> {
     const e = this.#espacos.get(espaco);
-    if (!e || this.#antes()) return;
+    if (!e) return;
+    if (this.#antes()) return this.ficouParaTras(espaco);
     try {
       await this.#mandar(espaco, e, envelopes);
     } catch (x) {
       this.#falhou(e, x);
     }
+  }
+
+  /** A internet pode cair e voltar entre duas voltas, sem que nenhuma a veja fora: quem escreveu nesse meio avisa por aqui. */
+  ficouParaTras(espaco: string): void {
+    const e = this.#espacos.get(espaco);
+    if (e) e.precisaTroca = true;
   }
 
   presenca(espaco: string, envelope: Uint8Array): void {
@@ -362,6 +374,11 @@ export class TransportePonte implements Transporte {
 
   soubeDaNuvem(): void {
     this.#soubeDoCiclo(true);
+  }
+
+  /** O servidor tem o `docs/podar`? Fica lembrado, como o `contaAsHoras`. */
+  sabePodar(): boolean {
+    return this.#o.temConta() && this.#lembranca.ler(this.#chaveDaPoda()) === '1';
   }
 
   /** O espaço recomeça como se tivesse sido aberto agora: nada do que foi recusado (aqui ou lá) fica lembrado. */
@@ -504,6 +521,7 @@ export class TransportePonte implements Transporte {
             if (conferir || trocou) e.verPresenca = true;
             if (!this.#vivo() || trocou || e.olhar || conferir || procuraFim(e)) await this.#ler(espaco, e);
             await this.#mandarPresencas(espaco, e);
+            await this.#podar(espaco, e);
             if (e.acompanhado || procuraFim(e)) espera = Math.min(espera, curta);
           } catch (x) {
             falhou = true;
@@ -540,6 +558,8 @@ export class TransportePonte implements Transporte {
 
   /** A troca "o que eu tenho" com o servidor. */
   async #trocar(espaco: string, e: EspacoAberto): Promise<void> {
+    // no começo, e não no fim: o que ficar para trás durante a troca pede outra (a que falha também: `#falhou`)
+    e.precisaTroca = false;
     const f = await this.#fronteiraELimites(espaco);
     const servidor = f ? resumoDoServidor(f) : RESUMO_VAZIO;
     const meu = await e.fonte.resumo(espaco);
@@ -554,6 +574,7 @@ export class TransportePonte implements Transporte {
         if (!temNoResumo(meu.docs[d.doc], b.aparelho, b.seq)) await this.#baixarEmPedacos(espaco, d.doc, b.id, b.partes);
       }
     }
+    this.#anotarPodas(f, e);
     // tudo o que falta lá (sem limite de tamanho: o que passa do pedaço vai em pedaços em #mandar)
     const falta = await e.fonte.faltaNoOutro(espaco, servidor, { maxEnvelope: Number.MAX_SAFE_INTEGER, presenca: false, bases: true });
     const bases = this.#basesQueFaltam(f, falta);
@@ -575,7 +596,6 @@ export class TransportePonte implements Transporte {
       await this.#mandar(espaco, e, cobertas.filter((x) => e.recusados.has(x.base)).map((x) => x.b));
     }
     for (const d of f?.docs ?? []) if (ehObjeto(d) && Array.isArray(d.definitivo)) for (const fim of d.definitivo) this.#definitivo(espaco, d.doc, fim);
-    e.precisaTroca = false;
   }
 
   /**
@@ -614,6 +634,7 @@ export class TransportePonte implements Transporte {
       this.#porPedido = f.envelopes_por_pedido;
       this.#bytesPorPedido = f.bytes_por_pedido;
       this.#soubeDoCiclo(f.ciclo === 1);
+      this.#lembrar(this.#chaveDaPoda(), f.poda === 1);
       return f;
     } catch (x) {
       if (!(x instanceof ErroDaPonte && x.codigo === 'espaco')) throw x;
@@ -695,9 +716,47 @@ export class TransportePonte implements Transporte {
     return `ekfrase.docs.ciclo:${this.#o.eu}`;
   }
 
+  #chaveDaPoda(): string {
+    return `ekfrase.docs.poda:${this.#o.eu}`;
+  }
+
   #soubeDoCiclo(conta: boolean): void {
-    const agora = conta ? '1' : '0';
-    if (this.#lembranca.ler(this.#chaveDoCiclo()) !== agora) this.#lembranca.gravar(this.#chaveDoCiclo(), agora);
+    this.#lembrar(this.#chaveDoCiclo(), conta);
+  }
+
+  #lembrar(chave: string, sim: boolean): void {
+    const agora = sim ? '1' : '0';
+    if (this.#lembranca.ler(chave) !== agora) this.#lembranca.gravar(chave, agora);
+  }
+
+  // ---------- a poda (X13-7) ----------
+
+  /** As bases deste aparelho que o servidor já tem e que cobrem mais do que ele podou. */
+  #anotarPodas(f: FronteiraDoServidor | null, e: EspacoAberto): void {
+    for (const d of f?.docs ?? []) {
+      if (!ehObjeto(d) || typeof d.doc !== 'string' || !Array.isArray(d.bases) || !Array.isArray(d.aparelhos)) continue;
+      const base = d.bases.find((b) => ehObjeto(b) && b.aparelho === this.#o.eu);
+      const podou = d.aparelhos.find((a) => ehObjeto(a) && a.aparelho === this.#o.eu)?.podou ?? 0;
+      if (base && base.seq - 1 > podou) e.podar.add(d.doc);
+    }
+  }
+
+  /**
+   * Pede ao servidor para apagar as mudanças deste aparelho que a base dele, já guardada lá, cobre. Quem diz o que sai é este
+   * aparelho, pelo que tem aqui. O pedido recusado (a base já é outra, falta um envelope lá) fica para a próxima troca.
+   */
+  async #podar(espaco: string, e: EspacoAberto): Promise<void> {
+    if (e.podar.size === 0 || !e.fonte.poda || !this.sabePodar()) return;
+    for (const doc of [...e.podar]) {
+      e.podar.delete(doc);
+      const p = await e.fonte.poda(espaco, doc, this.#o.eu);
+      if (!p) continue;
+      try {
+        await this.#pedir('POST', 'docs/podar', { espaco, doc, base: p.base, sai: p.sai });
+      } catch (x) {
+        if (!(x instanceof ErroDaPonte) || Object.hasOwn(ERROS_QUE_DESLIGAM, x.codigo) || ERROS_DE_PASSAGEM.has(x.codigo)) throw x;
+      }
+    }
   }
 
   #definitivo(espaco: string, doc: unknown, fim: unknown): void {
@@ -965,8 +1024,11 @@ export class TransportePonte implements Transporte {
         // a base vai sem `tipo`, como antes da 0.23.0
         ultima = await this.#pedir('POST', 'docs/base', { espaco, ...(e.sal ? { sal: e.sal } : {}), ...(tipo === 'base' ? {} : { tipo }), id, parte: p, partes, b: paraBase64url(b.subarray(p * tamanho, (p + 1) * tamanho)) });
         if (ultima['completa'] !== true) continue;
-        if (ultima['r'] === 'aceito' || ultima['r'] === 'repetido') e.mandados.add(id);
-        else if (ehMotivoDoCiclo(ultima['motivo'])) await this.#recusados(espaco, e, [{ b, motivo: ultima['motivo'], fim: ultima['fim'] }]);
+        if (ultima['r'] === 'aceito' || ultima['r'] === 'repetido') {
+          e.mandados.add(id);
+          const env = tipo === 'base' ? lerEnvelope(b) : null;
+          if (env?.aparelho === this.#o.eu) e.podar.add(env.doc);
+        } else if (ehMotivoDoCiclo(ultima['motivo'])) await this.#recusados(espaco, e, [{ b, motivo: ultima['motivo'], fim: ultima['fim'] }]);
       }
     } finally {
       this.#enviando = Math.max(0, this.#enviando - 1);

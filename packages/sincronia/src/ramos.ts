@@ -15,7 +15,7 @@
  * O que ficou no ramo que perdeu é refeito pelo aparelho que o assinou (`oQueRefazer`), com uma época maior do que as dos dois.
  */
 import { conferirCertificado, enderecoDe, publicasDoJson } from '@ekfrase/identidade';
-import { ENTRADAS_MAXIMO, idDaEntrada, type EntradaDeMembros, type EstadoDosMembros } from './membros.ts';
+import { ENTRADAS_MAXIMO, idDaEntrada, type EntradaDeMembros, type EstadoDosMembros, type GuardaDoEspaco } from './membros.ts';
 import type { Papel } from './porteiro.ts';
 
 /** O ramo que fica (`igual` = as duas são a mesma) e quantas entradas as duas têm em comum. */
@@ -78,6 +78,7 @@ export type ParaRefazer =
   | { readonly acao: 'escopo'; readonly escopo: string; readonly fechado: boolean }
   | { readonly acao: 'papel'; readonly pessoa: string; readonly papel: Papel; readonly escopos: readonly string[] | null }
   | { readonly acao: 'cancela'; readonly alvo: number }
+  | { readonly acao: 'guarda'; readonly guarda: GuardaDoEspaco }
   /** Entrou por um convite que as duas listas têm: assina de novo os mesmos campos. */
   | { readonly acao: 'aceita'; readonly entrada: EntradaDeMembros };
 
@@ -106,6 +107,10 @@ export function oQueRefazer(estado: EstadoDosMembros, perdidas: readonly Entrada
     } else if (e.acao === 'escopo' && e.v === 2) {
       const [escopo, fechado] = [e.escopo as string, e.fechado as boolean];
       por(`c:${escopo}`, estado.fechados.has(escopo) !== fechado ? { acao: 'escopo', escopo, fechado } : null);
+    } else if (e.acao === 'guarda' && e.guarda) {
+      const { no, vale } = e.guarda;
+      const cabe = estado.guardas.has(no) !== vale && !(vale && (no === estado.dono.endereco || estado.membros.has(no)));
+      por(`g:${no}`, cabe ? { acao: 'guarda', guarda: { no, vale } } : null);
     } else if (e.acao === 'cancela') {
       const alvo = e.alvo as number;
       const convite = alvo < primeira ? estado.convites.get(alvo) : undefined;

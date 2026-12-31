@@ -33,9 +33,12 @@ import {
   ehDoCiclo,
   ehEnvelopeDeVolta,
   ehEnvelopeDoCiclo,
+  ErroDeSincronia,
   espacoDoDocDoEspaco,
   lerEnvelope,
   MAX_SEM_BASE,
+  MUDANCAS_POR_BASE,
+  podaDe,
   refazerBaseSeLonga,
   refazerBaseSeRevogado,
   temAparelhoRevogado,
@@ -114,6 +117,8 @@ export interface OpcoesDoSincronizador {
   readonly aoRecusar?: (r: Recusa) => void;
   /** A base depois da revogação; sem isto, o Sincronizador não faz nenhuma. */
   readonly bases?: OpcoesDasBases;
+  /** De quantas em quantas mudanças o aparelho faz a base da cadeia dele, para o servidor podar (200). */
+  readonly mudancasPorBase?: number;
   /** As listas de membros; sem isto, nenhuma anda por aqui e o marco não é conferido no que já estava guardado. */
   readonly listas?: OpcoesDasListas;
 }
@@ -242,6 +247,7 @@ export class Sincronizador {
         if (!d || !d.podeFazerBase) return null;
         return (await d.fazerBase()).bytes;
       },
+      poda: async (espaco, doc, eu) => ((await this.#espacoDe(doc)) === espaco ? podaDe(await o.armazem.registros(doc, { aparelho: eu }), eu) : null),
       temFim: async (espaco, doc, fim) => (await this.#ciclo(espaco)?.temFim(doc, fim).catch(() => false)) ?? false,
       ...(o.listas
         ? {
@@ -283,6 +289,20 @@ export class Sincronizador {
   }
 
   /**
+   * A base da própria cadeia (X13-7), com que o servidor apaga as mudanças deste aparelho. Só com um caminho que sabe podar: um
+   * servidor de antes não aceita a base de quem só escreve. A que falha fica para a próxima.
+   */
+  async #basePropria(doc: Documento, espaco: string | undefined): Promise<void> {
+    if (this.#parou() || ehDocDoEspaco(doc.id) || !this.#o.transportes.some((t) => t.sabePodar?.() === true)) return;
+    try {
+      const e = espaco ?? (await this.#espacoDe(doc.id));
+      if (e && !(this.#ciclo(e)?.acabou(doc.id) ?? false)) await doc.basePropria(this.#o.mudancasPorBase ?? MUDANCAS_POR_BASE);
+    } catch {
+      // o documento fechou no meio, ou este aparelho deixou de escrever nele
+    }
+  }
+
+  /**
    * Cuida de um espaço: os caminhos trocam "o que eu tenho" dele e passam a levar e trazer. O `sal` é o do
    * `novoEspaco` (a ponte confere o nome com ele quando o espaço nasce lá; §5.1).
    */
@@ -307,7 +327,15 @@ export class Sincronizador {
   vigiar(doc: Documento, espaco?: string): () => void {
     this.#vigiados.set(doc, espaco);
     if (this.#o.bases && this.#o.bases.quais !== 'todos') void this.#conferirAoVigiar(doc);
-    const parar = doc.aoSair((e) => void this.#sair(e.bytes, null));
+    const cada = this.#o.mudancasPorBase ?? MUDANCAS_POR_BASE;
+    let mudancas = 0;
+    const parar = doc.aoSair((e) => {
+      void this.#sair(e.bytes, null);
+      if (e.tipo !== 'atualizacao' || ++mudancas < cada) return;
+      mudancas = 0;
+      void this.#basePropria(doc, espaco);
+    });
+    void this.#basePropria(doc, espaco);
     return () => {
       this.#vigiados.delete(doc);
       parar();
@@ -709,7 +737,11 @@ export class Sincronizador {
     const espaco = espacoDado ?? (await this.#espacoDe(e.doc));
     if (!espaco) return;
     for (const t of this.#o.transportes) {
-      if (t === de || !t.capacidade().disponivel || !cabe(t.limite, bytes)) continue;
+      if (t === de || !cabe(t.limite, bytes)) continue;
+      if (!t.capacidade().disponivel) {
+        if (e.tipo !== 'presenca') t.ficouParaTras?.(espaco);
+        continue;
+      }
       if (e.tipo === 'presenca') t.presenca(espaco, bytes);
       else await t.enviar(espaco, [bytes]).catch(() => undefined);
     }
@@ -765,7 +797,16 @@ export class Sincronizador {
           sobrou?.push(...lista);
           continue;
         }
-        rs = await d.receber(lista);
+        const lidos = await d.receber(lista).catch((e: unknown) => {
+          // fechou entre o `abrir` e aqui: vale como o que o app não abriu, e a próxima troca pede de novo
+          if (e instanceof ErroDeSincronia && e.codigo === 'fechado') return null;
+          throw e;
+        });
+        if (!lidos) {
+          sobrou?.push(...lista);
+          continue;
+        }
+        rs = lidos;
         // o documento novo fica deste espaço só depois de um envelope aceito
         if (dono === null && !this.#donos.has(doc) && rs.some((x) => x.r === 'aceito' && x.tipo !== 'presenca')) this.#donos.set(doc, espaco);
       } finally {

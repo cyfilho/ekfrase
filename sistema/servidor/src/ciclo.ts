@@ -279,7 +279,12 @@ export class Ciclo {
     else this.b.executar('DELETE FROM doc_presenca WHERE espaco_id = ? AND doc = ?', this.e, doc);
   }
 
-  private devolver(bytes: number): void {
+  /** Há um fim que vale para o documento, na lixeira ou já definitivo? */
+  temFimQueVale(doc: string): boolean {
+    return this.marcado(doc) || this.b.linha('SELECT 1 FROM doc_fins WHERE espaco_id = ? AND doc IN (?, ?) AND estado IN (0, 2, 3) LIMIT 1', this.e, doc, this.reservado) !== null;
+  }
+
+  devolver(bytes: number): void {
     if (bytes > 0) this.b.executar('UPDATE doc_espacos SET bytes = MAX(0, bytes - ?) WHERE id = ?', bytes, this.e);
   }
 

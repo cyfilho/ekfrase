@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+/**
+ * O DESCRITOR deste servidor (`GET no`; `docs/protocolo/nos/`): quem ele é, por onde se chega e o que faz, assinado por ele. A rota é
+ * aberta, e por isso o descritor só leva o caminho que quem ligou o servidor mandou dizer: um endereço da casa não sai sozinho.
+ *
+ * A chave de assinar nasce na primeira vez e fica no banco; a de cifrar é a do fio ao vivo. Copiar a pasta leva as duas, e o nó continua o mesmo.
+ */
+import { assinarDescritor, doBase64url, enderecoDe, identidadeDaSemente, novaSementeDeAparelho, paraBase64url, type CaminhoDoNo, type DescritorDeNo, type Identidade } from '@ekfrase/identidade';
+import type { ParX25519 } from '@ekfrase/transporte';
+import type { Banco } from './banco.ts';
+import { doServidor } from './segredo.ts';
+
+const VALIDADE = 30 * 86_400_000;
+/** De quanto em quanto tempo ele se assina de novo, se nada mudou. */
+const RENOVAR = 3_600_000;
+
+export class NoDoServidor {
+  readonly #b: Banco;
+  readonly #nome: string;
+  readonly #caminhos: () => readonly CaminhoDoNo[];
+  readonly #quem: Identidade;
+  #feito: { readonly descritor: DescritorDeNo; readonly caminhos: string; readonly quando: number } | null = null;
+
+  constructor(b: Banco, fio: ParX25519, nome: string, caminhos: () => readonly CaminhoDoNo[]) {
+    this.#b = b;
+    this.#nome = nome;
+    this.#caminhos = caminhos;
+    const semente = doBase64url(doServidor(b, 'no', () => paraBase64url(novaSementeDeAparelho())));
+    if (semente?.length !== 32) throw new Error('a chave do nó não se lê no banco');
+    const { publicas, segredos } = identidadeDaSemente(semente);
+    const juntas = { assinar: publicas.assinar, cifrar: fio.publica };
+    this.#quem = { endereco: enderecoDe(juntas), publicas: juntas, segredos: { assinar: segredos.assinar, cifrar: fio.segredo } };
+  }
+
+  descritor(agora = Date.now()): DescritorDeNo {
+    const caminhos = this.#caminhos();
+    const marca = JSON.stringify(caminhos);
+    const f = this.#feito;
+    if (f && f.caminhos === marca && agora >= f.quando && agora < f.quando + RENOVAR) return f.descritor;
+    // o descritor novo tem sempre a data maior, mesmo que o relógio do computador tenha voltado: é por ela que os outros escolhem
+    const quando = Math.max(agora, Number(this.#b.valor("SELECT valor FROM id_servidor WHERE nome = 'no-quando'") ?? 0) + 1);
+    const nome = [...this.#nome.normalize('NFC').replace(/[\p{Cc}\p{Cs}\u2028\u2029]/gu, ' ').trim()].slice(0, 60).join('').trim() || 'Ekfrase';
+    const descritor = assinarDescritor(this.#quem, { nome, caminhos, servicos: ['guardar'], quando, validade: VALIDADE });
+    this.#b.executar("INSERT INTO id_servidor (nome, valor) VALUES ('no-quando', ?) ON CONFLICT (nome) DO UPDATE SET valor = excluded.valor", String(quando));
+    this.#feito = { descritor, caminhos: marca, quando: agora };
+    return descritor;
+  }
+}

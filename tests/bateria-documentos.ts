@@ -913,6 +913,112 @@ export function bateriaDosDocumentos(alvo: () => AlvoDasChaves, apoio: ApoioDosD
     expect((await ana.c.pedir('GET', `docs/base?espaco=${esp}&doc=${doc}&id=${doCelular.id}&parte=0`)).dados['erro']).toBe('parte');
   });
 
+  it('X13-7, docs/podar: saem só as mudanças do próprio aparelho que a base dele cobre; a fronteira as conta como presentes; nada volta', async () => {
+    limparLimites();
+    const b = novoCliente();
+    await entrarComSenha(b, 'ana-x4@exemplo.local', 'senha da Ana X4');
+    const ap = novoAparelho().identidade;
+    expect((await b.pedir('POST', 'chaves/aparelhos', { certificado: apresentarAparelho(ana.k.pessoa, ap, 'Tablet da Ana'), prova: provarSessao(ap, b.desafio) })).dados['ok']).toBe(true);
+    const esp = novoEspaco();
+    const doc = novoDoc();
+    const chave = novaChaveDeDocumento(doc);
+    const eu = ana.k.aparelho;
+    const subir = (x: Env, mais: Record<string, unknown> = {}) => ana.c.pedir('POST', 'docs/base', { espaco: esp, id: x.id, parte: 0, partes: 1, b: paraBase64url(x.bytes), ...mais });
+    const podar = async (base: string, sai: unknown, c = ana.c, d = doc) => (await c.pedir('POST', 'docs/podar', { espaco: esp, doc: d, base, sai })).dados;
+    const guardados = () => sql(`SELECT GROUP_CONCAT(aseq) FROM doc_envelopes WHERE doc = '${doc}' AND aparelho = '${eu.endereco}'`);
+    const bytes = () => Number(sql(`SELECT bytes FROM doc_espacos WHERE nome = '${esp}'`));
+    const fronteira = async (c = ana.c) => (await c.pedir('GET', `docs/fronteira?espaco=${esp}`)).dados as { docs: { doc: string; aparelhos: { aparelho: string }[]; bases: { id: string }[] }[]; poda: unknown };
+    const minha = async () => (await fronteira()).docs.find((d) => d.doc === doc)?.aparelhos.find((a) => a.aparelho === eu.endereco);
+
+    const es = cadeia(eu, doc, chave, 5);
+    // a 3 chega em pedaços, como a mudança grande
+    expect(resultados((await enviar(ana.c, esp, [es[0]!, es[1]!])).dados).map((x) => x.r)).toEqual(['aceito', 'aceito']);
+    expect((await subir(es[2]!, { tipo: 'atualizacao' })).dados).toMatchObject({ r: 'aceito' });
+    expect(resultados((await enviar(ana.c, esp, [es[4]!])).dados)[0]?.r).toBe('aceito');
+    const doTablet = envelope({ aparelho: ap, doc, chave, seq: 1 });
+    expect(resultados((await enviar(ana.c, esp, [doTablet])).dados)[0]?.r).toBe('aceito');
+    const base = envelope({ aparelho: eu, doc, chave, seq: 6, anterior: es[4]!.id, tipo: 'base' });
+    expect((await subir(base)).dados).toMatchObject({ r: 'aceito' });
+    expect((await fronteira()).poda).toBe(1);
+
+    // a 4 não está aqui: um pedido que não diz que a base a cobre é recusado, e nada sai
+    expect((await podar(base.id, [[1, 3]]))['erro']).toBe('falta');
+    // o pedido errado; a base que não é a de agora; o outro aparelho da mesma pessoa não poda por este
+    for (const sai of [[], 'x', [[0, 2]], [[3, 1]], [[1, 6]], [[1, 2], [3, 4]], [[1, 2, 3]], [[1.5, 2]], Array.from({ length: 1001 }, (_, i) => [2 * i + 1, 2 * i + 1])]) expect((await podar(base.id, sai))['erro']).toBe('dados');
+    expect((await podar(es[0]!.id, [[1, 5]]))['erro']).toBe('base');
+    expect((await podar(base.id, [[1, 5]], b))['erro']).toBe('base');
+    expect((await ana.c.pedir('POST', 'docs/podar', { espaco: esp, doc, base: base.id, sai: [[1, 5]] }, true)).dados['erro']).toBe('csrf');
+    // quem não é membro recebe a mesma resposta de um espaço que não existe
+    expect((await podar(base.id, [[1, 5]], leo.c))['erro']).toBe('espaco');
+    expect(guardados()).toBe('1,2,3,5');
+
+    // a 2 fica (o app deixa de fora as adoções e o ciclo): o resto sai, com os pedaços, e a cota volta
+    const antes = bytes();
+    expect(await podar(base.id, [[1, 1], [3, 5]])).toEqual({ ok: true, podou: 5 });
+    expect(guardados()).toBe('2');
+    expect(antes - bytes()).toBe(es[0]!.bytes.length + es[2]!.bytes.length + es[4]!.bytes.length);
+    expect(sql(`SELECT COUNT(*) FROM doc_base_pedacos WHERE id = '${es[2]!.id}'`)).toBe('0');
+    expect(sql(`SELECT COUNT(*) FROM doc_envelopes WHERE id = '${doTablet.id}'`)).toBe('1');
+    // a fronteira conta tudo até a base, e a troca do app não vê buraco nenhum
+    expect(await minha()).toEqual({ aparelho: eu.endereco, ate: 6, n: 6, podou: 5 });
+    expect(resumoDoServidor((await fronteira()) as never).docs[doc]?.lacunas).toEqual([]);
+    // quem começa do zero recebe o que ficou e o nome da base
+    const m = (await b.pedir('GET', `docs/mudancas?espaco=${esp}&desde=0`)).dados;
+    expect((m['envelopes'] as unknown[]).length).toBe(2);
+    expect(m['bases']).toEqual([expect.objectContaining({ id: base.id, seq: 6 })]);
+    // o aparelho atrasado que manda de novo o que saiu: `repetido`, e não volta a ocupar lugar
+    expect(resultados((await enviar(b, esp, [es[0]!, es[3]!])).dados)).toEqual([{ r: 'repetido', id: es[0]!.id }, { r: 'repetido', id: es[3]!.id }]);
+    expect(guardados()).toBe('2');
+    // o mesmo pedido de novo não muda nada
+    expect(await podar(base.id, [[1, 1], [3, 5]])).toEqual({ ok: true, podou: 5 });
+
+    // a cadeia segue; com um buraco depois da base, os números listados são só os de cima
+    const e7 = envelope({ aparelho: eu, doc, chave, seq: 7, anterior: base.id });
+    const e8 = envelope({ aparelho: eu, doc, chave, seq: 8, anterior: e7.id });
+    expect(resultados((await enviar(ana.c, esp, [e8])).dados)[0]?.r).toBe('aceito');
+    expect(await minha()).toEqual({ aparelho: eu.endereco, ate: 8, n: 7, podou: 5, seqs: [6, 8] });
+    expect(resumoDoServidor((await fronteira()) as never).docs[doc]?.lacunas).toEqual([{ aparelho: eu.endereco, de: 7, ate: 7 }]);
+    expect(resultados((await enviar(ana.c, esp, [e7])).dados)[0]?.r).toBe('aceito');
+    // a base seguinte herda a poda da anterior, antes de pedir a dela
+    const base2 = envelope({ aparelho: eu, doc, chave, seq: 9, anterior: e8.id, tipo: 'base' });
+    expect((await subir(base2)).dados).toMatchObject({ r: 'aceito' });
+    expect(await minha()).toEqual({ aparelho: eu.endereco, ate: 9, n: 8, podou: 5, seqs: [7, 8, 9] });
+    expect(await podar(base2.id, [[1, 1], [3, 8]])).toEqual({ ok: true, podou: 8 });
+    expect(await minha()).toEqual({ aparelho: eu.endereco, ate: 9, n: 9, podou: 8 });
+    expect(guardados()).toBe('2');
+
+    // na lixeira e depois dela, não: a decisão do ciclo olha os envelopes
+    expect((await ana.c.pedir('POST', 'docs/apagar', { espaco: esp, doc })).dados['ok']).toBe(true);
+    expect((await podar(base2.id, [[1, 1], [3, 8]]))['erro']).toBe('fim');
+  });
+
+  it('X13-7: o escritor poda a dele, e a base que podou segue servida depois que ele sai do espaço; a do aparelho tirado, não', async () => {
+    const esp = novoEspaco();
+    const doc = novoDoc();
+    const chave = novaChaveDeDocumento(doc);
+    expect(resultados((await enviar(ana.c, esp, cadeia(ana.k.aparelho, doc, chave, 1))).dados)[0]?.r).toBe('aceito');
+    papelDoLeo(esp, 'escritor');
+    const es = cadeia(leo.k.aparelho, doc, chave, 3);
+    expect(resultados((await enviar(leo.c, esp, es)).dados).map((x) => x.r)).toEqual(['aceito', 'aceito', 'aceito']);
+    const base = envelope({ aparelho: leo.k.aparelho, doc, chave, seq: 4, anterior: es[2]!.id, tipo: 'base' });
+    expect((await leo.c.pedir('POST', 'docs/base', { espaco: esp, id: base.id, parte: 0, partes: 1, b: paraBase64url(base.bytes) })).dados).toMatchObject({ r: 'aceito' });
+    const bases = async () => ((await ana.c.pedir('GET', `docs/base?espaco=${esp}&doc=${doc}`)).dados['bases'] as { id: string }[]).map((x) => x.id);
+    const sair = () => sql(`DELETE FROM doc_membros WHERE conta_id = ${contaDe('leo-x4@exemplo.local')} AND espaco_id = (SELECT id FROM doc_espacos WHERE nome = '${esp}')`);
+    // antes da poda, a base de quem saiu não faz falta: as mudanças dele estão aqui
+    sair();
+    expect(await bases()).toEqual([]);
+    papelDoLeo(esp, 'escritor');
+    expect((await leo.c.pedir('POST', 'docs/podar', { espaco: esp, doc, base: base.id, sai: [[1, 3]] })).dados).toEqual({ ok: true, podou: 3 });
+    sair();
+    expect(await bases()).toEqual([base.id]);
+    expect((await ana.c.pedir('GET', `docs/base?espaco=${esp}&doc=${doc}&id=${base.id}&parte=0`)).dados['b']).toBe(paraBase64url(base.bytes));
+    const f = (await ana.c.pedir('GET', `docs/fronteira?espaco=${esp}`)).dados['docs'] as { aparelhos: unknown[] }[];
+    expect(f[0]?.aparelhos).toContainEqual({ aparelho: leo.k.aparelho.endereco, ate: 4, n: 4, podou: 3 });
+    sql(`UPDATE id_aparelhos SET tirado_em = NOW() WHERE endereco = '${leo.k.aparelho.endereco}'`);
+    expect(await bases()).toEqual([]);
+    sql(`UPDATE id_aparelhos SET tirado_em = NULL WHERE endereco = '${leo.k.aparelho.endereco}'`);
+  });
+
   it('A3, M6 e B3: o salto do seq, o teto de documentos do espaço e a presença em até 10 documentos', async () => {
     const esp = novoEspaco();
     const doc = novoDoc();
@@ -1089,6 +1195,95 @@ export function bateriaDosDocumentos(alvo: () => AlvoDasChaves, apoio: ApoioDosD
     }
   }, 60_000);
 
+  it('X13-7, de ponta a ponta: o aparelho que ficou meses sem internet e o que chega agora montam tudo depois da poda', { timeout: 90_000 }, async () => {
+    const entrar = async (nome: string) => {
+      const c = novoCliente();
+      await entrarComSenha(c, 'ana-x4@exemplo.local', 'senha da Ana X4');
+      const ap = novoAparelho().identidade;
+      const cert = apresentarAparelho(ana.k.pessoa, ap, nome);
+      expect((await c.pedir('POST', 'chaves/aparelhos', { certificado: cert, prova: provarSessao(ap, c.desafio) })).dados['ok']).toBe(true);
+      return { c, ap, cert };
+    };
+    const velho = await entrar('Notebook velho');
+    const novo = await entrar('Aparelho novo');
+    const { nome: esp, sal } = novoEspacoDaPessoa(ana.k.pessoa.endereco);
+    const doc = novoDoc();
+    const chave = novaChaveDeDocumento(doc);
+    const vivos: Array<() => Promise<void>> = [];
+    const montar = async (c: Cliente, identidade: Identidade) => {
+      const porteiro = new PorteiroSimples();
+      for (const x of [ana.k.certificado, velho.cert, novo.cert]) porteiro.apresentar(x);
+      porteiro.definirPapel(ana.k.pessoa.endereco, 'dono');
+      const armazem = new ArmazemMemoria();
+      const chaveiro = new Chaveiro(doc);
+      chaveiro.guardar(chave);
+      const d = await Documento.abrir({ id: doc, tipo: 'nota', armazem, identidade, chaveiro, porteiro, agrupar: 5 });
+      let conectado = true;
+      const ponte = new TransportePonte({ pedir: async (m, r, corpo) => (await c.pedir(m, r, corpo)).dados as never, eu: identidade.endereco, temConta: () => true, online: () => conectado, acompanhado: 100, sozinho: 200 });
+      const s = new Sincronizador({ armazem, abrir: async (id) => (id === doc ? d : null), transportes: [ponte], mudancasPorBase: 10 });
+      s.vigiar(d);
+      await s.abrirEspaco(esp, async () => [doc], sal);
+      vivos.push(async () => {
+        await s.fechar();
+        await d.fechar();
+      });
+      return {
+        d,
+        ponte,
+        rede: async (sim: boolean) => {
+          conectado = sim;
+          ponte.acordar();
+          await vi.waitFor(() => expect(ponte.capacidade().disponivel).toBe(sim), { timeout: 10_000, interval: 50 });
+        },
+      };
+    };
+    const texto = (d: Documento) => d.y.getText('t').toString();
+    const escrever = async (d: Documento, t: string) => {
+      d.mudar((y) => y.getText('t').insert(y.getText('t').length, t));
+      await d.descarregar();
+    };
+    const guardadosDe = (aparelho: string) => Number(sql(`SELECT COUNT(*) FROM doc_envelopes v JOIN doc_espacos e ON e.id = v.espaco_id WHERE e.nome = '${esp}' AND v.aparelho = '${aparelho}'`));
+    try {
+      const a = await montar(ana.c, ana.k.aparelho);
+      const v = await montar(velho.c, velho.ap);
+      await escrever(a.d, '[a primeira linha]');
+      await vi.waitFor(() => expect(texto(v.d)).toBe('[a primeira linha]'), { timeout: 10_000, interval: 100 });
+      // o espaço nasceu depois da primeira troca do A: ele só sabe que o servidor poda na seguinte
+      await a.rede(false);
+      await escrever(a.d, '[a segunda]');
+      await a.rede(true);
+      await vi.waitFor(() => expect(a.ponte.sabePodar()).toBe(true), { timeout: 5_000, interval: 50 });
+      await vi.waitFor(() => expect(texto(v.d)).toContain('[a segunda]'), { timeout: 10_000, interval: 100 });
+      // o velho sai do ar e escreve sozinho; a dona escreve muito, e as mudanças dela são podadas mais de uma vez
+      await v.rede(false);
+      await escrever(v.d, '[escrito sem internet]');
+      for (let i = 0; i < 45; i++) await escrever(a.d, `[${i}]`);
+      await vi.waitFor(
+        () => {
+          expect(Number(sql(`SELECT MAX(b.podou) FROM doc_bases b JOIN doc_espacos e ON e.id = b.espaco_id WHERE e.nome = '${esp}'`))).toBeGreaterThan(30);
+          expect(guardadosDe(ana.k.aparelho.endereco)).toBeLessThan(20);
+        },
+        { timeout: 15_000, interval: 200 },
+      );
+      // quem chega agora só tem a base e o que veio depois dela
+      const n = await montar(novo.c, novo.ap);
+      await vi.waitFor(() => expect(texto(n.d)).toBe(texto(a.d)), { timeout: 15_000, interval: 100 });
+      expect(texto(n.d)).toContain('[44]');
+      // o velho volta: recebe tudo, e o que ele escreveu sozinho chega aos dois
+      await v.rede(true);
+      await vi.waitFor(
+        () => {
+          for (const x of [a, v, n]) for (const parte of ['[a primeira linha]', '[a segunda]', '[escrito sem internet]', ...Array.from({ length: 45 }, (_, i) => `[${i}]`)]) expect(texto(x.d).split(parte)).toHaveLength(2);
+          expect(texto(v.d)).toBe(texto(a.d));
+          expect(texto(n.d)).toBe(texto(a.d));
+        },
+        { timeout: 20_000, interval: 200 },
+      );
+    } finally {
+      for (const f of vivos) await f();
+    }
+  });
+
   it('RA-1/M3 (0.23.0): a atualização grande do escritor sobe em pedaços por docs/base (tipo atualizacao), desce sem "b" e sai com o documento', async () => {
     const esp = novoEspaco();
     const doc = novoDoc();
@@ -1110,8 +1305,8 @@ export function bateriaDosDocumentos(alvo: () => AlvoDasChaves, apoio: ApoioDosD
     const bytesDoEspaco = () => Number(sql(`SELECT bytes FROM doc_espacos WHERE nome = '${esp}'`));
     const g1 = envelope({ aparelho: leo.k.aparelho, doc, chave, seq: 1, tamanho: 3000 });
     expect(pedacos(g1).length).toBeGreaterThan(1);
-    // sem tipo é uma base, e o escritor não faz base; um tipo que não existe
-    expect((await subir(leo.c, g1, {}))['erro']).toBe('sem-permissao');
+    // sem tipo é uma base, e o envelope é uma atualização; um tipo que não existe
+    expect(await subir(leo.c, g1, {})).toMatchObject({ r: 'recusado', motivo: 'tipo' });
     expect((await subir(leo.c, g1, { tipo: 'presenca' }))['erro']).toBe('dados');
     // com tipo atualizacao: no último pedaço, a conferência de uma atualização; aceita, com o seq do servidor
     expect(await subir(leo.c, g1)).toEqual({ ok: true, completa: true, r: 'aceito', id: g1.id, seq: 2 });

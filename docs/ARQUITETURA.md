@@ -169,7 +169,8 @@ Maker, que continua o mesmo, e a ligação do CodeMirror no Writer (`y-codemirro
   (`{pessoa, aparelho, nome do aparelho, criado}`). O dia a dia usa a chave do aparelho. Aparelho perdido é revogado: a lista
   fica no documento `pessoal` e na ponte.
 - **Bibliotecas:** `@noble/curves`, `@noble/ciphers` e `@noble/hashes` (MIT, auditadas, JS puro). Elas funcionam também na
-  página `http://` aberta pelo servidor da rede local, onde o navegador não oferece o `crypto.subtle`.
+  página `http://` aberta pelo servidor da rede local, onde o navegador não oferece o `crypto.subtle`. Desde a X13-7, onde ele existe,
+  o WebCrypto confere as assinaturas em lote, e o `@noble` decide sempre que ele não garantir.
 
 ### 5.2 A conta Ekfrase vira um cofre (e continua igual para quem usa)
 - Entrar com e-mail e senha continua. A novidade é o aparelho novo: depois de entrar, a ponte devolve o **cofre de chaves**
@@ -1042,7 +1043,7 @@ só conta quando uma página carrega de verdade, e a versão que falhou é tenta
 | **X13-4** (feita em 25/12/2026) | os membros, os convites e os capítulos escondidos; `escrita/migracao`, `avatar`, `inventario`; o app esconde o que o servidor não oferece | os blocos X6b, X9-1 e B7 passam nos dois; o Writer, o Notas e o Maker funcionam num navegador contra ele | Opus, alto |
 | **X13-5** (feita em 26/12/2026) | ao vivo: o WebSocket cifrado com as chaves dos aparelhos (Noise) e o caminho `servidor` no `packages/transporte` | duas pessoas no mesmo texto se veem sem as consultas curtas; aparelho desconhecido não passa do aperto de mão | Opus, Extra High |
 | **X13-6** (feita em 26/12/2026) | o marco da saída (até onde vai a cadeia de cada aparelho de quem sai ou perde um capítulo), a lista de membros por qualquer caminho e a regra dos dois ramos | quem foi tirado no ekfrase.com não escreve mais por um servidor da rede que ficou sem internet, depois que a lista chega; casos em `docs/protocolo/membros/` | Opus, Extra High |
-| **X13-7** | o descritor de nó (`docs/protocolo/nos/`), o papel `guarda` na lista e a poda (o servidor apaga o que uma base cobre) | casos em JSON; um aparelho novo monta tudo depois da poda | Opus, alto |
+| **X13-7** (feita em 31/12/2026) | o descritor de nó (`docs/protocolo/nos/`), o papel `guarda` na lista e a poda (o servidor apaga o que uma base cobre) | casos em JSON; um aparelho novo monta tudo depois da poda | Opus, alto |
 | **X13-8** | os dois caminhos ao mesmo tempo: o servidor da rede ao lado do ekfrase.com, com a entrada pela chave do aparelho e o código | sem internet, dois computadores seguem juntos pela rede; ela volta, e tudo chega ao ekfrase.com | Opus, alto |
 | **X13-9** | a conta que muda de servidor: nasce na rede e vai ao ekfrase.com ou à comunidade com a mesma pessoa (as mesmas 12 palavras), os documentos e as histórias compartilhadas; o pedido de senha nova pelo kit passa a dizer o servidor (identidade §15) | a conta só da rede entra no ekfrase.com com tudo, sem documento repetido nem coautor perdido | Opus, Extra High |
 | **X13-10** | dentro do Desktop: "Este computador é o servidor", o endereço, o código, quem está ligado, desligar | o roteiro no Electron liga o servidor e outro Desktop entra por ele | Opus, alto |
@@ -1064,6 +1065,15 @@ que tem a palavra do dono. Um membro que recebeu a lista nova a leva ao servidor
 - **X13-9:** com dois servidores de verdade, um texto cifrado numa época que só existiu no ramo que perdeu fica sem chave para quem não a recebeu. O aparelho que
   escreveu o tem, e a base nova o leva aos outros. Falta o teste com os dois servidores.
 - A lista assinada por um aparelho antes de ele ser revogado só entra pela nuvem.
+
+**Como ficou a X13-7 (31/12/2026; `docs/protocolo/envelopes/README.md` §3.1, `docs/protocolo/nos/`, `docs/protocolo/membros/README.md` §10).** O servidor não abre a base, então quem diz o que ela
+cobre é o aparelho que a fez, e só da própria cadeia. A cada 200 mudanças ele faz uma base e pede ao servidor que apague as mudanças dele que ela cobre. O servidor só apaga se nenhum número ficar sem
+explicação. A base de quem só escreve passou a valer, com a parte dele. Uma cena digitada de 2.500 palavras, que um aparelho novo levava 14,5 s para conferir, abre em milissegundos depois da poda, e em 1 s sem
+ela onde o navegador tem o Ed25519 (`sistema/servidor/CLAUDE.md`, a medida). O servidor assina o próprio descritor em `GET no`. **O que ela deixa para as próximas partes:**
+- **X13-8 e X13-10:** quem liga o servidor diz os caminhos do descritor (`Opcoes.caminhos`). Hoje a lista sai vazia. O app ainda não lê o descritor, e com ele pode guardar o servidor pelo endereço da
+  chave, e não pelo da rede. A poda é pedida a cada servidor em separado, e a lembrança `ekfrase.docs.poda` é uma por aparelho: com dois servidores, tem de ser uma por servidor.
+- **X13-9:** ao levar um espaço para outro servidor, os envelopes podados não existem mais. Vão as bases, que cobrem o que saiu.
+- **X22:** o papel `guarda` está no protocolo e nos dois servidores, mas nenhum app o escreve. Um app de antes da X13-7 não lê uma lista com essa entrada.
 
 ---
 
@@ -1447,7 +1457,7 @@ Sobre a fundação já construída (Yjs local-first, Ed25519/X25519, envelopes c
 
 ### 20.2 Regras permanentes desde já
 1. **Identidade é chave, nunca conta de site:** nada novo pode amarrar recursos a número de conta ou e-mail. Nenhum app escreve `ekfrase.com` fixo no código (endereços vêm de configuração/lista de servidores).
-2. **Papel `guarda` na lista de membros (X13/X22):** além de `dono`, `editor` e `leitor`, um nó pode receber o papel **`guarda`**, autorizado pelo dono a guardar e repassar os envelopes cifrados do espaço **sem as chaves de leitura**.
+2. **Papel `guarda` na lista de membros (X13/X22):** além de `dono`, `editor` e `leitor`, um nó pode receber o papel **`guarda`**, autorizado pelo dono a guardar e repassar os envelopes cifrados do espaço **sem as chaves de leitura**. No protocolo desde a X13-7 (`docs/protocolo/membros/README.md` §10): não é um papel de membro, é uma entrada à parte da lista, e o nó nunca recebe chave.
 3. **Descritor de nó assinado (X13, `docs/protocolo/nos/`):** documento pequeno assinado pela chave do nó indicando endereço, caminhos disponíveis (rede local, internet, Reticulum), serviços (guardar, página pública, repassar, sinalizar) e **horário de funcionamento**.
 4. **`blobs/*` endereçado pelo conteúdo (X20):** arquivo cortado em pedaços de 16 KiB com SHA-256 em árvore de Merkle (compatível com BitTorrent v2 nos arquivos públicos). Arquivo privado é cifrado **antes** de cortar.
 5. **Envelopes autossuficientes (DTN):** nada no protocolo depende de conversa síncrona de ida e volta nem de os dois lados estarem ligados ao mesmo tempo; quando chegarem correio e rádio, o envelope ganha classe de prioridade (`mensagem > sincronia mínima > resto`) e validade.

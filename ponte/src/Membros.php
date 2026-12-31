@@ -23,6 +23,9 @@ use PDOException;
  * X13-6 (ponte 0.26.0; README §8 e §9): a ação `marco` (as regras em `Marco.php`), e a lista que chega inteira por quem é
  * membro, com a escolha entre dois ramos.
  *
+ * X13-7 (ponte 0.28.0; README §10): a ação `guarda`, o nó que o dono autoriza a guardar e repassar sem chave. Aqui ela só entra
+ * na lista: quem dá os envelopes a um guarda é a X22.
+ *
  * Rotas: `GET docs/membros?espaco=`, `POST docs/membros {espaco, entrada}` ou `{espaco, registro}` e
  * `POST docs/convite {espaco, n, segredo}`.
  */
@@ -47,6 +50,7 @@ final class Membros
         'sai' => ['pessoa', 'epoca', 'chaves'],
         'epoca' => ['epoca', 'chaves'],
         'marco' => [],
+        'guarda' => [],
     ];
     private const USA_V2 = [
         'dono' => ['pessoa', 'papel', 'sal', 'epoca'],
@@ -59,12 +63,18 @@ final class Membros
         'epoca' => ['epoca', 'chaves'],
         'escopo' => ['escopo', 'fechado', 'epoca', 'chaves'],
         'marco' => [],
+        'guarda' => [],
     ];
     /** B7: a entrada `v: 2` com a árvore, os 20 campos da X9-1 e o `arvore`. */
     private const CAMPOS_V2_ARVORE = [...self::CAMPOS_V2, 'arvore'];
     /** X13-6: a entrada `marco`, os da `v: 1`, ou os da `v: 2` com a árvore, e a tabela. */
     private const CAMPOS_V1_MARCO = [...self::CAMPOS_V1, 'marco'];
     private const CAMPOS_V2_MARCO = [...self::CAMPOS_V2_ARVORE, 'marco'];
+    /** X13-7: a entrada `guarda`, do mesmo jeito. */
+    private const CAMPOS_V1_GUARDA = [...self::CAMPOS_V1, 'guarda'];
+    private const CAMPOS_V2_GUARDA = [...self::CAMPOS_V2_ARVORE, 'guarda'];
+    /** Quantos nós guardam um espaço ao mesmo tempo. */
+    private const GUARDAS_MAXIMO = 20;
     /** As ações que abrem época (nelas o `arvore` é 2; nas outras, `null`). */
     private const ABREM_EPOCA = ['dono', 'sai', 'epoca', 'escopo'];
     private const CONVIDA_V1 = ['editor', 'leitor'];
@@ -149,6 +159,12 @@ final class Membros
         return Docs::temAcessoAoEscopo($escopoDaChave, $m['escopos'], $fechados);
     }
 
+    /** `{no, vale}`: o endereço de um nó, e se ele passa a guardar o espaço ou deixa de guardar. */
+    private static function guardaValida(mixed $x): bool
+    {
+        return is_array($x) && Cripto::soEstes($x, ['no', 'vale']) && is_string($x['no']) && Cripto::enderecoValido($x['no']) && is_bool($x['vale']);
+    }
+
     /**
      * Lê uma entrada (a forma, o certificado e, com `$assinatura`, a assinatura). Devolve `{e, autor, aparelho, id,
      * pessoa}` ou o erro (`formato`, `certificado`, `assinatura`).
@@ -163,17 +179,21 @@ final class Membros
         // B7: a entrada `v: 2` tem os 20 campos da X9-1 ou esses e o `arvore`
         $comArvore = $v === 2 && array_key_exists('arvore', $x);
         $comMarco = ($x['acao'] ?? null) === 'marco';
-        if ($comMarco && $v === 2 && !$comArvore) {
+        $comGuarda = ($x['acao'] ?? null) === 'guarda';
+        if (($comMarco || $comGuarda) && $v === 2 && !$comArvore) {
             return 'formato';
         }
         $campos = $v === 1
-            ? ($comMarco ? self::CAMPOS_V1_MARCO : self::CAMPOS_V1)
-            : ($comMarco ? self::CAMPOS_V2_MARCO : ($comArvore ? self::CAMPOS_V2_ARVORE : self::CAMPOS_V2));
+            ? ($comMarco ? self::CAMPOS_V1_MARCO : ($comGuarda ? self::CAMPOS_V1_GUARDA : self::CAMPOS_V1))
+            : ($comMarco ? self::CAMPOS_V2_MARCO : ($comGuarda ? self::CAMPOS_V2_GUARDA : ($comArvore ? self::CAMPOS_V2_ARVORE : self::CAMPOS_V2)));
         if (!Cripto::soEstes($x, $campos) || !is_string($x['acao']) || !isset($usaTabela[$x['acao']])) {
             return 'formato';
         }
         $acao = $x['acao'];
         if ($comMarco && !Marco::valido($x['marco'])) {
+            return 'formato';
+        }
+        if ($comGuarda && !self::guardaValida($x['guarda'])) {
             return 'formato';
         }
         // o `arvore` é 2 nas ações que abrem época e `null` nas outras
@@ -264,7 +284,7 @@ final class Membros
      * `globais` (as épocas de `dono`, `sai` e `epoca`), `deEscopo` (`cap:<tag>` → as épocas que a `escopo` abriu nele),
      * `fechados`, `convites`, `comArvore` (B7: a lista já tem o campo), `arvore2` (as épocas da árvore 2), `sorteadas`
      * (as épocas abertas por um administrador) e `ultimo`. X13-6: `espaco`, `escoposDeQuemSaiu` (endereço → escopos),
-     * `marcoDe` (quem saiu → a tabela) e `marcoDoCapitulo` (`cap:<tag>` → a tabela).
+     * `marcoDe` (quem saiu → a tabela) e `marcoDoCapitulo` (`cap:<tag>` → a tabela). X13-7: `guardas` (o endereço de cada nó → `true`).
      */
     public static function aplicar(?array $s, array $l, string $espaco, ?int $agora = null): array|string
     {
@@ -298,6 +318,7 @@ final class Membros
                 'escoposDeQuemSaiu' => [],
                 'marcoDe' => [],
                 'marcoDoCapitulo' => [],
+                'guardas' => [],
                 'epocas' => [$e['epoca']],
                 'globais' => [$e['epoca']],
                 'deEscopo' => [],
@@ -476,6 +497,10 @@ final class Membros
                 if ($alvo === $dono || isset($s['membros'][$alvo]) || $e['papel'] !== $c['papel']) {
                     return 'regra';
                 }
+                // X13-7: quem guarda sem ler não vira quem lê com a mesma chave
+                if (isset($s['guardas'][$alvo])) {
+                    return 'regra';
+                }
                 if ($v === 2) {
                     $escopos = $e['escopos'];
                     if ($c['escopos'] === null || $escopos !== $c['escopos'] || !$escoposCabem($c['papel'], $escopos)) {
@@ -644,6 +669,24 @@ final class Membros
                 }
                 foreach ($falta['capitulos'] as $tag) {
                     $s['marcoDoCapitulo'][$tag] = $tabela;
+                }
+                break;
+            case 'guarda':
+                // X13-7: só o dono diz quem guarda o que é dele. O nó não é membro, e a chave de ninguém muda
+                if (!$doDono) {
+                    return 'quem';
+                }
+                ['no' => $no, 'vale' => $vale] = $e['guarda'];
+                if (isset($s['guardas'][$no]) === $vale) {
+                    return 'regra';
+                }
+                if ($vale && ($no === $dono || isset($s['membros'][$no]) || count($s['guardas']) >= self::GUARDAS_MAXIMO)) {
+                    return 'regra';
+                }
+                if ($vale) {
+                    $s['guardas'][$no] = true;
+                } else {
+                    unset($s['guardas'][$no]);
                 }
                 break;
         }
