@@ -24,7 +24,7 @@ import { limparTemporarios } from '../sistema/writer-os/gravador/src/elevar.ts';
 import { executar, type Ambiente, type Aviso, type Tarefa } from '../sistema/writer-os/gravador/src/nucleo/gravar.ts';
 import { Fluxo } from '../sistema/writer-os/gravador/src/nucleo/imagem.ts';
 import { conferirAssinatura, hashesDoArquivo, lerChavePublica } from '@ekfrase/atualizacoes';
-import { apagarDownload, baixarArquivo, imagemDoArquivo, ultimoLancamento, type Buscar } from '../sistema/writer-os/gravador/src/nucleo/origem.ts';
+import { apagarDownload, baixarArquivo, imagemDaOferta, imagemDoArquivo, procurarImagem, ultimoLancamento, type Buscar } from '../sistema/writer-os/gravador/src/nucleo/origem.ts';
 import { arquivosTeste, assinadorTeste, comprimirXz, fat32, imagemTeste, lerDaFat, MIB, sha256 } from './gravador/imagem-teste.ts';
 
 const FIX = fileURLToPath(new URL('./gravador/fixtures/', import.meta.url));
@@ -590,6 +590,79 @@ describe('este computador: preparar e remover o Writer OS (computador.ts, PLANO 
       expect(bufReal[0x15]! & 0x20).toBe(0x20);
       const argsLidos = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(New-Object -ComObject WScript.Shell).CreateShortcut('${real.caminho.replace(/'/g, "''")}').Arguments`], { encoding: 'utf8' }).trim();
       expect(argsLidos).toBe('/c "bcdedit /set {fwbootmgr} bootsequence {0b1c2d3e-0000-1111-2222-333344445555} && shutdown /r /t 5 || pause"');
+    }
+  });
+});
+
+describe('a imagem numa mídia que o Desktop preparou (M3)', () => {
+  const ass = assinadorTeste();
+  const raiz = mkdtempSync(join(tmpdir(), 'ekfr-imagem-midia-'));
+  afterAll(() => rmSync(raiz, { recursive: true, force: true }));
+  let xz: Buffer;
+  beforeAll(() => {
+    const f = join(raiz, 'base.img');
+    writeFileSync(f, imagemTeste(fat32(24 * MIB, arquivosTeste('midia'))));
+    xz = readFileSync(comprimirXz(f));
+  });
+  const nome = (v: string) => `ekfrase-writer-os-${v}.img.xz`;
+  const arquivos = (v: string, lacre = v) => new Map([[nome(v), xz], [`${nome(v)}.sha256`, Buffer.from(`${sha256(xz)}  ${nome(v)}\n`)], [`${nome(v)}.minisig`, Buffer.from(ass.assinar(xz, `Ekfrase Writer OS ${lacre}`))]]);
+  function midia(n: string, v: string, lacre?: string): string {
+    const m = join(raiz, n);
+    const p = join(m, 'Ekfrase-Atualizacoes', `writer-os-v${v}`);
+    mkdirSync(p, { recursive: true });
+    for (const [a, b] of arquivos(v, lacre)) writeFileSync(join(p, a), b);
+    return m;
+  }
+  let pedidos: string[] = [];
+  /** O público com uma versão; `null` = sem internet. */
+  const publico = (v: string | null): Buscar => (url) => {
+    pedidos.push(url);
+    if (!v) return Promise.reject(new Error('sem rede'));
+    if (url.includes('/repos/')) return Promise.resolve(new Response(JSON.stringify([{ tag_name: `writer-os-v${v}`, prerelease: false, assets: [...arquivos(v)].map(([name, b]) => ({ name, size: b.length, browser_download_url: `https://d.teste/${name}` })) }])));
+    const b = arquivos(v).get(url.replace('https://d.teste/', ''));
+    return Promise.resolve(b ? new Response(new Uint8Array(b), { headers: { 'content-length': String(b.length) } }) : new Response(null, { status: 404 }));
+  };
+  const baixouDaRede = () => pedidos.some((u) => u.endsWith('.img.xz'));
+  const op = (n: string) => ({ pasta: join(raiz, n), chave: ass.chave });
+
+  it('na versão do público, mais nova ou sem internet, vale a da mídia; mais velha, a do público', async () => {
+    const m = midia('m1', '0.5.0');
+    expect(await procurarImagem({ rede: publico('0.5.0'), raizes: [m] })).toMatchObject({ daMidia: true, l: { versao: '0.5.0' }, publico: { versao: '0.5.0' } });
+    expect(await procurarImagem({ rede: publico('0.4.9'), raizes: [m] })).toMatchObject({ daMidia: true, l: { versao: '0.5.0' } });
+    expect(await procurarImagem({ rede: publico('0.10.0'), raizes: [m] })).toMatchObject({ daMidia: false, l: { versao: '0.10.0' } });
+    expect(await procurarImagem({ rede: publico(null), raizes: [m] })).toMatchObject({ daMidia: true, publico: null });
+    await expect(procurarImagem({ rede: publico(null), raizes: [] })).rejects.toThrow();
+  });
+
+  it('copia para a pasta do Gravador e confere ali, sem gastar a internet', async () => {
+    const m = midia('m2', '0.5.0');
+    pedidos = [];
+    const o = (await procurarImagem({ rede: publico('0.5.0'), raizes: [m] }))!;
+    const daMidia = new Set<unknown>();
+    const img = await imagemDaOferta(o, { ...op('c2'), aviso: (e) => e.etapa === 'baixar' && daMidia.add(e.daMidia) });
+    expect(img).toMatchObject({ lacre: 'ekfrase', versao: '0.5.0', sha256: sha256(xz) });
+    expect(img.arquivo.startsWith(join(raiz, 'c2'))).toBe(true);
+    expect([...daMidia]).toEqual([true]);
+    expect(baixouDaRede()).toBe(false);
+  });
+
+  it('a imagem antiga com nome de nova, a estragada e a mídia que saiu: vem do público, ou nada é gravado', async () => {
+    const velha = midia('m3', '0.5.0', '0.4.0');
+    const ruim = midia('m4', '0.5.0');
+    const f = join(ruim, 'Ekfrase-Atualizacoes', 'writer-os-v0.5.0', nome('0.5.0'));
+    const b = Buffer.from(xz);
+    b[100]! ^= 1;
+    writeFileSync(f, b);
+    const saiu = midia('m5', '0.5.0');
+    for (const [i, m] of [velha, ruim, saiu].entries()) {
+      const so = (await procurarImagem({ rede: publico(null), raizes: [m] }))!;
+      const dois = (await procurarImagem({ rede: publico('0.5.0'), raizes: [m] }))!;
+      if (m === saiu) rmSync(m, { recursive: true, force: true });
+      await expect(imagemDaOferta(so, op(`s${i}`))).rejects.toThrow();
+      expect(existsSync(join(raiz, `s${i}`, 'writer-os-v0.5.0'))).toBe(false);
+      pedidos = [];
+      expect(await imagemDaOferta(dois, op(`d${i}`))).toMatchObject({ lacre: 'ekfrase', sha256: sha256(xz) });
+      expect(baixouDaRede()).toBe(true);
     }
   });
 });

@@ -22,7 +22,8 @@ export interface DiscoNaTela {
   conteudo: { particoes: number; usado: number | null; rotulos: string[] };
 }
 
-export type InfoLancamento = { ok: true; versao: string; tamanho: number } | { ok: false; erro: 'sem-release' | 'sem-rede' };
+/** `daMidia`: a imagem está numa mídia USB ligada e não precisa ser baixada. */
+export type InfoLancamento = { ok: true; versao: string; tamanho: number; daMidia: boolean } | { ok: false; erro: 'sem-release' | 'sem-rede' };
 
 export type ImagemEscolhida = { ok: true; arquivo: string; nome: string; lacre: 'ekfrase' | 'ausente'; comentario: string | null } | { ok: false; erro: string } | null;
 
@@ -32,6 +33,8 @@ export interface Progresso {
   fase: FaseTela;
   feito?: number | undefined;
   total?: number | undefined;
+  /** Na fase `baixar`: a imagem está vindo de uma mídia ligada, e não da internet. */
+  daMidia?: boolean | undefined;
   /** Na fase `computador`: `preparar`, `copiar`, `entrada`, `remover`, `devolver`. */
   etapa?: string | undefined;
 }

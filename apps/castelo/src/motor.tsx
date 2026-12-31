@@ -76,14 +76,16 @@ export interface PonteDoMotor {
   escolherMidia?(id: string, itens?: string[]): Promise<unknown>;
   largarMidia?(id: string): Promise<unknown>;
   aoMudarMidias?(f: (m: unknown) => void): () => void;
+  /** M3: abrir a janela do Gravador do Writer OS (a partir do Desktop 0.1.33). */
+  gravador?(): Promise<unknown>;
 }
 
 export type SituacaoDaMidia = 'livre' | 'esperando' | 'levando' | 'em-dia' | 'erro';
 const SITUACOES_DA_MIDIA: readonly SituacaoDaMidia[] = ['livre', 'esperando', 'levando', 'em-dia', 'erro'];
 export type ErroDaMidia = 'sem-rede' | 'lacre' | 'sem-espaco' | 'falhou';
 
-/** Um item que vai para uma mídia: `writer-os`, `desktop-windows`, `gravador-linux`, `app-notas`… */
-const ITEM = /^(?:writer-os|(desktop|gravador|writer)-(windows|linux)|app-([a-z][a-z0-9-]{1,31}))$/;
+/** Um item que vai para uma mídia: `writer-os`, `writer-os-imagem`, `desktop-windows`, `gravador-linux`, `app-notas`… */
+const ITEM = /^(?:writer-os(?:-imagem)?|(desktop|gravador|writer)-(windows|linux)|app-([a-z][a-z0-9-]{1,31}))$/;
 const SO_WRITER_OS: readonly string[] = ['writer-os'];
 export interface ItemLevado {
   readonly item: string;
@@ -709,7 +711,7 @@ export function AtualizacoesNoMotor({ t, nome, idioma }: { t: T; nome: (id: stri
 function nomeDoItem(t: T, item: string, nome: (id: string) => string): string {
   const [, programa, sistema, app] = ITEM.exec(item) ?? [];
   if (app) return nome(app);
-  return programa ? t(`castelo.motor.midia.item.${programa}`, { sistema: sistema === 'windows' ? 'Windows' : 'Linux' }) : t('castelo.motor.midia.item.writer_os');
+  return programa ? t(`castelo.motor.midia.item.${programa}`, { sistema: sistema === 'windows' ? 'Windows' : 'Linux' }) : t(item === 'writer-os-imagem' ? 'castelo.motor.midia.item.imagem' : 'castelo.motor.midia.item.writer_os');
 }
 
 /** O que está acontecendo com uma mídia, em palavras, e a barra enquanto grava. */
@@ -1146,6 +1148,19 @@ export function AppsNoMotor({ t, nome, idioma }: { t: T; nome: (id: string) => s
           );
         })}
       </ul>
+      {p.gravador && (
+        <div class="apps-motor-ferramenta painel" data-teste="gravador-no-motor">
+          <div class="apps-motor-nome">
+            <h3>{t('castelo.motor.gravador.titulo')}</h3>
+            <small>{t('castelo.motor.gravador.texto')}</small>
+          </div>
+          <div class="acoes">
+            <button type="button" class="botao pequeno" onClick={() => void p.gravador!().catch(() => false)}>
+              {t('castelo.motor.gravador.abrir')}
+            </button>
+          </div>
+        </div>
+      )}
       {recado && (
         <p class={recado.erro ? 'erro' : 'aviso-ok'} role="status">
           {recado.texto}

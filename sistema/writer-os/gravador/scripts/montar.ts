@@ -31,7 +31,7 @@ export const RAIZ = join(GRAVADOR, '..', '..', '..');
 const DIST = join(GRAVADOR, 'dist');
 const externos = ['electron', ...builtinModules, ...builtinModules.map((m) => `node:${m}`)];
 
-async function empacotar(entrada: string, nome: string): Promise<void> {
+async function empacotar(entrada: string, nome: string, destino: string): Promise<void> {
   await build({
     configFile: false,
     root: GRAVADOR,
@@ -42,7 +42,7 @@ async function empacotar(entrada: string, nome: string): Promise<void> {
     define: { __EKFRASE_CANAL__: JSON.stringify(process.env['EKFRASE_GRAVADOR_CANAL'] === 'teste' ? 'teste' : 'estavel') },
     build: {
       ssr: entrada,
-      outDir: DIST,
+      outDir: destino,
       emptyOutDir: false,
       target: 'node22',
       minify: false,
@@ -53,9 +53,8 @@ async function empacotar(entrada: string, nome: string): Promise<void> {
   });
 }
 
-export async function montar(): Promise<void> {
-  rmSync(DIST, { recursive: true, force: true });
-  mkdirSync(DIST, { recursive: true });
+/** A tela, o preload, o trabalhador do Linux e o ícone: o que o Gravador avulso e o Ekfrase Desktop (M3) têm em comum. */
+export async function montarPartes(destino: string): Promise<void> {
   console.log('A tela do Gravador…');
   await build({
     configFile: false,
@@ -64,14 +63,20 @@ export async function montar(): Promise<void> {
     logLevel: 'warn',
     resolve: { dedupe: ['preact'] },
     oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
-    build: { outDir: join(DIST, 'pagina'), emptyOutDir: true, target: 'es2022', sourcemap: false, assetsInlineLimit: 0 },
+    build: { outDir: join(destino, 'pagina'), emptyOutDir: true, target: 'es2022', sourcemap: false, assetsInlineLimit: 0 },
   });
+  cpSync(join(RAIZ, 'apps', 'writer', 'public', 'icones', 'icone-192.png'), join(destino, 'icone-192.png'));
+  await empacotar('src/preload.ts', 'preload', destino);
+  await empacotar('src/trabalhador.ts', 'trabalhador', destino);
+}
+
+export async function montar(): Promise<void> {
+  rmSync(DIST, { recursive: true, force: true });
+  mkdirSync(DIST, { recursive: true });
+  await montarPartes(DIST);
   cpSync(join(RAIZ, 'apps', 'writer', 'public', 'icones', 'icone-512.png'), join(DIST, 'icone.png'));
-  cpSync(join(RAIZ, 'apps', 'writer', 'public', 'icones', 'icone-192.png'), join(DIST, 'icone-192.png'));
-  console.log('Processo principal, preload e o trabalhador…');
-  await empacotar('src/main.ts', 'main');
-  await empacotar('src/preload.ts', 'preload');
-  await empacotar('src/trabalhador.ts', 'trabalhador');
+  console.log('Processo principal…');
+  await empacotar('src/main.ts', 'main', DIST);
   console.log(`Gravador montado em ${DIST}`);
 }
 

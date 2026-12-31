@@ -12,6 +12,8 @@
  *   5. (U2) o próprio Gravador se atualiza: o "GitHub" oferece um Gravador maior; automáticas troca o arquivo no lugar,
  *      a tela ↻ mostra a versão, "Perguntar" fica nos ajustes, Procurar agora e Instalar trocam pela 0.2.2.
  *
+ *   6. (M3) sem internet, a imagem completa que está num pendrive: copia, confere o lacre e grava.
+ *
  * Opções: `--sem-montar` (usa o dist/ que existe), `--prints <pasta>`.
  */
 import { spawnSync } from 'node:child_process';
@@ -395,7 +397,33 @@ try {
   await p.keyboard.press('Enter');
   ok(await p.waitForSelector('[data-teste="atualizacoes-situacao-pronta"]', { timeout: 15_000 }).then(() => true, () => false), 'Instalar: copia do pendrive, confere o lacre e fica pronta');
   ok(readFileSync(alvo).equals(gravadorDe('0.2.3')), 'o Gravador 0.2.3 do pendrive está no lugar');
-  ok((await p.evaluate(() => (window as unknown as { cliques: number }).cliques)) === 0, 'nenhum evento de mouse (atualizações)');
+
+  // ⑥ M3: ainda sem internet, a imagem completa está no mesmo pendrive: o Gravador a copia, confere e grava
+  const pastaDaImagem = join(midia, 'Ekfrase-Atualizacoes', 'writer-os-v0.1.0');
+  mkdirSync(pastaDaImagem);
+  writeFileSync(join(pastaDaImagem, `${nomeImg}.xz`), xzBytes);
+  writeFileSync(join(pastaDaImagem, `${nomeImg}.xz.sha256`), `${sha256(xzBytes)}  ${nomeImg}.xz\n`);
+  writeFileSync(join(pastaDaImagem, `${nomeImg}.xz.minisig`), assinador.assinar(xzBytes, 'Ekfrase Writer OS 0.1.0'));
+  ok(await ate('atualizacoes-voltar'), 'Tab chega em Voltar');
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('[data-teste="passo-disco"]');
+  ok(await p.waitForFunction(() => /0\.1\.0/.test(document.querySelector('[data-teste="imagem-release"]')?.textContent ?? '') && !document.querySelector('[data-teste="imagem-sem-release"]'), null, { timeout: 15_000 }).then(() => true, () => false), 'a imagem 0.1.0 do pendrive aparece, sem internet');
+  await foto('11-imagem-na-midia');
+  ok(await ate('disco-sim:pen'), 'Tab chega no disco');
+  await p.keyboard.press('Space');
+  ok(await ate('continuar'), 'Tab chega em Continuar');
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('[data-teste="passo-confirmar"]');
+  ok(await ate('confirmar-nome'), 'Tab chega no nome do disco');
+  await p.keyboard.type('Kingston DataTraveler 3.0', { delay: 25 });
+  await p.waitForSelector('[data-teste="gravar"]:not([disabled])', { timeout: 10_000 });
+  ok(await ate('gravar'), 'Tab chega em Atualizar');
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('[data-teste="passo-pronto"], [data-teste="passo-erro"]', { timeout: 120_000 });
+  ok(await p.isVisible('[data-teste="passo-pronto"]'), `gravou pela imagem do pendrive (${(await p.getAttribute('[data-teste="erro"]', 'data-detalhe', { timeout: 500 }).catch(() => '')) ?? ''})`);
+  ok(sha256(lerDe(arquivoPen, MIB, p1.length)) === sha256(p1), 'a partição 1 é a da imagem dele');
+  ok(!existsSync(join(trab, 'cache', 'writer-os-v0.1.0')) && existsSync(join(pastaDaImagem, `${nomeImg}.xz`)), 'a cópia sai deste computador, e a do pendrive fica');
+  ok((await p.evaluate(() => (window as unknown as { cliques: number }).cliques)) === 0, 'nenhum evento de mouse (atualizações e a imagem do pendrive)');
 } catch (e) {
   falhas.push(String(e));
   console.error(e);

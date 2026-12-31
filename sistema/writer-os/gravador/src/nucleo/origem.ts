@@ -9,11 +9,14 @@
  *   NÃO HÁ CACHE (Bloco E, 20/11/2026): toda gravação baixa de novo e quem chama apaga a pasta ao terminar
  *   (`apagarDownload`), dê certo ou errado; só o `.parte` de um download que caiu fica, para retomar. O download
  *   SEMPRE exige o lacre válido.
+ * - ou de uma mídia USB ligada que o Ekfrase Desktop preparou (M3; docs/ATUALIZACOES.md §9): os mesmos três arquivos, na
+ *   mesma versão do público ou, sem internet, na que houver. Ela é COPIADA para a pasta do Gravador e conferida ali, como o
+ *   download: a mídia pode sair, ser trocada no meio ou até ser o disco que vai ser apagado.
  * - ou de um arquivo que a pessoa já tem ("Já tenho a imagem"): o `.sha256` e o `.minisig` ao lado,
  *   se houver. Lacre presente e errado, ou SHA-256 diferente = recusa. Sem lacre = aceita, mas só com o
  *   aviso vermelho e a confirmação escrita (quem faz o próprio Writer OS consegue gravar).
  */
-import { API_GITHUB, arquivoDe, baixarArquivo as baixarComRetomada, baixarTexto as baixarTextoComRetomada, conferirComAlguma, ErroAviso, ErroBaixar, GuardaDeChaves, hashesDoArquivo, lancamentos, lerSha256, type ArquivoDoLancamento, type Buscar, type Canal, type OpcoesBaixar } from '@ekfrase/atualizacoes';
+import { API_DA_MIDIA, API_GITHUB, arquivoDe, baixarArquivo as baixarComRetomada, baixarTexto as baixarTextoComRetomada, buscarDaMidia, buscarNosDois, conferirComAlguma, ErroAviso, ErroBaixar, GuardaDeChaves, hashesDoArquivo, lancamentos, lerSha256, maisNova, type ArquivoDoLancamento, type Buscar, type Canal, type OpcoesBaixar } from '@ekfrase/atualizacoes';
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -78,6 +81,46 @@ export async function ultimoLancamento(buscar: Buscar, api = API_GITHUB, canal: 
   return null;
 }
 
+/** De onde a imagem vem agora: o lançamento, e o do público como reserva quando ela está numa mídia. */
+export interface Oferta {
+  l: Lancamento;
+  daMidia: boolean;
+  publico: Lancamento | null;
+  /** Leva cada endereço ao lugar dele: a mídia ou a internet. */
+  buscar: Buscar;
+}
+
+/**
+ * A imagem mais nova que dá para usar agora. A da mídia vale se for da mesma versão do público (não gasta a internet), mais
+ * nova, ou se não der para falar com o público. `publico`: o que já se achou há pouco, para não perguntar de novo.
+ */
+export async function procurarImagem(o: { rede: Buscar; raizes: readonly string[]; api?: string; canal?: Canal; publico?: Lancamento | null }): Promise<Oferta | null> {
+  const [publico, midia] = await Promise.allSettled([
+    o.publico ?? ultimoLancamento(o.rede, o.api, o.canal),
+    o.raizes.length ? ultimoLancamento(buscarDaMidia(o.raizes), API_DA_MIDIA, o.canal) : null,
+  ]);
+  const p = publico.status === 'fulfilled' ? publico.value : null;
+  const m = midia.status === 'fulfilled' ? midia.value : null;
+  const buscar = buscarNosDois(o.raizes, o.rede);
+  if (m && (!p || !maisNova(p.versao, m.versao))) return { l: m, daMidia: true, publico: p, buscar };
+  if (p) return { l: p, daMidia: false, publico: p, buscar };
+  if (publico.status === 'rejected') throw publico.reason;
+  return null;
+}
+
+/** Traz a imagem da oferta e a confere. A da mídia que não serve (saiu, estragou, o lacre não bate) dá lugar à do público. */
+export async function imagemDaOferta(o: Oferta, op: Parameters<typeof imagemDoLancamento>[2] = {}): Promise<ImagemPronta> {
+  if (!o.daMidia) return imagemDoLancamento(o.buscar, o.l, op);
+  try {
+    return await imagemDoLancamento(o.buscar, o.l, { ...op, aviso: (e) => op.aviso?.(e.etapa === 'baixar' ? { ...e, daMidia: true } : e) });
+  } catch (e) {
+    // o pedaço copiado da mídia não serve para continuar o download
+    apagarDownload(o.l, op.pasta, true);
+    if (!o.publico || (e instanceof ErroOrigem && (e.codigo === 'cancelado' || e.codigo === 'sem-espaco'))) throw e;
+    return imagemDoLancamento(o.buscar, o.publico, op);
+  }
+}
+
 const baixarTexto = (buscar: Buscar, url: string) => comoOrigem(() => baixarTextoComRetomada(buscar, url, { agente: AGENTE }));
 
 /**
@@ -103,7 +146,7 @@ export interface ImagemPronta {
   versao: string | null;
 }
 
-export type Etapa = { etapa: 'baixar'; feito: number; total: number } | { etapa: 'conferir'; feito: number; total: number };
+export type Etapa = { etapa: 'baixar'; feito: number; total: number; daMidia?: boolean } | { etapa: 'conferir'; feito: number; total: number };
 
 async function conferirCabeca(arquivo: string): Promise<void> {
   const f = new Fluxo(arquivo);
@@ -142,16 +185,21 @@ export async function imagemDoLancamento(buscar: Buscar, l: Lancamento, o: { pas
     await rm(arquivo, { force: true });
     throw new ErroOrigem('lacre-invalido', r.motivo);
   }
+  // a versão do lacre é a do Release: numa mídia preparada por outra pessoa, uma imagem antiga e verdadeira não passa por nova
+  if (r.comentario !== `Ekfrase Writer OS ${l.versao}`) {
+    await rm(arquivo, { force: true });
+    throw new ErroOrigem('lacre-invalido', `o lacre diz "${r.comentario}"`);
+  }
   await conferirCabeca(arquivo);
   // as versões antigas saem do cache
   for (const p of readdirSync(raiz)) if (p !== l.tag && p.startsWith(PREFIXO_TAG)) rmSync(join(raiz, p), { recursive: true, force: true });
   return { arquivo, nome: basename(arquivo), sha256: h.sha256, minisig, lacre: 'ekfrase', comentario: r.comentario, versao: l.versao };
 }
 
-/** Apaga o que o download deixou (a imagem; o `.parte` só fica se o download caiu no meio) da pasta do Release: chamar ao terminar a gravação, dê certo ou errado. */
-export function apagarDownload(l: Pick<Lancamento, 'tag'>, pasta = pastaCache()): void {
+/** Apaga o que o download deixou (a imagem; o `.parte` só fica se o download caiu no meio) da pasta do Release: chamar ao terminar a gravação, dê certo ou errado. `tudo`: o `.parte` também sai. */
+export function apagarDownload(l: Pick<Lancamento, 'tag'>, pasta = pastaCache(), tudo = false): void {
   const dir = join(pasta, l.tag);
-  for (const f of existsSync(dir) ? readdirSync(dir) : []) if (!f.endsWith('.parte')) rmSync(join(dir, f), { recursive: true, force: true });
+  for (const f of existsSync(dir) ? readdirSync(dir) : []) if (tudo || !f.endsWith('.parte')) rmSync(join(dir, f), { recursive: true, force: true });
   // um download que caiu no meio deixa o `.parte` para retomar; sem ele, a pasta inteira vai
   if (existsSync(dir) && readdirSync(dir).length === 0) rmSync(dir, { recursive: true, force: true });
 }

@@ -4,8 +4,8 @@
  * LEVAR AS ATUALIZAÇÕES A UMA MÍDIA (docs/ATUALIZACOES.md §9; pedidos do Alcy em 30/12/2026): o Ekfrase Desktop e o Writer
  * OS gravam em `<mídia>/Ekfrase-Atualizacoes/<tag>/` a última versão estável do que a pessoa escolheu.
  *
- * Os ITENS são o que se escolhe: o Writer OS, o Desktop, o Writer antigo e o Gravador (um por sistema) e cada app do Desktop
- * (`app-<id>`). A escolha mora na própria mídia (`escolha.json`): ela vale em qualquer computador onde a mídia for ligada, e
+ * Os ITENS são o que se escolhe: o Writer OS (a atualização de quem já o tem), a imagem completa dele (a que o Gravador grava
+ * num pendrive; M3), o Desktop, o Writer antigo e o Gravador (um por sistema) e cada app do Desktop (`app-<id>`). A escolha mora na própria mídia (`escolha.json`): ela vale em qualquer computador onde a mídia for ligada, e
  * uma mídia de antes, sem o arquivo, segue recebendo só o Writer OS. O castelo é a tela inicial do Desktop, e vai junto com
  * qualquer item dele.
  *
@@ -20,7 +20,7 @@ import { baixarArquivo, baixarTexto, ErroBaixar, type Buscar, type OpcoesBaixar 
 import type { GuardaDeChaves } from './confianca.ts';
 import { conferirManifesto, ErroManifesto, nomeDoManifesto, nomeDoManifestoApp } from './manifesto.ts';
 import { apagarNaMidia, descerAoDisco, ehPastaComum, PASTA_NA_MIDIA, TAG_NA_MIDIA, tamanhoNaMidia } from './midia.ts';
-import { sha256DoArquivo } from './minisign.ts';
+import { conferirComAlguma, hashesDoArquivo, lerSha256, sha256DoArquivo } from './minisign.ts';
 import { arquivoDe, lancamentos, type Lancamento } from './releases.ts';
 import { maisNova } from './versoes.ts';
 
@@ -49,10 +49,13 @@ const APP = /^app-([a-z][a-z0-9-]{1,31})$/;
 const CATALOGO = 'catalogo-apps.json';
 
 export const ITEM_WRITER_OS = 'writer-os';
+/** A imagem completa (`.img.xz`), com o lacre dela, para o Gravador criar um Writer OS sem baixar nada. */
+export const ITEM_IMAGEM = 'writer-os-imagem';
+const IMAGEM = /^ekfrase-writer-os-[\w.-]+\.img\.xz$/;
 /** O castelo, a tela inicial do Desktop: não se escolhe, vai com qualquer item do Desktop. */
 export const ITEM_CASTELO = 'app-castelo';
-export const ehItemDaMidia = (x: unknown): x is string => typeof x === 'string' && (Object.hasOwn(PROGRAMAS, x) || APP.test(x));
-const prefixoDoItem = (item: string): string => PROGRAMAS[item]?.prefixo ?? DESKTOP.prefixo;
+export const ehItemDaMidia = (x: unknown): x is string => typeof x === 'string' && (Object.hasOwn(PROGRAMAS, x) || x === ITEM_IMAGEM || APP.test(x));
+const prefixoDoItem = (item: string): string => (item === ITEM_IMAGEM ? PROGRAMAS[ITEM_WRITER_OS]! : PROGRAMAS[item])?.prefixo ?? DESKTOP.prefixo;
 
 // ---------- a escolha da pessoa ----------
 
@@ -108,8 +111,10 @@ interface Arquivo {
   url: string;
   tamanho: number;
   sha256: string;
-  /** Um programa que a pessoa abre à mão no outro computador: o SHA-256 se confere sempre, também com `rapido`. */
+  /** Um programa que a pessoa abre à mão no outro computador, ou a imagem, que ela pode gravar com o Rufus: se confere sempre, também com `rapido`. */
   seAbre: boolean;
+  /** A imagem não está num manifesto: o lacre é dela mesma, e se confere depois de baixar. */
+  lacre?: { texto: string; comentario: string };
 }
 /** Um item no lançamento de onde ele vem: os textos assinados (já conferidos) e os arquivos que eles prometem. */
 interface Colhido {
@@ -149,19 +154,40 @@ class Colheita {
     return p;
   }
 
+  /** Os avisos de chave nova do lançamento entram antes de conferir. */
+  #avisos(l: Lancamento): Promise<number> {
+    let g = this.#chaves.get(l.tag);
+    if (!g) this.#chaves.set(l.tag, (g = this.#o.guarda.doLancamento(l, this.#o.buscar)));
+    return g;
+  }
+
   /** O texto e o lacre dele, ou `null` se o lançamento não traz os dois. */
   async #par(l: Lancamento, nome: string): Promise<{ texto: string; lacre: string } | null> {
     const [a, s] = [arquivoDe(l, nome), arquivoDe(l, `${nome}.minisig`)];
     if (!a || !s) return null;
-    // os avisos de chave nova do lançamento entram antes de conferir
-    let g = this.#chaves.get(l.tag);
-    if (!g) this.#chaves.set(l.tag, (g = this.#o.guarda.doLancamento(l, this.#o.buscar)));
-    await g;
+    await this.#avisos(l);
     return { texto: await this.texto(a.url, 1 << 20), lacre: await this.texto(s.url, 4096) };
+  }
+
+  /** A imagem completa mais nova. O `.sha256` e o lacre vão junto na mídia, porque é por eles que o Gravador a confere. */
+  async #imagem(): Promise<Colhido | null> {
+    for (const l of await this.lista(prefixoDoItem(ITEM_IMAGEM))) {
+      const img = l.arquivos.find((a) => IMAGEM.test(a.nome));
+      const [s, m] = img ? [arquivoDe(l, `${img.nome}.sha256`), arquivoDe(l, `${img.nome}.minisig`)] : [];
+      if (!img || !s || !m) continue;
+      const [soma, lacre] = [await this.texto(s.url, 4096), await this.texto(m.url, 4096)];
+      const sha256 = lerSha256(soma);
+      if (!sha256) throw new ErroManifesto('formato', s.nome);
+      await this.#avisos(l);
+      const arquivo: Arquivo = { nome: img.nome, url: img.url, tamanho: img.tamanho, sha256, seAbre: true, lacre: { texto: lacre, comentario: `Ekfrase Writer OS ${l.versao}` } };
+      return { item: ITEM_IMAGEM, versao: l.versao, l, textos: [{ nome: s.nome, texto: soma }, { nome: m.nome, texto: lacre }], arquivos: [arquivo] };
+    }
+    return null;
   }
 
   /** O item na versão mais nova que o traz, conferido; `null` = nenhum lançamento o traz. */
   async item(item: string): Promise<Colhido | null> {
+    if (item === ITEM_IMAGEM) return this.#imagem();
     const p = PROGRAMAS[item];
     if (!p) return (await this.apps()).find((x) => x.item === item) ?? null;
     for (const l of await this.lista(p.prefixo)) {
@@ -221,7 +247,7 @@ export async function opcoesDaMidia(o: OrigemParaLevar): Promise<OpcaoDaMidia[]>
   const c = new Colheita(o);
   await c.lista(DESKTOP.prefixo); // sem internet, o erro é este
   const semOQueFalhou = <T>(p: Promise<T>, vazio: T): Promise<T> => p.catch(() => vazio);
-  const programas = await Promise.all(Object.keys(PROGRAMAS).map((i) => semOQueFalhou(c.item(i), null)));
+  const programas = await Promise.all([ITEM_WRITER_OS, ITEM_IMAGEM, ...Object.keys(PROGRAMAS).slice(1)].map((i) => semOQueFalhou(c.item(i), null)));
   return [...programas, ...(await semOQueFalhou(c.apps(), []))].flatMap((x) => (x ? [{ item: x.item, versao: x.versao, tamanho: x.arquivos.reduce((n, a) => n + a.tamanho, 0) }] : []));
 }
 
@@ -322,13 +348,20 @@ export async function levarParaAMidia(o: LevarParaAMidia): Promise<{ jaEstava: b
   const base = join(o.raiz, PASTA_NA_MIDIA);
   const conferidos = o.conferidos ?? new Set<string>();
   const marca = (a: Arquivo, f: string): string => `${a.nome}\0${a.sha256}\0${lstatSync(f).mtimeMs}`;
+  /** O arquivo inteiro, lido: o SHA-256 e, na imagem, o lacre dela com a versão certa. */
+  const ehOCerto = async (a: Arquivo, f: string): Promise<boolean> => {
+    if (!a.lacre) return (await sha256DoArquivo(f)) === a.sha256;
+    const h = await hashesDoArquivo(f);
+    const r = conferirComAlguma(o.guarda.chaves(), a.lacre.texto, h.blake2b);
+    return h.sha256 === a.sha256 && r.ok && r.comentario === a.lacre.comentario;
+  };
   /** O arquivo que está na mídia é o do manifesto? */
   const confere = async (a: Arquivo, f: string): Promise<boolean> => {
     if (tamanhoNaMidia(f) !== a.tamanho) return false;
     if (o.rapido && !a.seAbre) return true;
     const m = marca(a, f);
     if (conferidos.has(m)) return true;
-    if ((await sha256DoArquivo(f)) !== a.sha256) return false;
+    if (!(await ehOCerto(a, f))) return false;
     conferidos.add(m);
     return true;
   };
@@ -390,7 +423,7 @@ export async function levarParaAMidia(o: LevarParaAMidia): Promise<{ jaEstava: b
       if (tamanhoNaMidia(`${f}.parte`) === null) apagarNaMidia(`${f}.parte`);
       const antes = prontos;
       await baixar(a.url, f, { tamanho: a.tamanho, gravarACada: 16 << 20, sinal: o.sinal, aoBaixar: (feito) => o.aoAndar?.(a.de, antes + feito, total) });
-      if ((await sha256DoArquivo(f)) !== a.sha256) {
+      if (!(await ehOCerto(a, f))) {
         rmSync(f, { force: true });
         throw new ErroManifesto('lacre', a.nome);
       }
