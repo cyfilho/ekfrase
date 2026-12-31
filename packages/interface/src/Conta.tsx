@@ -16,6 +16,7 @@ import { criarConta, entrar, modoDoCadastro, pedirCadastro, redefinir, redefinir
 import { mostrarSituacao } from './Chaves.tsx';
 import { contaAtual, esqueciSenha, type Conta } from './ponte.ts';
 import { ErroDeRede, EscolhaDoServidor, lerServidorDoDesktop } from './ServidorDoDesktop.tsx';
+import { tentar } from './tentar.ts';
 import type { T } from './tipos.ts';
 
 /** Os códigos com texto em `nucleo.conta.erro.<código>` (os da conta de sempre e os das chaves, X2). */
@@ -24,7 +25,7 @@ const ERROS = new Set([
   'senha_atual', 'antiga', 'versao', 'chaves', 'sem_sodium', 'kdf', 'assinatura', 'revogado', 'trancado', 'rebaixado', 'cofre',
   'kit_quantidade', 'kit_palavra', 'kit_conferencia', 'kit_outra_pessoa', 'sem_copia', 'pedido_vencido', 'cancelado',
   'nao_trancado', 'muitos', 'prova', 'outra_pessoa', 'nome', 'codigo_errado', 'codigo_recusado', 'servidor_antigo', 'recente',
-  'espera', 'tirado', 'sem_aparelho', 'nao_existe', 'aparelho_alheio', 'kit_conta', 'codigo_servidor',
+  'espera', 'tirado', 'sem_aparelho', 'nao_existe', 'aparelho_alheio', 'kit_conta', 'codigo_servidor', 'inesperado',
 ]);
 /** A chave do texto de um código de erro da conta (para quem guarda o aviso como chave, como o Vernákula). */
 export function chaveDoErro(codigo: string): string {
@@ -45,9 +46,13 @@ function dataDoErro(ate: unknown): string {
   }
 }
 
-/** A barra "Protegendo a sua senha" (o Argon2id leva alguns segundos; `fracao` de 0 a 1, ou `null` = escondida). */
-export function BarraDaSenha({ t, fracao }: { t: T; fracao: number | null }) {
+/**
+ * A barra "Protegendo a sua senha" (o Argon2id leva alguns segundos; `fracao` de 0 a 1, ou `null` = escondida). Cheia, ela dá lugar ao passo
+ * seguinte, que é falar com o servidor (M1c); `soAqui` = depois da senha não vem servidor nenhum.
+ */
+export function BarraDaSenha({ t, fracao, soAqui }: { t: T; fracao: number | null; soAqui?: boolean }) {
   if (fracao === null) return null;
+  if (fracao >= 1 && !soAqui) return <Andamento texto={t('nucleo.conta.servidor')} demora={t('nucleo.conta.servidor.demora')} />;
   const pct = Math.round(Math.min(1, Math.max(0, fracao)) * 100);
   return (
     <div class="ekf-barra-senha" role="status">
@@ -56,6 +61,24 @@ export function BarraDaSenha({ t, fracao }: { t: T; fracao: number | null }) {
         <span style={{ width: `${pct}%` }} />
       </div>
       <small>{t('nucleo.conta.protegendo.dica')}</small>
+    </div>
+  );
+}
+
+const DEMORA = 12_000;
+
+/** O que se está esperando, sem barra porque não há como medir; passado um tempo, `demora` diz o que a pessoa pode fazer. */
+export function Andamento({ texto, demora }: { texto: string; demora: string }) {
+  const [tarde, setTarde] = useState(false);
+  useEffect(() => {
+    setTarde(false);
+    const id = setTimeout(() => setTarde(true), DEMORA);
+    return () => clearTimeout(id);
+  }, [texto]);
+  return (
+    <div class="ekf-barra-senha" role="status" data-teste="andamento">
+      <span>{texto}</span>
+      {tarde && <small>{demora}</small>}
     </div>
   );
 }
@@ -198,10 +221,11 @@ export function FormConta({
         return falhou('codigo_servidor', {}); // antes de a senha levar segundos para ser protegida
       }
     }
-    const r =
+    const r = await tentar(() =>
       modo === 'entrar'
-        ? await entrar(email, senha, { ...o, lembrar })
-        : await criarConta({ nome: v('nome').trim(), email, senha, idioma, site: v('site'), app, ...(convite ? { convite } : {}), ...(comCodigo ? { codigo: v('codigo').trim() } : {}) }, o);
+        ? entrar(email, senha, { ...o, lembrar })
+        : criarConta({ nome: v('nome').trim(), email, senha, idioma, site: v('site'), app, ...(convite ? { convite } : {}), ...(comCodigo ? { codigo: v('codigo').trim() } : {}) }, o),
+    );
     setOcupado(false);
     setProgresso(null);
     if (r.ok) {
@@ -362,7 +386,7 @@ function FormSenhaPeloKit({ t, idioma, aoEntrar, aoVoltar }: { t: T; idioma: str
         e.preventDefault();
         setErro('');
         setOcupado(true);
-        const r = await redefinirComKit(palavras, nova, { idioma, aoProgredir: setProgresso });
+        const r = await tentar(() => redefinirComKit(palavras, nova, { idioma, aoProgredir: setProgresso }));
         setOcupado(false);
         setProgresso(null);
         if (r.ok) {
@@ -417,7 +441,7 @@ export function FormRedefinir({ t, codigo, idioma, aoEntrar }: { t: T; codigo: s
         e.preventDefault();
         setErro('');
         setOcupado(true);
-        const r = await redefinir(codigo, nova, { aoProgredir: setProgresso, ...(idioma ? { idioma } : {}) });
+        const r = await tentar(() => redefinir(codigo, nova, { aoProgredir: setProgresso, ...(idioma ? { idioma } : {}) }));
         setOcupado(false);
         setProgresso(null);
         if (r.ok) {

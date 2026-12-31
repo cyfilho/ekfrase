@@ -13,6 +13,7 @@
  */
 import { dialog, ipcMain, session, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { join } from 'node:path';
+import { comPrazo, lerBytes } from '@ekfrase/transporte/prazo';
 import { anotar, ehDoApp } from '../../writer-os/casca/src/motor/janela.ts';
 import { origemDe } from '../../writer-os/casca/src/motor/rede.ts';
 import {
@@ -66,9 +67,11 @@ export function ligarBiblioteca(o: OpcoesLigarBiblioteca): BibliotecaDesktopLiga
     if (!origem) return null;
     const url = `${origem}/biblioteca/acervo/${caminhoRelativo.split('/').map(encodeURIComponent).join('/')}`;
     try {
-      const r = await sessaoAcervo.fetch(url, { method: 'GET', credentials: 'omit', redirect: 'error', cache: 'no-store' });
-      if (!r.ok) return null;
-      return new Uint8Array(await r.arrayBuffer());
+      return await comPrazo(0, async (signal, andou) => {
+        const r = await sessaoAcervo.fetch(url, { method: 'GET', credentials: 'omit', redirect: 'error', cache: 'no-store', signal });
+        andou();
+        return r.ok ? await lerBytes(r, andou) : null;
+      });
     } catch {
       return null;
     }

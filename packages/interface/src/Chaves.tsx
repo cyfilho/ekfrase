@@ -52,6 +52,7 @@ import { sumiu } from './ciclo-textos.ts';
 import { Janela } from './Janela.tsx';
 import { TelaDoKit } from './Kit.tsx';
 import type { Resposta } from './ponte.ts';
+import { tentar } from './tentar.ts';
 import type { T } from './tipos.ts';
 
 const idiomaDaTela = () => (typeof document === 'undefined' ? 'pt-BR' : document.documentElement.lang || 'pt-BR');
@@ -195,7 +196,7 @@ export function ChavesNesteAparelho({ t, idioma = idiomaDaTela(), motivo = 'sem-
     if (!senha) return setErro(textoDoErro(t, 'senha_atual'));
     setErro('');
     setOcupado(true);
-    const r = await abrirNesteAparelho(senha, { idioma, aoProgredir: setProgresso });
+    const r = await tentar(() => abrirNesteAparelho(senha, { idioma, aoProgredir: setProgresso }));
     if (!vivo.current) return;
     setOcupado(false);
     setProgresso(null);
@@ -269,14 +270,14 @@ export function CofreTrancado({ t, idioma, temCopia, aoAbrir, fechar }: { t: T; 
   };
 
   /** Roda uma das saídas: a barra enquanto a senha é protegida, o erro em texto, o passo seguinte. */
-  async function tentar<R extends Resposta<object>>(
+  async function rodar<R extends Resposta<object>>(
     f: (s: string | undefined, o: { idioma: string; aoProgredir: (x: number) => void }) => Promise<R>,
     depois: (r: Extract<R, { ok: true }>) => void,
   ) {
     if (pedeSenha && !senha) return setErro(textoDoErro(t, 'senha_atual'));
     setErro('');
     setOcupado(true);
-    const r = await f(pedeSenha ? senha : undefined, { idioma, aoProgredir: setProgresso });
+    const r = await tentar(() => f(pedeSenha ? senha : undefined, { idioma, aoProgredir: setProgresso }));
     if (!vivo.current) return;
     setOcupado(false);
     setProgresso(null);
@@ -290,7 +291,7 @@ export function CofreTrancado({ t, idioma, temCopia, aoAbrir, fechar }: { t: T; 
   };
 
   async function pedirAoOutro() {
-    await tentar(
+    await rodar(
       (s, o) => pedirAoOutroAparelho(s, o),
       async (r) => {
         esperando.current = r.pedido;
@@ -362,7 +363,7 @@ export function CofreTrancado({ t, idioma, temCopia, aoAbrir, fechar }: { t: T; 
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          void tentar((s, o) => abrirComKit(palavras, s, o), abriu);
+          void rodar((s, o) => abrirComKit(palavras, s, o), abriu);
         }}
       >
         {campoDaSenha}
@@ -408,7 +409,7 @@ export function CofreTrancado({ t, idioma, temCopia, aoAbrir, fechar }: { t: T; 
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          void tentar(
+          void rodar(
             (s, o) => comecarPessoaNova(s, o),
             (r) => {
               setKitNovo(r.kit);
@@ -447,7 +448,7 @@ export function CofreTrancado({ t, idioma, temCopia, aoAbrir, fechar }: { t: T; 
         </li>
         {temCopia && (
           <li>
-            <button type="button" class="ekf-botao" disabled={ocupado || naEspera} aria-busy={ocupado} onClick={() => void tentar((s, o) => abrirComCopia(s, o), abriu)}>
+            <button type="button" class="ekf-botao" disabled={ocupado || naEspera} aria-busy={ocupado} onClick={() => void rodar((s, o) => abrirComCopia(s, o), abriu)}>
               {t('nucleo.chaves.trancado.copia')}
             </button>
             <small>{t('nucleo.chaves.trancado.copia.dica')}</small>
@@ -529,7 +530,7 @@ function KitDeRecuperacao({ t, idioma, estado, classe }: { t: T; idioma: string;
               if (!senha) return setErro(textoDoErro(t, 'senha_atual'));
               setErro('');
               setOcupado(true);
-              const r = await verKit(senha, { idioma, aoProgredir: setProgresso });
+              const r = await tentar(() => verKit(senha, { idioma, aoProgredir: setProgresso }));
               setOcupado(false);
               setProgresso(null);
               setSenha('');
@@ -583,7 +584,7 @@ function Pedido({ t, idioma, p, aoResolver }: { t: T; idioma: string; p: PedidoA
   const agir = async (aprovar: boolean) => {
     setOcupado(true);
     setErro('');
-    const r = aprovar ? await aprovarPedido(p, codigo) : await recusarPedido(p.id);
+    const r = await tentar<Resposta<{ restam?: number }>>(() => (aprovar ? aprovarPedido(p, codigo) : recusarPedido(p.id)));
     setOcupado(false);
     if (r.ok) aoResolver(t(aprovar ? 'nucleo.chaves.pedido.aprovado' : 'nucleo.chaves.pedido.recusado'));
     else if (r.erro === 'codigo_recusado') aoResolver(t('nucleo.conta.erro.codigo_recusado'));
@@ -671,7 +672,7 @@ function TirarSemSenha({ t, nome, endereco, botao, aoTirar }: { t: T; nome: stri
           onClick={async () => {
             setOcupado(true);
             setErro('');
-            const r = await tirarAparelho(endereco);
+            const r = await tentar(() => tirarAparelho(endereco));
             setOcupado(false);
             if (r.ok) aoTirar(nome);
             else setErro(textoDoErro(t, r.erro, r));
@@ -734,7 +735,7 @@ function LinhaDoAparelho({ t, idioma, a, trancado, aoTirar }: { t: T; idioma: st
               if (!senha) return setErro(textoDoErro(t, 'senha_atual'));
               setErro('');
               setOcupado(true);
-              const r = await revogar(a.endereco, senha, { idioma, aoProgredir: setProgresso });
+              const r = await tentar(() => revogar(a.endereco, senha, { idioma, aoProgredir: setProgresso }));
               setOcupado(false);
               setProgresso(null);
               setSenha('');
@@ -979,7 +980,7 @@ function AvisoDaRedefinicao({ t, idioma, aviso, fechar }: { t: T; idioma: string
               onClick={async () => {
                 setOcupado(true);
                 setErro('');
-                const r = await cancelarRedefinicao();
+                const r = await tentar(() => cancelarRedefinicao());
                 setOcupado(false);
                 if (r.ok) setCancelada(true);
                 else setErro(textoDoErro(t, r.erro, r));

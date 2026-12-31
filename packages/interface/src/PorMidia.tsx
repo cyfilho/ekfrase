@@ -9,10 +9,11 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { abrirPorMidia } from './abrir-por-midia.tsx';
 import * as chaves from './chaves.ts';
-import { BarraDaSenha, chaveDoErro, textoDoErro } from './Conta.tsx';
+import { Andamento, BarraDaSenha, chaveDoErro, textoDoErro } from './Conta.tsx';
 import { Janela } from './Janela.tsx';
-import { aprovarEntrada, pedidoEsperando, pedirEntrada, type ArquivoPronto, type PedidoFeito } from './por-midia.ts';
+import { aprovarEntrada, pedidoEsperando, pedirEntrada, type ArquivoPronto, type OpcoesDeAprovar, type PassoDaAprovacao, type PedidoFeito } from './por-midia.ts';
 import type { Resposta } from './ponte.ts';
+import { tentar } from './tentar.ts';
 import type { T } from './tipos.ts';
 import {
   aoMudarTroca,
@@ -147,7 +148,8 @@ function Entrar({ t, aoEntrar }: { t: T; aoEntrar: (recado: string) => void }) {
     setOcupado(true);
     setRecados([]);
     try {
-      await f();
+      const r = await tentar(f);
+      if (r) erro(r);
     } finally {
       setOcupado(false);
       setProgresso(null);
@@ -230,7 +232,7 @@ function Entrar({ t, aoEntrar }: { t: T; aoEntrar: (recado: string) => void }) {
       ) : (
         <Parte titulo={t('nucleo.midia.pedir.titulo')} teste="pedir">
           <p class="ekf-dica">{t('nucleo.midia.pedir.texto')}</p>
-          <BarraDaSenha t={t} fracao={progresso} />
+          <BarraDaSenha t={t} fracao={progresso} soAqui />
           <div class="ekf-linha">
             <button type="button" class="ekf-botao principal" disabled={ocupado} aria-busy={ocupado} onClick={() => void pedir()}>
               {t('nucleo.midia.pedir.botao')}
@@ -272,28 +274,48 @@ function Entrar({ t, aoEntrar }: { t: T; aoEntrar: (recado: string) => void }) {
 
 // ---------- aprovar um aparelho ----------
 
-/** `aprovar` faz o que se faz com a resposta: gravar na mídia, ou deixar para baixar. */
-function Aprovar({ t, idioma, nome, aprovar, aoAcabar, aoDesistir }: { t: T; idioma: string; nome: string; aprovar: (codigo: string, senha: string, o: chaves.Opcoes) => Promise<Resposta>; aoAcabar: () => void; aoDesistir: () => void }) {
+interface PropsDeAprovar {
+  readonly t: T;
+  readonly idioma: string;
+  readonly nome: string;
+  /** O nome da mídia onde a resposta será gravada (no site, nenhuma: ela se baixa). */
+  readonly midia?: string;
+  /** O que se faz com a resposta: gravar na mídia, ou deixar para baixar. `levou: false` = os textos ainda vão. */
+  readonly aprovar: (codigo: string, senha: string, o: OpcoesDeAprovar) => Promise<Resposta<{ levou?: boolean }>>;
+  readonly aoAcabar: (levou: boolean) => void;
+  /** `registrado`: o servidor já pode conhecer o aparelho, e a pessoa precisa saber. */
+  readonly aoDesistir: (registrado: boolean) => void;
+}
+
+/** O Cancelar vale em todo passo (M1c): nada do que se espera aqui, o servidor ou a mídia, pode prender a pessoa na tela. */
+function Aprovar({ t, idioma, nome, midia = '', aprovar, aoAcabar, aoDesistir }: PropsDeAprovar) {
   const [codigo, setCodigo] = useState('');
   const [senha, setSenha] = useState('');
   const [erro, setErro] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [progresso, setProgresso] = useState<number | null>(null);
+  const [passo, setPasso] = useState<PassoDaAprovacao>('senha');
+  const parar = useRef<AbortController | null>(null);
   return (
     <form
       class="ekf-form"
       noValidate
       data-midia-parte="aprovar"
+      data-passo={ocupado ? passo : undefined}
       onSubmit={async (e) => {
         e.preventDefault();
         if (!codigo.trim() || !senha) return setErro(textoDoErro(t, 'vazio'));
         setErro('');
         setOcupado(true);
-        const r = await aprovar(codigo, senha, { idioma, aoProgredir: setProgresso });
+        setPasso('senha');
+        const { signal } = (parar.current = new AbortController());
+        const r = await tentar(() => aprovar(codigo, senha, { idioma, aoProgredir: setProgresso, aoPasso: setPasso, sinal: signal }));
+        parar.current = null;
         setOcupado(false);
         setProgresso(null);
         setSenha('');
-        if (r.ok) aoAcabar();
+        if (r.ok) aoAcabar(r.levou !== false);
+        else if (r.erro === 'cancelado') aoDesistir(r['registrado'] === true);
         else setErro(textoDoErroDaMidia(t, r));
       }}
     >
@@ -309,7 +331,11 @@ function Aprovar({ t, idioma, nome, aprovar, aoAcabar, aoDesistir }: { t: T; idi
         <span>{t('nucleo.midia.aprovar.senha')}</span>
         <input name="senha" type="password" autoComplete="current-password" value={senha} onInput={(e) => setSenha(e.currentTarget.value)} />
       </label>
-      <BarraDaSenha t={t} fracao={progresso} />
+      {ocupado && passo !== 'senha' ? (
+        <Andamento key={passo} texto={t(`nucleo.midia.aprovar.passo.${passo}`, { midia })} demora={t(`nucleo.midia.aprovar.demora.${passo}`, { midia })} />
+      ) : (
+        <BarraDaSenha t={t} fracao={progresso} soAqui />
+      )}
       {erro && (
         <p class="ekf-erro" role="alert">
           {erro}
@@ -319,8 +345,8 @@ function Aprovar({ t, idioma, nome, aprovar, aoAcabar, aoDesistir }: { t: T; idi
         <button type="submit" class="ekf-botao principal" disabled={ocupado} aria-busy={ocupado}>
           {t('nucleo.midia.aprovar.botao')}
         </button>
-        <button type="button" class="ekf-botao" disabled={ocupado} onClick={aoDesistir}>
-          {t('nucleo.cancelar')}
+        <button type="button" class="ekf-botao" data-teste="aprovar-cancelar" onClick={() => (parar.current ? parar.current.abort() : aoDesistir(false))}>
+          {t(ocupado && passo === 'textos' ? 'nucleo.fechar' : 'nucleo.cancelar')}
         </button>
       </div>
     </form>
@@ -340,7 +366,7 @@ function PeloSite({ t, idioma }: { t: T; idioma: string }) {
   const levar = async (app: string, tudo: boolean) => {
     setOcupado(true);
     setRecados([]);
-    const r = await levarApp(app, tudo);
+    const r = await tentar(() => levarApp(app, tudo));
     setOcupado(false);
     if (r.ok) baixar(r.arquivo);
     setRecados([r.ok ? { ok: true, texto: t('nucleo.midia.levou', { arquivo: r.arquivo.nome }) } : { ok: false, texto: textoDoErroDaMidia(t, r) }]);
@@ -353,7 +379,7 @@ function PeloSite({ t, idioma }: { t: T; idioma: string }) {
       const a = reconhecer(b);
       if (a.tipo === 'pedido') setPedido(a);
       else if (a.tipo === 'pacote') {
-        const r = await trazerPacote(a.bytes);
+        const r = await tentar(() => trazerPacote(a.bytes));
         novos.push(r.ok ? { ok: true, texto: textoDoQueVeio(t, r) } : { ok: false, texto: textoDoErroDaMidia(t, r) });
       } else novos.push({ ok: false, texto: textoDoErroDaMidia(t, { erro: a.tipo === 'resposta' ? 'ja_na_conta' : a.erro }) });
     }
@@ -382,7 +408,10 @@ function PeloSite({ t, idioma }: { t: T; idioma: string }) {
             return r;
           }}
           aoAcabar={() => setPedido(null)}
-          aoDesistir={() => setPedido(null)}
+          aoDesistir={(registrado) => {
+            if (registrado) setRecados([{ ok: true, texto: t('nucleo.midia.aprovar.parou', { nome: pedido.nome }) }]);
+            setPedido(null);
+          }}
         />
       )}
       {aprovado && (
@@ -422,9 +451,9 @@ function PeloComputador({ t, idioma }: { t: T; idioma: string }) {
   const fazer = async (f: () => Promise<unknown>) => {
     setOcupado(true);
     setRecados([]);
-    const r = await f();
+    const r = await tentar(f);
     setOcupado(false);
-    if (r === false) setRecados([{ ok: false, texto: t('nucleo.midia.erro.midia_falhou') }]);
+    if (r === false || (r && typeof r === 'object' && 'erro' in r)) setRecados([{ ok: false, texto: t('nucleo.midia.erro.midia_falhou') }]);
   };
   return (
     <>
@@ -434,7 +463,7 @@ function PeloComputador({ t, idioma }: { t: T; idioma: string }) {
         aprovando?.arquivo === q.arquivo && aprovando.midia === q.midia ? null : (
           <p key={`${q.midia} ${q.arquivo}`} class="ekf-aviso">
             {t('nucleo.midia.aprovar.titulo', { nome: q.nome })}{' '}
-            <button type="button" class="ekf-botao" onClick={() => setAprovando(q)}>
+            <button type="button" class="ekf-botao" onClick={() => (setRecados([]), setAprovando(q))}>
               {t('nucleo.midia.aprovar.ver')}
             </button>
           </p>
@@ -446,12 +475,16 @@ function PeloComputador({ t, idioma }: { t: T; idioma: string }) {
           t={t}
           idioma={idioma}
           nome={aprovando.nome}
+          midia={midias.find((m) => m.id === aprovando.midia)?.nome ?? ''}
           aprovar={(codigo, senha, o) => aprovarNaMidia(aprovando, codigo, senha, o)}
-          aoAcabar={() => {
-            setRecados([{ ok: true, texto: t('nucleo.midia.aprovado.computador', { nome: aprovando.nome }) }]);
+          aoAcabar={(levou) => {
+            setRecados([{ ok: true, texto: t(levou ? 'nucleo.midia.aprovado.computador' : 'nucleo.midia.aprovado.indo', { nome: aprovando.nome }) }]);
             setAprovando(null);
           }}
-          aoDesistir={() => setAprovando(null)}
+          aoDesistir={(registrado) => {
+            if (registrado) setRecados([{ ok: true, texto: t('nucleo.midia.aprovar.parou', { nome: aprovando.nome }) }]);
+            setAprovando(null);
+          }}
         />
       )}
       {midias.length === 0 ? (
