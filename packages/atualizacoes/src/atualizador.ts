@@ -13,6 +13,10 @@
  * "Automáticas" (o padrão): procura logo depois de abrir e a cada 6 horas; achou, baixa, confere e deixa pronta, sem
  * perguntar e sem reiniciar. "Perguntar": achou = `disponivel`, e só baixa no "Instalar". Nunca para trás: só uma versão
  * MAIOR que a de agora. `podeAgora` (o Gravador no meio de uma gravação) adia a busca automática.
+ *
+ * SEM INTERNET (docs/ATUALIZACOES.md §9): com `midias`, toda busca olha também a pasta `Ekfrase-Atualizacoes` das mídias
+ * ligadas. O caminho é o do download, com o mesmo lacre. Com a mesma versão nos dois lugares, vale a da mídia (não baixa
+ * nada); a que falha ali não segura a da internet.
  */
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -22,12 +26,13 @@ import { ErroAviso } from './aviso.ts';
 import { GuardaDeChaves } from './confianca.ts';
 import { conferirManifesto, ErroManifesto, nomeDoManifesto, type ArquivoDaAtualizacao } from './manifesto.ts';
 import { sha256DoArquivo } from './minisign.ts';
+import { buscarNosDois, ehDaMidia, lancamentosDaMidia, trazOPapel } from './midia.ts';
 import { API_GITHUB, arquivoDe, lancamentos, type Lancamento } from './releases.ts';
-import { ehVersao, maisNova, type Canal } from './versoes.ts';
+import { compararVersoes, ehVersao, maisNova, type Canal } from './versoes.ts';
 
 /** Onde a atualização está (o mesmo que a `SituacaoAtualizacao` do Writer). */
 export type SituacaoDoAtualizador = 'parado' | 'procurando' | 'em-dia' | 'disponivel' | 'baixando' | 'aplicando' | 'pronta' | 'erro';
-export type ErroDoAtualizador = 'sem-rede' | 'lacre' | 'sem-espaco' | 'sem-dados' | 'pendente' | 'falhou';
+export type ErroDoAtualizador = 'sem-rede' | 'lacre' | 'sem-espaco' | 'sem-dados' | 'pendente' | 'falhou' | 'midia' | 'sem-midia';
 
 /** O estado que a tela mostra (o mesmo formato da `EstadoAtualizacoes` do Writer). */
 export interface EstadoDoAtualizador {
@@ -42,6 +47,8 @@ export interface EstadoDoAtualizador {
   ultimaBusca: number | null;
   /** Só o Writer OS (a cópia nova que não ligou): aqui, sempre `null`. */
   voltou: { de: string; para: string } | null;
+  /** A que foi achada vem de uma mídia; no `em-dia`, só as mídias responderam (sem internet). */
+  daMidia?: boolean;
 }
 
 export interface OpcoesAtualizador {
@@ -66,6 +73,8 @@ export interface OpcoesAtualizador {
   podeAgora?: () => boolean;
   buscar?: Buscar;
   api?: string;
+  /** As raízes das mídias ligadas agora. */
+  midias?: () => Promise<readonly string[]>;
   /**
    * As chaves em que se confia (docs/ATUALIZACOES.md §7): a confiança que parte da gênese e anda pelos avisos de chave
    * nova (o app passa a dele, que guarda os avisos aprendidos; sem ela, uma só na memória, com a de fábrica).
@@ -97,11 +106,16 @@ export class Atualizador {
   private emCurso: Promise<void> | null = null;
   private relogio: ReturnType<typeof setTimeout> | null = null;
   private falhas = 0;
+  /** Por onde se baixa o que a última busca achou (a internet ou a mídia). */
+  private porOnde: Buscar;
+  /** As versões que falharam na mídia: até o próximo "Procurar agora", não tomam o lugar das da internet. */
+  private readonly recusadas = new Set<string>();
   private readonly ouvintes = new Set<(e: EstadoDoAtualizador) => void>();
 
   constructor(o: OpcoesAtualizador) {
     this.o = o;
     this.guarda = o.guarda ?? new GuardaDeChaves();
+    this.porOnde = o.buscar ?? fetch;
     this.e = { modo: o.modo(), versao: o.versao, canal: o.canal, situacao: 'parado', nova: null, feito: 0, total: 0, erro: null, ultimaBusca: null, voltou: null };
   }
 
@@ -136,7 +150,10 @@ export class Atualizador {
 
   /** "Procurar agora": no modo automáticas, achou = já baixa e deixa pronta. */
   async procurar(): Promise<EstadoDoAtualizador> {
-    await this.vez(() => this.buscar(this.o.modo() === 'automaticas'));
+    await this.vez(() => {
+      this.recusadas.clear();
+      return this.buscar(this.o.modo() === 'automaticas', true);
+    });
     return this.estado();
   }
 
@@ -144,7 +161,7 @@ export class Atualizador {
   async instalar(): Promise<EstadoDoAtualizador> {
     await this.vez(async () => {
       if (!this.achada || this.e.situacao !== 'disponivel') await this.buscar(false);
-      if (this.achada && this.e.situacao === 'disponivel') await this.baixarEPreparar(this.achada);
+      if (this.achada && this.e.situacao === 'disponivel') await this.instalarEsta(this.achada);
     });
     return this.estado();
   }
@@ -156,7 +173,7 @@ export class Atualizador {
     // passou para automáticas com uma esperando: instala já
     if (m === 'automaticas' && this.e.situacao === 'disponivel' && this.achada) {
       const l = this.achada;
-      void this.vez(() => this.baixarEPreparar(l));
+      void this.vez(() => this.instalarEsta(l));
     }
     return this.estado();
   }
@@ -203,29 +220,69 @@ export class Atualizador {
     return !!arquivoDe(l, n) && !!arquivoDe(l, `${n}.minisig`);
   }
 
-  private async buscar(instalar: boolean): Promise<void> {
+  /** O que as mídias trazem para este sistema e, à parte, se elas trazem algum lançamento (mesmo velho). */
+  private async lerMidias(): Promise<{ raizes: readonly string[]; lista: Lancamento[]; alguma: boolean }> {
+    try {
+      const raizes = (await this.o.midias?.()) ?? [];
+      const todos = (await lancamentosDaMidia(raizes, { prefixo: this.o.prefixo, canal: this.o.canal })).filter((l) => this.temManifesto(l));
+      const buscar = buscarNosDois(raizes, () => Promise.reject(new Error('só a mídia')));
+      const lista: Lancamento[] = [];
+      for (const l of todos) {
+        if (!maisNova(l.versao, this.o.versao) || this.recusadas.has(l.versao)) continue;
+        if (await trazOPapel(buscar, l, nomeDoManifesto(this.o.app, l.versao), this.o.papel)) lista.push(l);
+      }
+      return { raizes, lista, alguma: todos.length > 0 };
+    } catch {
+      return { raizes: [], lista: [], alguma: false };
+    }
+  }
+
+  private async buscar(instalar: boolean, pedida = false): Promise<void> {
     if (this.e.situacao === 'baixando' || this.e.situacao === 'aplicando') return;
     this.mudar({ situacao: 'procurando', erro: null });
-    let lista: Lancamento[];
-    try {
-      lista = await lancamentos(this.o.buscar ?? fetch, { prefixo: this.o.prefixo, canal: this.o.canal, api: this.o.api ?? API_GITHUB, agente: this.o.agente ?? 'Ekfrase' });
-    } catch {
-      this.falhas++;
-      this.mudar({ situacao: 'erro', erro: 'sem-rede', ultimaBusca: Date.now() });
-      return;
-    }
-    this.falhas = 0;
-    // o mais novo que tem o manifesto (um Release sem ele, de antes da U2, não serve) e é maior que o de agora
-    const l = lista.find((x) => this.temManifesto(x)) ?? null;
+    const rede = this.o.buscar ?? fetch;
+    let semRede = false;
+    const [midias, daRede] = await Promise.all([
+      this.lerMidias(),
+      lancamentos(rede, { prefixo: this.o.prefixo, canal: this.o.canal, api: this.o.api ?? API_GITHUB, agente: this.o.agente ?? 'Ekfrase' }).catch((): Lancamento[] => {
+        semRede = true;
+        return [];
+      }),
+    ]);
+    this.falhas = semRede ? this.falhas + 1 : 0;
+    this.porOnde = buscarNosDois(midias.raizes, rede);
+    // o mais novo que tem o manifesto (um Release sem ele, de antes da U2, não serve) e é maior que o de agora; a ordenação
+    // não troca a ordem das iguais: com a mesma versão nos dois lugares, a da mídia
+    const lista = [...midias.lista, ...daRede.filter((x) => this.temManifesto(x))].sort((a, b) => compararVersoes(b.versao, a.versao));
+    const l = lista[0] ?? null;
     const pronta = this.feita?.versao ?? null;
+    const ultimaBusca = Date.now();
     if (!l || !maisNova(l.versao, this.o.versao) || (pronta && !maisNova(l.versao, pronta))) {
       this.achada = null;
-      this.mudar(pronta ? { situacao: 'pronta', nova: pronta, ultimaBusca: Date.now() } : { situacao: 'em-dia', nova: null, ultimaBusca: Date.now() });
+      if (semRede && !midias.alguma) this.mudar({ situacao: 'erro', erro: pedida && this.o.midias ? 'sem-midia' : 'sem-rede', daMidia: false, ultimaBusca });
+      else if (pronta) this.mudar({ situacao: 'pronta', nova: pronta, ultimaBusca });
+      else this.mudar({ situacao: 'em-dia', nova: null, daMidia: semRede, ultimaBusca });
       return;
     }
     this.achada = l;
-    this.mudar({ situacao: 'disponivel', nova: l.versao, ultimaBusca: Date.now() });
-    if (instalar) await this.baixarEPreparar(l);
+    this.mudar({ situacao: 'disponivel', nova: l.versao, daMidia: this.veioDaMidia(l), ultimaBusca });
+    if (instalar) await this.instalarEsta(l);
+  }
+
+  private veioDaMidia(l: Lancamento): boolean {
+    return l.arquivos.some((a) => ehDaMidia(a.url));
+  }
+
+  /** Baixa e prepara; o que falhou na mídia (o lacre, ou ela saiu) não segura a versão que há fora dela. */
+  private async instalarEsta(l: Lancamento): Promise<void> {
+    await this.baixarEPreparar(l);
+    const { erro, nova } = this.e;
+    if (!this.veioDaMidia(l) || this.e.situacao !== 'erro' || (erro !== 'lacre' && erro !== 'midia')) return;
+    this.recusadas.add(l.versao);
+    await this.buscar(this.o.modo() === 'automaticas');
+    // sem outra para pôr no lugar, a pessoa precisa saber o que houve com a da mídia
+    const depois = this.estado();
+    if (depois.situacao === 'em-dia' || (depois.situacao === 'erro' && depois.erro === 'sem-rede')) this.mudar({ situacao: 'erro', erro, nova, daMidia: true });
   }
 
   private falhar(erro: ErroDoAtualizador): void {
@@ -234,10 +291,11 @@ export class Atualizador {
   }
 
   private async baixarEPreparar(l: Lancamento): Promise<void> {
-    const buscar = this.o.buscar ?? fetch;
+    const buscar = this.porOnde;
+    const daMidia = this.veioDaMidia(l);
     const pasta = join(this.o.pasta, l.versao);
     const agente = this.o.agente ?? 'Ekfrase';
-    this.mudar({ situacao: 'baixando', nova: l.versao, feito: 0, total: 0, erro: null });
+    this.mudar({ situacao: 'baixando', nova: l.versao, daMidia, feito: 0, total: 0, erro: null });
     let a: ArquivoDaAtualizacao;
     let destino: string;
     try {
@@ -266,6 +324,8 @@ export class Atualizador {
         await baixarArquivo(buscar, url, destino, {
           tamanho: a.tamanho,
           agente,
+          // a mídia tirada no meio não volta sozinha: nada de esperar como se fosse a internet
+          ...(daMidia ? { tentativas: 2 } : {}),
           aoBaixar: (feito) => {
             // o andamento vai à tela a cada 2 MB (não a cada pedaço)
             if (feito - ultimo >= 2 << 20 || feito === a.tamanho) {
@@ -284,7 +344,7 @@ export class Atualizador {
         rmSync(pasta, { recursive: true, force: true });
         return this.falhar('lacre');
       }
-      if (e instanceof ErroBaixar) return this.falhar(e.codigo === 'sem-espaco' ? 'sem-espaco' : 'sem-rede');
+      if (e instanceof ErroBaixar) return this.falhar(e.codigo === 'sem-espaco' ? 'sem-espaco' : daMidia ? 'midia' : 'sem-rede');
       if ((e as NodeJS.ErrnoException).code === 'ENOSPC') return this.falhar('sem-espaco');
       return this.falhar('falhou');
     }

@@ -531,5 +531,6 @@
   "midia.erro.midia_sem_espaco": "It didn't fit on the drive. Free up some space and try again.",
   "midia.erro.outro_app": "This file belongs to {app}. Open it there, under “Sync with a USB drive”.",
   "chaves.aparelhos.esperando": "Waiting to return",
-  "chaves.aparelhos.esperando.texto": "Approved using a drive. It hasn't synced with your other devices yet."
+  "chaves.aparelhos.esperando.texto": "Approved using a drive. It hasn't synced with your other devices yet.",
+  "desktop.midia.prontas": "Updates saved on the drive"
 }

@@ -47,9 +47,9 @@ import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, safeSto
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { EXTENSAO, EXTENSOES_ANTIGAS, identificar, MAX_ENTRADA, quemAbre } from '@ekfrase/arquivo';
-import { GuardaDeChaves, levarWriterOS } from '@ekfrase/atualizacoes';
+import { GuardaDeChaves, ITEM_WRITER_OS, levarParaAMidia, opcoesDaMidia, type OpcaoDaMidia, type OrigemParaLevar } from '@ekfrase/atualizacoes';
 import { baseDoServidor } from '@ekfrase/writer-nucleo';
-import { ID_APP, lerChaveMinisign, type ChaveMinisign } from '@ekfrase/motor';
+import { conferirCatalogoDosApps, ID_APP, lerChaveMinisign, type ChaveMinisign } from '@ekfrase/motor';
 import { anotar, criarJanela, CSP, registrarEsquema, travarApp, travarPermissoes, travas } from '../../writer-os/casca/src/motor/janela.ts';
 import { lerLembrado } from '../../writer-os/casca/src/motor/pastas.ts';
 import { origemDe } from '../../writer-os/casca/src/motor/rede.ts';
@@ -64,8 +64,8 @@ import { AtualizacoesDoMotor, esperaDaBusca, haAvisoDeAtualizacao, type EstadoDa
 import { appDosArgumentos, arquivoDesktop, ARG_APP, AtalhosDosApps, idDoModeloDoApp, nomeDoAtalho, type PastasDosAtalhos } from './atalhos.ts';
 import { arquivoDosArgumentos } from './arquivo-do-sistema.ts';
 import { montarLista } from './lista.ts';
-import { listarDiscos } from '../../writer-os/gravador/src/nucleo/discos.ts';
-import { AtualizacoesNaMidia, midiasDosDiscos, type MidiaLigada, type MidiaNaTela } from './midia.ts';
+import { midiasLigadas as midiasUSB } from '../../writer-os/gravador/src/nucleo/midias.ts';
+import { AtualizacoesNaMidia, type MidiaLigada, type MidiaNaTela } from './midia.ts';
 import { FiosDosApps } from './fio.ts';
 import { configurarProgramaDoMotor } from './programa.ts';
 import { RedeDosApps, type ServidorConferido } from './rede-dos-apps.ts';
@@ -259,6 +259,7 @@ const atualizacoes = new AtualizacoesDoMotor({
   programa,
   buscar: (url, init) => fetch(url, init),
   aoAndar: (a) => andar(a),
+  midias: async () => (await midiasLigadas()).map((m) => m.raiz),
   ...(env('EKFRASE_MOTOR_API') ? { api: env('EKFRASE_MOTOR_API') as string } : {}),
 });
 
@@ -272,31 +273,45 @@ function midiasLigadas(): Promise<readonly MidiaLigada[]> {
 let lista: Promise<readonly MidiaLigada[]> | null = null;
 async function listarMidias(): Promise<readonly MidiaLigada[]> {
   const deMentira = env('EKFRASE_MOTOR_MIDIAS');
-  if (deMentira) return JSON.parse(await readFile(deMentira, 'utf8')) as MidiaLigada[];
-  if (teste) return [];
-  return midiasDosDiscos(await listarDiscos({ caminhosProtegidos: [] }), process.platform);
+  return teste && !deMentira ? [] : midiasUSB(deMentira);
 }
 
-/** As versões do Writer OS que chegaram inteiras a uma mídia nesta sessão (o roteiro confere). */
+/** O que chegou inteiro a uma mídia nesta sessão (o roteiro confere). */
 const levadas: string[] = [];
 
-/** As atualizações do Writer OS numa mídia, sozinhas (30/12/2026; `midia.ts`). */
+/** De onde sai o que vai para uma mídia: o público, com as chaves do Desktop. */
+const origemDaMidia: OrigemParaLevar = {
+  buscar: (url, init) => fetch(url, init),
+  guarda,
+  conferirApps: (catalogo, lacre) => {
+    for (const chave of chavesDoCatalogo()) {
+      const c = conferirCatalogoDosApps(new TextEncoder().encode(catalogo), lacre, chave);
+      if (c.ok) return c.catalogo.apps;
+    }
+    return null;
+  },
+  ...(env('EKFRASE_MOTOR_API') ? { api: env('EKFRASE_MOTOR_API') as string } : {}),
+};
+
+/** As atualizações numa mídia, sozinhas (30/12/2026; `midia.ts`). */
 const midias = new AtualizacoesNaMidia({
   listar: midiasLigadas,
-  levar: (o) => levarWriterOS({ ...o, buscar: (url, init) => fetch(url, init), guarda, ...(env('EKFRASE_MOTOR_API') ? { api: env('EKFRASE_MOTOR_API') as string } : {}) }),
+  levar: (o) => levarParaAMidia({ ...origemDaMidia, ...o }),
+  opcoes: () => opcoesDaMidia(origemDaMidia),
   sozinho: () => atualizacoes.estado().modo !== 'manual' && (!teste || buscaNoTeste),
   aoMudar: (m) => {
     const c = janelas.get(CASA);
     if (c && !c.isDestroyed()) c.webContents.send(CANAIS.midiasMudaram, m);
   },
-  aoTerminar: (nome, versao) => {
-    levadas.push(`${nome} ${versao}`);
+  aoTerminar: (nome, levados) => {
+    levadas.push(`${nome}: ${levados.map((l) => `${l.item} ${l.versao}`).join(', ')}`);
     if (teste || !Notification.isSupported()) return;
     // a pessoa pode estar noutro app: o aviso é do sistema
     const msgs = app.getLocale().toLowerCase().startsWith('pt') ? ptNucleo : enNucleo;
     // o nome vem da mídia, e alguns avisos do Linux leem marcas como as do HTML
     const limpo = nome.replace(/[<>&]/g, '');
-    new Notification({ title: msgs['desktop.midia.pronta'].replace('{versao}', versao), body: msgs['desktop.midia.pode_tirar'].replace('{nome}', () => limpo) }).show();
+    const so = levados.length === 1 && levados[0]!.item === ITEM_WRITER_OS ? levados[0]!.versao : null;
+    new Notification({ title: so ? msgs['desktop.midia.pronta'].replace('{versao}', so) : msgs['desktop.midia.prontas'], body: msgs['desktop.midia.pode_tirar'].replace('{nome}', () => limpo) }).show();
   },
 });
 
@@ -324,6 +339,9 @@ function mudouUmaMidia(): void {
   assentar = setTimeout(() => {
     void midias.ler();
     void textos.ler();
+    // sem internet, a mídia que acabou de entrar pode trazer a versão nova do Desktop e dos apps
+    const { erro, daMidia, modo } = atualizacoes.estado();
+    if ((erro === 'sem-rede' || daMidia) && modo !== 'manual') void atualizacoes.ciclo(true).then(lerPastas).finally(agendar);
   }, 3_000);
 }
 const WM_DEVICECHANGE = 0x0219;
@@ -633,7 +651,8 @@ ipcMain.handle(CANAIS.midias, async (e, reler: unknown): Promise<MidiaNaTela[]> 
   if (reler === true) await midias.ler();
   return midias.estado();
 });
-ipcMain.handle(CANAIS.escolherMidia, (e, id: unknown): boolean => doCastelo(e) && midias.escolher(id));
+ipcMain.handle(CANAIS.opcoesDaMidia, async (e): Promise<OpcaoDaMidia[] | null> => (doCastelo(e) ? midias.opcoes() : null));
+ipcMain.handle(CANAIS.escolherMidia, async (e, id: unknown, itens: unknown): Promise<boolean> => doCastelo(e) && midias.escolher(id, itens));
 ipcMain.handle(CANAIS.largarMidia, async (e, id: unknown): Promise<boolean> => doCastelo(e) && midias.largar(id));
 ipcMain.handle(CANAIS.atualizar, async (e, id: unknown): Promise<ResultadoParaOCastelo> => {
   if (!doCastelo(e) || typeof id !== 'string' || !ID_APP.test(id)) return { ok: false, motivo: 'id' };
@@ -1113,6 +1132,7 @@ void app.whenReady().then(async () => {
         prontaDoPrograma: () => atualizacoes.prontaDoPrograma(),
         ciclo: () => atualizacoes.ciclo(),
         lerMidias: () => midias.ler(),
+        mudouUmaMidia,
         lerTextos: () => textos.ler(),
         levadas,
         atalhosDe: (id: string) => atalhos?.deApp(id) ?? [],

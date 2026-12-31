@@ -232,5 +232,11 @@
   "atalho.so-instalado": "O atalho \"Reiniciar no Writer OS\" só funciona quando o Writer OS está instalado neste computador, com entrada própria no menu de ligar. Pelo pendrive, use a tecla de boot da marca, porque o pendrive não tem entrada fixa no firmware.",
   "atalho.sem-uefi": "Este computador não liga em UEFI, e o atalho precisa de uma entrada no firmware UEFI.",
   "erro.pc-atalho": "Não consegui criar o atalho na área de trabalho. Tente de novo.",
-  "erro.pc-ler-entrada": "Não consegui ler o menu de ligar (firmware) deste computador. Tente de novo."
+  "erro.pc-ler-entrada": "Não consegui ler o menu de ligar (firmware) deste computador. Tente de novo.",
+  "atualizacoes.midia.dica": "Sem internet? Ligue um pendrive ou SSD com a pasta Ekfrase-Atualizacoes e aperte Procurar agora.",
+  "atualizacoes.situacao.em-dia.midia": "Sem internet, e a mídia não traz um Gravador mais novo que o seu.",
+  "atualizacoes.situacao.disponivel.midia": "Há uma versão nova do Gravador ({nova}) na mídia.",
+  "atualizacoes.situacao.baixando.midia": "Copiando o Gravador {nova} da mídia… {pct}%. Não tire a mídia agora.",
+  "atualizacoes.erro.sem-midia": "Sem internet, e nenhuma mídia ligada a este computador traz atualizações.",
+  "atualizacoes.erro.midia": "Não deu para ler a mídia até o fim. Ligue-a de novo e tente outra vez."
 }

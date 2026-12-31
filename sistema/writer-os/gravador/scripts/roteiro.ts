@@ -320,7 +320,10 @@ try {
   const alvo = join(trab, PAPEL === 'linux' ? 'Gravador-Writer-OS.AppImage' : 'Gravador-Writer-OS.exe');
   writeFileSync(alvo, 'o Gravador 0.2.0');
   publicarGravador('0.2.1');
-  app = await abrir('livre', { EKFRASE_GRAVADOR_VERSAO: '0.2.0', EKFRASE_GRAVADOR_ATUALIZAR_ALVO: alvo, EKFRASE_GRAVADOR_ATUALIZACOES_ATRASO: '500' });
+  // as mídias USB são de mentira: a lista começa vazia
+  const midias = join(trab, 'midias.json');
+  writeFileSync(midias, '[]');
+  app = await abrir('livre', { EKFRASE_GRAVADOR_VERSAO: '0.2.0', EKFRASE_GRAVADOR_ATUALIZAR_ALVO: alvo, EKFRASE_GRAVADOR_ATUALIZACOES_ATRASO: '500', EKFRASE_GRAVADOR_MIDIAS: midias });
   p = await app.firstWindow();
   await p.waitForSelector('[data-teste="passo-disco"]');
   await p.evaluate(() => {
@@ -372,6 +375,26 @@ try {
   ok(await p.evaluate(() => document.activeElement?.getAttribute('data-teste') === 'atualizacoes-voltar'), 'Shift+Tab chega em Voltar');
   await p.keyboard.press('Enter');
   ok(await p.waitForSelector('[data-teste="passo-disco"]', { timeout: 5_000 }).then(() => true, () => false), 'Voltar leva ao passo de antes');
+  // sem internet, com um pendrive que traz a 0.2.3 (docs/ATUALIZACOES.md §9)
+  publicarGravador('0.2.3');
+  const midia = join(trab, 'pendrive');
+  const pastaDaMidia = join(midia, 'Ekfrase-Atualizacoes', 'writer-os-v0.2.3');
+  mkdirSync(pastaDaMidia, { recursive: true });
+  for (const [n, b] of gravadores) if (n.startsWith('0.2.3/')) writeFileSync(join(pastaDaMidia, n.slice(6)), b);
+  writeFileSync(midias, JSON.stringify([{ nome: 'Pendrive', raiz: midia }]));
+  servidor.closeAllConnections();
+  await new Promise<void>((pronto) => servidor.close(() => pronto()));
+  await p.focus('[data-teste="ir-atualizacoes"]');
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('[data-teste="passo-atualizacoes"]');
+  ok(await ate('atualizacoes-procurar'), 'Tab chega em "Procurar agora" (sem internet)');
+  await p.keyboard.press('Enter');
+  ok(await p.waitForSelector('[data-teste="atualizacoes-situacao-disponivel"]', { timeout: 15_000 }).then(() => true, () => false), 'sem internet, com o pendrive ligado: acha a 0.2.3 nele');
+  await foto('10-gravador-pela-midia');
+  ok(await ate('atualizacoes-instalar'), 'Tab chega em Instalar');
+  await p.keyboard.press('Enter');
+  ok(await p.waitForSelector('[data-teste="atualizacoes-situacao-pronta"]', { timeout: 15_000 }).then(() => true, () => false), 'Instalar: copia do pendrive, confere o lacre e fica pronta');
+  ok(readFileSync(alvo).equals(gravadorDe('0.2.3')), 'o Gravador 0.2.3 do pendrive está no lugar');
   ok((await p.evaluate(() => (window as unknown as { cliques: number }).cliques)) === 0, 'nenhum evento de mouse (atualizações)');
 } catch (e) {
   falhas.push(String(e));

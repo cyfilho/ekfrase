@@ -1140,5 +1140,16 @@
   "atualizacoes.erro.midia": "Could not finish reading the drive. Plug it in again and try once more.",
   "os.luz.num": "Num Lock on",
   "os.luz.caps": "Caps Lock on",
-  "midia.esperando": "Your stories arrive when you bring in the file from another device. Whatever you write now is merged with them."
+  "midia.esperando": "Your stories arrive when you bring in the file from another device. Whatever you write now is merged with them.",
+  "atualizacoes.levar.titulo": "Update another Writer OS",
+  "atualizacoes.levar.texto": "For a Writer OS without internet. Save the latest version here to a USB stick or SSD, plug it into the other computer, open Updates and choose Check now. What is already on the drive is not deleted.",
+  "atualizacoes.levar.gravar": "Save the latest version",
+  "atualizacoes.levar.parar": "Stop",
+  "atualizacoes.levar.procurando": "Looking for the latest version…",
+  "atualizacoes.levar.levando": "Saving version {versao} to {nome}… {pct}%. Do not remove the drive now.",
+  "atualizacoes.levar.pronto": "Version {versao} is on {nome}. Eject it before removing.",
+  "atualizacoes.levar.erro.sem-rede": "The latest version could not be downloaded. Check that this computer is online and try again. What was already saved stays on the drive.",
+  "atualizacoes.levar.erro.lacre": "The downloaded file does not have the Ekfrase seal, so it was not kept on the drive. Try again.",
+  "atualizacoes.levar.erro.sem-espaco": "It does not fit on this drive. Free some space or use another one.",
+  "atualizacoes.levar.erro.falhou": "Could not write to this drive. Check that it is plugged in and allows writing."
 }

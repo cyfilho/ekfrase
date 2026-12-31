@@ -34,10 +34,12 @@ export function useAtualizacoes(): EstadoDoAtualizador | null {
 }
 
 const pct = (e: EstadoDoAtualizador): number => (e.total > 0 ? Math.min(100, Math.floor((e.feito / e.total) * 100)) : 0);
-const ERROS = new Set(['sem-rede', 'lacre', 'sem-espaco', 'falhou']);
+const ERROS = new Set(['sem-rede', 'lacre', 'sem-espaco', 'midia', 'sem-midia', 'falhou']);
+/** Sem internet, com a versão nova numa mídia (docs/ATUALIZACOES.md §9): a frase diz de onde ela vem. */
+const DA_MIDIA = new Set(['em-dia', 'disponivel', 'baixando']);
 
 function situacao(e: EstadoDoAtualizador): string {
-  const base = t(`gravador.atualizacoes.situacao.${e.situacao}`, { nova: e.nova ?? '', pct: pct(e) });
+  const base = t(`gravador.atualizacoes.situacao.${e.situacao}${e.daMidia && DA_MIDIA.has(e.situacao) ? '.midia' : ''}`, { nova: e.nova ?? '', pct: pct(e) });
   if (e.situacao !== 'erro' || !e.erro) return base;
   return `${base} ${t(`gravador.atualizacoes.erro.${ERROS.has(e.erro) ? e.erro : 'falhou'}`)}`;
 }
@@ -64,6 +66,7 @@ export function TelaAtualizacoes({ e, voltar }: { e: EstadoDoAtualizador; voltar
         {situacao(e)}
       </p>
       {(e.situacao === 'baixando' || e.situacao === 'aplicando') && <progress max={100} value={pct(e)} aria-label={situacao(e)} />}
+      <p class="nota">{t('gravador.atualizacoes.midia.dica')}</p>
       {e.ultimaBusca !== null && <p class="nota">{t('gravador.atualizacoes.ultima', { quando: new Date(e.ultimaBusca).toLocaleString() })}</p>}
       <div class="acoes">
         <button type="button" class="botao" onClick={voltar} data-teste="atualizacoes-voltar">

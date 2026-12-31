@@ -232,5 +232,11 @@
   "atalho.so-instalado": "The \"Restart into Writer OS\" shortcut only works when Writer OS is installed on this computer, with its own entry in the startup menu. From the USB drive, use your brand's boot menu key, because the drive has no fixed firmware entry.",
   "atalho.sem-uefi": "This computer does not start in UEFI, and the shortcut needs a UEFI firmware entry.",
   "erro.pc-atalho": "I could not create the desktop shortcut. Try again.",
-  "erro.pc-ler-entrada": "I could not read this computer's firmware boot menu. Try again."
+  "erro.pc-ler-entrada": "I could not read this computer's firmware boot menu. Try again.",
+  "atualizacoes.midia.dica": "No internet? Plug in a USB stick or SSD with the Ekfrase-Atualizacoes folder and press Check now.",
+  "atualizacoes.situacao.em-dia.midia": "No internet, and the drive has no newer version than yours.",
+  "atualizacoes.situacao.disponivel.midia": "There is a new version ({nova}) on the drive.",
+  "atualizacoes.situacao.baixando.midia": "Copying version {nova} from the drive… {pct}%. Do not remove the drive now.",
+  "atualizacoes.erro.sem-midia": "No internet, and no drive plugged into this computer has updates.",
+  "atualizacoes.erro.midia": "The drive could not be read to the end. Plug it in again and try once more."
 }
