@@ -14,13 +14,16 @@
  * - ao abrir (FB-0002): o mundo da última vez (o rascunho, se tinha mudança que a nuvem não tem; senão
  *   o último salvo na nuvem). Mundo novo só na primeira vez ou em "Gerar novo mundo".
  */
+import '@fontsource/cormorant-garamond/latin-600.css';
+import '@fontsource/cormorant-garamond/latin-600-italic.css';
 import '@fontsource/cormorant-garamond/latin-700.css';
 import '@fontsource/cinzel/latin-700.css';
 import '@fontsource/atkinson-hyperlegible-next/latin-400.css';
 import '@fontsource/atkinson-hyperlegible-next/latin-700.css';
 import '@ekfrase/nucleo/estilo/tokens.css';
+import './tema.css';
 import { aplicarTema, criarTradutor, iniciarIdioma, montarCatalogo, temaAtual } from '@ekfrase/nucleo';
-import { AcoesTopo, ApagarEspaco, ChavesNesteAparelho, EntradaApp, FaixaDeConflitos, Janela, Lixeira, RedeEAparelhos, RodapeEkfrase, chaves, jogo, entradaPedida, ligarSincroniaPorMidia, limparEntradaPedida, noApp, pluginsInstalados, ponte, site, telaNoApp, type Documento } from '@ekfrase/interface';
+import { AcoesTopo, ApagarEspaco, ChavesNesteAparelho, EntradaApp, FaixaDeConflitos, Janela, Lixeira, RedeEAparelhos, RodapeEkfrase, chaves, computadorDoEkfrase, jogo, entradaPedida, ligarSincroniaPorMidia, limparEntradaPedida, noApp, pluginsInstalados, ponte, site, telaNoApp, type Documento } from '@ekfrase/interface';
 import { oferecerApp } from '@ekfrase/interface/troca-por-midia.ts';
 import { DocStore, loadFile, missingPlugins } from '@ekfrase/maker-doc';
 import type { Documento as DocDoNucleo, Papel } from '@ekfrase/sincronia';
@@ -173,6 +176,7 @@ function Entrada({ aoEntrar, aoAbrir }: { aoEntrar: () => void; aoAbrir?: () => 
       nome={t('app.title')}
       descricao={t('entry.description')}
       podeCriar
+      computador={computadorDoEkfrase()}
       arquivos
       aoEntrar={aoEntrar}
       {...(aoAbrir ? { aoAbrir } : {})}

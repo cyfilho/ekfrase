@@ -9,7 +9,6 @@ import {
   DocStore,
   FILE_EXTENSION,
   MEDIA_TYPE,
-  exportJson,
   loadFile,
   saveFile,
   type ApplyResult,
@@ -167,12 +166,6 @@ export class DocumentSession {
       this.dirty = false;
       this.emit();
     }
-    return fileName;
-  }
-
-  exportJson(): string {
-    const fileName = fileNameFor(this.store.getMeta().name, '.json');
-    download(exportJson(this.store, APP_ID), fileName, 'application/json');
     return fileName;
   }
 }

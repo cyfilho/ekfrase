@@ -1,24 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import {
-  CoreError,
-  MAX_LEVEL,
-  cell,
-  cellAt,
-  cellCenter,
-  cellKey,
-  children,
-  digit,
-  parent,
-  spacing,
-  type Cell,
-  type Point,
-} from '@ekfrase/maker-core';
+import { CoreError, cellAt, cellKey, spacing, type Cell, type Point } from '@ekfrase/maker-core';
 import { chaveNoEndereco, enderecoDaEntrega, entregar, identificar, podeAbrir, receber } from '@ekfrase/arquivo';
 import { aoMudarEndereco, avisarMudanca, capturarLinks, ligarAppNoCelular, linksDoApp, migrarHashAntigo, noApp, telaNoApp } from '@ekfrase/interface';
 import { DocError, type Command } from '@ekfrase/maker-doc';
 import { BIOMES, DEFAULT_GENERATOR, GenError, type BiomeId } from '@ekfrase/maker-gen';
-import { BRUSHES, brushAvailable, layersOf, type Brush } from './brushes';
+import { dentroDaBorracha } from './borracha';
+import { BRUSHES, brushAvailable, layersOf, miniaturaDoBioma, type Brush, type BrushGroup, type BrushLayer } from './brushes';
 import {
   abrirCompartilhar,
   abrirMeusMundos,
@@ -39,9 +27,11 @@ import {
   type PresencaDoMapa,
 } from './casca';
 import { DocumentSession, randomSeed, SoLeitura } from './document';
+import { porIcones } from './icones';
+import { noLugar } from './lugar';
 import { TerrainView } from './terrain';
 import { TileLayer } from './tiles';
-import type { TileStyle } from '@ekfrase/maker-render';
+import { EditIndex, type TileStyle } from '@ekfrase/maker-render';
 import {
   BIOME_KEYS,
   CORE_ERROR_KEYS,
@@ -59,10 +49,10 @@ import {
   activeLevel,
   clampScale,
   lerpCamera,
-  levelRotation,
   panBy,
   scaleForLevel,
   screenToWorld,
+  worldToScreen,
   zoomAt,
   type Camera,
 } from './view';
@@ -71,12 +61,8 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 
 const stage = $('stage');
 const canvas = $<HTMLCanvasElement>('map');
-const slider = $<HTMLInputElement>('level-slider');
-const ladder = $('level-ladder');
-const optUpper = $<HTMLInputElement>('opt-upper');
-const optDigits = $<HTMLInputElement>('opt-digits');
-const optAlign = $<HTMLInputElement>('opt-align');
-const optTerrain = $<HTMLInputElement>('opt-terrain');
+const optGrid = $<HTMLInputElement>('opt-grid');
+const optNames = $<HTMLInputElement>('opt-names');
 const toast = $('toast');
 const docName = $<HTMLInputElement>('doc-name');
 const docFile = $<HTMLInputElement>('doc-file');
@@ -93,9 +79,6 @@ const tileLayer = new TileLayer(() => requestDraw());
 /** Limite do centro da câmera, para as coordenadas do nível 0 ficarem longe do limite de int32. */
 const WORLD_LIMIT_M = 1e9;
 
-/** Propriedade de edição usada pela marca de teste (DEC-041). Valor: cor 0–6. */
-const MARK_PROP = 'mark';
-
 let session: DocumentSession;
 
 // ---------- preferências (só conveniência local; nada disso é dado do mapa) ----------
@@ -104,10 +87,8 @@ const PREFS_KEY = 'ekfrase.viewer.prefs';
 
 interface Prefs {
   locale?: string;
-  showUpper?: boolean;
-  showDigits?: boolean;
-  align?: boolean;
-  showTerrain?: boolean;
+  grid?: boolean;
+  names?: boolean;
   style?: TileStyle;
 }
 
@@ -122,10 +103,8 @@ function loadPrefs(): Prefs {
 function savePrefs(): void {
   const prefs: Prefs = {
     locale: getLocale(),
-    showUpper: optUpper.checked,
-    showDigits: optDigits.checked,
-    align: optAlign.checked,
-    showTerrain: optTerrain.checked,
+    grid: optGrid.checked,
+    names: optNames.checked,
     style: mapStyle,
   };
   try {
@@ -140,8 +119,8 @@ function savePrefs(): void {
 let width = 1;
 let height = 1;
 let camera: Camera = { cx: 0, cy: 0, scale: scaleForLevel(0), rotation: 0 };
-let selected: Cell | null = null;
-let hover: Cell | null = null;
+/** Onde o mouse está no mapa (o alcance do pincel segue o zoom). */
+let mouse: Point | null = null;
 let theme: Theme;
 const renderer = new Renderer(canvas);
 
@@ -169,11 +148,6 @@ function animateTo(target: Camera, duration = 450): void {
   requestDraw();
 }
 
-function desiredRotation(): number {
-  if (!optAlign.checked) return 0;
-  return levelRotation(selected ? selected.level : activeLevel(camera.scale));
-}
-
 // ---------- desenho ----------
 
 let frame = 0;
@@ -190,22 +164,10 @@ function drawFrame(now: number): void {
     camera = lerpCamera(animation.from, animation.to, k);
     if (k >= 1) animation = null;
     else again = true;
-  } else {
-    // Giro suave quando a vista acompanha o nível.
-    const target = desiredRotation();
-    let dr = target - camera.rotation;
-    while (dr > Math.PI) dr -= 2 * Math.PI;
-    while (dr < -Math.PI) dr += 2 * Math.PI;
-    if (Math.abs(dr) > 1e-4) {
-      camera = { ...camera, rotation: reducedMotion.matches ? target : camera.rotation + dr * 0.18 };
-      again = true;
-    } else if (dr !== 0) {
-      camera = { ...camera, rotation: target };
-    }
   }
 
   const level = activeLevel(camera.scale);
-  const tiles = optTerrain.checked && terrain.available ? tileLayer : null;
+  const tiles = terrain.available ? tileLayer : null;
   tileLayer.setStyle(mapStyle);
   const stats = renderer.draw(
     {
@@ -213,22 +175,19 @@ function drawFrame(now: number): void {
       width,
       height,
       level,
-      selected,
-      hover,
-      showUpper: optUpper.checked,
-      showDigits: optDigits.checked,
-      markOf: markLookup(),
+      hover: pincelSobOMouse(level),
       tiles,
-      editMode,
+      grid: optGrid.checked,
+      pin: lugar,
       stroke: strokePreview,
-      labels,
+      labels: optNames.checked || tool === 'label' ? labels : [],
       selectedLabel,
       cursors: cursores,
     },
     theme,
   );
   labelBoxes = stats.labelBoxes;
-  updateHud(level, stats.visibleCells);
+  updateHud(level);
   // A prévia da pincelada some quando os ladrilhos redesenhados chegam.
   if (strokePreview && !stroke && (!tiles || !tileLayer.stale)) {
     strokePreview = null;
@@ -240,15 +199,11 @@ function drawFrame(now: number): void {
 
 let lastHud = '';
 
-function updateHud(level: number, visible: number): void {
-  const key = `${level}|${visible}|${camera.scale}|${getLocale()}`;
+function updateHud(level: number): void {
+  const key = `${level}|${camera.scale}|${getLocale()}`;
   if (key === lastHud) return;
   lastHud = key;
-  $('level-badge').textContent = t('level.badge', { level });
-  $('level-spacing').textContent = t('level.spacing', { distance: formatDistance(spacing(level)) });
-  $('visible-count').textContent = t('grid.visibleCells', { count: visible });
-  slider.value = String(level);
-  for (const el of ladder.children) el.classList.toggle('active', el.textContent === String(level));
+  renderDicaDoPincel(level);
 
   // Barra de escala com um valor "redondo" (1, 2 ou 5 × 10^n) de até ~140 px.
   const maxMetres = 140 / camera.scale;
@@ -256,14 +211,9 @@ function updateHud(level: number, visible: number): void {
   const nice = [5, 2, 1].map((m) => m * pow).find((v) => v <= maxMetres) ?? pow;
   $('scale-bar').style.width = `${nice * camera.scale}px`;
   $('scale-label').textContent = formatDistance(nice);
-  $('brush-info').textContent = t('brush.level', { level, size: formatDistance(spacing(level)) });
 }
 
-// ---------- seleção e painel ----------
-
-function addressText(c: Cell): string {
-  return t('cell.address', { level: c.level, q: c.q, r: c.r });
-}
+// ---------- avisos ----------
 
 let toastTimer = 0;
 
@@ -282,43 +232,6 @@ function showError(e: unknown): void {
   else throw e;
 }
 
-/** Cor da marca que vale para a célula (própria ou do ancestral mais próximo). */
-function markLookup(): ((c: Cell) => number | undefined) | null {
-  if (!session || session.store.editCount() === 0) return null;
-  const store = session.store;
-  return (c) => {
-    const v = store.effectiveEdit(c, MARK_PROP)?.value;
-    return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 7 ? v : undefined;
-  };
-}
-
-function renderMarks(c: Cell): void {
-  const box = $('mark-swatches');
-  box.replaceChildren();
-  const own = session.store.getEdit(c, MARK_PROP);
-  for (let d = 0; d < 7; d++) {
-    const b = document.createElement('button');
-    b.className = 'mark-btn';
-    b.style.background = `var(--kid-${d})`;
-    const label = t('mark.set', { n: d + 1 });
-    b.title = label;
-    b.setAttribute('aria-label', label);
-    b.setAttribute('aria-pressed', String(own === d));
-    b.onclick = () => runCommand(() => session.apply({ type: 'edit.set', cell: c, prop: MARK_PROP, value: d }));
-    box.append(b);
-  }
-  const clear = document.createElement('button');
-  clear.className = 'chip';
-  clear.textContent = t('mark.clear');
-  clear.disabled = own === undefined;
-  clear.onclick = () => runCommand(() => session.apply({ type: 'edit.clear', cell: c, prop: MARK_PROP }));
-  box.append(clear);
-
-  const eff = session.store.effectiveEdit(c, MARK_PROP);
-  $('mark-status').textContent =
-    own !== undefined ? t('mark.own') : eff ? t('mark.inherited', { address: addressText(eff.from) }) : '';
-}
-
 function runCommand(f: () => unknown): void {
   try {
     f();
@@ -327,148 +240,106 @@ function runCommand(f: () => unknown): void {
   }
 }
 
-function select(c: Cell | null): void {
-  selected = c;
-  renderSelection();
+// ---------- o que há aqui (um clique com a mão) ----------
+
+let lugar: Point | null = null;
+/** As camadas pintadas em busca por ponto; refeitas só quando alguém pergunta depois de uma mudança. */
+let indice: EditIndex | null = null;
+
+function abrirLugar(p: Point | null): void {
+  lugar = p;
+  renderLugar();
   requestDraw();
 }
 
-/** Seleciona e enquadra a célula de modo que os 7 filhos fiquem bem visíveis. */
-function focusCell(c: Cell): void {
-  select(c);
-  const center = cellCenter(c);
-  const level = Math.max(0, c.level - 1);
-  const rotation = optAlign.checked ? levelRotation(c.level) : 0;
-  animateTo({ cx: center.x, cy: center.y, scale: scaleForLevel(level), rotation });
+function renderLugar(): void {
+  const caixa = $('lugar');
+  const world = session.store.world();
+  let ver: ReturnType<typeof noLugar> | null = null;
+  if (lugar) {
+    // mais fino que o pincel: o terreno do próprio ponto, não a média da região
+    const level = Math.max(0, activeLevel(camera.scale) - 4);
+    try {
+      const s = terrain.sample(cellAt(level, lugar));
+      if (s) {
+        if (!indice) {
+          const l = paintedLayers();
+          indice = new EditIndex(l.paint, l.relief, world.s0M);
+        }
+        ver = noLugar(s, indice, lugar, level);
+      }
+    } catch {
+      // fora do alcance das coordenadas
+    }
+  }
+  if (!ver) lugar = null;
+  caixa.hidden = !ver;
+  if (!ver) return;
+  const mar = ver.biome === 'ocean';
+  $('lugar-bioma').textContent = t(BIOME_KEYS[ver.biome]);
+  $('lugar-altura-nome').textContent = t(mar ? 'terrain.depth' : 'terrain.elevation');
+  $('lugar-altura').textContent = formatNumber(Math.abs(ver.elevationM), { style: 'unit', unit: 'meter', maximumFractionDigits: 0 });
+  $('lugar-temperatura').textContent = formatNumber(ver.temperatureC, { style: 'unit', unit: 'celsius', maximumFractionDigits: 0 });
+  $('lugar-umidade').textContent = formatNumber(ver.moisture, { style: 'percent', maximumFractionDigits: 0 });
+  // no mar, a umidade do chão não diz nada
+  $('lugar-umidade').hidden = mar;
+  $('lugar-umidade-nome').hidden = mar;
+  $('lugar-pintado').hidden = !ver.pintado;
 }
 
-function renderSelection(): void {
-  const empty = $('selection-empty');
-  const body = $('selection-body');
-  $('clear-selection').hidden = !selected;
-  if (!selected) {
-    empty.hidden = false;
-    body.hidden = true;
-    return;
-  }
-  const c = selected;
-  empty.hidden = true;
-  body.hidden = false;
-  $('sel-address').textContent = addressText(c);
-  $('sel-digit').textContent = c.level < MAX_LEVEL ? formatNumber(digit(c)) : '';
-  const center = cellCenter(c);
-  $('sel-center').textContent = t('selection.centerValue', {
-    x: formatDistance(center.x),
-    y: formatDistance(center.y),
-  });
-  renderMarks(c);
-  renderTerrainInfo(c);
-
-  const parentBtn = $<HTMLButtonElement>('sel-parent');
-  const hasParent = c.level < MAX_LEVEL;
-  parentBtn.hidden = !hasParent;
-  $('sel-no-parent').hidden = hasParent;
-  if (hasParent) {
-    const p = parent(c);
-    parentBtn.textContent = addressText(p);
-    parentBtn.setAttribute('aria-label', t('selection.select', { address: addressText(p) }));
-    parentBtn.onclick = () => focusCell(p);
-  }
-
-  const list = $('sel-children');
-  list.replaceChildren();
-  const hasChildren = c.level > 0;
-  list.hidden = !hasChildren;
-  $('sel-no-children').hidden = hasChildren;
-  if (!hasChildren) return;
-  children(c).forEach((k, d) => {
-    const li = document.createElement('li');
-    const btn = document.createElement('button');
-    btn.className = 'chip';
-    btn.setAttribute('aria-label', t('selection.select', { address: addressText(k) }));
-    const sw = document.createElement('span');
-    sw.className = 'swatch';
-    sw.style.background = `var(--kid-${d})`;
-    const label = document.createElement('span');
-    label.textContent = addressText(k);
-    const dig = document.createElement('span');
-    dig.className = 'digit';
-    dig.textContent = t('selection.childDigit', { digit: d });
-    btn.append(sw, label, dig);
-    btn.onclick = () => focusCell(k);
-    li.append(btn);
-    list.append(li);
+function setupLugar(): void {
+  $('lugar-fechar').addEventListener('click', () => abrirLugar(null));
+  $('lugar-nomear').addEventListener('click', () => {
+    const p = lugar;
+    if (!p) return;
+    abrirLugar(null);
+    openLabelForm(worldToScreen(camera, width, height, p), p);
   });
 }
 
 // ---------- mundo e terreno gerado ----------
-
-function renderTerrainInfo(c: Cell): void {
-  const box = $('terrain-info');
-  const s = terrain.sample(c);
-  box.hidden = !s;
-  if (!s) return;
-  // Bioma pintado à mão (própria célula ou ancestral) vence o gerado (§4).
-  const painted = session.store.effectiveEdit(c, 'biome');
-  const paintedBiome =
-    painted && typeof painted.value === 'string' && (BIOMES as readonly string[]).includes(painted.value)
-      ? (painted.value as BiomeId)
-      : null;
-  const biome = paintedBiome ?? s.biome;
-  $('terrain-swatch').style.background = `var(--biome-${biome})`;
-  $('terrain-biome').textContent = t(BIOME_KEYS[biome]);
-  $('terrain-painted').textContent = painted && paintedBiome ? t('terrain.painted', { address: addressText(painted.from) }) : '';
-  $('terrain-elevation').textContent = formatNumber(s.elevationM, { style: 'unit', unit: 'meter', maximumFractionDigits: 0 });
-  $('terrain-temperature').textContent = formatNumber(s.temperatureC, {
-    style: 'unit',
-    unit: 'celsius',
-    maximumFractionDigits: 1,
-  });
-  $('terrain-moisture').textContent = formatNumber(s.moisture, { style: 'percent', maximumFractionDigits: 0 });
-}
 
 function renderWorld(): void {
   const w = session.store.world();
   if (document.activeElement !== worldSeed) worldSeed.value = w.seed;
   if (document.activeElement !== worldNs) worldNs.value = String(w.extentKm.ns);
   if (document.activeElement !== worldEw) worldEw.value = String(w.extentKm.ew);
+  // só o que a pessoa precisa resolver: o mundo sem gerador (de versão antiga) ou de um gerador que falta aqui
   const none = w.generator.id === 'org.ekfrase.generator.none';
-  $('world-generator').textContent = none
-    ? t('world.noGenerator')
-    : terrain.error
-      ? t(GEN_ERROR_KEYS[terrain.error.code])
-      : t('world.generator', { id: `${w.generator.id}@${w.generator.version}` });
+  const aviso = $('world-generator');
+  aviso.textContent = none ? t('world.noGenerator') : terrain.error ? t(GEN_ERROR_KEYS[terrain.error.code]) : '';
+  aviso.hidden = !aviso.textContent;
   $('world-use-basic').hidden = !none;
 }
 
 /** Atualiza o amostrador quando semente, extensão ou gerador mudam. */
 function syncTerrain(): void {
   const world = session.store.world();
-  if (terrain.update(world)) {
-    if (selected) renderSelection();
-    requestDraw();
-  }
+  if (terrain.update(world)) requestDraw();
   tileLayer.setWorld(terrain.available ? world : null);
   const layers = paintedLayers();
   tileLayer.setEdits(layers.paint, layers.relief);
+  indice = null;
 }
 
 /** Enquadra a extensão do mundo inteira, de norte para cima. */
 function fitWorld(animate = true): void {
   const w = session.store.world();
   const scale = Math.min(width / (w.extentKm.ew * 1000), height / (w.extentKm.ns * 1000)) * 0.92;
-  const target = { cx: 0, cy: 0, scale, rotation: optAlign.checked ? desiredRotation() : 0 };
+  const target = { cx: 0, cy: 0, scale, rotation: 0 };
   if (animate) animateTo(target, 600);
   else setCamera(target);
 }
 
+/** Muda a semente ou o tamanho do mundo aberto (o que foi desenhado fica onde está; Desfazer volta). */
 function applyWorld(seed: string): void {
   const ns = Number(worldNs.value);
   const ew = Number(worldEw.value);
   const before = session.store.world().extentKm;
   if (!(ns >= 1 && ns <= 20000 && ew >= 1 && ew <= 20000)) {
     showToast(t('error.gen.invalid-world'));
-    renderWorld();
+    worldNs.value = String(before.ns);
+    worldEw.value = String(before.ew);
     return;
   }
   runCommand(() => session.apply({ type: 'world.update', patch: { seed, extentKm: { ns, ew } } }));
@@ -476,7 +347,7 @@ function applyWorld(seed: string): void {
 }
 
 /**
- * "Gerar novo mundo" (e o globo do castelo). Um mundo com algo feito (pintura, nomes, nome próprio) não
+ * "Sortear outro mundo" (e o globo do castelo). Um mundo com algo feito (pintura, nomes, nome próprio) não
  * é trocado: o atual fica salvo em Meus mundos e abre um documento novo, com outra semente (FB-0001).
  * Um mundo ainda intocado só troca de semente.
  */
@@ -491,16 +362,20 @@ async function gerarNovoMundo(): Promise<void> {
   }
   if (!(await guardarAntesDeTrocar())) return;
   await mundoNovo();
-  select(null);
+  abrirLugar(null);
   fitWorld();
   showToast(t('world.newKept'));
 }
 
 function setupWorld(): void {
   $('world-apply').addEventListener('click', () => void gerarNovoMundo());
-  worldSeed.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') applyWorld(worldSeed.value);
+  // vale ao sair do campo ou com Enter
+  worldSeed.addEventListener('change', () => {
+    const atual = session.store.world().seed;
+    if (!worldSeed.value.trim()) worldSeed.value = atual;
+    else if (worldSeed.value !== atual) applyWorld(worldSeed.value);
   });
+  for (const campo of [worldNs, worldEw]) campo.addEventListener('change', () => applyWorld(session.store.world().seed));
   $('world-fit').addEventListener('click', () => fitWorld());
   $('world-use-basic').addEventListener('click', () =>
     runCommand(() =>
@@ -517,13 +392,38 @@ function buildBiomeLegend(): void {
   list.replaceChildren();
   for (const b of BIOMES) {
     const li = document.createElement('li');
-    const sw = document.createElement('span');
-    sw.className = 'sw';
-    sw.style.background = `var(--biome-${b})`;
+    const sw = document.createElement('img');
+    sw.src = miniaturaDoBioma(b);
+    sw.alt = '';
     const label = document.createElement('span');
     label.textContent = t(BIOME_KEYS[b]);
     li.append(sw, label);
     list.append(li);
+  }
+}
+
+/** Os atalhos da seção "Como usar": a tecla e o que ela faz. */
+function buildTeclas(): void {
+  const linhas: readonly (readonly [string, string])[] = [
+    [t('help.key.wheel'), t('help.wheel')],
+    [t('help.key.drag'), t('help.drag')],
+    [t('help.key.space'), t('help.space')],
+    ['V', t('help.v')],
+    ['B', t('help.b')],
+    ['N', t('help.n')],
+    ['X', t('help.x')],
+    ['F', t('help.f')],
+    ['Ctrl+Z', t('help.undo')],
+    ['Ctrl+Y', t('help.redo')],
+  ];
+  const lista = $('teclas');
+  lista.replaceChildren();
+  for (const [tecla, oque] of linhas) {
+    const dt = document.createElement('dt');
+    dt.textContent = tecla;
+    const dd = document.createElement('dd');
+    dd.textContent = oque;
+    lista.append(dt, dd);
   }
 }
 
@@ -537,8 +437,9 @@ function applyLocale(): void {
   renderDocument();
   renderWorld();
   buildBiomeLegend();
-  buildBrushPicker();
-  renderSelection();
+  buildTeclas();
+  renderTools();
+  renderLugar();
   requestDraw();
 }
 
@@ -550,7 +451,6 @@ function renderDocument(): void {
   const status = $('doc-status');
   status.textContent = t(session.dirty ? 'doc.unsaved' : 'doc.saved');
   status.classList.toggle('unsaved', session.dirty);
-  $('doc-edits').textContent = t('doc.edits', { count: store.editCount() });
   $<HTMLButtonElement>('doc-undo').disabled = !store.canUndo();
   $<HTMLButtonElement>('doc-redo').disabled = !store.canRedo();
 }
@@ -599,12 +499,14 @@ function setReadOnly(on: boolean): void {
   readOnly = on;
   session.readOnly = on;
   document.querySelector('.app')?.classList.toggle('so-leitura', on);
-  for (const id of ['doc-name', 'world-seed', 'world-ns', 'world-ew', 'label-edit-name', 'label-edit-category']) {
+  for (const id of ['doc-name', 'world-seed', 'world-ns', 'world-ew']) {
     const el = document.getElementById(id);
     if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) el.disabled = on;
   }
-  if (on) setMode(false);
-  renderTools();
+  if (on) {
+    hideLabelForm();
+    setTool('move');
+  }
 }
 
 let presencaDoMapa: PresencaDoMapa | null = null;
@@ -670,7 +572,7 @@ async function abrirArquivo(bytes: Uint8Array, nome: string): Promise<void> {
   try {
     // o "Aberto: …" sai da casca (no núcleo, o arquivo vira um mundo novo da lista)
     await mundoDoArquivo(bytes);
-    select(null);
+    abrirLugar(null);
     fitWorld();
   } catch (e) {
     showError(e);
@@ -683,11 +585,10 @@ function setupDocument(): void {
     // toda mudança vai para o rascunho e, depois, para a nuvem (FB-0001)
     if (session.dirty) mudou();
     refreshLabels();
-    renderLabelCard();
     syncTerrain();
     renderDocument();
     renderWorld();
-    renderSelection();
+    renderLugar();
     requestDraw();
   });
   syncTerrain();
@@ -701,7 +602,7 @@ function setupDocument(): void {
     if (!(await guardarAntesDeTrocar())) return;
     // o mundo novo já é "o da última vez": vai para a nuvem e é ele que abre ao recarregar
     await mundoNovo();
-    select(null);
+    abrirLugar(null);
     fitWorld();
   });
   // Abrir e Salvar são da nuvem (a conta Ekfrase); Importar e Exportar, do arquivo .ekfr
@@ -722,7 +623,6 @@ function setupDocument(): void {
   });
   $('doc-save').addEventListener('click', () => void salvarNaNuvem());
   $('doc-export').addEventListener('click', () => void saveDocument());
-  $('doc-json').addEventListener('click', () => runCommand(() => session.exportJson()));
   $('doc-undo').addEventListener('click', undo);
   $('doc-redo').addEventListener('click', redo);
 
@@ -751,20 +651,51 @@ function setupDocument(): void {
   });
 }
 
+// ---------- ferramentas, pincéis e nomes de lugares ----------
 
-// ---------- modo, ferramentas, pincéis e nomes de lugares ----------
-
-type Tool = 'select' | 'brush' | 'eraser' | 'label';
-let editMode = false;
-let tool: Tool = 'select';
-let brush: Brush = BRUSHES.find((b) => b.id === 'trees:broadleaf')!;
+type Tool = 'move' | BrushGroup | 'label' | 'eraser';
+const TOOLS: readonly Tool[] = ['move', 'biome', 'relief', 'vegetation', 'building', 'label', 'eraser'];
+const OPTIONS_TITLE: Readonly<Record<Exclude<Tool, 'move'>, string>> = {
+  biome: 'options.biome',
+  relief: 'options.relief',
+  vegetation: 'options.vegetation',
+  building: 'options.building',
+  label: 'options.label',
+  eraser: 'options.eraser',
+};
+let tool: Tool = 'move';
+/** A última ferramenta além da mão (a tecla E alterna as duas). */
+let lastTool: Tool = 'biome';
+const firstOf = (g: BrushGroup): Brush => BRUSHES.find((b) => b.group === g)!;
+/** O pincel escolhido em cada ferramenta: trocar de ferramenta e voltar não perde a escolha. */
+const chosen: Record<BrushGroup, Brush> = {
+  biome: BRUSHES.find((b) => b.id === 'biome:forest')!,
+  relief: firstOf('relief'),
+  vegetation: firstOf('vegetation'),
+  building: firstOf('building'),
+};
+let lastGroup: BrushGroup = 'biome';
+type Alvo = 'all' | BrushLayer;
+const ERASER: readonly { readonly alvo: Alvo; readonly key: string }[] = [
+  { alvo: 'all', key: 'eraser.all' },
+  { alvo: 'biome', key: 'tool.biome' },
+  { alvo: 'relief', key: 'tool.relief' },
+  { alvo: 'trees', key: 'tool.vegetation' },
+  { alvo: 'building', key: 'tool.building' },
+];
+const LAYERS: readonly BrushLayer[] = ['biome', 'relief', 'trees', 'building'];
+/** O que a borracha apaga. */
+let alvo: Alvo = 'all';
+let optionsOpen = true;
 /** Pincelada em andamento: células tocadas e as já gravadas (a gravação acontece aos poucos). */
 let stroke: {
   readonly cells: Map<string, Cell>;
   readonly flushed: Set<string>;
+  readonly level: number;
   last: Point | null;
   readonly pointer: number;
   lastFlush: number;
+  erased: number;
 } | null = null;
 /** Prévia que fica na tela até os ladrilhos redesenhados chegarem. */
 let strokePreview: StrokePreview | null = null;
@@ -772,112 +703,142 @@ let spaceHeld = false;
 /** Intervalo entre gravações durante a pincelada: as árvores vão surgindo enquanto se arrasta. */
 const FLUSH_MS = 120;
 
-const PREVIEW_BIOME: Readonly<Record<Brush['group'], BiomeId>> = {
+const PREVIEW_BIOME: Readonly<Record<BrushGroup, BiomeId>> = {
   biome: 'plain',
   vegetation: 'forest',
   relief: 'tundra',
   building: 'desert',
 };
 
-function painting(): boolean {
-  return editMode && (tool === 'brush' || tool === 'eraser');
+/** O pincel da ferramenta em uso; null na mão, nos nomes e na borracha. */
+function currentBrush(): Brush | null {
+  return tool === 'move' || tool === 'label' || tool === 'eraser' ? null : chosen[tool];
 }
 
-function setMode(edit: boolean): void {
-  if (edit && readOnly) return;
-  editMode = edit;
-  if (!edit) {
-    endStroke(true);
-    if (tool !== 'select') tool = 'select';
-    hideLabelForm();
+function painting(): boolean {
+  return tool === 'eraser' || currentBrush() !== null;
+}
+
+/** O hexágono que a próxima pincelada pinta. */
+function pincelSobOMouse(level: number): Cell | null {
+  if (!mouse || !painting() || spaceHeld || pointers.size > 0) return null;
+  const b = currentBrush();
+  if (b && !brushAvailable(b, level)) return null;
+  try {
+    return cellAt(level, screenToWorld(camera, width, height, mouse));
+  } catch {
+    return null;
   }
-  renderTools();
-  requestDraw();
 }
 
 function setTool(next: Tool): void {
-  if (readOnly && next !== 'select') return;
+  if (readOnly && next !== 'move') return;
+  endStroke(true);
+  if (next !== tool) optionsOpen = true;
   tool = next;
-  if (next !== 'select') editMode = true;
+  if (next !== 'move') {
+    lastTool = next;
+    abrirLugar(null);
+  }
+  if (next !== 'move' && next !== 'label' && next !== 'eraser') lastGroup = next;
   if (next !== 'label') hideLabelForm();
   renderTools();
   requestDraw();
 }
 
-function renderTools(): void {
-  $('mode-explore').setAttribute('aria-pressed', String(!editMode));
-  $('mode-edit').setAttribute('aria-pressed', String(editMode));
-  $('toolbar').hidden = !editMode;
-  for (const [id, t2] of [['tool-select', 'select'], ['tool-brush', 'brush'], ['tool-eraser', 'eraser'], ['tool-label', 'label']] as const) {
-    $(id).setAttribute('aria-pressed', String(tool === t2));
-  }
-  const level = activeLevel(camera.scale);
-  for (const b of $('brush-pick').querySelectorAll<HTMLButtonElement>('button')) {
-    const def = BRUSHES.find((x) => x.id === b.dataset['brush']);
-    if (!def) continue;
-    const ok = brushAvailable(def, level);
-    b.disabled = !ok;
-    b.setAttribute('aria-pressed', String((tool === 'brush' || tool === 'eraser') && def.id === brush.id));
-    b.title = ok ? t('tool.paintWith', { name: t(def.nameKey) }) : t('brush.zoomIn', { name: t(def.nameKey), level: def.maxLevel ?? 0 });
-  }
-  canvas.classList.toggle('painting', (painting() || tool === 'label') && !spaceHeld);
+/** Clicar na ferramenta em uso recolhe (ou abre) as opções dela. */
+function pressTool(next: Tool): void {
+  if (next === tool && next !== 'move') {
+    optionsOpen = !optionsOpen;
+    renderTools();
+  } else setTool(next);
 }
 
-const GROUP_KEYS: Readonly<Record<Brush['group'], string>> = {
-  biome: 'brush.group.biome',
-  vegetation: 'brush.group.vegetation',
-  relief: 'brush.group.relief',
-  building: 'brush.group.building',
-};
-
-function buildBrushPicker(): void {
-  const box = $('brush-pick');
-  box.replaceChildren();
-  let group = '';
-  for (const b of BRUSHES) {
-    if (b.group !== group) {
-      const head = document.createElement('span');
-      head.className = 'brush-group';
-      head.textContent = t(GROUP_KEYS[b.group]);
-      box.append(head);
-    }
-    group = b.group;
-    const btn = document.createElement('button');
-    btn.className = 'brush-btn';
-    btn.dataset['brush'] = b.id;
-    btn.style.background = b.swatch;
-    if (b.icon) {
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('viewBox', '0 0 24 24');
-      svg.setAttribute('aria-hidden', 'true');
-      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('d', b.icon);
-      svg.append(path);
-      btn.append(svg);
-    }
-    const name = document.createElement('span');
-    name.className = 'brush-name';
-    name.textContent = t(b.shortKey ?? b.nameKey);
-    btn.append(name);
-    btn.setAttribute('aria-label', t(b.nameKey));
-    btn.onclick = () => {
-      brush = b;
-      if (tool !== 'eraser') setTool('brush');
-      else renderTools();
-    };
-    box.append(btn);
+function botaoDePincel(nome: string, img: string | null, escolhido: boolean, aoEscolher: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'pincel';
+  b.setAttribute('aria-pressed', String(escolhido));
+  if (img) {
+    const i = document.createElement('img');
+    i.src = img;
+    i.alt = '';
+    b.append(i);
   }
-  renderTools();
+  const s = document.createElement('span');
+  s.textContent = nome;
+  b.append(s);
+  b.onclick = () => {
+    aoEscolher();
+    renderTools();
+  };
+  return b;
+}
+
+/** A fila de ferramentas e as opções da escolhida. */
+function renderTools(): void {
+  for (const f of TOOLS) $(`tool-${f}`).setAttribute('aria-pressed', String(f === tool));
+  $('opcoes').hidden = tool === 'move' || !optionsOpen;
+  canvas.classList.toggle('painting', tool !== 'move' && !spaceHeld);
+  if (tool === 'move') return;
+  $('opcoes-titulo').textContent = t(OPTIONS_TITLE[tool]);
+  const caixa = $('pinceis');
+  // a escolha com o teclado não perde o foco quando os botões são refeitos
+  const foco = [...caixa.children].indexOf(document.activeElement as Element);
+  caixa.replaceChildren();
+  if (tool === 'eraser') {
+    for (const o of ERASER) caixa.append(botaoDePincel(t(o.key), null, o.alvo === alvo, () => (alvo = o.alvo)));
+  } else if (tool !== 'label') {
+    const g = tool;
+    for (const b of BRUSHES) if (b.group === g) caixa.append(botaoDePincel(t(b.nameKey), b.img, b === chosen[g], () => (chosen[g] = b)));
+  }
+  if (foco >= 0) (caixa.children[foco] as HTMLElement | undefined)?.focus();
+  renderDicaDoPincel(activeLevel(camera.scale));
+}
+
+/** O que o pincel faz neste zoom: o tamanho do toque ou, longe demais, o botão que aproxima. */
+function renderDicaDoPincel(level: number): void {
+  const dica = $('opcoes-dica');
+  const aproximar = $('opcoes-aproximar');
+  const b = currentBrush();
+  const longe = b !== null && !brushAvailable(b, level);
+  aproximar.hidden = !longe;
+  for (const el of $('pinceis').children) (el as HTMLButtonElement).disabled = longe;
+  const size = formatDistance(spacing(level));
+  if (tool === 'label') dica.textContent = t('label.howto');
+  else if (tool === 'eraser') dica.textContent = t('eraser.hint', { size });
+  else if (longe) dica.textContent = t('brush.tooFar');
+  else if (tool === 'relief') dica.textContent = t('brush.reliefSize', { size });
+  else dica.textContent = t('brush.size', { size });
+}
+
+function setupFerramentas(): void {
+  for (const f of TOOLS) {
+    $(`tool-${f}`).addEventListener('click', (e) => {
+      pressTool(f);
+      // com o mouse, o foco volta ao mapa: o Espaço move o mapa e não aperta o botão de novo
+      if (e.detail > 0) canvas.focus({ preventScroll: true });
+    });
+  }
+  $('opcoes-fechar').addEventListener('click', () => {
+    optionsOpen = false;
+    renderTools();
+  });
+  $('opcoes-aproximar').addEventListener('click', () => {
+    const b = currentBrush();
+    if (b?.maxLevel !== undefined) animateTo({ ...camera, scale: scaleForLevel(b.maxLevel) }, 900);
+  });
 }
 
 function startStroke(screen: Point, pointer: number): boolean {
   const level = activeLevel(camera.scale);
-  if (!brushAvailable(brush, level)) {
-    showToast(t('brush.zoomIn', { name: t(brush.nameKey), level: brush.maxLevel ?? 0 }));
+  const b = currentBrush();
+  if (b && !brushAvailable(b, level)) {
+    showToast(t('brush.tooFar'));
     return false;
   }
   session.beginGroup();
-  stroke = { cells: new Map(), flushed: new Set(), last: null, pointer, lastFlush: performance.now() };
+  stroke = { cells: new Map(), flushed: new Set(), level, last: null, pointer, lastFlush: performance.now(), erased: 0 };
   addStrokePoint(screen);
   return true;
 }
@@ -885,7 +846,7 @@ function startStroke(screen: Point, pointer: number): boolean {
 /** Acrescenta à pincelada as células sob o ponteiro, sem deixar buracos entre dois eventos. */
 function addStrokePoint(screen: Point): void {
   if (!stroke) return;
-  const level = activeLevel(camera.scale);
+  const level = stroke.level;
   const world = screenToWorld(camera, width, height, screen);
   const from = stroke.last ?? world;
   const step = spacing(level) * 0.35;
@@ -900,9 +861,10 @@ function addStrokePoint(screen: Point): void {
     }
   }
   stroke.last = world;
+  const b = currentBrush();
   strokePreview = {
     cells: [...stroke.cells.values()],
-    biome: tool === 'eraser' ? null : brush.layer === 'biome' ? (brush.value as BiomeId) : PREVIEW_BIOME[brush.group]!,
+    biome: !b ? null : b.layer === 'biome' ? (b.value as BiomeId) : PREVIEW_BIOME[b.group],
   };
   if (performance.now() - stroke.lastFlush > FLUSH_MS) flushStroke();
   requestDraw();
@@ -911,26 +873,47 @@ function addStrokePoint(screen: Point): void {
 /** Grava as células novas da pincelada (dentro do grupo: tudo vira um só passo de desfazer). */
 function flushStroke(): void {
   if (!stroke) return;
-  const prop = brush.layer;
   const store = session.store;
   const commands: Command[] = [];
+  const novas = new Map<string, Cell>();
   for (const [key, c] of stroke.cells) {
     if (stroke.flushed.has(key)) continue;
     stroke.flushed.add(key);
-    const own = store.getEdit(c, prop);
-    if (tool === 'brush' && own !== brush.value) commands.push({ type: 'edit.set', cell: c, prop, value: brush.value });
-    if (tool === 'eraser' && own !== undefined) commands.push({ type: 'edit.clear', cell: c, prop });
+    novas.set(key, c);
+  }
+  const b = currentBrush();
+  if (b) {
+    for (const c of novas.values()) if (store.getEdit(c, b.layer) !== b.value) commands.push({ type: 'edit.set', cell: c, prop: b.layer, value: b.value });
+  } else if (novas.size > 0) {
+    const pintadas = camadasDaBorracha().flatMap((prop) => store.editsOf(prop).map(({ cell }) => ({ cell, prop })));
+    for (const e of dentroDaBorracha(pintadas, new Set(novas.keys()), stroke.level)) commands.push({ type: 'edit.clear', cell: e.cell, prop: e.prop });
+    stroke.erased += commands.length;
   }
   stroke.lastFlush = performance.now();
   if (commands.length) runCommand(() => session.applyAll(commands));
 }
 
+function camadasDaBorracha(): readonly BrushLayer[] {
+  return alvo === 'all' ? LAYERS : [alvo];
+}
+
+/** A borracha não achou nada para apagar, mas a pintura que se vê ali foi feita de mais longe? */
+function pintadaDeMaisLonge(cells: Iterable<Cell>): boolean {
+  for (const c of cells) for (const prop of camadasDaBorracha()) if (session.store.effectiveEdit(c, prop)) return true;
+  return false;
+}
+
 function endStroke(commit: boolean): void {
   if (!stroke) return;
   if (commit) flushStroke();
+  const fim = stroke;
   stroke = null;
   session.endGroup();
   if (!commit) strokePreview = null;
+  else if (tool === 'eraser' && fim.erased === 0) {
+    strokePreview = null;
+    if (pintadaDeMaisLonge(fim.cells.values())) showToast(t('eraser.farther'));
+  }
   requestDraw();
 }
 
@@ -993,20 +976,22 @@ let editingLabel: string | null = null;
 function placeLabelForm(screen: Point): void {
   const form = $('label-form');
   form.hidden = false;
-  form.style.left = `${Math.min(Math.max(8, screen.x - 140), width - 360)}px`;
-  form.style.top = `${Math.min(Math.max(8, screen.y + 16), height - 64)}px`;
+  form.style.left = `${Math.max(8, Math.min(screen.x - form.offsetWidth / 2, width - form.offsetWidth - 8))}px`;
+  form.style.top = `${Math.max(8, Math.min(screen.y + 18, height - form.offsetHeight - 8))}px`;
 }
 
 function openLabelForm(screen: Point, world: Point): void {
   pendingLabel = world;
   editingLabel = null;
+  selectedLabel = null;
+  $('label-form-delete').hidden = true;
+  $('label-form-cancel').hidden = false;
   placeLabelForm(screen);
   const input = $<HTMLInputElement>('label-new-name');
   input.value = '';
   input.placeholder = t('label.placeholder');
   fillCategories($<HTMLSelectElement>('label-new-category'), lastCategory);
   $('label-submit').textContent = t('label.create');
-  $('label-form-delete').hidden = true;
   input.focus();
 }
 
@@ -1016,20 +1001,25 @@ function openLabelEditor(id: string, screen: Point): void {
   if (!l) return;
   pendingLabel = null;
   editingLabel = id;
+  selectedLabel = id;
+  $('label-form-delete').hidden = false;
+  $('label-form-cancel').hidden = true;
   placeLabelForm(screen);
   const input = $<HTMLInputElement>('label-new-name');
   input.value = l.name;
   fillCategories($<HTMLSelectElement>('label-new-category'), isCategory(l.category) ? l.category : 'region');
   $('label-submit').textContent = t('label.save');
-  $('label-form-delete').hidden = false;
   input.focus();
   input.select();
+  requestDraw();
 }
 
 function hideLabelForm(): void {
   $('label-form').hidden = true;
   pendingLabel = null;
   editingLabel = null;
+  selectedLabel = null;
+  requestDraw();
 }
 
 function createLabel(): void {
@@ -1055,7 +1045,7 @@ function createLabel(): void {
   const at = pendingLabel;
   hideLabelForm();
   runCommand(() => {
-    const { id } = session.apply({
+    session.apply({
       type: 'entity.add',
       entity: {
         type: 'label',
@@ -1063,26 +1053,7 @@ function createLabel(): void {
         components: { name, category, level: activeLevel(camera.scale) },
       },
     });
-    if (id) selectLabel(id);
   });
-}
-
-function selectLabel(id: string | null): void {
-  selectedLabel = id;
-  if (id) selected = null;
-  renderSelection();
-  renderLabelCard();
-  requestDraw();
-}
-
-function renderLabelCard(): void {
-  const card = $('label-card');
-  const l = labels.find((x) => x.id === selectedLabel);
-  card.hidden = !l;
-  if (!l) return;
-  const name = $<HTMLInputElement>('label-edit-name');
-  if (document.activeElement !== name) name.value = l.name;
-  fillCategories($<HTMLSelectElement>('label-edit-category'), isCategory(l.category) ? l.category : 'region');
 }
 
 function setupLabels(): void {
@@ -1096,24 +1067,9 @@ function setupLabels(): void {
   $('label-form-delete').addEventListener('click', () => {
     const id = editingLabel;
     hideLabelForm();
-    if (!id) return;
-    selectLabel(null);
-    runCommand(() => session.apply({ type: 'entity.remove', id }));
+    if (id) runCommand(() => session.apply({ type: 'entity.remove', id }));
   });
-  $('label-edit-name').addEventListener('change', () => {
-    const name = $<HTMLInputElement>('label-edit-name').value.trim();
-    if (selectedLabel && name) runCommand(() => session.apply({ type: 'entity.setComponent', id: selectedLabel!, name: 'name', value: name }));
-  });
-  $('label-edit-category').addEventListener('change', () => {
-    const v = $<HTMLSelectElement>('label-edit-category').value;
-    if (selectedLabel && isCategory(v)) runCommand(() => session.apply({ type: 'entity.setComponent', id: selectedLabel!, name: 'category', value: v }));
-  });
-  $('label-delete').addEventListener('click', () => {
-    if (!selectedLabel) return;
-    const id = selectedLabel;
-    selectLabel(null);
-    runCommand(() => session.apply({ type: 'entity.remove', id }));
-  });
+  $('label-form-cancel').addEventListener('click', hideLabelForm);
 }
 
 /** Nome de lugar sob o ponto da tela (o último desenhado fica por cima). */
@@ -1151,6 +1107,7 @@ canvas.addEventListener('pointerdown', (e) => {
   } else if (painting() && e.button === 0 && !spaceHeld && startStroke(p, e.pointerId)) {
     return;
   }
+  hideLabelForm();
   pointers.set(e.pointerId, p);
   dragDistance = 0;
   if (pointers.size === 2) {
@@ -1163,20 +1120,14 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   const p = localPoint(e);
   enviarCursor(p);
+  // no toque não há ponteiro parado em cima do mapa: o alcance do pincel só aparece com o mouse
+  mouse = e.pointerType === 'touch' ? null : p;
   if (stroke && e.pointerId === stroke.pointer) {
     addStrokePoint(p);
   }
   const prev = pointers.get(e.pointerId);
   if (!prev) {
-    try {
-      const h = cellAt(activeLevel(camera.scale), screenToWorld(camera, width, height, p));
-      if (!hover || h.q !== hover.q || h.r !== hover.r || h.level !== hover.level) {
-        hover = h;
-        if (editMode) requestDraw();
-      }
-    } catch {
-      hover = null;
-    }
+    if (painting()) requestDraw();
     return;
   }
   pointers.set(e.pointerId, p);
@@ -1204,23 +1155,11 @@ function endPointer(e: PointerEvent): void {
   if (e.type === 'pointerup' && wasSingle && dragDistance < 5 && e.button === 0) {
     const p = localPoint(e);
     const world = screenToWorld(camera, width, height, p);
-    // Clicar num nome (em qualquer ferramenta) seleciona e abre a edição no próprio mapa.
+    // Clicar num nome (em qualquer ferramenta) abre a edição no próprio mapa.
     const hit = labelAt(p);
-    if (hit) {
-      selectLabel(hit);
-      if (!readOnly) openLabelEditor(hit, p);
-      return;
-    }
-    if (tool === 'label') {
-      openLabelForm(p, world);
-      return;
-    }
-    try {
-      selectLabel(null);
-      select(cellAt(activeLevel(camera.scale), world));
-    } catch (err) {
-      showError(err);
-    }
+    if (hit && !readOnly) openLabelEditor(hit, p);
+    else if (tool === 'label') openLabelForm(p, world);
+    else if (tool === 'move') abrirLugar(world);
   }
 }
 
@@ -1228,36 +1167,40 @@ canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('pointerleave', () => {
   enviarCursor(null);
-  if (pointers.size === 0 && hover) {
-    hover = null;
-    requestDraw();
-  }
+  mouse = null;
+  if (painting()) requestDraw();
 });
 
-// Atalhos de ferramenta: E alterna o modo, V seleciona, B pincel, X borracha, N nomes; Espaço segurado move o mapa.
+// Atalhos: V mão, B último pincel, X borracha, N nomes, E alterna a mão e a última ferramenta; Espaço segurado move o mapa.
 window.addEventListener('keydown', (e) => {
   const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === ' ') {
     if (!spaceHeld) {
       spaceHeld = true;
-      renderTools();
+      soltarOuPegar();
     }
     if (e.target === canvas || e.target === document.body) e.preventDefault();
     return;
   }
   const key = e.key.toLowerCase();
-  if (key === 'e') setMode(!editMode);
-  else if (key === 'v') setTool('select');
-  else if (key === 'b') setTool('brush');
+  if (key === 'e') setTool(tool === 'move' ? lastTool : 'move');
+  else if (key === 'v') setTool('move');
+  else if (key === 'b') setTool(lastGroup);
   else if (key === 'x') setTool('eraser');
   else if (key === 'n') setTool('label');
 });
 
+/** Com o Espaço, o pincel vira mão por um instante. */
+function soltarOuPegar(): void {
+  canvas.classList.toggle('painting', tool !== 'move' && !spaceHeld);
+  requestDraw();
+}
+
 window.addEventListener('keyup', (e) => {
   if (e.key === ' ' && spaceHeld) {
     spaceHeld = false;
-    renderTools();
+    soltarOuPegar();
   }
 });
 
@@ -1288,7 +1231,7 @@ canvas.addEventListener('keydown', (e) => {
     '+': () => zoomStep(SQRT7),
     '=': () => zoomStep(SQRT7),
     '-': () => zoomStep(1 / SQRT7),
-    Escape: () => select(null),
+    Escape: () => (lugar ? abrirLugar(null) : setTool('move')),
   };
   const action = actions[e.key];
   if (action) {
@@ -1299,33 +1242,13 @@ canvas.addEventListener('keydown', (e) => {
 
 $('zoom-in').addEventListener('click', () => zoomStep(SQRT7));
 $('zoom-out').addEventListener('click', () => zoomStep(1 / SQRT7));
-$('clear-selection').addEventListener('click', () => select(null));
 
-slider.addEventListener('input', () => {
-  const target = animation ? animation.to : camera;
-  animateTo({ ...target, scale: scaleForLevel(Number(slider.value)) }, 300);
-});
-
-for (const opt of [optUpper, optDigits, optAlign, optTerrain]) {
+for (const opt of [optGrid, optNames]) {
   opt.addEventListener('change', () => {
     savePrefs();
     requestDraw();
   });
 }
-
-/** Mesma cena do diagrama: uma célula do nível 1, de pé, com os 7 filhos. */
-function showDiagram(): void {
-  setMode(true);
-  optAlign.checked = true;
-  savePrefs();
-  const c = cell(1, 0, 0);
-  select(c);
-  const center = cellCenter(c);
-  const fit = (Math.min(width, height) * 0.62) / spacing(1);
-  animateTo({ cx: center.x, cy: center.y, scale: fit, rotation: levelRotation(1) }, 600);
-}
-
-$('btn-diagram').addEventListener('click', showDiagram);
 
 // ---------- início ----------
 
@@ -1349,16 +1272,9 @@ function init(): void {
   const prefs = loadPrefs();
   // o idioma e o tema do Ekfrase (os mesmos em todo o site) mandam: src/casca.tsx
   iniciarIdiomaETema();
-  optUpper.checked = prefs.showUpper ?? true;
-  optDigits.checked = prefs.showDigits ?? true;
-  optAlign.checked = prefs.align ?? false;
-  optTerrain.checked = prefs.showTerrain ?? true;
-
-  for (let l = 0; l <= MAX_LEVEL; l += 2) {
-    const s = document.createElement('span');
-    s.textContent = String(l);
-    ladder.append(s);
-  }
+  optGrid.checked = prefs.grid ?? false;
+  optNames.checked = prefs.names ?? true;
+  porIcones(document);
 
   theme = readTheme(document.documentElement);
   const lerTema = (): void => {
@@ -1373,6 +1289,8 @@ function init(): void {
   setupDocument();
   setupWorld();
   setupLabels();
+  setupLugar();
+  setupFerramentas();
   mapStyle = prefs.style === 'map' ? 'map' : 'satellite';
   const renderStyle = (): void => {
     $('style-map').setAttribute('aria-pressed', String(mapStyle === 'map'));
@@ -1387,19 +1305,13 @@ function init(): void {
   renderStyle();
   $('style-map').addEventListener('click', () => chooseStyle('map'));
   $('style-satellite').addEventListener('click', () => chooseStyle('satellite'));
-  $('mode-explore').addEventListener('click', () => setMode(false));
-  $('mode-edit').addEventListener('click', () => setMode(true));
-  $('tool-select').addEventListener('click', () => setTool('select'));
-  $('tool-brush').addEventListener('click', () => setTool('brush'));
-  $('tool-eraser').addEventListener('click', () => setTool('eraser'));
-  $('tool-label').addEventListener('click', () => setTool('label'));
   onLocaleChange(applyLocale);
   applyLocale();
 
   new ResizeObserver(resize).observe(stage);
   resize();
 
-  // Começa mostrando o mundo inteiro; "Ver como no diagrama" leva à célula de 7 filhos da Fase 1.
+  // Começa mostrando o mundo inteiro.
   fitWorld(false);
   requestDraw();
 
@@ -1421,7 +1333,7 @@ function init(): void {
     if (p === 'novo') void gerarNovoMundo();
     else if (p === 'mapa') chooseStyle('map');
     else if (p === 'satelite') chooseStyle('satellite');
-    else if (p === 'editar') setMode(true);
+    else if (p === 'editar') setTool('biome');
   };
 
   setupPainelETelaCheia();
@@ -1435,7 +1347,7 @@ function init(): void {
     abrir: (bytes, avisar = true) => {
       session.open(bytes);
       if (avisar) showToast(t('doc.opened', { name: session.store.getMeta().name }));
-      select(null);
+      abrirLugar(null);
       fitWorld(false);
     },
     novo: () => session.newDocument(t('doc.untitled')),
@@ -1443,7 +1355,7 @@ function init(): void {
     usar: (store, avisar = true) => {
       session.use(store);
       if (avisar) showToast(t('doc.opened', { name: session.store.getMeta().name }));
-      select(null);
+      abrirLugar(null);
       fitWorld(false);
     },
     marcarSalvo: () => session.markSaved(),
@@ -1451,7 +1363,10 @@ function init(): void {
     sujo: () => session.dirty,
     aviso: showToast,
     erro: showError,
-    estadoNuvem: (texto) => ($('doc-cloud').textContent = texto),
+    estadoNuvem: (texto) => {
+      $('doc-cloud').textContent = texto;
+      $('doc-status').title = texto;
+    },
     somenteLeitura: setReadOnly,
     presenca: usarPresenca,
     pronto: () => {
@@ -1461,47 +1376,102 @@ function init(): void {
   });
 }
 
-// ---------- painel retrátil e tela cheia (FB-0001) ----------
+// ---------- o que se recolhe e a tela cheia (FB-0001, DEC-066) ----------
 
 const PAINEL_KEY = 'ekfrase.maker.painel';
+const FERRAMENTAS_KEY = 'ekfrase.maker.ferramentas';
+const SECOES_KEY = 'ekfrase.maker.secoes';
 
-/**
- * O painel da direita se recolhe (mais espaço para o mapa; lembrado neste aparelho) e a tela cheia
- * esconde topo, painel e rodapé: só o mapa e os controles dele (zoom, ferramentas, pincéis). F liga e
- * desliga a tela cheia; Esc sai.
- */
-function setupPainelETelaCheia(): void {
-  const app = document.querySelector<HTMLElement>('.app')!;
-  const botaoPainel = $<HTMLButtonElement>('toggle-panel');
-  const botaoTela = $<HTMLButtonElement>('toggle-fullscreen');
-  const rotular = (b: HTMLElement, chave: string): void => {
-    b.title = t(chave);
-    b.setAttribute('aria-label', t(chave));
-  };
-  const mostrar = (): void => {
-    const recolhido = app.classList.contains('painel-recolhido');
-    const cheia = app.classList.contains('tela-cheia');
-    botaoPainel.setAttribute('aria-pressed', String(recolhido));
-    botaoTela.setAttribute('aria-pressed', String(cheia));
-    rotular(botaoPainel, recolhido ? 'view.panelShow' : 'view.panelHide');
-    rotular(botaoTela, cheia ? 'view.fullscreenExit' : 'view.fullscreen');
-    dispatchEvent(new Event('resize'));
-  };
-  let recolhido = false;
+function lembrar(chave: string, valor: string): void {
   try {
-    recolhido = localStorage.getItem(PAINEL_KEY) === 'recolhido';
+    localStorage.setItem(chave, valor);
   } catch {
     // sem armazenamento
   }
-  app.classList.toggle('painel-recolhido', recolhido);
-  botaoPainel.addEventListener('click', () => {
-    const r = app.classList.toggle('painel-recolhido');
-    try {
-      localStorage.setItem(PAINEL_KEY, r ? 'recolhido' : 'aberto');
-    } catch {
-      // sem armazenamento
-    }
+}
+
+function lembrado(chave: string): string | null {
+  try {
+    return localStorage.getItem(chave);
+  } catch {
+    return null;
+  }
+}
+
+/** A fila de ferramentas se recolhe numa aba. */
+function setupRecolherFerramentas(): void {
+  const caixa = $('ferramentas');
+  const botao = $('trilho-recolher');
+  const mostrar = (): void => {
+    const recolhidas = caixa.classList.contains('recolhidas');
+    const texto = t(recolhidas ? 'tools.show' : 'tools.hide');
+    botao.title = texto;
+    botao.setAttribute('aria-label', texto);
+    botao.setAttribute('aria-expanded', String(!recolhidas));
+  };
+  caixa.classList.toggle('recolhidas', lembrado(FERRAMENTAS_KEY) === 'recolhidas');
+  botao.addEventListener('click', () => {
+    const r = caixa.classList.toggle('recolhidas');
+    lembrar(FERRAMENTAS_KEY, r ? 'recolhidas' : 'abertas');
+    // recolhidas, nenhum pincel fica na mão sem a pessoa ver
+    if (r) setTool('move');
     mostrar();
+  });
+  onLocaleChange(mostrar);
+  mostrar();
+}
+
+/** Cada parte do menu lembra se estava aberta. */
+function setupSecoes(): void {
+  let salvas: Record<string, boolean> = {};
+  try {
+    salvas = (JSON.parse(lembrado(SECOES_KEY) ?? '{}') ?? {}) as Record<string, boolean>;
+  } catch {
+    // guardado estragado: as de fábrica
+  }
+  for (const d of document.querySelectorAll<HTMLDetailsElement>('details.secao')) {
+    const s = salvas[d.id];
+    if (typeof s === 'boolean') d.open = s;
+    d.addEventListener('toggle', () => {
+      salvas[d.id] = d.open;
+      lembrar(SECOES_KEY, JSON.stringify(salvas));
+    });
+  }
+}
+
+/**
+ * O menu da direita se recolhe (mais espaço para o mapa; lembrado neste aparelho) e a tela cheia esconde topo, menu e
+ * rodapé: só o mapa e os controles dele. F liga e desliga a tela cheia; Esc sai. No celular, o menu é uma gaveta por
+ * cima do mapa e começa sempre fechado.
+ */
+function setupPainelETelaCheia(): void {
+  setupRecolherFerramentas();
+  setupSecoes();
+  const app = document.querySelector<HTMLElement>('.app')!;
+  const botaoTela = $<HTMLButtonElement>('toggle-fullscreen');
+  const estreita = window.matchMedia('(max-width: 820px)');
+  const mostrar = (): void => {
+    const cheia = app.classList.contains('tela-cheia');
+    const texto = t(cheia ? 'view.fullscreenExit' : 'view.fullscreen');
+    botaoTela.setAttribute('aria-pressed', String(cheia));
+    botaoTela.title = texto;
+    botaoTela.setAttribute('aria-label', texto);
+    dispatchEvent(new Event('resize'));
+  };
+  const recolher = (r: boolean): void => {
+    app.classList.toggle('painel-recolhido', r);
+    if (!estreita.matches) lembrar(PAINEL_KEY, r ? 'recolhido' : 'aberto');
+    mostrar();
+  };
+  app.classList.toggle('painel-recolhido', estreita.matches || lembrado(PAINEL_KEY) === 'recolhido');
+  estreita.addEventListener('change', () => app.classList.toggle('painel-recolhido', estreita.matches || lembrado(PAINEL_KEY) === 'recolhido'));
+  $('toggle-panel').addEventListener('click', () => {
+    recolher(false);
+    $('painel-fechar').focus();
+  });
+  $('painel-fechar').addEventListener('click', () => {
+    recolher(true);
+    $('toggle-panel').focus();
   });
   const telaCheia = (ligar: boolean): void => {
     app.classList.toggle('tela-cheia', ligar);

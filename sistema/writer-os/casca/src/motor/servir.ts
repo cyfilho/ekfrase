@@ -65,6 +65,12 @@ export const CSP = [
 ].join('; ');
 
 /**
+ * A mesma política para os apps do Desktop, que podem ter tarefas em segundo plano (Web Workers) do próprio pacote, como no site: o
+ * Maker desenha o mapa nelas. A rede de uma tarefa passa pelas mesmas travas da página.
+ */
+export const CSP_DO_DESKTOP = CSP.replace("worker-src 'none'", "worker-src 'self'");
+
+/**
  * O caminho do pedido, decodificado (`/writer/a%20b` → `/writer/a b`), ou `null` quando o `%` está malformado
  * (`%E0%A4%A`): o `decodeURIComponent` lançaria e o pedido ficaria sem resposta; assim vira 404 (RA-6/B2).
  */

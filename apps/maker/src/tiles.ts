@@ -18,7 +18,7 @@ import {
   type TileKey,
   type TileStyle,
 } from '@ekfrase/maker-render';
-import type { FromWorker, ToWorker, WorkerWorld } from './tile-worker';
+import { criarDesenhista, type FromWorker, type ToWorker, type WorkerWorld } from './tile-draw';
 import { screenToWorld, worldToScreen, type Camera } from './view';
 
 /**
@@ -32,7 +32,8 @@ const MAX_VISIBLE = 900;
 const BLEED_PX = 120;
 
 interface Slot {
-  readonly worker: Worker;
+  readonly enviar: (message: ToWorker) => void;
+  readonly fechar: () => void;
   busy: boolean;
 }
 
@@ -47,7 +48,10 @@ type AnyEdit = PaintEdit | ReliefEdit;
 const editId = (e: AnyEdit): string => 'prop' in e ? `p${e.level}:${e.q}:${e.r}/${e.prop}=${e.value}` : `r${e.level}:${e.q}:${e.r}=${e.kind}`;
 
 export class TileLayer {
-  private readonly slots: Slot[] = [];
+  private slots: Slot[] = [];
+  private world: WorkerWorld | null = null;
+  /** Algum Worker já respondeu: eles abrem aqui. */
+  private workersAbrem = false;
   private readonly cache = new Map<string, ImageBitmap>();
   private readonly inflight = new Map<number, Request>();
   private readonly requested = new Set<string>();
@@ -73,14 +77,38 @@ export class TileLayer {
     const n = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 2) - 1));
     for (let i = 0; i < n; i++) {
       const worker = new Worker(new URL('./tile-worker.ts', import.meta.url), { type: 'module' });
-      const slot: Slot = { worker, busy: false };
-      worker.onmessage = (e: MessageEvent<FromWorker>) => this.receive(slot, e.data);
+      const slot: Slot = { enviar: (m) => worker.postMessage(m), fechar: () => worker.terminate(), busy: false };
+      worker.onmessage = (e: MessageEvent<FromWorker>) => {
+        this.workersAbrem = true;
+        this.receive(slot, e.data);
+      };
+      worker.onerror = () => {
+        if (!this.workersAbrem && this.slots.includes(slot)) this.desenharAqui();
+      };
       this.slots.push(slot);
     }
   }
 
+  /**
+   * Os Workers não abrem neste lugar (o Ekfrase Desktop até a 0.1.39 os proíbe): a própria página desenha, um ladrilho por vez, com uma
+   * pausa entre eles para o mouse e o teclado. Mais devagar, mas o mapa aparece.
+   */
+  private desenharAqui(): void {
+    for (const s of this.slots) s.fechar();
+    this.inflight.clear();
+    this.requested.clear();
+    const desenhar = criarDesenhista((msg) => this.receive(slot, msg));
+    const slot: Slot = { enviar: (m) => (m.type === 'tile' ? void setTimeout(() => desenhar(m)) : desenhar(m)), fechar: () => undefined, busy: false };
+    this.slots = [slot];
+    if (this.world) {
+      slot.enviar({ type: 'world', world: this.world });
+      slot.enviar({ type: 'edits', paint: this.paint, relief: this.relief });
+    }
+    this.onReady();
+  }
+
   private post(message: ToWorker): void {
-    for (const s of this.slots) s.worker.postMessage(message);
+    for (const s of this.slots) s.enviar(message);
   }
 
   /** Troca a visão (Mapa ou Satélite). Os ladrilhos da outra visão continuam no cache. */
@@ -102,6 +130,7 @@ export class TileLayer {
     this.requested.clear();
     this.wanted = [];
     this.active = !!world;
+    this.world = world;
     if (world) {
       this.s0M = world.s0M;
       this.post({ type: 'world', world });
@@ -195,7 +224,7 @@ export class TileLayer {
       this.inflight.set(id, { key, tile: next, worldGen: this.worldGen, editGen: this.editGen });
       this.requested.add(key);
       slot.busy = true;
-      slot.worker.postMessage({ type: 'tile', id, z: next.z, tx: next.tx, ty: next.ty, style: this.style } satisfies ToWorker);
+      slot.enviar({ type: 'tile', id, z: next.z, tx: next.tx, ty: next.ty, style: this.style } satisfies ToWorker);
     }
   }
 

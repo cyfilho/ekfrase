@@ -18,7 +18,7 @@ const so = args.find((a) => a.startsWith('--so='))?.slice(5);
 
 /** O que cada print mostra: o endereço, a conta de exemplo (se precisa entrar) e passos antes do print. */
 const PRINTS = [
-  { id: 'maker', url: 'http://127.0.0.1:5173/maker/app', entrar: 'professora@exemplo.local', inicio: 'http://127.0.0.1:5173/maker/', espera: 3000, passos: async (p) => { await p.getByLabel(/Nome do mundo|World name/).fill('Ilha do Farol'); await p.keyboard.press('Tab'); } },
+  { id: 'maker', url: 'http://127.0.0.1:5173/maker/app', entrar: 'professora@exemplo.local', inicio: 'http://127.0.0.1:5173/maker/', espera: 3000, passos: async (p) => { await p.getByLabel(/Nome do mundo|World name/).fill('Ilha do Farol'); await p.keyboard.press('Tab'); await p.fill('#world-seed', 'farol'); await p.keyboard.press('Enter'); await p.click('#world-fit'); await p.waitForTimeout(1500); await p.waitForFunction(() => document.getElementById('loading').hidden); } },
   {
     id: 'writer',
     url: 'http://127.0.0.1:5350/writer/',
