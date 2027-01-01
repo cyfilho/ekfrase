@@ -64,7 +64,7 @@ export interface TileInput {
   readonly tx: number;
   readonly ty: number;
   readonly size?: number;
-  /** Satélite (padrão: como um globo virtual) ou Mapa (mapa ilustrado, tinta e aquarela). */
+  /** Satélite (padrão: como um globo virtual) ou Mapa (mapa de fantasia pintado). */
   readonly style?: TileStyle;
 }
 
@@ -72,7 +72,7 @@ export type TileStyle = 'satellite' | 'map';
 /** Identificadores dos estilos (§9). Visual, não dado: não vão para o arquivo do mapa. */
 export const STYLE_IDS: Readonly<Record<TileStyle, string>> = {
   satellite: 'org.ekfrase.style.satellite@1.2.0',
-  map: 'org.ekfrase.style.map@2.0.0',
+  map: 'org.ekfrase.style.map@3.0.0',
 };
 export const STYLE_ID = STYLE_IDS.satellite;
 

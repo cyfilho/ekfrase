@@ -77,7 +77,7 @@ describe('desenho do ladrilho', () => {
   it('visão Mapa sem emenda em todas as faixas de zoom, na serra (picos, bosques, colinas e curvas cruzam a borda)', { timeout: 30_000 }, () => {
     const serra = { sampler: basic_1_0_0.create({ seed: 'alpes', extentKm: { ns: 1200, ew: 1600 }, s0M: 1, params: {} }), s0M: 1, edits: null, style: 'map' as const };
     const S = TILE_SIZE;
-    for (const z of [12, 10, 8, 6, 4, 2]) {
+    for (const z of [12, 10, 8, 6, 4, 2, 0, -3]) {
       const m = metersPerPixel(z);
       const tx = Math.floor(-300000 / m / (2 * S));
       const ty = Math.floor(75000 / m / (2 * S));
@@ -88,6 +88,26 @@ describe('desenho do ladrilho', () => {
         expect(big.subarray(y * 2 * S * 4, (y * 2 * S + S) * 4), `z${z}`).toEqual(left.subarray(y * S * 4, (y + 1) * S * 4));
         expect(big.subarray((y * 2 * S + S) * 4, (y + 1) * 2 * S * 4), `z${z}`).toEqual(right.subarray(y * S * 4, (y + 1) * S * 4));
       }
+    }
+  });
+
+  it('visão Mapa sem emenda com montanhas, mata e casas pintadas à mão, nos dois sentidos', { timeout: 30_000 }, () => {
+    const serra = [-3, -2, -1, 0, 1, 2, 3].flatMap((q) => [-1, 0, 1].map((r) => ({ ...cell(10, q, r), kind: 'mountain' as const })));
+    const mata = [-4, -3, -2, 2, 3, 4].map((q) => ({ ...cell(9, q, 3), prop: 'trees' as const, value: 'broadleaf' as const }));
+    const casas = [-2, -1, 0, 1, 2].flatMap((q) => [-2, -1, 0, 1, 2].map((r) => ({ ...cell(5, q, r), prop: 'building' as const, value: 'house' as const })));
+    const S = TILE_SIZE;
+    for (const [z, edits] of [[9, new EditIndex(mata, serra, 1)], [7, new EditIndex(mata, serra, 1)], [-1, new EditIndex(casas, [], 1)]] as const) {
+      const pedido = { ...base, edits, style: 'map' as const, z };
+      // os quatro ladrilhos em volta do ponto (0, 0), com o pintado em cima das duas bordas
+      const big = renderTile({ ...pedido, tx: 0, ty: 0, size: 2 * S });
+      for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+        const t = renderTile({ ...pedido, tx: i, ty: j });
+        for (let y = 0; y < S; y++) {
+          const ini = ((j * S + y) * 2 * S + i * S) * 4;
+          expect(big.subarray(ini, ini + S * 4), `z${z} ${i},${j}`).toEqual(t.subarray(y * S * 4, (y + 1) * S * 4));
+        }
+      }
+      expect(big).not.toEqual(renderTile({ ...pedido, edits: null, tx: 0, ty: 0, size: 2 * S }));
     }
   });
 

@@ -30,6 +30,8 @@ const CACHE_MAX = 1400;
 const MAX_VISIBLE = 900;
 /** Folga (em pixels de arte) que carimbos e sombras podem vazar para fora da célula pintada. */
 const BLEED_PX = 120;
+/** Na visão Mapa, uma montanha de perto passa de 380 pixels: pintar no pé dela redesenha o que ela cobre, para cima e para os lados. */
+const BLEED_MAPA = { lados: 320, acima: 420 } as const;
 
 interface Slot {
   readonly enviar: (message: ToWorker) => void;
@@ -157,14 +159,16 @@ export class TileLayer {
       return { x0: c.x - reach, y0: c.y - reach, x1: c.x + reach, y1: c.y + reach };
     });
     for (const key of this.cache.keys()) {
+      const mapa = key.startsWith('map/');
       const [z, tx, ty] = key.split('/').slice(1).map(Number) as [number, number, number];
       const m = metersPerPixel(z);
       const span = TILE_SIZE * m;
       const bleed = BLEED_PX * m;
-      const x0 = tx * span - bleed;
+      const lados = mapa ? BLEED_MAPA.lados * m : bleed;
+      const x0 = tx * span - lados;
       const y0 = ty * span - bleed;
-      const x1 = (tx + 1) * span + bleed;
-      const y1 = (ty + 1) * span + bleed;
+      const x1 = (tx + 1) * span + lados;
+      const y1 = (ty + 1) * span + (mapa ? BLEED_MAPA.acima * m : bleed);
       if (boxes.some((b) => b.x1 >= x0 && b.x0 <= x1 && b.y1 >= y0 && b.y0 <= y1)) this.dirty.set(key, this.editGen);
     }
   }

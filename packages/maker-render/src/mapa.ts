@@ -1,52 +1,27 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * VISÃO MAPA (DEC-062): um desenho próprio, separado da Satélite (pixel.ts). Só os DADOS do mundo
- * são comuns (gerador e pinturas); cor, textura, relevo e símbolos são daqui.
+ * VISÃO MAPA (DEC-068): um mapa de fantasia pintado, separado da Satélite (pixel.ts). Só os DADOS do mundo são comuns
+ * (gerador e pinturas, por `soloEm`); cor, textura e desenhos são daqui.
  *
- * Como num mapa ilustrado de fantasia, pintado à mão:
- * - Chão em aquarela chapada por bioma e altitude, sobre papel (granulação e fibras presas à tela),
- *   pigmento acumulado nas bordas dos biomas e na costa, costa a tinta, ondas paralelas no mar.
- *   NÃO há relevo sombreado de satélite: o relevo é desenhado (montanhas, colinas, hachuras).
- * - Montanhas e colinas ficam PRESAS AO LUGAR NO MUNDO, com tamanho em metros: ao aproximar, a MESMA
- *   montanha cresce e ganha detalhe (ravinas, estratos, neve); montanhas menores só aparecem fora da
- *   área das maiores. Quando a montanha passa do tamanho da tela, vira o próprio terreno, desenhado
- *   com hachuras a pena na direção da encosta.
- * - Matas são sempre um MACIÇO de arvorezinhas desenhadas, que preenche a área da mata em qualquer
- *   zoom (de longe, árvores pequenas e muitas; de perto, maiores).
+ * Como o zoom funciona: todo desenho é PRESO AO MUNDO, em grades que dobram de tamanho de um nível para o outro.
+ * - Montanhas: a do nível k ocupa `SERRA_LARGURA / 2^k` metros. Ao aproximar, ela cresce até uns 300 px e então dá lugar
+ *   à cadeia de que é feita; o cume maior dessa cadeia é ela mesma (mesmo lugar, mesma forma), porque a posição e a forma
+ *   de uma célula são as de uma das suas quatro filhas (`herdeira`).
+ * - Matas: um ruído em oitavas do mundo diz onde há mata. De longe só contam as manchas grandes; ao aproximar entram as
+ *   clareiras e os bosques, sem mudar as grandes. A mata é sempre um maciço de copas. De z = 0 para dentro, as árvores têm
+ *   o tamanho de verdade e são as mesmas em todo zoom.
+ * - O chão de perto (capim, flores, pedras, moitas) usa as mesmas grades que dobram.
  */
 
 import type { BiomeId } from '@ekfrase/maker-gen';
-import type { Sprite } from './canvas';
-import {
-  INK,
-  INK_SOFT,
-  PAPER,
-  PAPER_LIGHT,
-  PAPER_SHADE,
-  WASH_DESERT,
-  WASH_FOREST,
-  WASH_HIGH,
-  WASH_MEADOW,
-  WASH_PLAIN,
-  WASH_ROCK,
-  WASH_SEA,
-  WASH_SNOW,
-  WASH_SWAMP,
-  WASH_TOWN,
-  WASH_TUNDRA,
-  CANOPY_MAP,
-  PEAK_LIT,
-  PEAK_MID,
-  PEAK_SHADE,
-  blend,
-  rampAt,
-  shade,
-} from './color';
+import { hex, ramp, rampAt } from './color';
 import type { BoxLookup } from './edits';
-import { mapDune, mapHill, mapHouse, mapMarsh, mapPeak, mapPine, mapTree, mapTuft } from './mapa-arte';
+import { pintarRelevo, type NeveDoRelevo, type TomDoRelevo } from './mapa-relevo';
+import { capim, casa, copa, flores, juncos, pinheiro, seixo, type TomDaMata } from './mapa-verde';
 import { soloEm } from './mundo';
-import { gradPx, hashPx, smoothPx } from './noise';
+import { gradPx, hashPx } from './noise';
+import type { Pintura } from './pintura';
 import type { TileInput } from './pixel';
 import { TILE_SIZE, metersPerPixel, sampleLevelFor } from './tiles';
 
@@ -58,17 +33,58 @@ const FOREST = 4;
 const SWAMP = 5;
 const CODE: Readonly<Record<BiomeId, number>> = { ocean: OCEAN, tundra: TUNDRA, desert: DESERT, plain: PLAIN, forest: FOREST, swamp: SWAMP };
 
-/** Mata apagada pela pessoa. */
-const T_NONE = 3;
+const MATA_NENHUMA = 0;
+const MATA_FOLHA = 1;
+const MATA_PINHO = 2;
+const MATA_APAGADA = 3;
 
-/** Margem da grade (gradiente e costa). */
-const GM = 4;
-/** Níveis de montanhas: células de 80 km, 40 km… 625 m. A montanha ocupa 95% da célula. */
-const PEAK_LEVELS = 8;
-const PEAK_CELL0 = 80_000;
-/** Faixa de tamanho (px) em que a montanha é desenhada como símbolo. Acima, vira terreno (hachuras). */
-const PEAK_MIN_PX = 8;
-const PEAK_MAX_PX = 320;
+/** Malha grossa (px): costa e cores dos biomas. A margem cobre o brilho do mar e a mistura das cores. */
+const Q = 4;
+const MARGEM = 56;
+const BRILHO = 50;
+/** Abaixo desta altitude (m) é a beira da água, onde nada se desenha. */
+const CHAO = 0.05;
+/** Margem da grade fina. */
+const GM = 2;
+
+/** Montanhas: a grade do nível 0 e a largura média de uma montanha dele, em metros. */
+const SERRA_CELULA = 40_000;
+const SERRA_LARGURA = 72_000;
+/** O zoom em que as do nível 0 estão no maior tamanho (281 px), e o primeiro em que o mundo inteiro cabe na tela. */
+const SERRA_Z = 8;
+const MUNDO_Z = 12;
+/** A partir daqui, a pedra tem menos de 600 m: é rochedo, e não montanha. */
+const ROCHEDO = 7;
+const NIVEL_FINO = 16;
+const FORMAS = 14;
+const PORTES = [0.66, 0.86, 1.08, 1.36] as const;
+
+// ---------- cores ----------
+const C = {
+  seco: hex('#ccb668'),
+  campo: hex('#b5b853'),
+  umido: hex('#90ad49'),
+  mata: hex('#6d8638'),
+  deserto: hex('#e6ba6c'),
+  tundra: hex('#bdbd9e'),
+  neve: hex('#e8edef'),
+  brejo: hex('#7e9058'),
+  alto: hex('#b08e62'),
+  rocha: hex('#9b7763'),
+  rochaDeserto: hex('#c98f4f'),
+  rochaFria: hex('#a9b0b0'),
+  vila: hex('#c7a374'),
+  praia: hex('#e3cc8e'),
+  terra: hex('#a87848'),
+  sombra: hex('#35301c'),
+  sobMata: hex('#26361a'),
+  tinta: hex('#33210f'),
+  charco: hex('#4b726a'),
+  luz: hex('#fff3cf'),
+  espuma: hex('#e6f5ee'),
+};
+const MAR = ramp('#234b60', '#2c5b70', '#3a7083', '#4f8896', '#73a8ae');
+const BRILHO_DO_MAR = hex('#c5e3dd');
 
 interface Px {
   e: number;
@@ -77,89 +93,72 @@ interface Px {
   b: number;
   trees: number;
   building: number;
-  water: boolean;
 }
 
-interface Peak {
+interface Serra {
+  /** O pé, em metros. */
   readonly x: number;
   readonly y: number;
-  readonly wm: number;
-  readonly hill: boolean;
-  readonly snowy: boolean;
-  readonly variant: number;
+  /** Largura em metros. */
+  readonly w: number;
+  readonly tipo: 'pico' | 'colina' | 'rocha';
+  readonly tom: TomDoRelevo;
+  readonly neve: NeveDoRelevo;
+  readonly forma: number;
 }
 
-interface Stamp {
-  readonly s: Sprite;
+interface Carimbo {
+  readonly s: Pintura;
   readonly x: number;
   readonly y: number;
+  /** Quem tem a ordem maior fica na frente. */
+  readonly ordem: number;
 }
-
-/** Flores miúdas do capim no zoom máximo. */
-const FLORES: readonly number[] = [0xf2e6a6, 0x9ab6e8, 0xf4f4f0, 0xe9a3b6];
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
-/** Rotações fixas (cos, sen) das oitavas das cristas: os mesmos números do mundo da Satélite. */
-const ROT: readonly number[] = [1, 0, 0.8, 0.6, -0.28, 0.96, 0.6, -0.8, -0.96, -0.28];
+const suave = (a: number, b: number, v: number) => {
+  const t = clamp((v - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
 
-/**
- * Cristas e ravinas do MUNDO (dado, não desenho): as serras têm a mesma forma nas duas visões.
- * Fractal de cristas multiplicativo, só com as oitavas que têm ≥ 5 pixels neste zoom.
- */
-function ridged(x: number, y: number, m: number): number {
-  const wx = x + (gradPx(x, y, 26000, 0x8e) - 0.5) * 14000;
-  const wy = y + (gradPx(x, y, 26000, 0x8f) - 0.5) * 14000;
-  let sum = 0;
-  let max = 0;
-  let weight = 1;
-  let amp = 1;
-  let wl = 12000;
-  for (let k = 0; k < 11; k++) {
-    if (wl >= 5 * m) {
-      const c = ROT[2 * (k % 5)]!;
-      const sn = ROT[2 * (k % 5) + 1]!;
-      const nv = gradPx(wx * c - wy * sn, wx * sn + wy * c, wl, 0x90 + k);
-      let sig = 1 - Math.abs(2 * nv - 1);
-      sig *= sig * weight;
-      weight = clamp(0.45 + sig * 1.8, 0, 1);
-      sum += sig * amp;
-    } else {
-      sum += 0.3 * weight * amp;
-    }
-    max += amp;
-    amp *= 0.52;
-    wl *= 0.45;
-  }
-  return clamp(sum / max / 0.6, 0, 1);
-}
+/** Quanta neve: o frio cobre a montanha; a altura, só o cume. */
+const neveEm = (e: number, tmp: number): NeveDoRelevo => (tmp < -6 ? 2 : e > 2900 ? 1 : 0);
+
+/** As oitavas da mata, em metros. */
+const MATA_OITAVAS: readonly number[] = [110_000, 46_000, 19_000, 8_000, 3_300, 1_400, 580, 240, 100, 42];
 
 export function renderMapTile(input: TileInput): Uint8ClampedArray {
   const S = input.size ?? TILE_SIZE;
-  const G = S + 2 * GM;
-  const m = metersPerPixel(input.z);
-  const level = sampleLevelFor(input.z + 1, input.s0M);
-  const gx0 = input.tx * S - GM;
-  const gy0 = input.ty * S - GM;
-  const PM = PEAK_MAX_PX + 8;
+  const z = input.z;
+  const m = metersPerPixel(z);
+  const level = sampleLevelFor(z + 1, input.s0M);
+  const left = input.tx * S;
+  const top = input.ty * S;
+  const alcance = (460 * m + SERRA_CELULA) | 0;
   const box: BoxLookup | null = input.edits
-    ? input.edits.forBox((input.tx * S - PM) * m - PEAK_CELL0, (input.ty * S - PM) * m - PEAK_CELL0, ((input.tx + 1) * S + PM) * m + PEAK_CELL0, ((input.ty + 1) * S + PM) * m + PEAK_CELL0, level)
+    ? input.edits.forBox(left * m - alcance, top * m - alcance, (left + S) * m + alcance, (top + S) * m + alcance, level)
     : null;
 
-  // ---------- o mundo, amostrado a cada 2 pixels (nós globais) e interpolado ----------
+  const treme = (px: number, py: number, sal: number) => (gradPx(px, py, 64, sal + 6 + z) - 0.5) * 11 + (gradPx(px, py, 32, sal + 5 + z) - 0.5) * 9 + (gradPx(px, py, 16, sal + 4 + z) - 0.5) * 6 + (gradPx(px, py, 8, sal + 3 + z) - 0.5) * 3;
+
+  // ---------- o mundo, amostrado a cada 2 pixels (nós globais) ----------
   const nodes = new Map<number, Px>();
   function node(ci: number, cj: number): Px {
     const key = ci * 67108864 + cj;
     const hit = nodes.get(key);
     if (hit) return hit;
-    const p = { x: (2 * ci + 1) * m, y: (2 * cj + 1) * m };
+    // o traço da mão: a costa e as divisas tremem uns poucos pixels, nunca longe do lugar certo
+    const px = 2 * ci + 1;
+    const py = 2 * cj + 1;
+    const p = { x: (px + treme(px, py, 0x2a0)) * m, y: (py + treme(px, py, 0x2b0)) * m };
     const o = soloEm(input.sampler.sample(p, level), box, p);
-    const trees = o.trees === null ? 0 : o.trees === 'none' ? T_NONE : o.trees === 'conifer' ? 2 : 1;
-    const n: Px = { e: o.e, tmp: o.tmp, moist: o.moist, b: CODE[o.biome], trees, building: o.building ? 1 : 0, water: o.biome === 'ocean' };
+    const trees = o.trees === null ? MATA_NENHUMA : o.trees === 'none' ? MATA_APAGADA : o.trees === 'conifer' ? MATA_PINHO : MATA_FOLHA;
+    const n: Px = { e: o.e, tmp: o.tmp, moist: o.moist, b: CODE[o.biome], trees, building: o.building ? 1 : 0 };
     nodes.set(key, n);
     return n;
   }
-
-  function fill(gx: number, gy: number, out: Px): void {
+  /** O chão num pixel: altitude e clima interpolados; bioma e pintura do nó mais perto, com a divisa tremida. */
+  function em(gx: number, gy: number): Px {
     const u = (gx - 0.5) / 2;
     const v = (gy - 0.5) / 2;
     const ci = Math.floor(u);
@@ -174,383 +173,595 @@ export function renderMapTile(input: TileInput): Uint8ClampedArray {
     const wb = fx * (1 - fy);
     const wc = (1 - fx) * fy;
     const wd = fx * fy;
-    out.e = a.e * wa + b.e * wb + c.e * wc + d.e * wd;
-    out.tmp = a.tmp * wa + b.tmp * wb + c.tmp * wc + d.tmp * wd;
-    out.moist = a.moist * wa + b.moist * wb + c.moist * wc + d.moist * wd;
-    out.water = out.e < 0;
-    if (out.water) {
-      out.b = OCEAN;
-      out.trees = 0;
-      out.building = 0;
-      return;
+    const e = a.e * wa + b.e * wb + c.e * wc + d.e * wd;
+    const tmp = a.tmp * wa + b.tmp * wb + c.tmp * wc + d.tmp * wd;
+    const moist = a.moist * wa + b.moist * wb + c.moist * wc + d.moist * wd;
+    if (e < 0) return { e, tmp, moist, b: OCEAN, trees: MATA_NENHUMA, building: 0 };
+    let dom = a;
+    let peso = a.b === OCEAN ? -1 : wa;
+    if (b.b !== OCEAN && wb > peso) ((dom = b), (peso = wb));
+    if (c.b !== OCEAN && wc > peso) ((dom = c), (peso = wc));
+    if (d.b !== OCEAN && wd > peso) dom = d;
+    return { e, tmp, moist, b: dom.b === OCEAN ? PLAIN : dom.b, trees: dom.trees, building: dom.building };
+  }
+
+  // ---------- a mata: quanto ela passa do limite (> 0 = há mata) ----------
+  function mata(gx: number, gy: number, f: Px): number {
+    if (f.e < CHAO || f.building || f.trees === MATA_APAGADA) return -1;
+    if (f.trees) return 0.3;
+    if (f.b === DESERT) return -1;
+    const x = gx * m;
+    const y = gy * m;
+    let soma = 0;
+    let total = 0;
+    let amp = 1;
+    for (let k = 0; k < MATA_OITAVAS.length; k++) {
+      const onda = MATA_OITAVAS[k]!;
+      const ve = suave(9, 22, onda / m); // mancha menor que umas árvores não se desenha
+      if (ve <= 0) break;
+      soma += (gradPx(x, y, onda, 0x400 + k) - 0.5) * amp * ve;
+      total += amp;
+      amp *= 0.74;
     }
-    // Bioma do nó dominante, com a divisa ondulada a mão (ruído na tela).
-    const list = [a, b, c, d];
-    const ws = [wa, wb, wc, wd];
-    let best = 0;
-    let bestS = -1e9;
-    for (let i = 0; i < 4; i++) {
-      if (list[i]!.b === OCEAN) continue;
-      const s = ws[i]! + 0.9 * (smoothPx(gx, gy, 4, 0x131 + i) - 0.5);
-      if (s > bestS) {
-        bestS = s;
-        best = i;
+    const v = total > 0 ? soma / Math.sqrt(total) : 0;
+    const altura = suave(2700, 3500, f.e); // acima disto, só pedra e neve
+    let limite: number;
+    if (f.b === FOREST) limite = -0.2;
+    else if (f.b === SWAMP) limite = 0.03;
+    else if (f.b === TUNDRA) limite = f.tmp < -10 ? 1 : 0.1;
+    else limite = 0.15 - clamp((f.moist - 0.4) * 0.35, -0.05, 0.1);
+    // entre as montanhas, os pinheirais
+    const serra = suave(850, 1250, f.e);
+    if (f.b !== FOREST) limite += (-0.02 - limite) * serra;
+    else limite += (-0.1 - limite) * serra;
+    return v - limite - altura * 0.6;
+  }
+
+  // ---------- a malha grossa: cor do chão, distância à costa e mata ----------
+  const a0 = Math.floor((left - MARGEM) / Q);
+  const b0 = Math.floor((top - MARGEM) / Q);
+  const N = Math.ceil((S + 2 * MARGEM) / Q) + 2;
+  const alt = new Float32Array(N * N);
+  const corR = new Float32Array(N * N);
+  const corG = new Float32Array(N * N);
+  const corB = new Float32Array(N * N);
+  const pesoT = new Float32Array(N * N);
+  const temMata = new Float32Array(N * N);
+  const pedra = new Float32Array(N * N);
+  const deGrama = new Float32Array(N * N);
+  const areia = new Float32Array(N * N);
+  const charco = new Float32Array(N * N);
+  for (let j = 0; j < N; j++) {
+    for (let i = 0; i < N; i++) {
+      const f = node((a0 + i) * 2, (b0 + j) * 2);
+      const k = j * N + i;
+      alt[k] = f.b === OCEAN ? Math.min(f.e, -0.5) : Math.max(f.e, 0.5);
+      if (f.b === OCEAN) {
+        temMata[k] = -0.1;
+        continue;
+      }
+      let c: number;
+      if (f.b === DESERT) c = C.deserto;
+      else if (f.b === SWAMP) c = C.brejo;
+      else if (f.b === TUNDRA) c = mix(C.tundra, C.neve, suave(-3, -9, f.tmp));
+      else {
+        c = f.moist < 0.5 ? mix(C.seco, C.campo, suave(0.22, 0.5, f.moist)) : mix(C.campo, C.umido, suave(0.5, 0.75, f.moist));
+        if (f.b === FOREST) c = mix(c, C.mata, 0.6);
+        c = mix(c, C.neve, suave(-4, -10, f.tmp) * 0.8);
+      }
+      const serra = suave(800, 1900, f.e);
+      c = mix(c, f.b === DESERT ? C.rochaDeserto : f.tmp < -5 ? C.rochaFria : f.e > 1500 ? C.rocha : C.alto, serra * 0.72);
+      if (f.building) c = mix(c, C.vila, 0.7);
+      corR[k] = (c >> 16) & 255;
+      corG[k] = (c >> 8) & 255;
+      corB[k] = c & 255;
+      pesoT[k] = 1;
+      pedra[k] = suave(1100, 2000, f.e);
+      areia[k] = f.b === DESERT ? 1 - pedra[k]! : 0;
+      charco[k] = f.b === SWAMP ? 1 : 0;
+      deGrama[k] = f.b === DESERT ? 0 : f.b === TUNDRA ? 0.45 : 1 - pedra[k]! * 0.75;
+      // de perto, a serra tem prados entre as pedras
+      if (z <= 4 && f.b !== DESERT && f.tmp > -5 && pedra[k]! > 0) {
+        const X = 4 * (a0 + i) * m;
+        const Y = 4 * (b0 + j) * m;
+        const prado = suave(0.47, 0.57, gradPx(X, Y, 420, 0x2c0) * 0.6 + gradPx(X, Y, 120, 0x2c1) * 0.4 + clamp((2400 - f.e) / 9000, -0.08, 0.1)) * suave(4.5, 2, z);
+        pedra[k] = pedra[k]! * (1 - prado);
+        deGrama[k] = Math.max(deGrama[k]!, prado);
+        const verde = mix(c, C.umido, prado * 0.62);
+        corR[k] = (verde >> 16) & 255;
+        corG[k] = (verde >> 8) & 255;
+        corB[k] = verde & 255;
+      }
+      temMata[k] = clamp(mata(4 * (a0 + i) + 1, 4 * (b0 + j) + 1, f), -0.1, 0.1);
+    }
+  }
+  borrar([temMata, areia, charco], N, 2);
+  // as cores dos biomas se misturam como tinta ainda molhada (só entre terras: o mar não entra)
+  borrar([corR, corG, corB, pesoT], N, 3);
+  // os pontos da costa entre dois nós da malha, e a distância a eles
+  const costa: number[] = [];
+  for (let j = 0; j < N; j++) {
+    for (let i = 0; i < N; i++) {
+      const e = alt[j * N + i]!;
+      if (i + 1 < N) {
+        const d = alt[j * N + i + 1]!;
+        if (e < 0 !== d < 0) costa.push(i + e / (e - d), j);
+      }
+      if (j + 1 < N) {
+        const d = alt[(j + 1) * N + i]!;
+        if (e < 0 !== d < 0) costa.push(i, j + e / (e - d));
       }
     }
-    const dom = list[best]!;
-    out.b = dom.b === OCEAN ? PLAIN : dom.b;
-    out.trees = dom.trees;
-    out.building = dom.building;
-    const amp = clamp((out.e - 700) / 1600, 0, 1) * 900;
-    if (amp > 1) out.e = Math.max(1, out.e + amp * (ridged((gx + 0.5) * m, (gy + 0.5) * m, m) - 0.5));
   }
-
-  const n = G * G;
-  const elev = new Float32Array(n);
-  const temp = new Float32Array(n);
-  const moist = new Float32Array(n);
-  const biome = new Uint8Array(n);
-  const trees = new Uint8Array(n);
-  const building = new Uint8Array(n);
-  const px: Px = { e: 0, tmp: 0, moist: 0, b: 0, trees: 0, building: 0, water: false };
-  for (let j = 0; j < G; j++) {
-    for (let i = 0; i < G; i++) {
-      fill(gx0 + i, gy0 + j, px);
-      const k = j * G + i;
-      elev[k] = px.e;
-      temp[k] = px.tmp;
-      moist[k] = px.moist;
-      biome[k] = px.b;
-      trees[k] = px.trees;
-      building[k] = px.building;
+  const dist = new Float32Array(N * N);
+  const teto = BRILHO / Q;
+  for (let j = 0; j < N; j++) {
+    for (let i = 0; i < N; i++) {
+      let d2 = teto * teto;
+      for (let k = 0; k < costa.length; k += 2) {
+        const dx = costa[k]! - i;
+        const dy = costa[k + 1]! - j;
+        const q = dx * dx + dy * dy;
+        if (q < d2) d2 = q;
+      }
+      dist[j * N + i] = Math.sqrt(d2) * Q;
     }
   }
-  const memo = new Map<number, Px>();
-  function infoAt(gx: number, gy: number): Px {
-    const li = gx - gx0;
-    const lj = gy - gy0;
-    if (li >= 0 && lj >= 0 && li < G && lj < G) {
-      const k = lj * G + li;
-      return { e: elev[k]!, tmp: temp[k]!, moist: moist[k]!, b: biome[k]!, trees: trees[k]!, building: building[k]!, water: elev[k]! < 0 };
+  const naMalha = (campo: Float32Array, gx: number, gy: number): number => {
+    const u = clamp((gx - 1) / Q - a0, 0, N - 1.001);
+    const v = clamp((gy - 1) / Q - b0, 0, N - 1.001);
+    const i = Math.floor(u);
+    const j = Math.floor(v);
+    const fx = u - i;
+    const fy = v - j;
+    const k = j * N + i;
+    return (campo[k]! * (1 - fx) + campo[k + 1]! * fx) * (1 - fy) + (campo[k + N]! * (1 - fx) + campo[k + N + 1]! * fx) * fy;
+  };
+
+  // ---------- 1. o chão e o mar ----------
+  const G = S + 2 * GM;
+  const fina = new Float32Array(G * G);
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) fina[j * G + i] = altura(left - GM + i, top - GM + j);
+  function altura(gx: number, gy: number): number {
+    const u = (gx - 0.5) / 2;
+    const v = (gy - 0.5) / 2;
+    const ci = Math.floor(u);
+    const cj = Math.floor(v);
+    const fx = u - ci;
+    const fy = v - cj;
+    return (node(ci, cj).e * (1 - fx) + node(ci + 1, cj).e * fx) * (1 - fy) + (node(ci, cj + 1).e * (1 - fx) + node(ci + 1, cj + 1).e * fx) * fy;
+  }
+  /** Uma oitava da textura, com 2^j pixels: a mesma do mundo em todo zoom (o sal anda junto com o zoom). */
+  const oitava = (gx: number, gy: number, j: number, sal: number) => gradPx(gx, gy, 2 ** j, sal + j + z) - 0.5;
+  /** As dunas: cristas sinuosas em quatro tamanhos, cada um preso ao mundo (ao aproximar, a mesma duna cresce). */
+  const dunas = (gx: number, gy: number): number => {
+    let soma = 0;
+    for (const [j, forca] of [[4, 0.3], [5, 0.75], [6, 0.85], [7, 0.5]] as const) {
+      const onda = 2 ** j;
+      const sal = 0x2c8 + (j + z) * 3;
+      const campo = suave(0.4, 0.62, gradPx(gx, gy, onda * 5, sal)); // há campos de dunas e areia lisa
+      if (campo <= 0) continue;
+      const u = (gy + gx * 0.32) / onda + (gradPx(gx, gy, onda * 2.6, sal + 1) - 0.5) * 3.4 + (gradPx(gx, gy, onda * 0.9, sal + 2) - 0.5) * 0.5;
+      const f = u - Math.floor(u);
+      // sobe devagar para a luz e cai de uma vez para a sombra
+      soma += campo * forca * (f < 0.66 ? 0.11 * suave(0, 0.62, f) : -0.2 * suave(0.66, 0.72, f) * suave(1, 0.74, f));
     }
-    const key = gx * 67108864 + gy;
-    const hit = memo.get(key);
-    if (hit) return hit;
-    const out: Px = { e: 0, tmp: 0, moist: 0, b: 0, trees: 0, building: 0, water: false };
-    fill(gx, gy, out);
-    memo.set(key, out);
-    return out;
-  }
-
-  /** Cobertura de mata (0–1), no mundo: igual em todos os zooms. */
-  /**
-   * Cobertura de mata (0–1), no mundo. Manchas (clareira, bosque) só existem se forem maiores que uma
-   * árvore desenhada neste zoom: de longe, a mata é um maciço e o campo é campo; ao aproximar, as
-   * clareiras e os bosques aparecem. Nunca há árvore solta espalhada.
-   */
-  const ve = (cel: number) => cel / m >= 10;
-  function cover(xm: number, ym: number, f: Px): number {
-    if (f.water || f.building || f.trees === T_NONE) return 0;
-    if (f.trees) return 1;
-    if (f.e > 2150) return 0; // acima do limite das árvores
-    if (f.b === FOREST) return ve(3500) && smoothPx(xm, ym, 3500, 0x14a) < 0.22 ? 0 : 1;
-    if (f.b === SWAMP) return ve(1500) && smoothPx(xm, ym, 1500, 0x14d) > 0.62 ? 1 : 0;
-    // pinheirais entre as montanhas (como nas cordilheiras pintadas)
-    if (f.e > 1100 && f.b !== DESERT) return ve(4000) && smoothPx(xm, ym, 4000, 0x14e) > 0.55 ? 1 : 0;
-    if (f.b === PLAIN) return ve(1800) && smoothPx(xm, ym, 1800, 0x14b) > 0.8 ? 1 : 0;
-    if (f.b === TUNDRA) return f.tmp > -8 && ve(1200) && smoothPx(xm, ym, 1200, 0x14c) > 0.7 ? 1 : 0;
-    return 0;
-  }
-
-  // ---------- 1. chão: aquarela, papel, costa e mar ----------
-  const washOf = (b: number, tmp: number, wet: number): number =>
-    b === FOREST
-      ? WASH_FOREST
-      : b === DESERT
-        ? WASH_DESERT
-        : b === SWAMP
-          ? WASH_SWAMP
-          : b === TUNDRA
-            ? tmp < -6
-              ? WASH_SNOW
-              : WASH_TUNDRA
-            : blend(WASH_PLAIN, WASH_MEADOW, clamp((wet - 0.35) * 2, 0, 1));
-  const rgb = new Int32Array(S * S);
-  const slope = new Float32Array(S * S);
-  const aspect = new Float32Array(S * S * 2);
+    return soma;
+  };
+  const cor = new Float32Array(S * S * 3);
+  const perto = suave(3.5, 0, z); // textura do chão que só se vê de perto
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
+      const gx = left + x;
+      const gy = top + y;
       const k = (y + GM) * G + x + GM;
-      const gx = gx0 + x + GM;
-      const gy = gy0 + y + GM;
-      const e = elev[k]!;
-      const dzdx = (elev[k + 1]! - elev[k - 1]!) / (2 * m);
-      const dzdy = (elev[k + G]! - elev[k - G]!) / (2 * m);
-      const st = Math.sqrt(dzdx * dzdx + dzdy * dzdy);
-      slope[y * S + x] = st;
-      aspect[(y * S + x) * 2] = st > 0 ? dzdx / st : 0;
-      aspect[(y * S + x) * 2 + 1] = st > 0 ? dzdy / st : 0;
-      const sdPx = e / Math.max(st, 1e-4) / m; // distância à costa em pixels (+ terra)
-      let col: number;
+      const e = fina[k]!;
+      const d = naMalha(dist, gx, gy);
+      const g5 = oitava(gx, gy, 5, 0x200);
+      const g7 = oitava(gx, gy, 7, 0x200);
+      const g4 = oitava(gx, gy, 4, 0x200);
+      let r: number;
+      let g: number;
+      let b: number;
       if (e < 0) {
-        const depth = -e;
-        col = rampAt(WASH_SEA, 3.6 - clamp(depth / 1400, 0, 1) * 3.3 + (smoothPx(gx, gy, 90, 0x174) - 0.5) * 0.6);
-        const d = -sdPx;
-        col = blend(col, WASH_SEA[3]!, clamp(1 - d / 26, 0, 1) * 0.55); // brilho largo junto da costa
-        col = blend(col, WASH_SEA[4]!, clamp(1 - d / 7, 0, 1) * 0.6);
-        for (const [L, a] of [[3, 0.55], [6.5, 0.38], [11, 0.24], [17, 0.12]] as const) {
-          const off = Math.abs(d - L - (smoothPx(gx, gy, 11, 0x176) - 0.5) * 1.4);
-          if (off < 0.6) col = blend(col, blend(INK_SOFT, WASH_SEA[0]!, 0.5), a * (1 - off / 0.6));
+        // mar: fundo escuro, nuvens de tinta e o brilho largo que abraça a costa
+        const g8 = oitava(gx, gy, 8, 0x200);
+        const t = 2.3 - clamp(-e / 1600, 0, 1) * 1.5 + g8 * 2.4 + g7 * 1.7 + g5 * 0.8 + g4 * 0.35;
+        let c = rampAt(MAR, clamp(t, 0, 4));
+        const beira = d + g5 * 12 + g4 * 5;
+        c = mix(c, BRILHO_DO_MAR, Math.pow(clamp(1 - beira / BRILHO, 0, 1), 1.7) * 0.82);
+        // dois fios claros que acompanham a praia
+        for (const [onde, forca] of [[4.5, 0.55], [9.5, 0.3]] as const) {
+          const q = Math.abs(d + g4 * 2.5 - onde);
+          if (q < 0.9) c = mix(c, C.espuma, forca * (1 - q / 0.9));
         }
-        // mar aberto: traços curtos de onda, presos à tela (gravura)
-        if (d > 22 && gy % 7 === 0 && smoothPx(gx, gy, 6, 0x177) > 0.72) col = blend(col, WASH_SEA[4]!, 0.35);
+        r = (c >> 16) & 255;
+        g = (c >> 8) & 255;
+        b = c & 255;
       } else {
-        const b = biome[k]!;
-        const tmp = temp[k]!;
-        col = washOf(b, tmp, moist[k]!);
-        if (b !== DESERT && b !== SWAMP && e > 600) col = blend(col, WASH_HIGH, clamp((e - 600) / 1000, 0, 0.65));
-        if (e > 1600) col = blend(col, WASH_ROCK, clamp((e - 1600) / 800, 0, 0.8));
-        // de perto, dentro da serra: rocha pintada nos tons das montanhas, com luz e sombra de pincel
-        if (m <= 300 && e > 1300) {
-          const st = slope[y * S + x]!;
-          const luz = clamp(-(aspect[(y * S + x) * 2]! + aspect[(y * S + x) * 2 + 1]!) * 0.707 * st * (2.5 + Math.pow(m, 0.6) * 0.3), -1, 1);
-          const rocha = luz > 0 ? blend(PEAK_MID, PEAK_LIT, luz) : blend(PEAK_MID, PEAK_SHADE, -luz);
-          col = blend(col, rocha, clamp((e - 1300) / 500, 0, 0.85) * clamp((300 - m) / 150, 0, 1));
+        // a divisa dos biomas ondula com a textura
+        const wx = gx + g5 * 16 + g4 * 7;
+        const wy = gy + oitava(gx, gy, 5, 0x240) * 16;
+        const w = Math.max(0.02, naMalha(pesoT, wx, wy));
+        r = naMalha(corR, wx, wy) / w;
+        g = naMalha(corG, wx, wy) / w;
+        b = naMalha(corB, wx, wy) / w;
+        const rocha = naMalha(pedra, wx, wy);
+        const grama = naMalha(deGrama, wx, wy);
+        const duna = naMalha(areia, wx, wy);
+        const agua = naMalha(charco, wx, wy);
+        // pinceladas largas: claro e escuro, e o verde que puxa para o dourado
+        const g6 = oitava(gx, gy, 6, 0x200);
+        const g3 = oitava(gx, gy, 3, 0x200);
+        const claro = 1 + g7 * 0.24 + g6 * 0.22 + g5 * 0.16 + g4 * 0.12 + g3 * 0.09;
+        const quente = (g6 * 0.6 + oitava(gx, gy, 7, 0x240)) * 34 * (1 - rocha * 0.75);
+        r = r * claro + quente * 0.75;
+        g = g * claro + quente * 0.15;
+        b = b * claro - quente * 0.55;
+        // areia: dunas em ondas, com a face do sol e a da sombra
+        if (duna > 0.02) {
+          const f = 1 + dunas(gx, gy) * duna;
+          r *= f;
+          g *= f;
+          b *= f;
         }
-        const frio = clamp((-6 - tmp) / 5, 0, 1);
-        const neve = Math.max((e - 3300) / 500, (frio * (e - 2000)) / 800);
-        if (neve > 0) col = blend(col, WASH_SNOW, clamp(neve, 0, 0.75));
-        // de perto, cascalho e blocos a pena na rocha (presos ao mundo: o mesmo cascalho em cada zoom próximo)
-        if (m <= 32 && e > 1500) {
-          const q = hashPx(Math.floor(((gx + 0.5) * m) / 3), Math.floor(((gy + 0.5) * m) / 3), 0x175);
-          if (q < clamp((e - 1500) / 1500, 0, 1) * 0.05) col = blend(col, INK_SOFT, 0.6);
+        // brejo: poças entre as moitas
+        if (agua > 0.02) {
+          const poca = oitava(gx, gy, 6, 0x2d0) * 1.2 + oitava(gx, gy, 5, 0x2d0) * 0.8 + oitava(gx, gy, 4, 0x2d0) * 0.5;
+          const t = suave(0.15, 0.24, poca) * agua * 0.8;
+          const borda = suave(0.06, 0.15, poca) * suave(0.24, 0.15, poca) * agua * 0.3;
+          const fundo = suave(0.2, 0.5, poca);
+          r += (98 - fundo * 34 - r) * t;
+          g += (142 - fundo * 30 - g) * t;
+          b += (130 - fundo * 16 - b) * t;
+          r *= 1 - borda;
+          g *= 1 - borda;
+          b *= 1 - borda;
         }
-        if (building[k]) col = blend(col, WASH_TOWN, 0.55);
-        // fundo da mata: copas escuras vistas de cima (nos vãos entre as árvores desenhadas)
-        const xm0 = (gx + 0.5) * m;
-        const ym0 = (gy + 0.5) * m;
-        const fp: Px = { e, tmp, moist: moist[k]!, b, trees: trees[k]!, building: building[k]!, water: false };
-        if (cover(xm0, ym0, fp) >= 0.5) col = rampAt(CANOPY_MAP, 1.4 + (smoothPx(gx, gy, 5, 0x17a) - 0.5) * 2.2 + (hashPx(gx, gy, 0x17b) - 0.5) * 0.8);
-        // zoom máximo: textura do chão (capim, flores, pedrinhas, terra), presa ao mundo
-        if (m <= 4 && cover(xm0, ym0, fp) < 0.5 && (b === PLAIN || b === TUNDRA || b === SWAMP)) {
-          const cx = Math.floor(xm0 / 0.5);
-          const cy = Math.floor(ym0 / 0.5);
-          const q = hashPx(cx, cy, 0x17c);
-          if (smoothPx(xm0, ym0, 14, 0x17d) > 0.78) col = blend(col, WASH_DESERT, 0.45); // terra batida
-          if (q < 0.18) col = blend(col, shade(col, 0.72), 0.7); // tufo de capim (sombra)
-          else if (q < 0.3) col = blend(col, PAPER_LIGHT, 0.25); // ponta de capim na luz
-          else if (q > 0.996) col = FLORES[Math.floor(hashPx(cx, cy, 0x17e) * FLORES.length)]!; // flor
-          else if (q > 0.99) col = blend(col, PAPER_SHADE, 0.85); // pedrinha
+        // pedra: quebras com luz e sombra
+        if (rocha > 0.02) {
+          // (o ponto é torcido antes, para as quebras não se alinharem)
+          const qx = gx + g6 * 22 + g5 * 12;
+          const qy = gy + oitava(gx, gy, 6, 0x250) * 22;
+          const rugas = (dx: number) => oitava(qx + dx, qy + dx, 6, 0x260) * 1.3 + Math.abs(oitava(qx + dx, qy + dx, 5, 0x260)) * 0.8 + oitava(qx + dx, qy + dx, 4, 0x260) * 0.5 + oitava(qx + dx, qy + dx, 3, 0x260) * 0.38;
+          const q = (rugas(-1.5) - rugas(1.5)) * clamp(0.75 + g7 * 2.2, 0.3, 1.2);
+          const fenda = z <= 3 ? suave(0.035, 0, Math.abs(oitava(qx, qy, 7, 0x270))) * suave(0, 0.12, g6) : 0;
+          const f = 1 - clamp(q * 0.95, -0.3, 0.36) * rocha - fenda * 0.4 * rocha;
+          r *= f;
+          g *= f;
+          b *= f * (q > 0 ? 1.03 : 1);
         }
-        // pigmento acumulado na borda dos biomas (aquarela) e na beira da costa
-        let borda = 0;
-        for (const r of [2, 4] as const) {
-          if (biome[k - r]! !== b || biome[k + r]! !== b || biome[k - r * G]! !== b || biome[k + r * G]! !== b) {
-            borda = r === 2 ? 0.32 : Math.max(borda, 0.12);
-            break;
+        if (perto > 0 && grama > 0) {
+          // capim: fios em pé, mais altos onde o campo é mais verde
+          const fio = gradPx(gx * 2.3, gy * 0.75, 5, 0x280) - 0.5 + (hashPx(gx, gy >> 1, 0x281) - 0.5) * 0.3;
+          const q = fio * 0.42 * perto * grama;
+          r *= 1 + q;
+          g *= 1 + q * 0.9;
+          b *= 1 + q * 0.6;
+        }
+        if (z <= 2) {
+          // terra batida, em trilhas e manchas presas ao mundo
+          const X = gx * m;
+          const Y = gy * m;
+          const trilha = 1 - Math.abs(2 * gradPx(X, Y, 90, 0x290) - 1) * 9;
+          const mancha = (gradPx(X, Y, 34, 0x291) - 0.66) * 7;
+          const t = clamp(Math.max(trilha - gradPx(X, Y, 30, 0x292) * 1.3 + 0.2, mancha * 0.55) + g4 * 1.4 + g3 * 0.8, 0, 1) * suave(2.5, 0.5, z) * (1 - rocha) * (grama > 0.2 ? 0.8 : 0) * (1 - agua);
+          if (t > 0) {
+            const sombraDaTerra = 1 + (g3 + g4) * 0.35 + (hashPx(gx, gy, 0x293) - 0.5) * 0.09;
+            r += (158 * sombraDaTerra - r) * t;
+            g += (126 * sombraDaTerra - g) * t;
+            b += (80 * sombraDaTerra - b) * t;
           }
         }
-        if (borda > 0) col = blend(col, shade(col, 0.72), borda);
-        if (sdPx < 5) col = blend(col, shade(col, 0.78), (1 - sdPx / 5) * 0.45);
+        // o chão da mata, escuro, com a sombra que ela joga para a direita
+        const mt = naMalha(temMata, gx - 1, gy - 1);
+        const sm = naMalha(temMata, gx - 5, gy - 5);
+        const esc = Math.max(suave(-0.02, 0.05, mt) * (z > 0 ? 0.85 : 0.6), suave(0, 0.06, sm) * 0.3);
+        if (esc > 0) {
+          r += (38 - r) * esc;
+          g += (54 - g) * esc;
+          b += (26 - b) * esc;
+        }
+        // a praia, e a borda da terra mais escura
+        const praia = suave(9, 2, d + g4 * 5) * 0.55;
+        r += (227 - r) * praia;
+        g += (204 - g) * praia;
+        b += (142 - b) * praia;
       }
-      // costa a pena
-      const ad = Math.abs(sdPx);
-      if (ad < 0.9) col = blend(col, INK, 1 - ad / 0.9);
-      // papel: granulação da aquarela (manchas) e fibras, presas à tela
-      const gran = (smoothPx(gx, gy, 48, 0x171) - 0.5) * 0.22 + (smoothPx(gx, gy, 9, 0x172) - 0.5) * 0.1;
-      col = gran > 0 ? blend(col, PAPER_LIGHT, gran) : blend(col, PAPER_SHADE, -gran);
-      const fibra = hashPx(gx, gy, 0x173);
-      if (fibra > 0.985) col = blend(col, PAPER, 0.5);
-      else if (fibra < 0.012) col = blend(col, PAPER_SHADE, 0.4);
-      rgb[y * S + x] = col;
+      // a linha da costa, a pena
+      const molhado = e < 0;
+      const vizinho = (q: number) => fina[k + q]! < 0 !== molhado;
+      if (!molhado && (vizinho(1) || vizinho(-1) || vizinho(G) || vizinho(-G))) {
+        r += (51 - r) * 0.85;
+        g += (33 - g) * 0.85;
+        b += (15 - b) * 0.85;
+      } else if (molhado && (vizinho(G) || vizinho(-G) || vizinho(1) || vizinho(-1))) {
+        r += (51 - r) * 0.3;
+        g += (33 - g) * 0.3;
+        b += (15 - b) * 0.3;
+      }
+      const grao = 1 + (hashPx(gx, gy, 0x173) - 0.5) * 0.045;
+      const q = (y * S + x) * 3;
+      cor[q] = r * grao;
+      cor[q + 1] = g * grao;
+      cor[q + 2] = b * grao;
     }
   }
 
-  // ---------- 2. hachuras: o relevo a pena, na direção da encosta ----------
-  // Exagero vertical: de longe as encostas são suaves em metros, mas o mapa precisa mostrá-las.
-  const K = 2.5 + Math.pow(m, 0.6) * 0.3;
-  const HS = 3; // grade das hachuras (px)
-  for (let gj = Math.floor((gy0 + GM - 4) / HS); gj <= Math.floor((gy0 + GM + S + 4) / HS); gj++) {
-    for (let gi = Math.floor((gx0 + GM - 4) / HS); gi <= Math.floor((gx0 + GM + S + 4) / HS); gi++) {
-      const ax = gi * HS + Math.floor(hashPx(gi, gj, 0x181) * HS);
-      const ay = gj * HS + Math.floor(hashPx(gi, gj, 0x182) * HS);
-      const lx = ax - (gx0 + GM);
-      const ly = ay - (gy0 + GM);
-      // gradiente: da grade, se o ponto estiver nela; senão, dos vizinhos calculados
-      let st: number;
-      let ux: number;
-      let uy: number;
-      if (lx >= 0 && ly >= 0 && lx < S && ly < S) {
-        st = slope[ly * S + lx]!;
-        ux = aspect[(ly * S + lx) * 2]!;
-        uy = aspect[(ly * S + lx) * 2 + 1]!;
-      } else {
-        const c = infoAt(ax, ay);
-        if (c.water) continue;
-        const dx = (infoAt(ax + 1, ay).e - infoAt(ax - 1, ay).e) / (2 * m);
-        const dy = (infoAt(ax, ay + 1).e - infoAt(ax, ay - 1).e) / (2 * m);
-        st = Math.sqrt(dx * dx + dy * dy);
-        ux = st > 0 ? dx / st : 0;
-        uy = st > 0 ? dy / st : 0;
-      }
-      const forca = st * K;
-      if (forca < 0.22 || infoAt(ax, ay).e < 1) continue;
-      // traço morro abaixo (contra o gradiente); mais longo e escuro quanto mais íngreme; mais forte do lado da sombra (sudeste)
-      const len = clamp(forca * 2.2, 1.2, 4.5);
-      const sombra = clamp(0.5 + (ux * 0.7 + uy * 0.7) * 0.5, 0.25, 1);
-      // de longe, quem desenha o relevo são as montanhas; as hachuras entram ao aproximar
-      const a = clamp((forca - 0.22) * 0.9, 0.12, 0.75) * sombra * clamp((700 - m) / 450, 0, 1);
-      if (a < 0.03) continue;
-      for (let t = 0; t <= len; t += 0.7) {
-        const x = Math.round(lx - ux * t);
-        const y = Math.round(ly - uy * t);
-        if (x < 0 || y < 0 || x >= S || y >= S) continue;
-        rgb[y * S + x] = blend(rgb[y * S + x]!, INK_SOFT, a);
-      }
-    }
-  }
-
-  // ---------- 3. símbolos ----------
-  const stamps: Stamp[] = [];
-  const left = input.tx * S;
-  const top = input.ty * S;
-  const push = (s: Sprite, x: number, y: number) => {
-    if (x - s.ax + s.w < left || x - s.ax > left + S || y - s.ay + s.h < top || y - s.ay > top + S) return;
-    stamps.push({ s, x, y });
+  // ---------- 2. os desenhos ----------
+  const carimbos: Carimbo[] = [];
+  const por = (s: Pintura, x: number, y: number, ordem = y) => {
+    if (x - s.ax + s.w <= left || x - s.ax >= left + S || y - s.ay + s.h <= top || y - s.ay >= top + S) return;
+    carimbos.push({ s, x, y, ordem });
   };
-  const grid = (step: number, salt: number, margin: number, f: (gx: number, gy: number, gi: number, gj: number) => void) => {
-    for (let gj = Math.floor((top - 4) / step); gj <= Math.floor((top + S + margin) / step); gj++) {
-      for (let gi = Math.floor((left - margin) / step); gi <= Math.floor((left + S + margin) / step); gi++) {
-        f(gi * step + Math.floor(hashPx(gi, gj, salt) * step), gj * step + Math.floor(hashPx(gi, gj, salt + 1) * step), gi, gj);
+  /** O desenho pode tocar o ladrilho? Pergunta-se antes de pintar, que é a parte cara. As medidas têm folga. */
+  const toca = (x: number, y: number, meia: number, acima: number, abaixo: number) => x + meia > left - 2 && x - meia < left + S + 2 && y + abaixo > top - 2 && y - acima < top + S + 2;
+  /** Percorre uma grade de `passo` pixels presa ao mundo; `folgaX` e `folgaBaixo` são o que o desenho vaza. */
+  const grade = (passo: number, sal: number, folgaX: number, folgaBaixo: number, faz: (gx: number, gy: number, i: number, j: number) => void) => {
+    for (let j = Math.floor((top - folgaX) / passo) - 1; j <= Math.floor((top + S + folgaBaixo) / passo); j++) {
+      for (let i = Math.floor((left - folgaX) / passo) - 1; i <= Math.floor((left + S + folgaX) / passo); i++) {
+        faz(Math.floor((i + hashPx(i, j, sal)) * passo), Math.floor((j + hashPx(i, j, sal + 1)) * passo), i, j);
       }
     }
   };
 
-  // Montanhas e colinas, presas ao mundo (hierarquia de células de 80 km a 625 m).
-  const peakMemo = new Map<string, Peak | null>();
-  // as montanhas perguntam longe do ladrilho (a maior pode estar a 80 km): a busca aqui é no mundo inteiro
+  // ---- montanhas, colinas e rochedos
+  // elas perguntam longe do ladrilho: a busca aqui é no mundo inteiro
   const tudo = input.edits && input.edits.size > 0 ? input.edits.everywhere(0) : null;
-  function peakAt(k: number, i: number, j: number): Peak | null {
-    const key = `${k}|${i}|${j}`;
-    if (peakMemo.has(key)) return peakMemo.get(key)!;
-    peakMemo.set(key, null);
-    const cell = PEAK_CELL0 / 2 ** k;
-    const x = (i + 0.05 + 0.9 * hashPx(i, j, 0x300 + k)) * cell;
-    const y = (j + 0.05 + 0.9 * hashPx(i, j, 0x310 + k)) * cell;
-    const lvl = sampleLevelFor(Math.log2(cell / 8), input.s0M);
-    const aqui = soloEm(input.sampler.sample({ x, y }, lvl), tudo, { x, y });
-    const e = aqui.e;
-    // Toda terra alta ganha montanha (as mais altas, sempre; as de meia altura, nem sempre);
-    // a terra de meia altura ganha colinas. Presas à grade do mundo: as mesmas em qualquer zoom.
-    if (e < 750) return null;
-    const chance = e >= 1300 ? clamp(0.4 + (e - 1300) / 2500, 0.4, 0.85) : 0.35;
-    if (hashPx(i, j, 0x340 + k) > chance) return null;
-    // Montanha menor dentro da área de uma maior não aparece: ao aproximar, quem cresce é a maior.
-    for (let kk = 0; kk < k; kk++) {
-      const cc = PEAK_CELL0 / 2 ** kk;
-      const ci = Math.floor(x / cc);
-      const cj = Math.floor(y / cc);
-      for (let dj = -1; dj <= 1; dj++) {
-        for (let di = -1; di <= 1; di++) {
-          const pk = peakAt(kk, ci + di, cj + dj);
-          if (!pk) continue;
-          const dx = x - pk.x;
-          const dy = y - pk.y;
-          if (Math.abs(dx) < pk.wm * 0.5 && dy > -pk.wm * 0.75 && dy < pk.wm * 0.2) return null;
+  const serras = new Map<string, Serra | null>();
+  const kMin = z <= MUNDO_Z ? Math.max(0, SERRA_Z - z) : MUNDO_Z - z;
+  function serraEm(k: number, i: number, j: number): Serra | null {
+    const chave = `${k}|${i}|${j}`;
+    const ja = serras.get(chave);
+    if (ja !== undefined) return ja;
+    const s = nascer(k, i, j);
+    serras.set(chave, s);
+    return s;
+  }
+  function nascer(k: number, i: number, j: number): Serra | null {
+    const h = herdeira(k, i, j);
+    const ponto = { x: h.x, y: h.y };
+    const celula = SERRA_CELULA / 2 ** k;
+    const aqui = soloEm(input.sampler.sample(ponto, sampleLevelFor(Math.log2(celula / 8), input.s0M)), tudo, ponto);
+    if (aqui.e < 700 || aqui.building) return null;
+    // as serras correm em cadeias: um fio sorteado, comprido, ergue uns cumes e abre vales entre eles
+    const fio = 1 - Math.abs(2 * gradPx(h.x, h.y, 190_000, 0x2f0) - 1) * 3.2;
+    const alto = aqui.e + clamp(fio, -0.9, 1) * 760;
+    const tom: TomDoRelevo = aqui.biome === 'desert' ? 'deserto' : aqui.tmp < -4 ? 'frio' : 'rosado';
+    const neve = neveEm(aqui.e, aqui.tmp);
+    if (k >= ROCHEDO && alto < 1900 + (k - ROCHEDO) * 900) {
+      // (nas terras mais altas ainda há cumes: a montanha vira pedras aos poucos)
+      if (alto < 1300 || h.sorte > 0.3) return null;
+      return { x: h.x, y: h.y, w: (SERRA_LARGURA / 2 ** k) * (0.32 + h.porte * 0.3), tipo: 'rocha', tom, neve: 0, forma: h.forma };
+    }
+    if (alto >= 1350) {
+      if (h.sorte > (k >= ROCHEDO ? 0.6 : 0.93)) return null;
+      const porte = PORTES[clamp(Math.floor((alto - 1350) / 800 + h.porte * 1.8), 0, 3)]!;
+      return { x: h.x, y: h.y, w: (SERRA_LARGURA / 2 ** k) * porte, tipo: 'pico', tom, neve, forma: h.forma };
+    }
+    if (alto < 800 || h.sorte > 0.62) return null;
+    return { x: h.x, y: h.y, w: (SERRA_LARGURA / 2 ** k) * PORTES[h.porte < 0.5 ? 0 : 1], tipo: 'colina', tom, neve: 0, forma: h.forma };
+  }
+  /** Uma montanha menor no corpo de uma maior não aparece. */
+  function encoberta(k: number, s: Serra): boolean {
+    for (let kk = Math.max(kMin, k - 2); kk < k; kk++) {
+      const cc = SERRA_CELULA / 2 ** kk;
+      const ci = Math.floor(s.x / cc);
+      const cj = Math.floor(s.y / cc);
+      for (let dj = -1; dj <= 2; dj++) {
+        for (let di = -2; di <= 2; di++) {
+          const g = serraEm(kk, ci + di, cj + dj);
+          if (!g) continue;
+          const dx = Math.abs(s.x - g.x) / g.w;
+          const dy = (s.y - g.y) / g.w;
+          if (dx < 0.46 && dy > -0.5 && dy < 0.16) return true;
         }
       }
     }
-    const tmp = aqui.tmp;
-    const hill = e < 1250;
-    const p: Peak = { x, y, wm: cell * (hill ? 0.8 : 0.95), hill, snowy: !hill && (e > 2400 || tmp < -4), variant: Math.floor(hashPx(i, j, 0x320 + k) * 997) };
-    peakMemo.set(key, p);
-    return p;
+    return false;
   }
-  for (let k = 0; k < PEAK_LEVELS; k++) {
-    const cell = PEAK_CELL0 / 2 ** k;
-    const wpx = (cell * 0.95) / m;
-    if (wpx < PEAK_MIN_PX || wpx > PEAK_MAX_PX * 1.3) continue;
-    const i0 = Math.floor(((left - wpx) * m) / cell);
-    const i1 = Math.floor(((left + S + wpx) * m) / cell);
-    const j0 = Math.floor(((top - 2) * m) / cell);
-    const j1 = Math.floor(((top + S + wpx) * m) / cell);
-    for (let j = j0; j <= j1; j++) {
-      for (let i = i0; i <= i1; i++) {
-        const p = peakAt(k, i, j);
-        if (!p) continue;
-        const w = p.wm / m;
-        if (w < PEAK_MIN_PX || w > PEAK_MAX_PX) continue; // grande demais: já é o terreno (hachuras)
-        push(p.hill ? mapHill(w, p.variant) : mapPeak(w, p.variant, p.snowy), Math.round(p.x / m), Math.round(p.y / m));
+  for (let k = kMin; k <= Math.min(kMin + 2, NIVEL_FINO); k++) {
+    const celula = SERRA_CELULA / 2 ** k;
+    const maior = (SERRA_LARGURA / 2 ** k) * PORTES[3];
+    if (maior / m < 9) break;
+    for (let j = Math.floor((top * m - maior * 0.25) / celula); j <= Math.floor(((top + S) * m + maior * 0.95) / celula); j++) {
+      for (let i = Math.floor((left * m - maior * 0.55) / celula); i <= Math.floor(((left + S) * m + maior * 0.55) / celula); i++) {
+        const s = serraEm(k, i, j);
+        if (!s || (k > kMin && (hashPx(i, j, 0x2e0 + k) > (s.tipo === 'colina' ? 0.5 : 0.8) || encoberta(k, s)))) continue;
+        const w = s.w / m;
+        if (w < 7) continue;
+        const y = Math.round(s.y / m);
+        if (!toca(s.x / m, y, w * 0.53, w * 0.98, w * 0.22)) continue;
+        por(pintarRelevo(s.tipo, w, s.forma, s.tom, s.neve), Math.round(s.x / m), y, s.tipo === 'rocha' ? y + w * 0.14 : y - w * 0.1); // a mata sobe no pé da serra; na pedra, o capim fica atrás
       }
     }
   }
-  // Montanhas e colinas pintadas à mão: presas ao lugar, do tamanho que foram pintadas.
-  for (const bump of box?.bumps ?? []) {
-    const w = (bump.radius * 2 * (1 + Math.min(bump.neighbors, 4) * 0.12)) / m;
-    if (w < PEAK_MIN_PX || w > PEAK_MAX_PX) continue;
-    const variant = Math.floor(hashPx(Math.round(bump.x), Math.round(bump.y), 0x330) * 997);
-    const s = bump.kind === 'mountain' ? mapPeak(w, variant, bump.height >= 2400) : mapHill(w, variant);
-    push(s, Math.round(bump.x / m), Math.round((bump.y + bump.radius * 0.3) / m));
+  // As pintadas à mão: no lugar e no tamanho em que foram pintadas.
+  for (const b of box?.bumps ?? []) {
+    const w = (b.radius * 2 * (1.15 + Math.min(b.neighbors, 4) * 0.12)) / m;
+    if (w < 7 || w > 420) continue;
+    const s = soloEm(input.sampler.sample({ x: b.x, y: b.y }, level), tudo, { x: b.x, y: b.y });
+    const tom: TomDoRelevo = s.biome === 'desert' ? 'deserto' : s.tmp < -4 ? 'frio' : 'rosado';
+    const forma = Math.floor(hashPx(Math.round(b.x), Math.round(b.y), 0x330) * FORMAS);
+    const pico = b.kind === 'mountain';
+    const y = Math.round((b.y + b.radius * 0.3) / m);
+    if (!toca(b.x / m, y, w * 0.53, w * 0.98, w * 0.22)) continue;
+    por(pintarRelevo(pico ? 'pico' : 'colina', w, forma, tom, pico ? neveEm(Math.max(s.e, b.height), s.tmp) : 0), Math.round(b.x / m), y, y - w * 0.1);
   }
 
-  // Matas: um maciço de arvorezinhas que preenche a mata em qualquer zoom.
-  const r = clamp(Math.round(2.6 + 0.55 * Math.log2(2048 / m)), 3, 9);
-  const passo = Math.max(3, Math.round(r * 1.25)); // copas se sobrepõem: a mata é um maciço
-  grid(passo, 0x183, r * 3 + 4, (gx, gy, gi, gj) => {
-    const f = infoAt(gx, gy);
-    if (f.water || f.e < 2) return;
-    const xm = (gx + 0.5) * m;
-    const ym = (gy + 0.5) * m;
-    const c = cover(xm, ym, f);
-    if (c < 0.5) return;
-    const variant = Math.floor(hashPx(gi, gj, 0x186) * 997);
-    const conifer = f.trees === 2 || (f.trees !== 1 && (f.tmp < 4 || f.e > 1150));
-    push(conifer ? mapPine(r * 2.6, variant % 7) : mapTree(r, variant % 13), gx, gy);
+  // ---- a mata
+  const real = z <= 0;
+  const r = real ? 4.6 / m : z >= 11 ? 3 : z >= 8 ? 4 : 5;
+  const passoDaMata = real ? 6 / m : r + 1;
+  const formas = r > 200 ? 2 : r > 60 ? 4 : 9; // as enormes custam caro, e nunca se veem muitas juntas
+  grade(passoDaMata, 0x183, r * 2, r * 4.2 + 3, (gx, gy, i, j) => {
+    if (!toca(gx, gy, r * 2.1 + 3, r * 3.9 + 4, r * 0.7 + 3)) return;
+    const f = em(gx, gy);
+    if (f.e < CHAO) return;
+    if (real && hashPx(i, j, 0x185) > 0.9) return;
+    const quanto = mata(gx, gy, f);
+    if (quanto <= 0) return;
+    if (z > -3 && (altura(gx + 3, gy) < 0 || altura(gx - 3, gy) < 0 || altura(gx, gy + 3) < 0)) return; // não na linha da costa
+    const sorte = hashPx(i, j, 0x186);
+    const frio = f.tmp + (sorte - 0.5) * 2.4;
+    const pinho = f.trees === MATA_PINHO || (f.trees !== MATA_FOLHA && (frio < 4 || f.e + (sorte - 0.5) * 300 > 1050));
+    const mancha = gradPx(gx * m, gy * m, real ? 90 : 120 * m, 0x188) * 0.55 + gradPx(gx * m, gy * m, real ? 34 : 38 * m, 0x18e) * 0.45 + (sorte - 0.5) * 0.24;
+    const tom: TomDaMata = f.tmp < -6 ? 'neve' : hashPx(i, j, 0x189) < (real ? 0.05 : 0.012) ? 'outono' : mancha < 0.44 ? 'escuro' : mancha > 0.56 ? 'oliva' : 'verde';
+    const porte = 0.85 + hashPx(i, j, 0x18a) * 0.35;
+    por(pinho ? pinheiro(degrau(r * 2.9 * porte), Math.floor(sorte * Math.min(5, formas)), tom) : copa(degrau(r * porte), Math.floor(sorte * formas), tom), gx, gy);
   });
 
-  // Vilas e cidades pintadas: casinhas que crescem com o zoom.
-  const casa = clamp(12 / m, 5, 22);
-  grid(Math.max(5, Math.round(casa * 1.25)), 0x187, 24, (gx, gy, gi, gj) => {
-    const f = infoAt(gx, gy);
-    if (!f.building || f.water || hashPx(gi, gj, 0x188) > 0.8) return;
-    push(mapHouse(casa * (0.85 + hashPx(gi, gj, 0x189) * 0.3), Math.floor(hashPx(gi, gj, 0x18a) * 5)), gx, gy);
+  // ---- vilas
+  const larguraDaCasa = real ? Math.min(230, 11 / m) : z >= 8 ? 7 : z >= 4 ? 9 : 11;
+  grade(real ? 17 / m : larguraDaCasa * 1.35, 0x187, larguraDaCasa, larguraDaCasa * 1.3, (gx, gy, i, j) => {
+    const f = em(gx, gy);
+    if (!f.building || f.e < CHAO || hashPx(i, j, 0x18b) > 0.78) return;
+    por(casa(degrau(larguraDaCasa * (0.85 + hashPx(i, j, 0x18c) * 0.35)), Math.floor(hashPx(i, j, 0x18d) * 7)), gx, gy);
   });
 
-  // Brejo, dunas e capim: marcas pequenas, presas à tela.
-  grid(8, 0x191, 10, (gx, gy, gi, gj) => {
-    const f = infoAt(gx, gy);
-    if (f.water || f.e < 2 || f.building) return;
-    const h = hashPx(gi, gj, 0x192);
-    const v = Math.floor(hashPx(gi, gj, 0x193) * 6);
-    if (f.b === SWAMP && h < 0.5) push(mapMarsh(v), gx, gy);
-    else if (f.b === DESERT && h < 0.22) push(mapDune(v), gx, gy);
-    else if ((f.b === PLAIN || f.b === TUNDRA) && h < 0.07 && f.e < 1600) push(mapTuft(v), gx, gy);
-  });
+  // ---- o chão miúdo: uma grade de 16 px em todo zoom; de perto, também as maiores, que cresceram dela
+  for (let c = 4; c <= 9; c++) {
+    const passo = 2 ** c;
+    const metros = passo * m;
+    if (c > 4 && metros > 16) break;
+    const n = c + z; // a identidade da grade no mundo
+    grade(passo, 0x500 + n * 4, passo, passo, (gx, gy, i, j) => {
+      if (!toca(gx, gy, passo * 0.9 + 4, passo * 0.9 + 4, passo * 0.5 + 4)) return;
+      const f = em(gx, gy);
+      if (f.e < CHAO || (f.building && (!real || metros > 4))) return; // na vila, só o mato baixo
+      const sorte = hashPx(i, j, 0x502 + n * 4);
+      const forma = Math.floor(hashPx(i, j, 0x503 + n * 4) * 8);
+      miudo(f, gx, gy, metros, sorte, forma);
+    });
+  }
+  function miudo(f: Px, gx: number, gy: number, metros: number, sorte: number, forma: number): void {
+    const naMata = mata(gx, gy, f) > 0;
+    if (!real) {
+      if (naMata) return;
+      if (f.b === DESERT && f.e < 1300) {
+        if (sorte < 0.03) por(seixo(3 + (forma & 3), forma), gx, gy);
+        else if (sorte > 0.95) por(capim(4, forma, true), gx, gy);
+      } else if (f.b === SWAMP) {
+        if (sorte < 0.55) por(juncos(5 + (forma & 1), forma), gx, gy);
+      } else if (f.e < 1500 && sorte < 0.2) por(capim(4 + (forma & 1), forma, f.moist < 0.4 || f.b === TUNDRA), gx, gy);
+      else if (sorte > 0.985 && f.e < 2400) por(copa(r, forma, 'verde'), gx, gy);
+      return;
+    }
+    // de perto, cada coisa tem o tamanho de verdade
+    const px = (tamanho: number) => tamanho / m;
+    const seco = f.b === DESERT || f.b === TUNDRA || f.moist < 0.38;
+    const pedregoso = f.b === TUNDRA || f.b === DESERT || f.e > 1300;
+    if (metros >= 8) {
+      if (sorte < (pedregoso ? 0.16 : 0.05)) por(seixo(degrau(Math.min(260, px(0.7 + forma * 0.2))), forma), gx, gy);
+      else if (sorte > 0.84 && !seco) por(copa(degrau(Math.min(150, Math.max(2, px(0.7 + forma * 0.11)))), forma, forma % 3 === 0 ? 'oliva' : 'verde'), gx, gy);
+      return;
+    }
+    if (f.b === SWAMP && sorte < 0.35) return por(juncos(degrau(px(metros >= 4 ? 1.5 : 1)), forma), gx, gy);
+    const canteiro = gradPx(gx * m, gy * m, 9, 0x50a) * 0.6 + gradPx(gx * m, gy * m, 31, 0x50c) * 0.4;
+    if (metros >= 2) {
+      // (o tufo nasce com uns 5 pixels e cresce com o zoom)
+      if (sorte < (pedregoso ? 0.24 : 0.07)) por(seixo(degrau(px(0.16 + forma * 0.05)), forma), gx, gy);
+      else if (!seco && !naMata && canteiro > 0.54 && sorte > 0.5) por(flores(degrau(px(metros * (0.2 + (forma & 3) * 0.02))), Math.floor(gradPx(gx * m, gy * m, 14, 0x50b) * 9.99) + (forma & 1)), gx, gy);
+      else if (sorte < (f.b === DESERT ? 0.33 : pedregoso ? 0.62 : 0.92)) por(capim(degrau(px(metros * (0.27 + forma * 0.015))), forma, seco), gx, gy);
+      return;
+    }
+    if (sorte < (pedregoso ? 0.28 : 0.07)) por(seixo(degrau(px(0.06 + forma * 0.018)), forma), gx, gy);
+    else if (!seco && !naMata && canteiro > 0.54 && sorte > 0.45) por(flores(degrau(px(0.28 + (forma & 3) * 0.03)), Math.floor(gradPx(gx * m, gy * m, 14, 0x50b) * 9.99) + (forma & 1)), gx, gy);
+    else if (sorte < (f.b === DESERT ? 0.3 : 0.8)) por(capim(degrau(px(0.3 + forma * 0.03)), forma, seco), gx, gy);
+  }
 
-  // ---------- 4. carimbos de trás para a frente ----------
-  stamps.sort((a, b) => a.y - b.y || a.x - b.x);
-  for (const st of stamps) {
-    const sp = st.s;
-    for (let sy = 0; sy < sp.h; sy++) {
-      const y = st.y - sp.ay + sy - top;
-      if (y < 0 || y >= S) continue;
-      for (let sx = 0; sx < sp.w; sx++) {
-        const c = sp.px[sy * sp.w + sx]!;
-        if (c === -1) continue;
-        const x = st.x - sp.ax + sx - left;
-        if (x < 0 || x >= S) continue;
-        rgb[y * S + x] = c;
+  // ---------- 3. de trás para a frente ----------
+  carimbos.sort((a, b) => a.ordem - b.ordem || a.x - b.x || a.s.w - b.s.w);
+  for (const { s, x: cx, y: cy } of carimbos) {
+    const x0 = cx - s.ax - left;
+    const y0 = cy - s.ay - top;
+    for (let y = Math.max(0, -y0); y < s.h && y + y0 < S; y++) {
+      for (let x = Math.max(0, -x0); x < s.w && x + x0 < S; x++) {
+        const p = (y * s.w + x) * 4;
+        const a = s.px[p + 3]! / 255;
+        if (a === 0) continue;
+        const q = ((y + y0) * S + x + x0) * 3;
+        cor[q] = cor[q]! + (s.px[p]! - cor[q]!) * a;
+        cor[q + 1] = cor[q + 1]! + (s.px[p + 1]! - cor[q + 1]!) * a;
+        cor[q + 2] = cor[q + 2]! + (s.px[p + 2]! - cor[q + 2]!) * a;
       }
     }
   }
 
   const out = new Uint8ClampedArray(S * S * 4);
   for (let p = 0; p < S * S; p++) {
-    const c = rgb[p]!;
-    out[p * 4] = (c >> 16) & 255;
-    out[p * 4 + 1] = (c >> 8) & 255;
-    out[p * 4 + 2] = c & 255;
+    out[p * 4] = cor[p * 3]!;
+    out[p * 4 + 1] = cor[p * 3 + 1]!;
+    out[p * 4 + 2] = cor[p * 3 + 2]!;
     out[p * 4 + 3] = 255;
   }
   return out;
+}
+
+/** Poucos tamanhos por desenho: o cache vale mais, e a diferença não se vê. */
+function degrau(v: number): number {
+  return v <= 12 ? Math.round(v) : v <= 40 ? Math.round(v / 3) * 3 : v <= 90 ? Math.round(v / 10) * 10 : v <= 200 ? Math.round(v / 25) * 25 : Math.round(v / 60) * 60;
+}
+
+interface Herdeira {
+  readonly x: number;
+  readonly y: number;
+  readonly forma: number;
+  readonly porte: number;
+  readonly sorte: number;
+}
+const herdeiras = new Map<string, Herdeira>();
+/** O lugar e a forma da montanha de uma célula: os de uma das quatro filhas dela, e assim por diante até a mais fina. */
+function herdeira(k: number, i: number, j: number): Herdeira {
+  const chave = `${k}|${i}|${j}`;
+  const ja = herdeiras.get(chave);
+  if (ja) return ja;
+  let a = i;
+  let b = j;
+  let n = k;
+  while (n < NIVEL_FINO) {
+    const q = Math.floor(hashPx(a, b, 0x300 + n) * 4);
+    a = 2 * a + (q & 1);
+    b = 2 * b + (q >> 1);
+    n++;
+  }
+  const c = SERRA_CELULA / 2 ** NIVEL_FINO;
+  const h: Herdeira = {
+    x: (a + 0.5) * c,
+    y: (b + 0.5) * c,
+    forma: Math.floor(hashPx(a, b, 0x2d0) * FORMAS),
+    porte: hashPx(a, b, 0x2d1),
+    sorte: hashPx(a, b, 0x2d2),
+  };
+  if (herdeiras.size > 60_000) herdeiras.clear();
+  herdeiras.set(chave, h);
+  return h;
+}
+
+/** Média em duas direções, três passadas curtas (quase um borrão de pincel). */
+function borrar(campos: readonly Float32Array[], N: number, raio: number): void {
+  const linha = new Float32Array(N);
+  for (const c of campos) {
+    for (let vez = 0; vez < 2; vez++) {
+      for (const [passo, salto] of [[1, N], [N, 1]] as const) {
+        for (let l = 0; l < N; l++) {
+          const ini = l * salto;
+          for (let i = 0; i < N; i++) {
+            let s = 0;
+            for (let d = -raio + 1; d < raio; d++) s += c[ini + clamp(i + d, 0, N - 1) * passo]!;
+            linha[i] = s / (2 * raio - 1);
+          }
+          for (let i = 0; i < N; i++) c[ini + i * passo] = linha[i]!;
+        }
+      }
+    }
+  }
+}
+
+function mix(a: number, b: number, t: number): number {
+  if (t <= 0) return a;
+  const r = ((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * t;
+  const g = ((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * t;
+  const c = (a & 255) + ((b & 255) - (a & 255)) * t;
+  return ((r & 255) << 16) | ((g & 255) << 8) | (c & 255);
 }
