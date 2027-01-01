@@ -26,10 +26,18 @@ export interface AppNaMidia {
   comEspaco(espaco: string, f: (s: Sincronizador) => Promise<void>): Promise<boolean>;
   /** Grava o que ainda está só na memória (o que a pessoa acabou de digitar). */
   descarregar?(): Promise<void>;
+  /** Quantas coisas que a pessoa reconhece (notas, histórias, mundos) estes documentos são. Sem isto, a tela não diz um número. */
+  contar?(docs: readonly DocNaMidia[]): number;
+}
+
+/** Um documento que foi numa mídia ou veio dela. */
+export interface DocNaMidia {
+  readonly espaco: string;
+  readonly doc: string;
 }
 
 /** O app que tem um sincronizador só, sempre ligado, com todos os espaços dele abertos (o Notas, a Biblioteca). */
-export function appDeUmSincronizador(o: { readonly app: string; readonly armazem: Armazem; readonly sinc: () => Sincronizador | null; readonly descarregar: () => Promise<void> }): AppNaMidia {
+export function appDeUmSincronizador(o: { readonly app: string; readonly armazem: Armazem; readonly sinc: () => Sincronizador | null; readonly descarregar: () => Promise<void>; readonly contar?: AppNaMidia['contar'] }): AppNaMidia {
   const espacos = async () => (await o.sinc()?.espacosParaLevar()) ?? [];
   return {
     app: o.app,
@@ -43,6 +51,7 @@ export function appDeUmSincronizador(o: { readonly app: string; readonly armazem
       return true;
     },
     descarregar: o.descarregar,
+    ...(o.contar ? { contar: o.contar } : {}),
   };
 }
 
@@ -84,9 +93,11 @@ export async function levarTudo(a: AppNaMidia, l: LevarTudo): Promise<Uint8Array
   return montarPacote({ ...l, app: a.app, armazem: a.armazem, espacos: await a.espacos() });
 }
 
-export interface TrouxeTudo extends Aplicado {
+export interface TrouxeTudo extends Omit<Aplicado, 'docs'> {
   /** Os espaços em que entrou alguma coisa: são os que o app manda à nuvem, se tiver uma. */
   readonly mudaram: readonly string[];
+  /** Os documentos em que entrou alguma coisa. */
+  readonly vieram: readonly DocNaMidia[];
   /** Os que vieram no pacote e não puderam ser abertos aqui (o índice que falaria deles não veio, ou o app não conseguiu). */
   readonly semLugar: readonly string[];
 }
@@ -96,6 +107,7 @@ export async function trazerTudo(a: AppNaMidia, pacote: PacoteLido, o: { readonl
   const faltam = new Set([...pacote.envelopes.map((e) => e.espaco), ...Object.keys(pacote.listas), ...Object.keys(pacote.definitivos ?? {})]);
   const soma = { aceitos: 0, repetidos: 0, recusados: 0 };
   const mudaram: string[] = [];
+  const vieram: DocNaMidia[] = [];
   const falharam = new Set<string>();
   for (let achou = true; achou && faltam.size > 0; ) {
     achou = false;
@@ -110,10 +122,11 @@ export async function trazerTudo(a: AppNaMidia, pacote: PacoteLido, o: { readonl
           soma.repetidos += r.repetidos;
           soma.recusados += r.recusados;
           if (r.aceitos > 0) mudaram.push(espaco);
+          for (const doc of r.docs) vieram.push({ espaco, doc });
         })
         .catch(() => false);
       if (!abriu) falharam.add(espaco);
     }
   }
-  return { ...soma, mudaram, semLugar: [...falharam, ...faltam].sort() };
+  return { ...soma, mudaram, vieram, semLugar: [...falharam, ...faltam].sort() };
 }

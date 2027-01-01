@@ -16,6 +16,8 @@
  *   `.ekfr` entregue a este app. Com a janela já aberta, a entrega chega como um aviso, e o preload leva a página a
  *   `/<app>/app/abrir/<chave>` sem recarregar (o `popstate` que os roteadores dos apps ouvem). Desde a X13-5, também o
  *   `abrirFio`: o ao vivo com o servidor do Desktop, que o processo principal abre e leva sem ler (`fio.ts`).
+ * - A troca por uma mídia com todos os apps (M1d; `troca-de-todos.ts`): só o castelo pede (`ekfraseMotor.trocarTodos`), e cada app
+ *   atende o pedido que é para ele e conta como foi (`ekfraseDesktop.aoPedirTroca`, `contarTroca`).
  * - No Writer (`app://writer/`, X12-5), `window.ekfraseCasca`: a mesma `PonteCasca` da casca de antes (a pasta, a senha,
  *   os textos cifrados, o espelho), com `motor: true`. Os canais são conferidos de novo no `writer.ts` (`daPagina`).
  */
@@ -102,6 +104,15 @@ if (location.protocol === 'app:') {
       servidorDaRede: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.servidorDaRede),
       conferirRede: (endereco: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.conferirRede, String(endereco)),
       usarRede: (no: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.usarRede, no === null ? null : String(no)),
+      // M1d: a troca por uma mídia que o castelo pediu para todos os apps
+      escondida: ipcRenderer.sendSync(CANAIS.escondida) === true,
+      aoPedirTroca: (f: unknown): void => {
+        if (typeof f !== 'function') return;
+        ipcRenderer.removeAllListeners(CANAIS.pedirTroca);
+        ipcRenderer.on(CANAIS.pedirTroca, (_e, p: unknown) => void (f as (p: unknown) => void)(p));
+        ipcRenderer.send(CANAIS.ouvindoTroca);
+      },
+      contarTroca: (r: unknown): void => ipcRenderer.send(CANAIS.contarTroca, r),
       haAtualizacao: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.haAtualizacao),
       aoMudarAtualizacao: (f: unknown): (() => void) => {
         if (typeof f !== 'function') return () => undefined;
@@ -174,6 +185,17 @@ if (ehDoCastelo(location.href)) {
         const ouvir = (_e: unknown, m: unknown) => void (f as (m: unknown) => void)(m);
         ipcRenderer.on(CANAIS.midiasMudaram, ouvir);
         return () => void ipcRenderer.removeListener(CANAIS.midiasMudaram, ouvir);
+      },
+      // M1d: sincronizar todos os apps por uma mídia
+      trocarTodos: (id: unknown, modo: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.trocarTodos, String(id), String(modo)),
+      trocarWriter: (id: unknown, senha: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.trocarWriter, String(id), String(senha)),
+      pararTroca: (id: unknown): Promise<unknown> => ipcRenderer.invoke(CANAIS.pararTroca, String(id)),
+      trocaDeTodos: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.trocaDeTodos),
+      aoMudarTrocaDeTodos: (f: unknown): (() => void) => {
+        if (typeof f !== 'function') return () => undefined;
+        const ouvir = (_e: unknown, x: unknown) => void (f as (x: unknown) => void)(x);
+        ipcRenderer.on(CANAIS.trocaMudou, ouvir);
+        return () => void ipcRenderer.removeListener(CANAIS.trocaMudou, ouvir);
       },
       gravador: (): Promise<unknown> => ipcRenderer.invoke(CANAIS.gravador),
       aoMudar: (f: unknown): (() => void) => {

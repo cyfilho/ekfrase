@@ -10,11 +10,13 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { abrirPorMidia } from './abrir-por-midia.tsx';
 import * as chaves from './chaves.ts';
 import { Andamento, BarraDaSenha, chaveDoErro, textoDoErro } from './Conta.tsx';
+import { noApp } from './enderecos.ts';
 import { Janela } from './Janela.tsx';
 import { aprovarEntrada, pedidoEsperando, pedirEntrada, type ArquivoPronto, type OpcoesDeAprovar, type PassoDaAprovacao, type PedidoFeito } from './por-midia.ts';
 import type { Resposta } from './ponte.ts';
 import { tentar } from './tentar.ts';
 import type { T } from './tipos.ts';
+import type { LinhaDoApp } from './troca-de-todos.ts';
 import {
   aoMudarTroca,
   aoTrazerOsQueEsperam,
@@ -28,7 +30,9 @@ import {
   largarMidia,
   levarApp,
   levarParaMidia,
+  pararTrocaDeTodos,
   ponteDaMidia,
+  ponteDeTodos,
   reconhecer,
   trazerDeMidia,
   trazerPacote,
@@ -38,6 +42,7 @@ import {
   type PedidoNaMidia,
   type Trouxe,
 } from './troca-por-midia.ts';
+import { comOutraConta, oApp, textoDaFase, textoDoAlto, textoDoApp } from './troca-textos.ts';
 
 export interface PropsDaMidia {
   readonly t: T;
@@ -439,9 +444,83 @@ function PeloSite({ t, idioma }: { t: T; idioma: string }) {
   );
 }
 
-// ---------- na conta, no Desktop e no Writer OS ----------
+// ---------- os apps, na janela do Ekfrase Desktop (M1d) ----------
 
-const textoDaFase = (t: T, m: MidiaNaTela): string => (m.escolhida || m.fase !== 'parada' ? t(`nucleo.midia.fase.${m.fase}`, { midia: m.nome }) : t('nucleo.midia.fase.livre'));
+const SEM_BOTAO = new Set<LinhaDoApp['situacao']>(['espera', 'trocando', 'pronto']);
+/** O Writer fechado que ainda não foi: a senha da pasta, digitada ali, tenta de novo. */
+const PEDE_SENHA = new Set<LinhaDoApp['situacao']>(['trancado', 'falhou', 'sem-resposta', 'sem-espaco', 'parou']);
+
+/** Uma linha por app: o que foi, o que veio, o que falta e por quê. */
+function AppsDaMidia({ t, m }: { t: T; m: MidiaNaTela }) {
+  if (!m.apps) return null;
+  return (
+    <ul class="ekf-apps-da-midia">
+      {m.apps.map((l) => (
+        <li key={l.app} data-app={l.app} data-situacao={l.situacao}>
+          <strong>{nomeDoApp(t, l.app)}</strong>
+          <span>
+            {textoDoApp(t, l)}
+            {comOutraConta(l, m) && <small>{t('nucleo.midia.app.outra_conta')}</small>}
+          </span>
+          {m.fase !== 'saiu' && l.app !== 'castelo' && !SEM_BOTAO.has(l.situacao) && <Resolver t={t} m={m} l={l} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Na entrada da Biblioteca não há onde entrar na conta: quem não entrou vai para a estante, que tem o botão da conta no topo. */
+const ondeResolver = (l: LinhaDoApp): string | undefined => (l.app === 'biblioteca' ? noApp('biblioteca') : undefined);
+
+/** O que a pessoa pode fazer pelo app que não foi. */
+function Resolver({ t, m, l }: { t: T; m: MidiaNaTela; l: LinhaDoApp }) {
+  const [senha, setSenha] = useState('');
+  const [erro, setErro] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const comSenha = l.app === 'writer' && !l.aberto && PEDE_SENHA.has(l.situacao);
+  const abrir = (
+    <button type="button" class="ekf-botao" data-teste={`abrir-${l.app}`} onClick={() => void ponteDeTodos()?.abrir(l.app, ondeResolver(l))}>
+      {t('nucleo.midia.app.abrir', { app: oApp(t, l.app) })}
+    </button>
+  );
+  if (!comSenha) return <div class="ekf-linha">{abrir}</div>;
+  return (
+    <form
+      class="ekf-form"
+      noValidate
+      data-midia-parte="senha-do-writer"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!senha) return setErro(textoDoErro(t, 'vazio'));
+        setErro('');
+        setOcupado(true);
+        const r = await tentar(async () => (await ponteDeTodos()?.trocarWriter(m.id, senha)) ?? { ok: false as const, erro: 'midia' });
+        setOcupado(false);
+        setSenha('');
+        if (!r.ok) setErro(r.erro === 'inesperado' ? textoDoErro(t, r.erro) : t(`nucleo.midia.writer.erro.${r.erro}`));
+      }}
+    >
+      <label class="ekf-campo">
+        <span>{t('nucleo.midia.writer.senha')}</span>
+        <input name="senha" type="password" autoComplete="off" value={senha} onInput={(e) => setSenha(e.currentTarget.value)} />
+        <small>{t('nucleo.midia.writer.dica')}</small>
+      </label>
+      {erro && (
+        <p class="ekf-erro" role="alert">
+          {erro}
+        </p>
+      )}
+      <div class="ekf-linha">
+        <button type="submit" class="ekf-botao principal" disabled={ocupado} aria-busy={ocupado}>
+          {t('nucleo.midia.writer.botao')}
+        </button>
+        {abrir}
+      </div>
+    </form>
+  );
+}
+
+// ---------- na conta, no Desktop e no Writer OS ----------
 
 function PeloComputador({ t, idioma }: { t: T; idioma: string }) {
   const { midias, pedidos } = useTroca();
@@ -457,7 +536,7 @@ function PeloComputador({ t, idioma }: { t: T; idioma: string }) {
   };
   return (
     <>
-      <p class="ekf-dica">{t('nucleo.midia.texto.computador')}</p>
+      <p class="ekf-dica">{textoDoAlto(t)}</p>
       <Recados lista={recados} />
       {pedidos.map((q) =>
         aprovando?.arquivo === q.arquivo && aprovando.midia === q.midia ? null : (
@@ -496,9 +575,18 @@ function PeloComputador({ t, idioma }: { t: T; idioma: string }) {
               <span class="ekf-aparelho-nome">
                 <strong>{m.nome}</strong>
               </span>
-              <small>{textoDaFase(t, m)}</small>
+              <AppsDaMidia t={t} m={m} />
+              <small data-teste="fase-da-midia">{textoDaFase(t, m)}</small>
               <span class="ekf-linha">
-                {m.escolhida ? (
+                {m.fase === 'saiu' ? (
+                  <button type="button" class="ekf-botao" onClick={() => void pararTrocaDeTodos(m.id)}>
+                    {t('nucleo.fechar')}
+                  </button>
+                ) : m.fase === 'trocando' && m.apps ? (
+                  <button type="button" class="ekf-botao" data-teste="parar-troca" onClick={() => void pararTrocaDeTodos(m.id)}>
+                    {t('nucleo.midia.parar')}
+                  </button>
+                ) : m.escolhida ? (
                   <>
                     <button type="button" class="ekf-botao" disabled={ocupado} onClick={() => void fazer(() => levarParaMidia(m.id))}>
                       {t('nucleo.midia.levar.curto')}
@@ -583,13 +671,15 @@ export function AvisoDaTroca({ t }: { t: T }) {
   const m = midias.find((x) => x.fase === 'trocando') ?? midias.find((x) => x.escolhida && x.fase !== 'parada');
   const q = pedidos[0];
   const qual = q ? `pedido ${q.arquivo}` : m ? `${m.id} ${m.fase}` : '';
-  // só some sozinho o que deu certo
+  // só some sozinho o que deu certo. A mídia que saiu e voltou avisa de novo
   useEffect(() => {
+    if (!qual) setFechado('');
     if (!qual || q || m?.fase !== 'pronta') return;
     const id = setTimeout(() => setFechado(qual), SOME_DEPOIS);
     return () => clearTimeout(id);
   }, [qual]);
   if (!qual || qual === fechado) return null;
+  const incompleta = !q && (m?.fase === 'falta' || m?.fase === 'saiu');
   return (
     <div class="ekf-aviso-midia" role="status" data-teste="aviso-midia" data-fase={q ? 'pedido' : m?.fase}>
       <p>{q ? t('nucleo.midia.aprovar.titulo', { nome: q.nome }) : textoDaFase(t, m!)}</p>
@@ -599,8 +689,13 @@ export function AvisoDaTroca({ t }: { t: T }) {
             {t('nucleo.midia.aprovar.ver')}
           </button>
         )}
+        {incompleta && (
+          <button type="button" class="ekf-botao principal" onClick={() => (setFechado(qual), abrirPorMidia(t))}>
+            {t('nucleo.midia.ver')}
+          </button>
+        )}
         {(q || m?.fase !== 'trocando') && (
-          <button type="button" class="ekf-botao" onClick={() => setFechado(qual)}>
+          <button type="button" class="ekf-botao" onClick={() => (setFechado(qual), m?.fase === 'saiu' && void pararTrocaDeTodos(m.id))}>
             {t('nucleo.fechar')}
           </button>
         )}

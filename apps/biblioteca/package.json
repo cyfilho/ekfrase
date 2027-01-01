@@ -1,6 +1,6 @@
 {
   "name": "@ekfrase/biblioteca",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "private": true,
   "description": "Biblioteca do Ekfrase: acervo livre em domínio público (traduções elaboradas com inteligência artificial de ponta sob concepção, direção editorial e prompts de Alcy Filho) e obras autorais, com leitor de EPUB e livros-app integrados",
   "license": "MPL-2.0",

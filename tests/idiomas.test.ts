@@ -8,6 +8,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { APPS_DA_TROCA } from '../packages/interface/src/troca-de-todos.ts';
 
 const raiz = fileURLToPath(new URL('../', import.meta.url));
 const pasta = join(raiz, 'locales');
@@ -98,6 +99,22 @@ describe('idiomas', () => {
       }
     }
     expect(faltando).toEqual([]);
+  });
+
+  // a tela da sincronia por uma mídia monta as dela (`packages/interface/src/troca-textos.ts`, `PorMidia.tsx`)
+  it('a troca por uma mídia tem texto para toda fase, todo app e toda situação', () => {
+    const n = pt['nucleo']!;
+    const doDesktop = [...APPS_DA_TROCA, 'castelo'];
+    const montadas = [
+      ...['livre', 'parada', 'trocando', 'pronta', 'pronta_app', 'pronta_castelo', 'pronta_menos', 'falta', 'saiu', 'sem-espaco', 'falhou', 'este_saiu'].map((f) => `midia.fase.${f}`),
+      ...['espera', 'trocando', 'pronto', 'sem-conta', 'sem-chaves', 'sem-espaco', 'falhou', 'este_saiu', 'trancado', 'trancado.aberto', 'sem-pasta', 'sem-resposta', 'parou'].map((s) => `midia.app.${s}`),
+      ...doDesktop.flatMap((a) => [`app.${a}`, `midia.o.${a}`]),
+      ...['writer', 'notas', 'maker'].map((d) => `midia.coisa.${d}`),
+      ...['foi', 'veio'].flatMap((q) => [`midia.${q}`, `midia.${q}.mudou`]),
+      ...['senha', 'em-uso', 'pasta', 'nao-abre', 'aberto', 'midia'].map((e) => `midia.writer.erro.${e}`),
+      ...['desktop', 'app', 'computador'].map((x) => `midia.texto.${x}`),
+    ];
+    expect(montadas.filter((k) => !(k in n || (`${k}.one` in n && `${k}.other` in n)))).toEqual([]);
   });
 
   // o Writer monta algumas chaves no código (`writer.status.${s}`…): todas têm de existir

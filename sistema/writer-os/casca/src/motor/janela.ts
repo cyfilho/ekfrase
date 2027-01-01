@@ -62,6 +62,8 @@ export interface OpcoesJanela {
   argumentos?: string[];
   /** O Writer OS: sem moldura e em tela cheia (o Cage só mostra esta janela). */
   telaCheia?: boolean;
+  /** M1d, só no Motor: não aparece sozinha, e a página trabalha no ritmo normal mesmo sem ninguém ver. */
+  escondida?: boolean;
 }
 
 /** Serve os arquivos do app pelo `app://` (nunca fora da pasta; o que não existe = 404). */
@@ -212,11 +214,12 @@ export function criarJanela(o: OpcoesJanela): BrowserWindow {
       enableWebSQL: false,
       safeDialogs: true,
       disableDialogs: false,
+      backgroundThrottling: !o.escondida,
     },
   });
   win.setMenu(null);
   win.removeMenu();
-  win.once('ready-to-show', () => win.show());
+  if (!o.escondida) win.once('ready-to-show', () => win.show());
   void win.loadURL(urlDoApp(o.host, esquema, o.inicio));
   return win;
 }

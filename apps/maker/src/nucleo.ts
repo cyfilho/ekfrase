@@ -1416,6 +1416,10 @@ export class MakerNoNucleo {
       app: 'maker',
       armazem: this.#d.armazem,
       descarregar: () => this.descarregar(),
+      contar: (docs) => {
+        const vistos = new Set(docs.map((d) => d.espaco));
+        return this.#entradas().filter((w) => vistos.has(w.espaco.nome)).length;
+      },
       espacos: async () => {
         const saida = await dosIndices();
         for (const w of this.#entradas()) {

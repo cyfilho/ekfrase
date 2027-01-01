@@ -11,7 +11,7 @@
  * app e o castelo veem a mesma coisa, e entrar num lugar vale para todos.
  */
 
-import { comPrazo, lerBytes, lerJson, tamanhoDoCorpo } from '@ekfrase/transporte/prazo';
+import { comPrazo, lerBytes, lerJson, PrazoVencido, SEM_RESPOSTA, tamanhoDoCorpo } from '@ekfrase/transporte/prazo';
 import { contaLembrada, contaQueEntrouPorMidia, esquecerChavesDesteAparelho, esquecerConta, lembrarConta, type ContaDaMidia } from './aparelho.ts';
 import { ponteDoDesktop } from './motor.ts';
 import { servidorDeAgora } from './servidor-de-agora.ts';
@@ -36,7 +36,31 @@ export type Resposta<T = object> = ({ ok: true } & T) | { ok: false; erro: strin
 const BASE = '/api/v1/';
 let csrf = '';
 
+/**
+ * A TROCA POR UMA MÍDIA NÃO ESPERA A REDE (M1d, 31/12/2026). Ela existe para quem está com a internet ruim, e um servidor que aceita a ligação
+ * e nunca responde segurava cada pergunta dela por 45 s. O que se pede com pressa desiste em `PRESSA`; desistiu, as perguntas seguintes nem
+ * saem por um minuto. Sem resposta vale o que este aparelho lembra, como sem internet.
+ */
+const PRESSA = 6_000;
+const MUDO = 60_000;
+let comPressa = 0;
+let mudoAte = 0;
+/** A página que o Desktop abriu escondida só existe para a troca: nela, tudo tem pressa. */
+const temPressa = (): boolean => comPressa > 0 || ponteDoDesktop()?.escondida === true;
+
+/** Faz `f` sem deixar que um servidor mudo a segure. */
+export async function semEsperarARede<T>(f: () => Promise<T>): Promise<T> {
+  comPressa++;
+  try {
+    return await f();
+  } finally {
+    comPressa--;
+  }
+}
+
 async function bruto<T>(metodo: 'GET' | 'POST', rota: string, corpo?: unknown): Promise<Resposta<T>> {
+  const pressa = temPressa();
+  if (pressa && Date.now() < mudoAte) return { ok: false, erro: 'rede' };
   try {
     const multipart = corpo instanceof FormData;
     const body = corpo === undefined ? undefined : multipart ? corpo : JSON.stringify(corpo);
@@ -59,13 +83,15 @@ async function bruto<T>(metodo: 'GET' | 'POST', rota: string, corpo?: unknown): 
         if (!(e instanceof SyntaxError)) throw e; // a rede caiu no meio da resposta
         return r.status === 413 ? 'grande' : 'servidor';
       }
-    });
+    }, pressa ? PRESSA : SEM_RESPOSTA);
+    mudoAte = 0;
     if (typeof lido === 'string') return { ok: false, erro: lido };
     const dados = lido;
     if (typeof dados['csrf'] === 'string') csrf = dados['csrf'];
     if (rota === 'conta/eu' && dados['ok'] === true) aprenderServicos(dados['servicos']);
     return dados as Resposta<T>;
-  } catch {
+  } catch (e) {
+    if (e instanceof PrazoVencido) mudoAte = Date.now() + MUDO;
     return { ok: false, erro: 'rede' };
   }
 }
@@ -207,6 +233,8 @@ const APPS_CONTADOS = ['vernakula', 'maker', 'biblioteca', 'writer', 'notas'];
  */
 function avisarAppAberto(conta: number): void {
   if (typeof location === 'undefined' || typeof sessionStorage === 'undefined') return;
+  // o Desktop abriu o app sozinho, para sincronizar (M1d)
+  if (ponteDoDesktop()?.escondida) return;
   const app = location.pathname.split('/')[1] ?? '';
   if (!APPS_CONTADOS.includes(app) || !oferece('equipe')) return;
   const marca = `ekfrase.app-aberto.${app}`;

@@ -2590,6 +2590,10 @@ export class EscritaNoNucleo {
       app: 'writer',
       armazem: this.#d.armazem,
       descarregar: () => this.descarregar(),
+      contar: (docs) => {
+        const vistos = new Set(docs.map((d) => d.espaco));
+        return this.#aVisitar().filter((e) => vistos.has(e.espaco.nome)).length;
+      },
       espacos: async () => {
         const saida = await daEstante();
         for (const e of this.#aVisitar()) {

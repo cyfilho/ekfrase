@@ -31,6 +31,7 @@ import { DadosDoWriter } from '../../writer-os/casca/src/writer/dados.ts';
 import { ESQUEMA } from './enderecos.ts';
 import type { RedeDosApps } from './rede-dos-apps.ts';
 import { destinoPermitido, respostaDaApi, type ServidorDoDesktop } from './servidor.ts';
+import type { WriterNaTroca } from './troca-de-todos.ts';
 import { lembradoDoMotor } from './writer-herdar.ts';
 
 export const WRITER = 'writer';
@@ -65,6 +66,8 @@ export interface WriterNoMotor {
   ligarJanela(janela: BrowserWindow): void;
   /** Tranca os textos (o Motor vai sair). */
   fechar(): Promise<void>;
+  /** M1d: a pasta e a senha, para o Desktop sincronizar o Writer sem a janela dele. */
+  readonly naTroca: WriterNaTroca;
 }
 
 export function ligarWriter(o: OpcoesDoWriter): WriterNoMotor {
@@ -223,5 +226,22 @@ export function ligarWriter(o: OpcoesDoWriter): WriterNoMotor {
       });
     },
     fechar: () => dados.trancar().then(() => undefined),
+    naTroca: {
+      estado: () => {
+        const { pasta, temSenha, sumiu, aberta } = dados.estado();
+        if (aberta) return 'aberto';
+        if (sumiu) return 'sem-pasta';
+        return pasta && temSenha ? 'trancado' : 'sem-uso';
+      },
+      abrir: async (senha) => {
+        const r = await dados.abrir(senha);
+        if (!r.ok) return { ok: false, erro: r.erro === 'senha' || r.erro === 'em-uso' || r.erro === 'pasta' ? r.erro : 'nao-abre' };
+        // sem janela não há a quem perguntar da cópia em Markdown: nesta vez, ela não se escreve (o "sempre" continua valendo)
+        if (r.estado.espelho === 'perguntar') await dados.responderEspelho('nao');
+        return { ok: true };
+      },
+      trancar: () => dados.trancar(),
+      marca: () => dados.marcaDosTextos(),
+    },
   };
 }

@@ -20,6 +20,7 @@ import { Escrita, servirArmazem, type DestinoOS, type EscolhaEspelho, type Estad
 import { lerNucleo } from '@ekfrase/writer-nucleo/nucleo';
 import { ArmazemSQL, servirArmazemDeDocs, type RespostaDocs } from '@ekfrase/sincronia';
 import { existsSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { abrirBanco, ErroDoBanco, type Banco } from '../motor/banco.ts';
 import { bancoSQL } from '../motor/banco-sql.ts';
@@ -305,6 +306,20 @@ export class DadosDoWriter {
     }
     if (escolha !== 'nao') for (const dono of this.abertos.keys()) this.agendar(dono, 0);
     return this.estado();
+  }
+
+  /** M1d: os textos se abriram sem janela, e o "não" ao espelho foi do Motor. A pessoa abriu a janela: a pergunta é dela. */
+  perguntarDoEspelho(): void {
+    if (this.espelho === 'nao') this.espelho = 'perguntar';
+  }
+
+  /** M1d: muda quando algum texto desta pasta foi escrito. Não precisa da senha. O cofre fica de fora: ele guarda a sessão, e não textos. */
+  async marcaDosTextos(): Promise<string> {
+    if (!this.pasta) return '';
+    const dados = join(this.pasta, 'dados');
+    const nomes = (await readdir(dados).catch(() => [])).filter((n) => /\.db(-wal)?$/.test(n) && !n.startsWith('cofre.')).sort();
+    const linhas = await Promise.all(nomes.map((n) => stat(join(dados, n)).then((s) => `${n} ${s.size} ${Math.trunc(s.mtimeMs)}`, () => '')));
+    return linhas.join('\n');
   }
 
   // ---------- os armazéns ----------

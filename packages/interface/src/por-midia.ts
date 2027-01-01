@@ -56,13 +56,14 @@ import {
   type AppNaMidia,
   type CaixasDoPacote,
   type ContaNoPacote,
+  type DocNaMidia,
   type PacoteLido,
   type TrouxeTudo,
 } from '@ekfrase/transporte';
 import { CONTA_DO_WRITER, gravarAparelho, gravarTexto, lembrarEstadoDasChaves, lerAparelho, lerTexto, marcarServidorDoAparelho, pessoaDesteAparelho, tirarTexto } from './aparelho.ts';
 import * as chaves from './chaves.ts';
 import { aparelhoDo, aparelhoTirado, juntarPor, lembrarDeclaracoes, lerLembrado, mudarLembrado, type DadosDaConta } from './lembrado-da-midia.ts';
-import { contaAtual, type Resposta } from './ponte.ts';
+import { contaAtual, semEsperarARede, type Resposta } from './ponte.ts';
 import { servidorDeAgora } from './servidor-de-agora.ts';
 
 export type { DadosDaConta } from './lembrado-da-midia.ts';
@@ -413,13 +414,12 @@ export interface OpcoesDeLevar {
 }
 
 /** O arquivo com tudo o que os outros aparelhos da conta ainda não têm deste app. */
-export async function levarParaAMidia(a: AppNaMidia, o: OpcoesDeLevar): Promise<Resposta<{ arquivo: ArquivoPronto; para: readonly string[] }>> {
+export async function levarParaAMidia(a: AppNaMidia, o: OpcoesDeLevar): Promise<Resposta<{ arquivo: ArquivoPronto; para: readonly string[]; foram: readonly DocNaMidia[] }>> {
   const ap = chaves.aparelhoParaDocumentos();
   if (!ap) return falha('sem_aparelho');
   const eu = ap.identidade.endereco;
-  const conta = await chaves.aparelhosDaConta(ap.pessoa);
+  const [conta, dados] = await semEsperarARede(() => Promise.all([chaves.aparelhosDaConta(ap.pessoa), dadosDeAgora(ap.pessoa)]));
   if (saiu(ap.pessoa, eu)) return falha('este_saiu');
-  const dados = await dadosDeAgora(ap.pessoa);
   // a geração de agora vem declarada no estado do servidor
   const atual = chaves.estadoDasChaves()?.caixa;
   if (conferirDeclaracaoDeCaixa(atual)?.pessoa === ap.pessoa) lembrarDeclaracoes(ap.pessoa, [atual as DeclaracaoDeCaixa]);
@@ -445,7 +445,9 @@ export async function levarParaAMidia(a: AppNaMidia, o: OpcoesDeLevar): Promise<
   const geracoes = chaves.geracoesDesteAparelho();
   const caixas = fecharGeracoes(geracoes, l.declaracoes, cifrar, (x) => l.outros[x]?.tem ?? []);
 
+  const foram: DocNaMidia[] = [];
   const bytes = await levarTudo(a, {
+    aoLevar: (espaco, doc) => void foram.push({ espaco, doc }),
     identidade: ap.identidade,
     certificado: ap.certificado as CertificadoDeAparelho,
     certificados,
@@ -454,7 +456,7 @@ export async function levarParaAMidia(a: AppNaMidia, o: OpcoesDeLevar): Promise<
     gravadoPor: o.gravadoPor,
     ...(jaTem ? { jaTem } : {}),
   });
-  return { ok: true, arquivo: { nome: nomeDoPacote(a.app, eu), bytes }, para: jaTem ? destinos : [] };
+  return { ok: true, arquivo: { nome: nomeDoPacote(a.app, eu), bytes }, para: jaTem ? destinos : [], foram };
 }
 
 /** Cada geração declarada, fechada para cada aparelho que continua na conta e não provou que a tem. */
@@ -516,7 +518,7 @@ export async function trazerDaMidia(bytes: Uint8Array, a: AppDaMidia): Promise<R
     if (saiu(ap.pessoa, eu)) return falha('este_saiu');
     aprenderGeracoes(ap, p);
     aprenderConta(ap.pessoa, p);
-    const e = await entregarOsQueFaltam();
+    const e = await semEsperarARede(entregarOsQueFaltam);
     entregue = e.falta === 0;
     // o servidor pode saber de uma saída que este aparelho ainda não sabia
     if (e.recusados[p.aparelho] === 'revogado' || saiu(ap.pessoa, p.aparelho)) return falha('revogado');

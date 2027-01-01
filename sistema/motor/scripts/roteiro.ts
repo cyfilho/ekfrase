@@ -350,10 +350,10 @@ try {
   ok((await castelo.locator('.inicio').count()) === 0, 'e não tem as seções que contam o site');
   const temPonte = await castelo.evaluate(() => {
     const m = (window as unknown as { ekfraseMotor?: Record<string, unknown> }).ekfraseMotor;
-    const funcoes = ['apps', 'abrir', 'instalar', 'desinstalar', 'atualizacoes', 'procurar', 'atualizar', 'atualizarPrograma', 'reiniciarPrograma', 'usarModo', 'aoMudar', 'abrirArquivo', 'aoMostrarAtualizacoes', 'recadoDoArquivo', 'aoRecado', 'aoAndar', 'midias', 'opcoesDaMidia', 'escolherMidia', 'largarMidia', 'aoMudarMidias', 'gravador'];
+    const funcoes = ['apps', 'abrir', 'instalar', 'desinstalar', 'atualizacoes', 'procurar', 'atualizar', 'atualizarPrograma', 'reiniciarPrograma', 'usarModo', 'aoMudar', 'abrirArquivo', 'aoMostrarAtualizacoes', 'recadoDoArquivo', 'aoRecado', 'aoAndar', 'midias', 'opcoesDaMidia', 'escolherMidia', 'largarMidia', 'aoMudarMidias', 'gravador', 'trocarTodos', 'trocarWriter', 'pararTroca', 'trocaDeTodos', 'aoMudarTrocaDeTodos'];
     return !!m && Object.isFrozen(m) && funcoes.every((k) => typeof m[k] === 'function') && Object.keys(m).length === funcoes.length;
   });
-  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 22 funções da lista, dos apps, das atualizações, do arquivo, das mídias e do Gravador, congelado)');
+  ok(temPonte, 'o castelo ganha window.ekfraseMotor (só as 27 funções da lista, dos apps, das atualizações, do arquivo, das mídias, do Gravador e da troca com todos os apps, congelado)');
   type Lista = { instalados: Array<{ id: string; versao: string; nome?: string }>; oferecidos: Array<{ id: string; versao: string; naPasta: boolean }> };
   const lista = await castelo.evaluate(() => (window as unknown as { ekfraseMotor: { apps(): Promise<unknown> } }).ekfraseMotor.apps()) as Lista;
   ok(lista.instalados.map((m) => `${m.id}@${m.versao}`).join() === `castelo@${casteloDeVerdade.manifesto.versao}` && lista.instalados[0]?.nome === 'nucleo.app.castelo', 'a lista traz o manifesto do castelo instalado');
@@ -1571,6 +1571,8 @@ try {
     await app.close();
 
     const daAna = await comTextos('perfil-ao-vivo', `http://127.0.0.1:${escola.porta}`);
+    // o Notas de mentira do ⑮ não sabe trocar: o castelo esperaria por ele, e a mídia nunca ficaria pronta (M1d; todos os apps, de verdade, é o `motor:uma-midia`)
+    ok(await motor<boolean>('tirar', 'notas'), 'o app de mentira sai antes da troca');
     // sem a cifra do sistema (o Linux do CI) a conta não fica no disco: ela entra de novo, no aparelho que já era dela
     if (!cifra) {
       await daAna.waitForSelector('form input[name="senha"]', { timeout: 15_000 });
