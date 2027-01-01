@@ -45,6 +45,7 @@ import {
 } from './color';
 import type { BoxLookup } from './edits';
 import { mapDune, mapHill, mapHouse, mapMarsh, mapPeak, mapPine, mapTree, mapTuft } from './mapa-arte';
+import { soloEm } from './mundo';
 import { gradPx, hashPx, smoothPx } from './noise';
 import type { TileInput } from './pixel';
 import { TILE_SIZE, metersPerPixel, sampleLevelFor } from './tiles';
@@ -56,6 +57,9 @@ const PLAIN = 3;
 const FOREST = 4;
 const SWAMP = 5;
 const CODE: Readonly<Record<BiomeId, number>> = { ocean: OCEAN, tundra: TUNDRA, desert: DESERT, plain: PLAIN, forest: FOREST, swamp: SWAMP };
+
+/** Mata apagada pela pessoa. */
+const T_NONE = 3;
 
 /** Margem da grade (gradiente e costa). */
 const GM = 4;
@@ -148,29 +152,9 @@ export function renderMapTile(input: TileInput): Uint8ClampedArray {
     const hit = nodes.get(key);
     if (hit) return hit;
     const p = { x: (2 * ci + 1) * m, y: (2 * cj + 1) * m };
-    const s = input.sampler.sample(p, level);
-    let b = CODE[s.biome];
-    let e = s.elevationM;
-    if (box?.relief) {
-      const rv = box.relief(p);
-      if (rv.h > 0) {
-        e += rv.h;
-        if (b === OCEAN && e > 2) b = s.temperatureC < -2 ? TUNDRA : PLAIN;
-      }
-    }
-    let trees = 0;
-    let building = 0;
-    if (box?.paint) {
-      const painted = box.paint(p);
-      if (painted?.biome) {
-        b = CODE[painted.biome];
-        e = b === OCEAN ? Math.min(e, -25) : Math.max(e, 3);
-      }
-      if (painted?.trees) trees = painted.trees === 'conifer' ? 2 : 1;
-      if (painted?.building) building = 1;
-    }
-    e = b === OCEAN ? Math.min(e, -0.5) : Math.max(e, 0.5);
-    const n: Px = { e, tmp: s.temperatureC, moist: s.moisture, b, trees, building, water: b === OCEAN };
+    const o = soloEm(input.sampler.sample(p, level), box, p);
+    const trees = o.trees === null ? 0 : o.trees === 'none' ? T_NONE : o.trees === 'conifer' ? 2 : 1;
+    const n: Px = { e: o.e, tmp: o.tmp, moist: o.moist, b: CODE[o.biome], trees, building: o.building ? 1 : 0, water: o.biome === 'ocean' };
     nodes.set(key, n);
     return n;
   }
@@ -266,7 +250,7 @@ export function renderMapTile(input: TileInput): Uint8ClampedArray {
    */
   const ve = (cel: number) => cel / m >= 10;
   function cover(xm: number, ym: number, f: Px): number {
-    if (f.water || f.building) return 0;
+    if (f.water || f.building || f.trees === T_NONE) return 0;
     if (f.trees) return 1;
     if (f.e > 2150) return 0; // acima do limite das árvores
     if (f.b === FOREST) return ve(3500) && smoothPx(xm, ym, 3500, 0x14a) < 0.22 ? 0 : 1;
@@ -444,12 +428,8 @@ export function renderMapTile(input: TileInput): Uint8ClampedArray {
 
   // Montanhas e colinas, presas ao mundo (hierarquia de células de 80 km a 625 m).
   const peakMemo = new Map<string, Peak | null>();
-  const elevWorld = (x: number, y: number, lvl: number): number => {
-    const s = input.sampler.sample({ x, y }, lvl);
-    let e = s.water ? Math.min(s.elevationM, -1) : s.elevationM;
-    if (box?.relief) e += box.relief({ x, y }).h;
-    return e;
-  };
+  // as montanhas perguntam longe do ladrilho (a maior pode estar a 80 km): a busca aqui é no mundo inteiro
+  const tudo = input.edits && input.edits.size > 0 ? input.edits.everywhere(0) : null;
   function peakAt(k: number, i: number, j: number): Peak | null {
     const key = `${k}|${i}|${j}`;
     if (peakMemo.has(key)) return peakMemo.get(key)!;
@@ -458,7 +438,8 @@ export function renderMapTile(input: TileInput): Uint8ClampedArray {
     const x = (i + 0.05 + 0.9 * hashPx(i, j, 0x300 + k)) * cell;
     const y = (j + 0.05 + 0.9 * hashPx(i, j, 0x310 + k)) * cell;
     const lvl = sampleLevelFor(Math.log2(cell / 8), input.s0M);
-    const e = elevWorld(x, y, lvl);
+    const aqui = soloEm(input.sampler.sample({ x, y }, lvl), tudo, { x, y });
+    const e = aqui.e;
     // Toda terra alta ganha montanha (as mais altas, sempre; as de meia altura, nem sempre);
     // a terra de meia altura ganha colinas. Presas à grade do mundo: as mesmas em qualquer zoom.
     if (e < 750) return null;
@@ -479,7 +460,7 @@ export function renderMapTile(input: TileInput): Uint8ClampedArray {
         }
       }
     }
-    const tmp = input.sampler.sample({ x, y }, lvl).temperatureC;
+    const tmp = aqui.tmp;
     const hill = e < 1250;
     const p: Peak = { x, y, wm: cell * (hill ? 0.8 : 0.95), hill, snowy: !hill && (e > 2400 || tmp < -4), variant: Math.floor(hashPx(i, j, 0x320 + k) * 997) };
     peakMemo.set(key, p);

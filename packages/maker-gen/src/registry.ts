@@ -7,12 +7,16 @@
 
 import { basic_1_0_0 } from './basic-1.0.0';
 import { GenError } from './errors';
+import { ocean_1_0_0 } from './ocean-1.0.0';
 import type { TerrainGenerator, WorldInput, WorldSampler } from './types';
 
-export const GENERATORS: readonly TerrainGenerator[] = Object.freeze([basic_1_0_0]);
+export const GENERATORS: readonly TerrainGenerator[] = Object.freeze([basic_1_0_0, ocean_1_0_0]);
 
 /** Gerador padrão para mundos novos. */
 export const DEFAULT_GENERATOR = basic_1_0_0;
+
+/** O gerador do mundo vazio: só oceano, para a pessoa pintar a terra (DEC-067). */
+export const EMPTY_GENERATOR = ocean_1_0_0;
 
 /** "Sem gerador" (documentos da Fase 2): o mapa fica só com a grade. */
 export const NO_GENERATOR_ID = 'org.ekfrase.generator.none';

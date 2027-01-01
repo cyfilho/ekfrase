@@ -460,6 +460,18 @@ export async function percorrer(nav: Browser, base: string, falar: (linha: strin
     const aberto = await menus();
     r.ok(!aberto.topoEscondido && aberto.rodape === '1', `Alt+M de novo desliga o modo (${JSON.stringify(aberto)})`);
     await r.passo('o foco segue visível depois do modo sem menus');
+    // a tela cheia (F11 ou o botão do topo): o foco não sai do texto, e o botão diz o que faz
+    const tela = () => p.evaluate(() => ({ cheia: document.fullscreenElement !== null, botao: document.querySelector('[data-teste="folha-tela-cheia"]')?.getAttribute('aria-pressed') ?? 'sem botão' }));
+    await r.tecla('F11');
+    await p.waitForTimeout(500);
+    const ligada = await tela();
+    r.ok(ligada.cheia && ligada.botao === 'true', `F11 liga a tela cheia (${JSON.stringify(ligada)})`);
+    r.ok(await r.focoEm('editor'), 'F11: o foco continua no texto');
+    if (prints) await p.screenshot({ path: `${prints}/folha-tela-cheia.png` });
+    await r.tecla('F11');
+    await p.waitForTimeout(500);
+    const desligada = await tela();
+    r.ok(!desligada.cheia && desligada.botao === 'false', `F11 de novo sai dela (${JSON.stringify(desligada)})`);
     if (await r.comando('historico')) {
       r.ok(await r.esperar('tela-historico'), 'paleta: histórico da cena');
       await r.passo('histórico aberto');

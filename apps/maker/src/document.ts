@@ -15,7 +15,7 @@ import {
   type Command,
   type NewDocument,
 } from '@ekfrase/maker-doc';
-import { DEFAULT_GENERATOR } from '@ekfrase/maker-gen';
+import { DEFAULT_GENERATOR, EMPTY_GENERATOR } from '@ekfrase/maker-gen';
 import pkg from '../package.json';
 
 export const APP_ID = `ekfrase-web@${pkg.version}`;
@@ -43,14 +43,20 @@ export function download(data: Uint8Array | string, fileName: string, type: stri
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Um mundo em branco (a semente sorteada, o gerador padrão). */
-export function blankWorld(name: string): NewDocument {
+/** O gerador de um mundo novo: o sorteio ou, no vazio, só o oceano (DEC-067). */
+export function geradorNovo(vazio: boolean): NewDocument['generator'] & object {
+  const g = vazio ? EMPTY_GENERATOR : DEFAULT_GENERATOR;
+  return { id: g.id, version: g.version, params: {} };
+}
+
+/** Um mundo novo (a semente sorteada e, sem `vazio`, o terreno também). */
+export function blankWorld(name: string, vazio = false): NewDocument {
   return {
     name,
     createdWith: APP_ID,
     seed: randomSeed(),
     extentKm: { ns: 1200, ew: 1600 },
-    generator: { id: DEFAULT_GENERATOR.id, version: DEFAULT_GENERATOR.version, params: {} },
+    generator: geradorNovo(vazio),
   };
 }
 
@@ -74,8 +80,8 @@ export class DocumentSession {
     this.attach(this.store);
   }
 
-  private static blank(name: string): DocStore {
-    return DocStore.create(blankWorld(name));
+  private static blank(name: string, vazio = false): DocStore {
+    return DocStore.create(blankWorld(name, vazio));
   }
 
   /**
@@ -131,8 +137,8 @@ export class DocumentSession {
     this.store.endGroup();
   }
 
-  newDocument(name: string): void {
-    this.replace(DocumentSession.blank(name));
+  newDocument(name: string, vazio = false): void {
+    this.replace(DocumentSession.blank(name, vazio));
   }
 
   /** Abre um arquivo. Lança DocError com o código se o arquivo for inválido. */

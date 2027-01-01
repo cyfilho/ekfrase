@@ -9,7 +9,7 @@
  */
 
 import { BIOMES, type BiomeId } from '@ekfrase/maker-gen';
-import type { PaintEdit, PaintProp, ReliefEdit, ReliefKind } from '@ekfrase/maker-render';
+import { FLAT, NONE, type PaintEdit, type PaintProp, type ReliefEdit } from '@ekfrase/maker-render';
 import { BIOME_KEYS } from './i18n';
 
 /** Camada que o pincel pinta; `relief` vira elevação somável (montanha, colina). */
@@ -53,9 +53,9 @@ export function brushAvailable(b: Brush, level: number): boolean {
 /** Valores válidos por camada (o documento aceita qualquer texto; o desenho só entende estes). */
 const VALID: Readonly<Record<BrushLayer, readonly string[]>> = {
   biome: BIOMES,
-  trees: ['broadleaf', 'conifer'],
-  building: ['house'],
-  relief: ['mountain', 'hill'],
+  trees: ['broadleaf', 'conifer', NONE],
+  building: ['house', NONE],
+  relief: ['mountain', 'hill', FLAT],
 };
 
 /** Lê as camadas pintadas do documento no formato que o desenho entende. */
@@ -71,7 +71,7 @@ export function layersOf(editsOf: (prop: string) => { cell: { level: number; q: 
   }
   const relief: ReliefEdit[] = [];
   for (const { cell: c, value } of editsOf('relief')) {
-    if (typeof value === 'string' && VALID.relief.includes(value)) relief.push({ level: c.level, q: c.q, r: c.r, kind: value as ReliefKind });
+    if (typeof value === 'string' && VALID.relief.includes(value)) relief.push({ level: c.level, q: c.q, r: c.r, kind: value as ReliefEdit['kind'] });
   }
   return { paint, relief };
 }

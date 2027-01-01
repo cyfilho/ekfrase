@@ -29,7 +29,7 @@ import { Levar, jaPerguntouDeLevar } from './Levar.tsx';
 import { ProvedorDeSessao, abrirSessao, fecharSessao, perguntaDoSair, prepararNoNucleoPorTras, proximaEsperaPorTras, recuperarDeRevogado, textosLocais, trocarSessao, useSessao, type Sessao } from './estado.ts';
 import { Historia } from './Historia.tsx';
 import { Historico } from './Historico.tsx';
-import { IconeEngrenagem, IconeLampada, IconeLupa, IconePena, IconeSanduiche, IconeTeclado } from './icones.tsx';
+import { IconeEngrenagem, IconeLampada, IconeLupa, IconePena, IconeSanduiche, IconeTeclado, IconeTelaCheia } from './icones.tsx';
 import { IdeiaRapida, Ideias } from './Ideias.tsx';
 import logo from './img/logo-writer.png';
 import { Nuvem } from './Nuvem.tsx';
@@ -38,6 +38,7 @@ import { aoPedido, definirRecuperarNuvem, definirTentarAgora, esperarTentativaEm
 import { Personagens } from './Personagens.tsx';
 import { mudarPrefs, usePrefs } from './prefs.ts';
 import { ir, lerRota, useRota, type Rota } from './rotas.ts';
+import { alternarTelaCheia, podeTelaCheia, useTelaCheia } from './tela-cheia.ts';
 import { t, tr } from './textos.ts';
 import { Avisos, Confirmacoes, camadaAberta, confirmar, focarTela } from './ui.tsx';
 import { docsDaCasca, naCasca, noOS } from './computador/casca.ts';
@@ -405,6 +406,7 @@ function AppDoWriter() {
 function TopoDoWriter({ rota, carregando = false }: { rota: Rota; carregando?: boolean }) {
   const bloqueado = (e: Event) => e.preventDefault();
   const [menu, setMenu] = useState(false);
+  const cheia = useTelaCheia();
   const topo = useRef<HTMLElement>(null);
   const botaoMenu = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -505,6 +507,12 @@ function TopoDoWriter({ rota, carregando = false }: { rota: Rota; carregando?: b
               <button type="button" class="ekf-icone" title={`${t('writer.cmd.atalhos')} (F1)`} aria-label={t('writer.cmd.atalhos')} onClick={fecharEFazer(() => pedir('atalhos'))} data-teste="botao-atalhos">
                 <IconeTeclado />
               </button>
+              {/* fora da folha, só para sair dela */}
+              {cheia && (
+                <button type="button" class="ekf-icone" title={`${t('writer.cmd.tela-cheia-sair')} (F11)`} aria-label={t('writer.cmd.tela-cheia-sair')} onClick={fecharEFazer(() => void alternarTelaCheia())} data-teste="topo-tela-cheia">
+                  <IconeTelaCheia cheia />
+                </button>
+              )}
               {/* no Writer OS os Ajustes moram no menu do sistema (a engrenagem é dele, na ponta direita: `depois`) */}
               {!noOS && (
                 <button type="button" class="ekf-icone" title={`${t('writer.cmd.ajustes')} (Ctrl+,)`} aria-label={t('writer.cmd.ajustes')} onClick={fecharEFazer(() => pedir('ajustes'))} data-teste="botao-ajustes">
@@ -616,6 +624,7 @@ function Casca() {
     { id: 'atalhos', rotulo: t('writer.cmd.atalhos'), atalho: 'F1', fazer: () => pedir('atalhos') },
     { id: 'ajustes', rotulo: t('writer.cmd.ajustes'), atalho: 'Ctrl+,', fazer: () => pedir('ajustes') },
     { id: 'ideia', rotulo: t('writer.cmd.ideia'), atalho: 'Ctrl+I', fazer: () => pedir('ideia') },
+    ...(podeTelaCheia() ? [{ id: 'tela-cheia', rotulo: t(document.fullscreenElement ? 'writer.cmd.tela-cheia-sair' : 'writer.cmd.tela-cheia'), atalho: 'F11', fazer: () => void alternarTelaCheia() }] : []),
     { id: 'estante', rotulo: t('writer.cmd.estante'), fazer: () => ir({ tela: 'estante' }) },
     { id: 'inicio', rotulo: t(naCasca ? 'writer.cmd.inicio_pc' : 'writer.cmd.inicio'), fazer: () => ir({ tela: 'inicio' }) },
     { id: 'nova-historia', rotulo: t('writer.cmd.nova-historia'), fazer: () => void novaHistoria(s) },

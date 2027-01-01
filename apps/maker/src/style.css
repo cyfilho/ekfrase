@@ -546,6 +546,20 @@ h3 {
   color: var(--destaque-texto);
 }
 
+/* o tamanho do toque, dentro das opções: três partes iguais, sem a sombra do que flutua no mapa */
+.opcoes .escolha {
+  box-shadow: none;
+}
+
+.opcoes .escolha[hidden] {
+  display: none;
+}
+
+.opcoes .escolha button {
+  flex: 1;
+  padding: 0.3rem 0.2rem;
+}
+
 /* sobre o mapa, sem caixa: letra clara com contorno escuro lê em qualquer terreno */
 .escala {
   display: flex;
@@ -882,6 +896,7 @@ kbd[data-tecla]::after {
 .so-leitura #doc-undo,
 .so-leitura #doc-redo,
 .so-leitura #world-apply,
+.so-leitura #world-empty,
 .so-leitura #world-apply-dica,
 .so-leitura #world-use-basic,
 .so-leitura #lugar-nomear,
