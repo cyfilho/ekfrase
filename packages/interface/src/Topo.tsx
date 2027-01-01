@@ -17,6 +17,7 @@ import { ambienteFechado } from './ambiente.ts';
 import { MenuDoDesktop } from './MenuDoDesktop.tsx';
 import { noMotor } from './motor.ts';
 import { site } from './enderecos.ts';
+import { ouvirDesde } from './ouvir-desde.ts';
 import { aoMudarConta, aoMudarPerfil, aoMudarServicos, contaAtual, eu, oferece, podeSair, sair, verPerfil, type Conta } from './ponte.ts';
 import { SeletorIdioma } from './SeletorIdioma.tsx';
 import type { T } from './tipos.ts';
@@ -24,12 +25,12 @@ import type { T } from './tipos.ts';
 /** A conta de quem está usando, sempre atual (a mesma em todo o site). `semServidor` = entrou neste aparelho por uma mídia, e no servidor ninguém entrou. */
 export function useConta(): { carregando: boolean; conta: Conta | null; semServidor?: true } {
   const [, setV] = useState(0);
+  const e = contaAtual();
   useEffect(() => {
-    const parar = aoMudarConta(() => setV((n) => n + 1));
+    const parar = ouvirDesde(e, contaAtual, aoMudarConta, () => setV((n) => n + 1));
     void eu();
     return parar;
   }, []);
-  const e = contaAtual();
   return e.carregando ? { carregando: true, conta: null } : { carregando: false, conta: e.conta, ...(e.semServidor ? { semServidor: true as const } : {}) };
 }
 

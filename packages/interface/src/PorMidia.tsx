@@ -12,6 +12,7 @@ import * as chaves from './chaves.ts';
 import { Andamento, BarraDaSenha, chaveDoErro, textoDoErro } from './Conta.tsx';
 import { noApp } from './enderecos.ts';
 import { Janela } from './Janela.tsx';
+import { ouvirDesde } from './ouvir-desde.ts';
 import { aprovarEntrada, pedidoEsperando, pedirEntrada, type ArquivoPronto, type OpcoesDeAprovar, type PassoDaAprovacao, type PedidoFeito } from './por-midia.ts';
 import type { Resposta } from './ponte.ts';
 import { tentar } from './tentar.ts';
@@ -133,8 +134,9 @@ const Parte = ({ titulo, teste, children }: { titulo: string; teste: string; chi
 
 function useTroca(): EstadoDaTroca {
   const [, setV] = useState(0);
-  useEffect(() => aoMudarTroca(() => setV((n) => n + 1)), []);
-  return estadoDaTroca();
+  const e = estadoDaTroca();
+  useEffect(() => ouvirDesde(e, estadoDaTroca, aoMudarTroca, () => setV((n) => n + 1)), []);
+  return e;
 }
 
 // ---------- entrar na conta ----------
@@ -625,7 +627,8 @@ export function PorMidia({ t, idioma = document.documentElement.lang || 'pt-BR',
   const [, setV] = useState(0);
   const [recado, setRecado] = useState('');
   const [trazidos, setTrazidos] = useState<readonly Recado[]>([]);
-  useEffect(() => chaves.aoMudarChaves(() => setV((n) => n + 1)), []);
+  const daqui = chaves.marcaDasChavesDaqui();
+  useEffect(() => ouvirDesde(daqui, chaves.marcaDasChavesDaqui, chaves.aoMudarChaves, () => setV((n) => n + 1)), []);
   useEffect(() => aoTrazerOsQueEsperam((r) => setTrazidos((l) => [...l, r.ok ? { ok: true, texto: textoDoQueVeio(t, r) } : { ok: false, texto: textoDoErroDaMidia(t, r) }])), []);
   const naConta = chaves.aparelhoParaDocumentos() !== null;
   return (

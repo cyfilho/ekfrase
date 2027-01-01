@@ -10,7 +10,7 @@
  *   anotações com exportação (.md e .txt) e guardar onde parou (capítulo e quanto já foi), na nuvem.
  *   Sem o livro no inventário, a seleção mostra o convite para pôr o livro lá.
  */
-import { Janela, RodapeEkfrase, acervo, chaves, irPara, noApp, ponte, useConta } from '@ekfrase/interface';
+import { Janela, RodapeEkfrase, acervo, chaves, irPara, noApp, ouvirDesde, ponte, useConta } from '@ekfrase/interface';
 import { temaEfetivo } from '@ekfrase/nucleo';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -119,7 +119,7 @@ export function Leitor({ id, capitulo }: { id: string; capitulo: number | null }
   const [chavesDaqui, setChavesDaqui] = useState(chaves.marcaDasChavesDaqui);
   const total = sumario?.length ?? livro?.capitulos ?? 0;
 
-  useEffect(() => chaves.aoMudarChaves(() => setChavesDaqui(chaves.marcaDasChavesDaqui())), []);
+  useEffect(() => ouvirDesde(chavesDaqui, chaves.marcaDasChavesDaqui, chaves.aoMudarChaves, () => setChavesDaqui(chaves.marcaDasChavesDaqui())), []);
 
   useEffect(() => {
     try {

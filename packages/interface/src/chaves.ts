@@ -142,7 +142,7 @@ export interface Opcoes {
   readonly lembrar?: boolean;
 }
 
-export type Pedir = <T = object>(metodo: 'GET' | 'POST', rota: string, corpo?: unknown) => Promise<Resposta<T>>;
+export type Pedir = <T = object>(metodo: 'GET' | 'POST', rota: string, corpo?: unknown, pressa?: boolean) => Promise<Resposta<T>>;
 
 let pedir: Pedir = pedirNaPonte;
 /** Troca o caminho até a ponte (o teste usa um cliente com o cookie dele; a casca, o servidor escolhido). */
@@ -1570,8 +1570,8 @@ function comOsDasMidias(pessoa: string, s: AparelhosDaConta): AparelhosDaConta {
  * Os aparelhos da conta para o porteiro dos documentos (X6): da ponte (`chaves/aparelhos`) e guardados neste navegador
  * para quando não houver internet. Quem confere cada certificado é o porteiro (`PorteiroSimples.apresentar`), nunca isto.
  */
-export async function aparelhosDaConta(pessoa: string): Promise<AparelhosDaConta> {
-  const r = await pedir<{ aparelhos: Record<string, unknown>[]; esperando?: Record<string, unknown>[] }>('GET', 'chaves/aparelhos');
+export async function aparelhosDaConta(pessoa: string, pressa = false): Promise<AparelhosDaConta> {
+  const r = await pedir<{ aparelhos: Record<string, unknown>[]; esperando?: Record<string, unknown>[] }>('GET', 'chaves/aparelhos', undefined, pressa);
   if (!r.ok || !Array.isArray(r.aparelhos)) return aparelhosGuardados(pessoa);
   const certificados: unknown[] = [];
   const revogacoes: unknown[] = [];
@@ -1608,5 +1608,5 @@ export const paraAMidia = {
   erroDoKit,
   mudar,
   sementeDoAparelho,
-  pedir: ((metodo, rota, corpo) => pedir(metodo, rota, corpo)) as Pedir,
+  pedir: ((metodo, rota, corpo, pressa) => pedir(metodo, rota, corpo, pressa)) as Pedir,
 };

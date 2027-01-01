@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { ponte, type Conta } from '@ekfrase/interface';
+import { ouvirDesde, ponte, type Conta } from '@ekfrase/interface';
 import { useEffect, useState } from 'preact/hooks';
 
 /**
@@ -39,8 +39,9 @@ export interface ContaDoWriter {
 
 export function useContaDoWriter(): ContaDoWriter {
   const [, setV] = useState(0);
+  const e = ponte.contaAtual();
   useEffect(() => {
-    const parar = ponte.aoMudarConta(() => setV((n) => n + 1));
+    const parar = ouvirDesde(e, ponte.contaAtual, ponte.aoMudarConta, () => setV((n) => n + 1));
     void ponte.eu();
     // a rede voltou: pergunta de novo quem está logado (a sessão pode ter vencido)
     const voltou = () => void ponte.eu(true);
@@ -50,7 +51,6 @@ export function useContaDoWriter(): ContaDoWriter {
       removeEventListener('online', voltou);
     };
   }, []);
-  const e = ponte.contaAtual();
   if (e.carregando) return { carregando: true, conta: null, semRede: false };
   if (e.conta) {
     // quem entrou por uma mídia (M1) não perde a conta porque o servidor diz que ninguém entrou nele

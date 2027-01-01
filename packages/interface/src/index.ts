@@ -28,6 +28,7 @@ export { AcoesTopo, BotaoConta, BotaoPasseio, TopoEkfrase, useConta, useFoto, us
 export { LINKS } from './config.ts';
 export { chegouAgora, entradaPedida, limparEntradaPedida, gravarPasseio, passeioEscolhido, voltarAoModoDoApp, type T } from './tipos.ts';
 export * from './enderecos.ts';
+export { ouvirDesde } from './ouvir-desde.ts';
 export * from './motor.ts';
 export { definirServidorDeAgora, type ServidorDeAgora } from './servidor-de-agora.ts';
 export { MenuDoDesktop, abrirMenuDoDesktop, definirAppsDoDesktop, definirAtualizacoesDoDesktop, type ParteDoDesktop } from './MenuDoDesktop.tsx';

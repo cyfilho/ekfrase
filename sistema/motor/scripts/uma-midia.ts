@@ -101,6 +101,15 @@ const linhas = (c: Computador): Promise<Record<string, { situacao: string; texto
   c.castelo.locator(`${TELA} li[data-app]`).evaluateAll((l) => Object.fromEntries(l.map((x) => [x.getAttribute('data-app')!, { situacao: x.getAttribute('data-situacao')!, texto: (x.querySelector('span') as HTMLElement).innerText }])));
 const resumo = (l: Record<string, { situacao: string; texto: string }>): string => Object.entries(l).map(([a, x]) => `${a}: ${x.texto}`).join('; ');
 const ateAFase = (c: Computador, qual: string, ms = 60_000): Promise<boolean> => ateQue(async () => (await fase(c)) === qual, ms);
+/** "Levar tudo". Durante uma troca, no mesmo lugar fica o "Parar": espera ela acabar. */
+const levarTudo = (c: Computador): Promise<boolean> =>
+  ateQue(() =>
+    c.castelo.evaluate(() => {
+      const b = document.querySelector<HTMLButtonElement>('[data-ekf-secao="midia"] li[data-midia] > .ekf-linha button:not([data-teste])');
+      b?.click();
+      return b !== null;
+    }),
+  );
 async function comSenha(c: Computador, senha: string): Promise<void> {
   const f = c.castelo.locator(`${TELA} form[data-midia-parte="senha-do-writer"]`);
   await f.locator('input[name="senha"]').fill(senha);
@@ -239,7 +248,9 @@ try {
   // ⑧ a mídia sai no meio: a tela diz o que faltou, e nada fica aberto por trás
   await ateAFase(a, 'falta');
   await cartao(a).locator('button:not([data-teste])').filter({ hasNotText: /Writer/ }).last().waitFor();
-  await a.castelo.evaluate(() => (document.querySelector('[data-ekf-secao="midia"] li[data-midia] > .ekf-linha button') as HTMLButtonElement).click());
+  await levarTudo(a);
+  // a fila deste clique, e não a janela que a troca de antes ainda fecha: a Biblioteca, a última, volta a esperar
+  await ateQue(async () => (await linhas(a))['biblioteca']?.situacao === 'espera', 30_000);
   ok(await ateQue(() => a.app.evaluate(() => (globalThis as unknown as { ekfraseMotor: { escondidas: Map<string, unknown> } }).ekfraseMotor.escondidas.size > 0), 30_000), 'levar tudo de novo abre os apps fechados por trás');
   await midiaEm(a, false);
   ok(await ateAFase(a, 'saiu', 15_000), `tirada no meio, a tela diz o que faltou ("${await frase(a)}")`);
@@ -251,10 +262,22 @@ try {
   ok(await ateAFase(a, 'pronta'), `ligada de novo, ela termina ("${await frase(a)}")`);
   ok((await ateQue(async () => (await janelas(a)).join() === 'castelo,notas')) && (await oWriter(a)) === 'trancado', 'e fica só o que a pessoa abriu, com o Writer trancado');
 
+  // ⑧b sem internet, a conta responde antes de a tela da janela escondida começar a ouvir: nenhum app pode ficar preso por isso
+  await fecharApps(a, 'notas');
+  const demoras: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    await levarTudo(a);
+    const t = Date.now();
+    await ateAFase(a, 'trocando', 5000);
+    await ateQue(async () => !['trocando', null].includes(await fase(a)), 30_000);
+    demoras.push(Date.now() - t);
+  }
+  ok(Math.max(...demoras) < 20_000, `seis trocas seguidas com os apps fechados, e nenhum fica preso (${demoras.map((x) => (x / 1000).toFixed(1)).join(', ')} s)`);
+
   // ⑨ no lugar do servidor, um que aceita a ligação e nunca responde: a troca desiste dele e segue com o que cada app lembra
   await new Promise<void>((r) => mudo.listen(porta, '127.0.0.1', r));
   const comecou = Date.now();
-  await a.castelo.evaluate(() => (document.querySelector('[data-ekf-secao="midia"] li[data-midia] > .ekf-linha button') as HTMLButtonElement).click());
+  await levarTudo(a);
   await ateAFase(a, 'trocando', 5000);
   // o Writer, trancado e sem texto novo desde a última vez, está em dia
   ok((await ateAFase(a, 'pronta', 75_000)), `com um servidor mudo, todos os apps terminam, em ${Math.round((Date.now() - comecou) / 1000)} s (${resumo(await linhas(a))})`);

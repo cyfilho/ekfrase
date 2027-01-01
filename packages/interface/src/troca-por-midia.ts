@@ -309,7 +309,9 @@ function naTela(m: MidiaLigada): MidiaNaTela {
 
 function avisar(): void {
   const tiradas = todos.filter((x) => x.saiu).map((x): MidiaNaTela => ({ id: x.midia, nome: x.nome, escolhida: true, arquivos: [], fase: 'saiu', trouxe: 0, apps: x.apps }));
-  estado = { midias: [...ligadas.map(naTela), ...tiradas], pedidos };
+  // o Desktop sabe que ela saiu antes de a lista daqui mudar: sem isto, "Já pode tirar" aparecia por um instante
+  const ficaram = ligadas.filter((m) => !tiradas.some((x) => x.id === m.id));
+  estado = { midias: [...ficaram.map(naTela), ...tiradas], pedidos };
   for (const f of [...ouvintes]) f();
 }
 
