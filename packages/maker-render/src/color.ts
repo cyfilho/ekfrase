@@ -9,7 +9,7 @@
 export type Ramp = readonly number[];
 
 export const hex = (s: string): number => parseInt(s.slice(1), 16);
-const ramp = (...colors: string[]): Ramp => Object.freeze(colors.map(hex));
+export const ramp = (...colors: string[]): Ramp => Object.freeze(colors.map(hex));
 
 export const GRASS = ramp('#1f3a1e', '#2b4d24', '#38612b', '#477532', '#5a893a', '#709d43', '#8bb34f', '#a9c862');
 export const FOREST_FLOOR = ramp('#122214', '#182d19', '#1f3a1f', '#274826', '#30562c', '#3a6533', '#46743a', '#538342');
@@ -100,40 +100,3 @@ export const WET_SAND = hex('#8a7552');
 export const PUDDLE = ramp('#16231f', '#1d302b', '#2a4641', '#3c5c57');
 export const STREET = ramp('#5a5047', '#6f6457', '#857867', '#9b8d79');
 export const TOWN_FAR = hex('#8a6d5a');
-
-// ---------- estilo Mapa (mapa ilustrado pintado à mão: papel, aquarela colorida e tinta sépia) ----------
-export const PAPER = hex('#eee3c6');
-export const PAPER_LIGHT = hex('#f8f0dc');
-export const PAPER_SHADE = hex('#c4ad86');
-export const INK = hex('#3a271a');
-export const INK_SOFT = hex('#6b4e35');
-/** Sombra fria das encostas (a aquarela escurece puxando para o violeta, não para o marrom). */
-export const SHADE_COOL = hex('#7f7591');
-/** Aguadas por bioma: cores vivas de mapa pintado, sobre o papel. */
-export const WASH_PLAIN = hex('#cfd889');
-export const WASH_MEADOW = hex('#b7cf78');
-export const WASH_FOREST = hex('#94b766');
-export const WASH_DESERT = hex('#efcb88');
-export const WASH_TUNDRA = hex('#c8ccb2');
-export const WASH_SNOW = hex('#f9faf6');
-export const WASH_SNOW_SHADE = hex('#c3d2e4');
-export const WASH_SWAMP = hex('#9cb88c');
-export const WASH_ROCK = hex('#c3ab8e');
-export const WASH_HIGH = hex('#d9c38f');
-export const WASH_TOWN = hex('#dca486');
-/** Mar: do fundo (azul) ao raso (turquesa claro). */
-export const WASH_SEA = ramp('#2c5a6e', '#3b6f84', '#55889a', '#80aeb7', '#b5d4d3');
-/** Folhagem a tinta: do contorno à luz. */
-export const INK_LEAF = ramp('#2c4419', '#3f6324', '#57852f', '#73a23e', '#97c05a', '#c0dc88');
-export const INK_LEAF_AUTUMN = ramp('#4a3a17', '#6e5a22', '#93802f', '#b3a142', '#cdbd62', '#e1d690');
-export const INK_PINE = ramp('#1b3420', '#28492b', '#3a6239', '#537f4a');
-/** Pico pintado: face na luz, face na sombra e o fundo da ravina. */
-export const PEAK_LIT = hex('#ecd6c1');
-export const PEAK_MID = hex('#c79f86');
-export const PEAK_SHADE = hex('#8a5f50');
-export const PEAK_DEEP = hex('#5a3c35');
-/** Copas vistas de cima, o fundo da mata (entre as árvores desenhadas não aparece papel). */
-export const CANOPY_MAP = ramp('#2f4d22', '#3d6029', '#4d7532', '#5f8a3c');
-/** Colina pintada: verde na luz, oliva na sombra. */
-export const HILL_LIT = hex('#d3dc93');
-export const HILL_SHADE = hex('#a3ac69');
