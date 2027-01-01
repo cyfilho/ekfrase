@@ -11,7 +11,7 @@
  *   com suporte offline completo (com e sem conta), lixeira de 48 h (`Lixeira`) e resolução de conflitos (`FaixaDeConflitos`).
  */
 import { ACEITA } from '@ekfrase/arquivo';
-import { acervo, chaves, FaixaDeConflitos, irPara, Janela, Lixeira, noApp, useConta, type Livro } from '@ekfrase/interface';
+import { acervo, chaves, FaixaDeConflitos, irPara, Janela, Lixeira, noApp, ouvirDesde, useConta, type Livro } from '@ekfrase/interface';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { BotaoInventario } from '../App.tsx';
 import { t, tr } from '../textos.ts';
@@ -139,7 +139,7 @@ export function GrimorioApp({
     readonly pdfDireto: boolean;
   } | null>(null);
 
-  useEffect(() => chaves.aoMudarChaves(() => setChavesDaqui(chaves.marcaDasChavesDaqui())), []);
+  useEffect(() => ouvirDesde(chavesDaqui, chaves.marcaDasChavesDaqui, chaves.aoMudarChaves, () => setChavesDaqui(chaves.marcaDasChavesDaqui())), []);
   useEffect(() => void carregarVolumes().then(setVolumes), []);
 
   // Liga o Livro das Sombras ao núcleo Yjs (conta Ekfrase quando desbloqueada, ou offline sem conta)

@@ -1158,16 +1158,18 @@ export function bateriaDosMembros(apoio: ApoioDosDocumentos): void {
       const esp = await comLista(2, [[davi, 'admin'], [leo, 'leitor']]);
       const escritor = { papel: 'escritor' as const, escopos: ['*'] };
       const [s1, s2] = [novoSegredoDeConvite(), novoSegredoDeConvite()];
+      // os dois vencem na mesma hora, e a data de quem entrou a tempo sai dela: uma máquina lenta não muda o caso
+      const vence = Date.now() + 1_500;
       /** Um link de coautor que vence logo; o número da entrada. */
       const doLink = async (codigo: string) => {
-        const cv = montarEntradaComArvore(quem(ana), esp, await ultimo(ana.c, esp), 'convite', { ...escritor, codigo, ate: Date.now() + 1_500 });
+        const cv = montarEntradaComArvore(quem(ana), esp, await ultimo(ana.c, esp), 'convite', { ...escritor, codigo, ate: vence });
         expect((await mandar(ana.c, esp, cv)).dados).toMatchObject({ ok: true });
         return cv.n;
       };
       const [n1, n2] = [await doLink(s1.codigo), await doLink(s2.codigo)];
       const comum = await registro(ana.c, esp);
-      const aTempo = Date.now();
-      await new Promise((ok) => setTimeout(ok, 1_700));
+      const aTempo = vence - 1;
+      await new Promise((ok) => setTimeout(ok, Math.max(0, vence + 200 - Date.now())));
       const papelDe = (p: Pessoa, e = esp) =>
         sql(`SELECT COALESCE(MAX(m.papel), 'fora') FROM doc_membros m JOIN doc_espacos s ON s.id = m.espaco_id JOIN id_pessoas p ON p.conta_id = m.conta_id WHERE s.nome = '${e}' AND p.endereco = '${p.k.pessoa.endereco}'`);
       /** Entrou pelo link com a data de quando ele ainda valia. */

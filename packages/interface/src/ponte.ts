@@ -40,15 +40,30 @@ let csrf = '';
  * A TROCA POR UMA MÍDIA NÃO ESPERA A REDE (M1d, 31/12/2026). Ela existe para quem está com a internet ruim, e um servidor que aceita a ligação
  * e nunca responde segurava cada pergunta dela por 45 s. O que se pede com pressa desiste em `PRESSA`; desistiu, as perguntas seguintes nem
  * saem por um minuto. Sem resposta vale o que este aparelho lembra, como sem internet.
+ *
+ * A pressa é dos pedidos da troca, e não da página: o que a pessoa faz ao mesmo tempo (aprovar um aparelho, entrar) espera o prazo de sempre.
+ * Por isso quem pede diz que tem pressa (o `pressa` do `pedir`). O `semEsperarARede` é só para abrir um app, que pergunta por baixo de várias
+ * camadas: vale para as leituras, nunca para o que grava, e para nada enquanto a pessoa aprova (`esperandoARede`).
  */
 const PRESSA = 6_000;
 const MUDO = 60_000;
 let comPressa = 0;
+let comCalma = 0;
 let mudoAte = 0;
 /** A página que o Desktop abriu escondida só existe para a troca: nela, tudo tem pressa. */
-const temPressa = (): boolean => comPressa > 0 || ponteDoDesktop()?.escondida === true;
+const temPressa = (metodo: 'GET' | 'POST'): boolean => (metodo === 'GET' && comPressa > 0 && comCalma === 0) || ponteDoDesktop()?.escondida === true;
 
-/** Faz `f` sem deixar que um servidor mudo a segure. */
+/** O que a pessoa pediu e está olhando: a troca que corre ao mesmo tempo não encurta o prazo. */
+export async function esperandoARede<T>(f: () => Promise<T>): Promise<T> {
+  comCalma++;
+  try {
+    return await f();
+  } finally {
+    comCalma--;
+  }
+}
+
+/** Abre um app para a troca sem deixar que um servidor mudo a segure. */
 export async function semEsperarARede<T>(f: () => Promise<T>): Promise<T> {
   comPressa++;
   try {
@@ -58,8 +73,8 @@ export async function semEsperarARede<T>(f: () => Promise<T>): Promise<T> {
   }
 }
 
-async function bruto<T>(metodo: 'GET' | 'POST', rota: string, corpo?: unknown): Promise<Resposta<T>> {
-  const pressa = temPressa();
+async function bruto<T>(metodo: 'GET' | 'POST', rota: string, corpo?: unknown, apressado = false): Promise<Resposta<T>> {
+  const pressa = apressado || temPressa(metodo);
   if (pressa && Date.now() < mudoAte) return { ok: false, erro: 'rede' };
   try {
     const multipart = corpo instanceof FormData;
@@ -96,11 +111,11 @@ async function bruto<T>(metodo: 'GET' | 'POST', rota: string, corpo?: unknown): 
   }
 }
 
-/** Pede; se o token CSRF venceu, pega outro e tenta de novo uma vez. */
-export async function pedir<T = object>(metodo: 'GET' | 'POST', rota: string, corpo?: unknown): Promise<Resposta<T>> {
+/** Pede; se o token CSRF venceu, pega outro e tenta de novo uma vez. `pressa` = a troca por uma mídia pede, e desiste logo. */
+export async function pedir<T = object>(metodo: 'GET' | 'POST', rota: string, corpo?: unknown, pressa = false): Promise<Resposta<T>> {
   if (metodo === 'POST' && !csrf) await eu();
-  const r = await bruto<T>(metodo, rota, corpo);
-  if (!r.ok && r.erro === 'csrf') return bruto<T>(metodo, rota, corpo);
+  const r = await bruto<T>(metodo, rota, corpo, pressa);
+  if (!r.ok && r.erro === 'csrf') return bruto<T>(metodo, rota, corpo, pressa);
   return r;
 }
 

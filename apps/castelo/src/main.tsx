@@ -38,6 +38,7 @@ import {
   site,
   ligarSincroniaPorMidia,
   useConta,
+  ouvirDesde,
 } from '@ekfrase/interface';
 import './castelo.css';
 import { render, type ComponentType } from 'preact';
@@ -267,7 +268,7 @@ function App() {
   };
 
   useEffect(() => tr.aoTrocar(() => setVersao((n) => n + 1)), []);
-  useEffect(() => chaves.aoMudarChaves(() => setChavesDaqui(chaves.marcaDasChavesDaqui())), []);
+  useEffect(() => ouvirDesde(chavesDaqui, chaves.marcaDasChavesDaqui, chaves.aoMudarChaves, () => setChavesDaqui(chaves.marcaDasChavesDaqui())), []);
 
   // X10: preferências privadas da pessoa no documento `pessoal` cifrado no núcleo
   useEffect(() => {

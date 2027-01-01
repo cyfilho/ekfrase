@@ -63,7 +63,7 @@ import {
 import { CONTA_DO_WRITER, gravarAparelho, gravarTexto, lembrarEstadoDasChaves, lerAparelho, lerTexto, marcarServidorDoAparelho, pessoaDesteAparelho, tirarTexto } from './aparelho.ts';
 import * as chaves from './chaves.ts';
 import { aparelhoDo, aparelhoTirado, juntarPor, lembrarDeclaracoes, lerLembrado, mudarLembrado, type DadosDaConta } from './lembrado-da-midia.ts';
-import { contaAtual, semEsperarARede, type Resposta } from './ponte.ts';
+import { contaAtual, esperandoARede, type Resposta } from './ponte.ts';
 import { servidorDeAgora } from './servidor-de-agora.ts';
 
 export type { DadosDaConta } from './lembrado-da-midia.ts';
@@ -178,12 +178,12 @@ export function ouCancelar<T>(p: Promise<T>, sinal: AbortSignal | undefined): Pr
 export const foiCancelado = (e: unknown): boolean => e instanceof Cancelado;
 
 /** Os dados da conta como o servidor os diz agora; sem ele, os últimos que se sabe. */
-async function dadosDeAgora(pessoa: string): Promise<DadosDaConta | null> {
+async function dadosDeAgora(pessoa: string, pressa = false): Promise<DadosDaConta | null> {
   const antes = lerLembrado(pessoa).dados;
   const agora = contaAtual();
   const c = agora.carregando || agora.semServidor ? null : agora.conta;
   if (!c) return antes;
-  const [e, m] = await Promise.all([pedir<{ grava?: unknown }>('GET', 'docs/espacos'), pedir<{ estado?: unknown }>('GET', 'escrita/migracao')]);
+  const [e, m] = await Promise.all([pedir<{ grava?: unknown }>('GET', 'docs/espacos', undefined, pressa), pedir<{ estado?: unknown }>('GET', 'escrita/migracao', undefined, pressa)]);
   if ([e, m].some((r) => !r.ok && (r.erro === 'rede' || r.erro === 'servidor' || r.erro === 'login'))) return antes;
   const s = await servidorDeAgora();
   const dados: DadosDaConta = {
@@ -204,7 +204,9 @@ async function dadosDeAgora(pessoa: string): Promise<DadosDaConta | null> {
  *
  * **Pode ser repetida:** se o servidor registrou e a resposta dele se perdeu (`rede`), a pessoa aprova de novo e o registro é o mesmo.
  */
-export async function aprovarEntrada(pedido: PedidoDeEntrada, codigo: string, senha: string, o: OpcoesDeAprovar = {}): Promise<Resposta<{ arquivo: ArquivoPronto; aparelho: string; nome: string }>> {
+export const aprovarEntrada = (pedido: PedidoDeEntrada, codigo: string, senha: string, o: OpcoesDeAprovar = {}) => esperandoARede(() => aprovar(pedido, codigo, senha, o));
+
+async function aprovar(pedido: PedidoDeEntrada, codigo: string, senha: string, o: OpcoesDeAprovar): Promise<Resposta<{ arquivo: ArquivoPronto; aparelho: string; nome: string }>> {
   const lido = lerPedidoDeEntrada(pedido);
   if (!lido) return falha('formato');
   if (!senha) return falha('vazio');
@@ -418,7 +420,7 @@ export async function levarParaAMidia(a: AppNaMidia, o: OpcoesDeLevar): Promise<
   const ap = chaves.aparelhoParaDocumentos();
   if (!ap) return falha('sem_aparelho');
   const eu = ap.identidade.endereco;
-  const [conta, dados] = await semEsperarARede(() => Promise.all([chaves.aparelhosDaConta(ap.pessoa), dadosDeAgora(ap.pessoa)]));
+  const [conta, dados] = await Promise.all([chaves.aparelhosDaConta(ap.pessoa, true), dadosDeAgora(ap.pessoa, true)]);
   if (saiu(ap.pessoa, eu)) return falha('este_saiu');
   // a geração de agora vem declarada no estado do servidor
   const atual = chaves.estadoDasChaves()?.caixa;
@@ -518,7 +520,7 @@ export async function trazerDaMidia(bytes: Uint8Array, a: AppDaMidia): Promise<R
     if (saiu(ap.pessoa, eu)) return falha('este_saiu');
     aprenderGeracoes(ap, p);
     aprenderConta(ap.pessoa, p);
-    const e = await semEsperarARede(entregarOsQueFaltam);
+    const e = await entregarOsQueFaltam(true);
     entregue = e.falta === 0;
     // o servidor pode saber de uma saída que este aparelho ainda não sabia
     if (e.recusados[p.aparelho] === 'revogado' || saiu(ap.pessoa, p.aparelho)) return falha('revogado');
@@ -613,7 +615,7 @@ export interface Entrega {
 const TENTAR_DEPOIS = new Set(['rede', 'login', 'servidor', 'csrf', 'rota', 'sem_sodium']);
 
 /** Conta ao servidor os aparelhos que vieram pelas mídias. O app chama também ao abrir e quando a internet volta. */
-export async function entregarOsQueFaltam(): Promise<Entrega> {
+export async function entregarOsQueFaltam(pressa = false): Promise<Entrega> {
   const pessoa = chaves.aparelhoParaDocumentos()?.pessoa;
   const l = pessoa ? lerLembrado(pessoa) : null;
   if (!pessoa || !l) return { feitos: 0, falta: 0, recusados: {} };
@@ -622,7 +624,7 @@ export async function entregarOsQueFaltam(): Promise<Entrega> {
   let feitos = 0;
   for (const aparelho of l.aEntregar) {
     const certificado = l.certificados.find((c) => aparelhoDo(pessoa)(c) === aparelho);
-    const r: Resposta = certificado ? await pedir('POST', 'chaves/aparelhos/trazer', { certificado }) : { ok: true };
+    const r: Resposta = certificado ? await pedir('POST', 'chaves/aparelhos/trazer', { certificado }, pressa) : { ok: true };
     if (!r.ok && TENTAR_DEPOIS.has(r.erro)) break;
     resolvidos.add(aparelho);
     if (r.ok) feitos++;
@@ -631,7 +633,7 @@ export async function entregarOsQueFaltam(): Promise<Entrega> {
   if (resolvidos.size > 0) {
     mudarLembrado(pessoa, (x) => ({ aEntregar: x.aEntregar.filter((e) => !resolvidos.has(e)) }));
     // a lista guardada aqui passa a ter os que entraram, e as saídas que só o servidor sabia
-    await chaves.aparelhosDaConta(pessoa);
+    await chaves.aparelhosDaConta(pessoa, pressa);
   }
   return { feitos, falta: lerLembrado(pessoa).aEntregar.length, recusados };
 }
