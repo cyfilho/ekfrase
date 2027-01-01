@@ -152,11 +152,15 @@ export async function percorrerCasca(abrir: Abrir, falar: (linha: string) => voi
       await p.waitForTimeout(1200);
       return { pagina: await p.evaluate(() => document.fullscreenElement !== null), janela: await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isFullScreen() === true) };
     };
+    r.ok((await r.mouse()) === 0, 'nenhum evento de mouse até a tela cheia');
     const ligada = await f11();
     r.ok(ligada.pagina && ligada.janela, `F11 liga a tela cheia (${JSON.stringify(ligada)})`);
     r.ok(await r.focoEm('editor'), 'F11: o foco continua no texto');
     const desligada = await f11();
     r.ok(!desligada.pagina && !desligada.janela, `F11 de novo sai dela (${JSON.stringify(desligada)})`);
+    // no Linux, a janela que muda de tamanho passa por baixo do cursor parado e volta a ouvir o mouse: a conta recomeça aqui
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setIgnoreMouseEvents(true));
+    await p.evaluate(() => ((window as unknown as { __mouse: number }).__mouse = 0));
     const negadas = await app.evaluate(() => ((globalThis as unknown as { ekfraseCasca?: { travas: { bloqueado: { tipo: string; alvo: string }[] } } }).ekfraseCasca?.travas.bloqueado ?? []).filter((b) => b.tipo === 'permissao').map((b) => b.alvo));
     r.ok(negadas.length === 0, `nenhuma permissão recusada na tela cheia (${negadas.join(', ')})`);
 
