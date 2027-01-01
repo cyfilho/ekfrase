@@ -109,7 +109,7 @@ await esperarNome(c, nomeC, 60_000);
 let leitora = false;
 try {
   await c.waitForSelector('.app.so-leitura', { timeout: 30_000 });
-  leitora = (await c.isDisabled('#doc-name')) && !(await c.isVisible('#mode-edit'));
+  leitora = (await c.isDisabled('#doc-name')) && !(await c.isVisible('#ferramentas'));
 } catch {
   leitora = false;
 }

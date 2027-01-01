@@ -123,25 +123,20 @@ describe('nenhum texto de interface fora dos arquivos de idioma', () => {
 });
 
 describe('t()', () => {
-  it('troca parâmetros e formata números pelo idioma', () => {
+  it('troca parâmetros', () => {
     setLocale('pt-BR');
-    expect(t('level.badge', { level: 3 })).toBe('Nível 3');
-    expect(t('cell.address', { level: 2, q: -1234, r: 5 })).toBe('(2; -1.234; 5)');
+    expect(t('share.from', { owner: 'Ana' })).toBe('De Ana');
     setLocale('en');
-    expect(t('level.badge', { level: 3 })).toBe('Level 3');
-    expect(t('cell.address', { level: 2, q: -1234, r: 5 })).toBe('(2, -1,234, 5)');
+    expect(t('share.from', { owner: 'Ana' })).toBe('From Ana');
   });
 
-  it('plural pelo Intl.PluralRules', () => {
+  it('plural pelo Intl.PluralRules, com o número no formato do idioma', () => {
     setLocale('pt-BR');
-    expect(t('grid.visibleCells', { count: 1 })).toBe('1 célula visível');
-    // Em português o CLDR trata 0 como singular ("one"); a forma ".zero" opcional tem prioridade.
-    expect(t('grid.visibleCells', { count: 0 })).toBe('Nenhuma célula visível');
-    expect(t('doc.edits', { count: 0 })).toBe('Nenhuma edição no documento');
-    expect(t('grid.visibleCells', { count: 2 })).toBe('2 células visíveis');
+    expect(t('share.days', { count: 1 })).toBe('1 dia');
+    expect(t('share.days', { count: 1500 })).toBe('1.500 dias');
     setLocale('en');
-    expect(t('grid.visibleCells', { count: 1 })).toBe('1 visible cell');
-    expect(t('grid.visibleCells', { count: 1500 })).toBe('1,500 visible cells');
+    expect(t('share.days', { count: 1 })).toBe('1 day');
+    expect(t('share.days', { count: 1500 })).toBe('1,500 days');
   });
 
   it('idioma explícito e chave inexistente', () => {

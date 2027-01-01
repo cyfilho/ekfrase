@@ -286,7 +286,7 @@ try {
   ok((await janelas()) === 2, 'duas janelas, uma por app');
 
   // ⑧ o castelo de verdade (X12-3): a mesma build do site, como pacote, na pasta de pacotes de um Motor novo. Ele se
-  // instala ao ligar e abre; o notas está na pasta (o balcão instala), o writer só no catálogo e o maker em nenhum
+  // instala ao ligar e abre; o notas e o maker estão na pasta (o balcão instala), o writer só no catálogo e a biblioteca em nenhum
   await app.close();
   const casteloDeVerdade = { manifesto: JSON.parse(readFileSync(join(CASTELO, 'ekfrase.app.json'), 'utf8')) as { versao: string }, build: join(CASTELO, 'dist') };
   const pacotesDoCastelo = pastaDePacotes(
@@ -294,6 +294,7 @@ try {
     [
       { id: 'castelo', versao: casteloDeVerdade.manifesto.versao, deVerdade: casteloDeVerdade },
       { id: 'notas', versao: '0.1.0' },
+      { id: 'maker', versao: '0.1.0' },
       { id: 'writer', versao: '0.1.0', foraDaPasta: true },
     ],
     '2026-12-23',
@@ -358,7 +359,7 @@ try {
   const lista = await castelo.evaluate(() => (window as unknown as { ekfraseMotor: { apps(): Promise<unknown> } }).ekfraseMotor.apps()) as Lista;
   ok(lista.instalados.map((m) => `${m.id}@${m.versao}`).join() === `castelo@${casteloDeVerdade.manifesto.versao}` && lista.instalados[0]?.nome === 'nucleo.app.castelo', 'a lista traz o manifesto do castelo instalado');
   const oferecidos = JSON.stringify(lista.oferecidos.map((a) => ({ id: a.id, versao: a.versao, naPasta: a.naPasta })));
-  ok(oferecidos === JSON.stringify([{ id: 'notas', versao: '0.1.0', naPasta: true }, { id: 'writer', versao: '0.1.0', naPasta: false }]), `e oferece o notas (na pasta) e o writer (só no catálogo) (${oferecidos})`);
+  ok(oferecidos === JSON.stringify([{ id: 'maker', versao: '0.1.0', naPasta: true }, { id: 'notas', versao: '0.1.0', naPasta: true }, { id: 'writer', versao: '0.1.0', naPasta: false }]), `e oferece o maker e o notas (na pasta) e o writer (só no catálogo) (${oferecidos})`);
   ok(!JSON.stringify(lista).includes(trab.replace(/\\/g, '\\\\')) && !JSON.stringify(lista).includes(trab), 'nenhum caminho do disco na lista');
   const pedir = (f: string, ...a: unknown[]) => castelo.evaluate(([g, x]) => (window as unknown as { ekfraseMotor: Record<string, (...y: unknown[]) => Promise<unknown>> }).ekfraseMotor[g as string]!(...(x as unknown[])), [f, a] as const);
   ok((await pedir('abrir', 'castelo')) === false, 'o castelo não abre a si mesmo');
@@ -412,7 +413,7 @@ try {
   // D2b: a lista dos apps. Sem busca ainda, só o castelo (a casa) e o notas (o pacote está na pasta)
   const linha = (id: string) => `[data-teste="apps-motor"] [data-teste="app-motor-${id}"]`;
   const idsNaLista = () => castelo.$$eval('[data-teste="apps-motor"] li', (l) => l.map((x) => (x.getAttribute('data-teste') ?? '').replace('app-motor-', '')));
-  ok((await idsNaLista()).join() === 'castelo,notas', `a lista mostra o castelo e o notas, da pasta (${(await idsNaLista()).join()})`);
+  ok((await idsNaLista()).join() === 'castelo,maker,notas', `a lista mostra o castelo, o maker e o notas, da pasta (${(await idsNaLista()).join()})`);
   ok((await castelo.locator(`${linha('castelo')} button`).count()) === 0, 'o castelo é a casa: sem Desinstalar nem Abrir');
   ok((await castelo.locator(`${linha('notas')} .botao.principal`).count()) === 1, 'o notas tem "Instalar"');
   // um link de app (o castelo pega qualquer <a> na fase de captura): o balcão
@@ -438,12 +439,18 @@ try {
     .waitForFunction(() => !document.querySelector('[data-teste="balcao-motor"]'), null, { timeout: 2_000 })
     .then(() => true, () => false);
   ok(balcaoFechou, 'Esc fecha o balcão');
-  // o maker: em nenhum lugar
-  await clicarLink('maker');
+  // a biblioteca: em nenhum lugar
+  await clicarLink('biblioteca');
   await castelo.waitForSelector('[data-teste="balcao-motor"]', { timeout: 5_000 });
-  const textoMaker = (await castelo.textContent('[data-teste="balcao-motor"] p')) ?? '';
-  ok((await castelo.locator('[data-teste="balcao-motor"] .botao.principal').count()) === 0 && textoMaker.length > 20, `o maker (sem pacote): o balcão explica ("${textoMaker.slice(0, 60)}…")`);
+  const semPacote = (await castelo.textContent('[data-teste="balcao-motor"] p')) ?? '';
+  ok((await castelo.locator('[data-teste="balcao-motor"] .botao.principal').count()) === 0 && semPacote.length > 20, `a biblioteca (sem pacote): o balcão explica ("${semPacote.slice(0, 60)}…")`);
   await castelo.click('[data-teste="balcao-motor"] .botao');
+  // o maker: na pasta, o balcão oferece instalar
+  await clicarLink('maker');
+  await castelo.waitForSelector('[data-teste="balcao-motor"] .botao.principal', { timeout: 5_000 });
+  ok(true, 'o maker (na pasta): o balcão oferece instalar');
+  await castelo.keyboard.press('Escape');
+  await castelo.waitForSelector('[data-teste="balcao-motor"]', { state: 'detached', timeout: 2_000 });
   // o notas: na pasta, o balcão instala e o app abre na tela dele
   await clicarLink('notas');
   await castelo.waitForSelector('[data-teste="balcao-motor"] .botao.principal', { timeout: 5_000 });
@@ -496,7 +503,7 @@ try {
   // D2b: o Release. "Procurar agora" acha a biblioteca, que não está na pasta; "Instalar" baixa, confere e instala
   await pedir('procurar');
   await castelo.waitForSelector(linha('biblioteca'), { timeout: 10_000 });
-  ok((await idsNaLista()).join() === 'castelo,notas,biblioteca', `depois da busca, a biblioteca do Release entra na lista (${(await idsNaLista()).join()})`);
+  ok((await idsNaLista()).join() === 'castelo,notas,biblioteca,maker', `depois da busca, a biblioteca do Release entra na lista (${(await idsNaLista()).join()})`);
   const textoBiblio = ((await castelo.textContent(`${linha('biblioteca')} small`)) ?? '').trim();
   ok(/0\.1\.0/.test(textoBiblio) && /MB/.test(textoBiblio), `com a versão e o tamanho ("${textoBiblio}")`);
   // D5: a barra. Primeiro o erro (o pacote que não chega), no lugar dela, com o "Tentar de novo"
@@ -736,7 +743,8 @@ try {
   app.process().stderr?.on('data', (d: Buffer) => process.stdout.write(`   ${d.toString().trim()}\n`));
   await app.firstWindow();
   await pronto();
-  ok((await motor<Resultado>('instalar', pacotesComWriter, 'writer')).ok, 'instala o Writer no Motor novo');
+  const instalou = await motor<Resultado>('instalar', pacotesComWriter, 'writer');
+  ok(instalou.ok, `instala o Writer no Motor novo (${JSON.stringify(instalou).slice(0, 200)})`);
   w = await abrirOWriter();
   ok(await w.waitForSelector('[data-teste="casca-abrir"]', { timeout: 20_000 }).then(() => true, () => false), 'o Motor novo herda a pasta do Writer de antes: pede a senha para abrir');
   const herdado = JSON.parse(readFileSync(join(trab, 'perfil-herda', 'writer', 'casca.json'), 'utf8')) as { pasta?: string };
@@ -1037,7 +1045,7 @@ try {
   const semRede = await casteloSemRede.waitForSelector('[data-teste="apps-motor-sem-rede"]', { timeout: 12_000 }).then((x) => x.textContent(), () => null);
   ok((semRede ?? '').trim().length > 10, `sem internet, a tela dos apps diz isso ("${(semRede ?? '').trim().slice(0, 90)}")`);
   const idsSemRede = await casteloSemRede.$$eval('[data-teste="apps-motor"] li', (l) => l.map((x) => (x.getAttribute('data-teste') ?? '').replace('app-motor-', '')));
-  ok(idsSemRede.join() === 'castelo,notas', `e oferece o que a pasta de pacotes tem (${idsSemRede.join()})`);
+  ok(idsSemRede.join() === 'castelo,maker,notas', `e oferece o que a pasta de pacotes tem (${idsSemRede.join()})`);
   ok((await casteloSemRede.locator('[data-teste="apps-motor-procurar"]').count()) === 1, 'com o botão para procurar de novo');
 
   await app.close();
@@ -1124,7 +1132,7 @@ try {
   await casteloM.waitForSelector('[data-teste="midia-escolha"]', { timeout: 15_000 });
   const marcados = () => casteloM.$$eval('[data-teste="midia-escolha"] input', (l) => l.filter((x) => (x as HTMLInputElement).checked).map((x) => x.getAttribute('data-item')).join());
   const oferecidosParaLevar = await casteloM.$$eval('[data-teste="midia-escolha"] input', (l) => l.map((x) => x.getAttribute('data-item')).join());
-  ok(oferecidosParaLevar === 'writer-os,desktop-windows,desktop-linux,app-notas', `antes de gravar, a tela pergunta o que vai (${oferecidosParaLevar})`);
+  ok(oferecidosParaLevar === 'writer-os,desktop-windows,desktop-linux,app-notas,app-maker', `antes de gravar, a tela pergunta o que vai (${oferecidosParaLevar})`);
   ok((await marcados()) === 'writer-os' && !existsSync(join(midia, 'Ekfrase-Atualizacoes')), 'só o Writer OS começa marcado, e nada foi gravado ainda');
   const linhasDaEscolha = await casteloM.$$eval('.midias-item', (l) => l.map((x) => x.textContent ?? ''));
   ok(linhasDaEscolha.every((x) => /\d\.\d\.\d.*MB/.test(x)) && /2/.test((await casteloM.textContent('[data-teste="midia-total"]')) ?? ''), `cada item mostra a versão e o tamanho (${linhasDaEscolha.join(' | ')})`);

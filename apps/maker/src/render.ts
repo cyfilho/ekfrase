@@ -10,90 +10,46 @@ import {
   cell,
   cellCenter,
   cellVertices,
-  children,
-  digit,
-  parent,
   spacing,
-  MAX_LEVEL,
   type Cell,
   type Point,
 } from '@ekfrase/maker-core';
 import { BIOMES, type BiomeId } from '@ekfrase/maker-gen';
 import { screenToWorld, type Camera } from './view';
 
-/** Faixas de sombreado por altitude (terra) ou profundidade (mar). */
-const SHADES = 6;
-
-function hexToRgb(hex: string): [number, number, number] {
-  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
-  return m ? [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)] : [128, 128, 128];
-}
-
-function mix(a: string, b: string, t: number): string {
-  const x = hexToRgb(a);
-  const y = hexToRgb(b);
-  const c = x.map((v, i) => Math.round(v + (y[i]! - v) * t));
-  return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
-}
-
 export interface Theme {
   readonly paper: string;
-  readonly ink: string;
   readonly grid: string;
-  readonly upper: string;
   readonly accent: string;
   readonly hover: string;
-  readonly hatchBlue: string;
-  readonly hatchRed: string;
+  readonly erase: string;
   readonly vignette: string;
   readonly grain: number;
   readonly fontDisplay: string;
-  readonly kids: readonly string[];
-  /** Cor de cada bioma em SHADES tons (do mais baixo/raso ao mais alto/fundo). */
-  readonly biomes: Readonly<Record<BiomeId, readonly string[]>>;
-  readonly coast: string;
+  /** A cor de cada bioma na prévia da pincelada. */
+  readonly biomes: Readonly<Record<BiomeId, string>>;
   /** X6b: as cores dos cursores dos outros (a de quem não mandou cor é a primeira) e a da letra em cima delas. */
   readonly cursors: readonly string[];
   readonly cursorInk: string;
   readonly fontUi: string;
 }
 
-function biomeShades(v: (name: string) => string): Record<BiomeId, string[]> {
-  const out = {} as Record<BiomeId, string[]>;
-  const light = v('--relief-light');
-  for (const b of BIOMES) {
-    const base = v(`--biome-${b}`);
-    const shades: string[] = [];
-    for (let i = 0; i < SHADES; i++) {
-      const t = i / (SHADES - 1);
-      shades.push(b === 'ocean' ? mix(base, v('--biome-deep'), t) : mix(base, light, t * 0.55));
-    }
-    out[b] = shades;
-  }
-  return out;
-}
-
 export function readTheme(el: Element): Theme {
   const css = getComputedStyle(el);
   const v = (name: string): string => css.getPropertyValue(name).trim();
   return {
-    paper: v('--paper'),
-    ink: v('--ink'),
+    paper: v('--papel'),
     grid: v('--grid'),
-    upper: v('--grid-upper'),
-    accent: v('--accent'),
+    accent: v('--destaque'),
     hover: v('--hover'),
-    hatchBlue: v('--hatch-blue'),
-    hatchRed: v('--hatch-red'),
+    erase: v('--erase'),
     vignette: v('--vignette'),
     grain: Number(v('--grain')) || 0,
-    fontDisplay: v('--font-display'),
-    kids: [0, 1, 2, 3, 4, 5, 6].map((d) => v(`--kid-${d}`)),
-    biomes: biomeShades(v),
-    coast: v('--coast'),
+    fontDisplay: v('--fonte-titulo'),
+    biomes: Object.fromEntries(BIOMES.map((b) => [b, v(`--biome-${b}`)])) as Record<BiomeId, string>,
     cursors: [0, 1, 2, 3, 4, 5].map((i) => v(`--cursor-${i}`)),
     cursorInk: v('--cursor-ink'),
-    fontUi: v('--font-ui'),
+    fontUi: v('--fonte-texto'),
   };
 }
 
@@ -113,16 +69,14 @@ export interface Scene {
   readonly width: number;
   readonly height: number;
   readonly level: number;
-  readonly selected: Cell | null;
+  /** O hexágono que o pincel vai pintar, sob o mouse; null com as outras ferramentas. */
   readonly hover: Cell | null;
-  readonly showUpper: boolean;
-  readonly showDigits: boolean;
-  /** Cor (0–6) da marca que vale para a célula, própria ou herdada; null se o documento não tem edições. */
-  readonly markOf: ((c: Cell) => number | undefined) | null;
-  /** Mapa em pixel art; null quando não há gerador ou o terreno está escondido. */
+  /** Mapa em pixel art; null quando não há gerador. */
   readonly tiles: TileSource | null;
-  /** Modo edição: grade, contorno do pai, foco do cursor e seleção com os 7 filhos (DEC-007). */
-  readonly editMode: boolean;
+  /** A grade do nível ativo, quando a pessoa liga. */
+  readonly grid: boolean;
+  /** O ponto em que a pessoa clicou para ver o que há (o alfinete). */
+  readonly pin: Point | null;
   readonly stroke: StrokePreview | null;
   /** Nomes de lugares (entidades "label") e o selecionado. */
   readonly labels: readonly PlaceLabel[];
@@ -140,7 +94,6 @@ export interface OtherCursor {
 }
 
 export interface DrawStats {
-  readonly visibleCells: number;
   /** Caixas dos nomes desenhados (para clicar e selecionar). */
   readonly labelBoxes: readonly LabelBox[];
 }
@@ -166,16 +119,19 @@ export interface LabelBox {
 
 /** Estilo de letra por tipo de lugar, como nos mapas: água em itálico azul, relevo em maiúsculas espaçadas. */
 const LABEL_STYLE: Readonly<Record<string, { size: number; italic: boolean; upper: boolean; weight: number; spacing: number; color: string }>> = {
-  region: { size: 22, italic: false, upper: true, weight: 600, spacing: 0.22, color: '#2b2a33' },
-  sea: { size: 20, italic: true, upper: false, weight: 500, spacing: 0.08, color: '#16395c' },
-  lake: { size: 15, italic: true, upper: false, weight: 500, spacing: 0.04, color: '#1b4a70' },
-  river: { size: 13, italic: true, upper: false, weight: 500, spacing: 0.04, color: '#1b4a70' },
-  forest: { size: 15, italic: true, upper: false, weight: 600, spacing: 0.04, color: '#1c3a1d' },
-  mountain: { size: 12, italic: false, upper: true, weight: 600, spacing: 0.1, color: '#3b2b20' },
-  range: { size: 16, italic: false, upper: true, weight: 600, spacing: 0.28, color: '#3b2b20' },
-  city: { size: 16, italic: false, upper: false, weight: 700, spacing: 0.02, color: '#2b2a33' },
-  building: { size: 12, italic: false, upper: false, weight: 600, spacing: 0, color: '#2b2a33' },
+  region: { size: 28, italic: false, upper: true, weight: 700, spacing: 0.22, color: '#2b2a33' },
+  sea: { size: 25, italic: true, upper: false, weight: 600, spacing: 0.08, color: '#16395c' },
+  lake: { size: 19, italic: true, upper: false, weight: 600, spacing: 0.04, color: '#1b4a70' },
+  river: { size: 16, italic: true, upper: false, weight: 600, spacing: 0.04, color: '#1b4a70' },
+  forest: { size: 19, italic: true, upper: false, weight: 600, spacing: 0.04, color: '#1c3a1d' },
+  mountain: { size: 15, italic: false, upper: true, weight: 700, spacing: 0.1, color: '#3b2b20' },
+  range: { size: 20, italic: false, upper: true, weight: 700, spacing: 0.28, color: '#3b2b20' },
+  city: { size: 20, italic: false, upper: false, weight: 700, spacing: 0.02, color: '#2b2a33' },
+  building: { size: 15, italic: false, upper: false, weight: 700, spacing: 0, color: '#2b2a33' },
 };
+
+/** O nome só aparece na faixa de zoom em que foi criado: até 3 níveis mais perto e 3 mais longe. */
+const LABEL_REACH = 3;
 
 const MAX_CELLS = 20000;
 
@@ -223,28 +179,9 @@ function makePaper(size: number): HTMLCanvasElement {
   return c;
 }
 
-function makeHatch(ctx: CanvasRenderingContext2D, color: string, angleDeg: number): CanvasPattern | null {
-  const c = document.createElement('canvas');
-  c.width = c.height = 8;
-  const g = c.getContext('2d')!;
-  g.fillStyle = color;
-  g.globalAlpha = 0.2;
-  g.fillRect(0, 0, 8, 8);
-  g.globalAlpha = 1;
-  g.fillRect(0, 0, 2.6, 8);
-  const p = ctx.createPattern(c, 'repeat');
-  p?.setTransform(new DOMMatrix().rotate(angleDeg));
-  return p;
-}
-
 export class Renderer {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly paper: HTMLCanvasElement;
-  private patterns: { blue: CanvasPattern | null; red: CanvasPattern | null; key: string } = {
-    blue: null,
-    red: null,
-    key: '',
-  };
   private dpr = 1;
   /** Mundo → tela do quadro atual (seno e cosseno calculados uma vez por quadro). */
   private toScreen: (p: Point) => Point = (p) => p;
@@ -273,35 +210,54 @@ export class Renderer {
       const dy = p.y - camera.cy;
       return { x: w / 2 + (dx * cos + dy * sin) * camera.scale, y: h / 2 + (dy * cos - dx * sin) * camera.scale };
     };
-    this.ensurePatterns(theme);
     this.drawPaper(scene, theme);
 
-    const cells = this.visibleCells(scene, scene.level);
     if (scene.tiles) {
       scene.tiles.draw(ctx, camera, w, h, this.dpr);
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    } else {
-      this.drawGroups(scene, theme, cells);
     }
-    if (scene.markOf) this.drawMarks(scene, theme, cells, scene.markOf);
-    if (scene.editMode) {
-      if (scene.showUpper && scene.level < MAX_LEVEL) {
-        this.strokeCells(scene, this.visibleCells(scene, scene.level + 1), theme.upper, 2.2);
-      }
-      this.strokeCells(scene, cells, theme.grid, 1);
-    }
+    if (scene.grid) this.strokeCells(scene, this.visibleCells(scene, scene.level), theme.grid, 1);
     if (scene.stroke) this.drawStroke(theme, scene.stroke);
-    if (scene.editMode && scene.hover && !this.isSelected(scene, scene.hover)) {
-      this.strokeCells(scene, [scene.hover], theme.hover, 2.5);
-    }
-    if (scene.selected) {
-      if (scene.editMode) this.drawSelection(scene, theme, scene.selected);
-      else this.drawSelectedOutline(scene, theme, scene.selected);
-    }
+    if (scene.hover) this.drawBrush(scene, theme, scene.hover);
     this.drawVignette(scene, theme);
     const labelBoxes = this.drawLabels(scene, theme);
+    if (scene.pin) this.drawPin(theme, scene.pin);
     this.drawCursors(scene, theme);
-    return { visibleCells: cells.length, labelBoxes };
+    return { labelBoxes };
+  }
+
+  /** O alcance do pincel: claro com contorno escuro, para ler sobre qualquer terreno. */
+  private drawBrush(scene: Scene, theme: Theme, c: Cell): void {
+    this.strokeCells(scene, [c], 'rgba(16, 32, 31, 0.55)', 5);
+    this.strokeCells(scene, [c], theme.hover, 2.5);
+  }
+
+  /** O alfinete do lugar clicado, com a ponta no ponto. */
+  private drawPin(theme: Theme, at: Point): void {
+    const { ctx } = this;
+    const p = this.toScreen(at);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 6, 2.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-9, -17);
+    ctx.arc(0, -22, 10.5, Math.PI * 0.85, Math.PI * 0.15);
+    ctx.closePath();
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = theme.paper;
+    ctx.stroke();
+    ctx.fillStyle = theme.accent;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, -22, 4, 0, Math.PI * 2);
+    ctx.fillStyle = theme.paper;
+    ctx.fill();
+    ctx.restore();
   }
 
   /** Os cursores dos outros (X6b): uma seta da cor da pessoa e o nome numa etiqueta. */
@@ -353,7 +309,7 @@ export class Renderer {
     ctx.textBaseline = 'middle';
     for (const l of scene.labels) {
       const d = l.level - scene.level;
-      if (d < -3 || d > 3) continue;
+      if (Math.abs(d) > LABEL_REACH) continue;
       const st = LABEL_STYLE[l.category] ?? LABEL_STYLE['region']!;
       const size = st.size * Math.min(2, Math.max(0.75, 1 + d * 0.22));
       const p = this.toScreen({ x: l.x, y: l.y });
@@ -363,7 +319,7 @@ export class Renderer {
       (ctx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${(st.spacing * size).toFixed(1)}px`;
       // Contraste sobre qualquer terreno (mata escura, mar, neve) e nos dois temas: halo claro fixo,
       // largo e com brilho suave por fora, e tinta escura por cima (como os rótulos dos mapas impressos).
-      ctx.globalAlpha = Math.abs(d) === 3 ? 0.8 : 1;
+      ctx.globalAlpha = Math.abs(d) === LABEL_REACH ? 0.8 : 1;
       ctx.lineJoin = 'round';
       ctx.shadowColor = 'rgba(250, 245, 232, 0.9)';
       ctx.shadowBlur = Math.max(4, size * 0.45);
@@ -388,21 +344,6 @@ export class Renderer {
     }
     ctx.restore();
     return boxes;
-  }
-
-  private isSelected(scene: Scene, c: Cell): boolean {
-    const s = scene.selected;
-    return !!s && s.level === c.level && s.q === c.q && s.r === c.r;
-  }
-
-  private ensurePatterns(theme: Theme): void {
-    const key = theme.hatchBlue + theme.hatchRed;
-    if (this.patterns.key === key) return;
-    this.patterns = {
-      blue: makeHatch(this.ctx, theme.hatchBlue, -45),
-      red: makeHatch(this.ctx, theme.hatchRed, 45),
-      key,
-    };
   }
 
   private drawPaper(scene: Scene, theme: Theme): void {
@@ -480,7 +421,7 @@ export class Renderer {
     ctx.save();
     if (stroke.biome) {
       ctx.globalAlpha = 0.62;
-      ctx.fillStyle = theme.biomes[stroke.biome][2]!;
+      ctx.fillStyle = theme.biomes[stroke.biome];
       ctx.fill(path);
       ctx.globalAlpha = 0.9;
       ctx.strokeStyle = theme.paper;
@@ -488,64 +429,11 @@ export class Renderer {
       ctx.stroke(path);
     } else {
       ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = theme.hatchRed;
+      ctx.strokeStyle = theme.erase;
       ctx.lineWidth = 2;
       ctx.stroke(path);
     }
     ctx.restore();
-  }
-
-  /** No modo explorar, a seleção é só um contorno discreto (o mapa fica limpo). */
-  private drawSelectedOutline(scene: Scene, theme: Theme, c: Cell): void {
-    const { ctx } = this;
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-    ctx.shadowBlur = 4;
-    this.strokeCells(scene, [c], theme.paper, 3);
-    ctx.restore();
-    ctx.save();
-    ctx.setLineDash([7, 5]);
-    this.strokeCells(scene, [c], theme.ink, 1.6);
-    ctx.restore();
-  }
-
-  /** Tinge cada célula pela posição do seu pai no avô: vizinhos de grupo nunca têm a mesma cor. */
-  private drawGroups(scene: Scene, theme: Theme, cells: readonly Cell[]): void {
-    if (scene.level >= MAX_LEVEL) return;
-    const { ctx } = this;
-    const byColor: Path2D[] = theme.kids.map(() => new Path2D());
-    for (const c of cells) this.hexPath(scene, c, byColor[digit(parent(c))]);
-    ctx.globalAlpha = 0.17;
-    byColor.forEach((p, i) => {
-      ctx.fillStyle = theme.kids[i]!;
-      ctx.fill(p);
-    });
-    ctx.globalAlpha = 1;
-  }
-
-  /** Células com marca: o pai "de verdade" de uma marca grossa aparece como a união dos descendentes. */
-  private drawMarks(scene: Scene, theme: Theme, cells: readonly Cell[], markOf: (c: Cell) => number | undefined): void {
-    const byColor: Path2D[] = theme.kids.map(() => new Path2D());
-    let any = false;
-    for (const c of cells) {
-      const m = markOf(c);
-      if (m !== undefined && byColor[m]) {
-        this.hexPath(scene, c, byColor[m]);
-        any = true;
-      }
-    }
-    if (!any) return;
-    const { ctx } = this;
-    ctx.globalAlpha = 0.72;
-    byColor.forEach((p, i) => {
-      ctx.fillStyle = theme.kids[i]!;
-      ctx.fill(p);
-    });
-    ctx.globalAlpha = 0.45;
-    ctx.strokeStyle = theme.ink;
-    ctx.lineWidth = 1.2;
-    byColor.forEach((p) => ctx.stroke(p));
-    ctx.globalAlpha = 1;
   }
 
   private strokeCells(scene: Scene, cells: readonly Cell[], color: string, width: number): void {
@@ -556,98 +444,5 @@ export class Renderer {
     ctx.lineWidth = width;
     ctx.lineJoin = 'round';
     ctx.stroke(path);
-  }
-
-  private drawSelection(scene: Scene, theme: Theme, x: Cell): void {
-    const { ctx } = this;
-    const ideal = this.hexPath(scene, x);
-    const px = spacing(x.level) * scene.camera.scale;
-
-    if (x.level < MAX_LEVEL) {
-      ctx.save();
-      ctx.shadowColor = theme.accent;
-      ctx.shadowBlur = 8;
-      this.strokeCells(scene, [parent(x)], theme.accent, 3);
-      ctx.restore();
-    }
-
-    if (x.level === 0) {
-      ctx.globalAlpha = 0.78;
-      ctx.fillStyle = theme.kids[0]!;
-      ctx.fill(ideal);
-      ctx.globalAlpha = 1;
-    } else {
-      const kids = children(x);
-      const kidPaths = kids.map((k) => this.hexPath(scene, k));
-      const union = new Path2D();
-      kids.forEach((k) => this.hexPath(scene, k, union));
-
-      ctx.save();
-      ctx.shadowColor = theme.ink;
-      ctx.shadowBlur = 10;
-      ctx.globalAlpha = 0.2;
-      ctx.fillStyle = theme.ink;
-      ctx.fill(union);
-      ctx.restore();
-
-      kidPaths.forEach((p, d) => {
-        ctx.globalAlpha = 0.78;
-        ctx.fillStyle = theme.kids[d]!;
-        ctx.fill(p);
-      });
-      ctx.globalAlpha = 1;
-
-      // Filho que passa do contorno ideal: hachura azul fora do hexágono da célula.
-      if (this.patterns.blue) {
-        ctx.save();
-        const outside = new Path2D();
-        outside.rect(-1e5, -1e5, 2e5, 2e5);
-        outside.addPath(ideal);
-        ctx.clip(outside, 'evenodd');
-        ctx.fillStyle = this.patterns.blue;
-        ctx.fill(union);
-        ctx.restore();
-      }
-      // Parte do hexágono ideal que nenhum filho cobre: hachura vermelha (par-ímpar).
-      if (this.patterns.red) {
-        ctx.save();
-        ctx.clip(ideal);
-        const holes = new Path2D(ideal);
-        holes.addPath(union);
-        ctx.fillStyle = this.patterns.red;
-        ctx.fill(holes, 'evenodd');
-        ctx.restore();
-      }
-
-      ctx.strokeStyle = theme.ink;
-      ctx.lineWidth = Math.min(2, Math.max(1, px / 120));
-      ctx.lineJoin = 'round';
-      kidPaths.forEach((p) => ctx.stroke(p));
-
-      if (scene.showDigits) {
-        const kidPx = spacing(x.level - 1) * scene.camera.scale;
-        const size = Math.min(34, Math.max(10, kidPx * 0.34));
-        if (kidPx > 14) {
-          ctx.font = `700 ${size}px ${theme.fontDisplay}`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.lineWidth = Math.max(2, size / 6);
-          ctx.strokeStyle = theme.paper;
-          ctx.fillStyle = theme.ink;
-          kids.forEach((k, d) => {
-            const c = this.toScreen(cellCenter(k));
-            ctx.strokeText(String(d), c.x, c.y);
-            ctx.fillText(String(d), c.x, c.y);
-          });
-        }
-      }
-    }
-
-    ctx.save();
-    ctx.strokeStyle = theme.ink;
-    ctx.lineWidth = Math.min(5, Math.max(2, px / 70));
-    ctx.setLineDash([Math.max(6, px / 22), Math.max(4, px / 38)]);
-    ctx.stroke(ideal);
-    ctx.restore();
   }
 }

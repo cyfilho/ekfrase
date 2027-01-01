@@ -39,8 +39,8 @@ jobs:
           grep -q "MOTOR_VERSAO = '$VERSAO'" packages/interface/src/motor.ts || { echo "packages/interface/src/motor.ts não diz $VERSAO"; exit 1; }
       - run: npm ci
       - run: npm run build
-      # os apps que já têm versão para o computador (o Maker e o Vernákula, depois)
-      - run: node scripts/pacote-app.ts castelo writer notas biblioteca --saida pacotes --catalogo
+      # os apps que já têm versão para o computador (o Vernákula, depois)
+      - run: node scripts/pacote-app.ts castelo writer notas biblioteca maker --saida pacotes --catalogo
       - uses: actions/upload-artifact@v4
         with:
           name: motor-pacotes-sem-lacre

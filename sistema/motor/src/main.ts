@@ -8,7 +8,7 @@
  * - Os apps ficam em `<userData>/motor/apps/<id>/<versão>/` (só o que o pacote conferido trouxe) e o registro em
  *   `<userData>/motor/instalados.json`.
  * - Cada app abre na sua janela, na sua sessão (`persist:app-<id>`), em `app://<id>/`: os arquivos vêm do `arquivoDoApp`
- *   do `servir.ts`, com a CSP da casca; a página só pede o próprio app (nada da internet, nada de outro app).
+ *   do `servir.ts`, com a CSP da casca mais as tarefas do próprio pacote (`CSP_DO_DESKTOP`); a página só pede o próprio app (nada da internet, nada de outro app).
  * - O lacre do catálogo é a chave da Ekfrase (`CHAVE_DO_CATALOGO`); nenhuma chave nova.
  * - A pasta de pacotes (`<userData>/motor/pacotes/`: o `catalogo-apps.json`, o `.minisig` e os `.ekfr`) é de onde se
  *   instala (X12-3); ao ligar, se o castelo não está instalado e o pacote dele está lá, ele se instala.
@@ -52,7 +52,7 @@ import { EXTENSAO, EXTENSOES_ANTIGAS, identificar, MAX_ENTRADA, quemAbre } from 
 import { GuardaDeChaves, ITEM_WRITER_OS, levarParaAMidia, opcoesDaMidia, type OpcaoDaMidia, type OrigemParaLevar } from '@ekfrase/atualizacoes';
 import { baseDoServidor } from '@ekfrase/writer-nucleo';
 import { conferirCatalogoDosApps, ID_APP, lerChaveMinisign, type ChaveMinisign } from '@ekfrase/motor';
-import { anotar, criarJanela, CSP, registrarEsquema, travarApp, travarPermissoes, travas } from '../../writer-os/casca/src/motor/janela.ts';
+import { anotar, criarJanela, CSP, CSP_DO_DESKTOP, registrarEsquema, travarApp, travarPermissoes, travas } from '../../writer-os/casca/src/motor/janela.ts';
 import { lerLembrado } from '../../writer-os/casca/src/motor/pastas.ts';
 import { origemDe } from '../../writer-os/casca/src/motor/rede.ts';
 import { arquivoDoApp, caminhoDoPedido } from '../../writer-os/casca/src/motor/servir.ts';
@@ -517,7 +517,7 @@ function sessaoDoApp(id: string): Session | null {
     if (!a) return new Response('', { status: 404 });
     // `no-cache`: depois de atualizar, o mesmo endereço tem de servir o arquivo da versão nova (o disco é local: perguntar
     // de novo não custa)
-    return new Response(new Uint8Array(a.corpo), { status: 200, headers: { 'content-type': a.tipo, 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' } });
+    return new Response(new Uint8Array(a.corpo), { status: 200, headers: { 'content-type': a.tipo, 'content-security-policy': CSP_DO_DESKTOP, 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' } });
   });
   sessoes.set(id, s);
   return s;

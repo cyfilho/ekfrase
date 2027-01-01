@@ -5,7 +5,7 @@
  * Math.cos/sin/log: nada daqui entra no documento nem afeta o mapa.
  */
 
-import { MAX_LEVEL, cell, cellCenter, spacing, type Point } from '@ekfrase/maker-core';
+import { MAX_LEVEL, spacing, type Point } from '@ekfrase/maker-core';
 
 export interface Camera {
   /** Centro da tela no mundo, em metros. */
@@ -36,12 +36,6 @@ export function activeLevel(scale: number): number {
 
 export function scaleForLevel(level: number): number {
   return ACTIVE_TARGET_PX / spacing(level);
-}
-
-/** Ângulo da grade do nível na tela (sentido horário, com y para baixo). */
-export function levelRotation(level: number): number {
-  const east = cellCenter(cell(level, 1, 0));
-  return Math.atan2(east.y, east.x);
 }
 
 export function worldToScreen(cam: Camera, w: number, h: number, p: Point): Point {

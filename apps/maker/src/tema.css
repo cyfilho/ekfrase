@@ -1,0 +1,68 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+
+/*
+ * A paleta do Maker: o pergaminho do cartógrafo, a tinta e o petróleo do mar da logo, com o dourado da bússola. Só troca
+ * os tokens do Guia de Arte do núcleo; regra de desenho nova não entra aqui.
+ */
+
+:root {
+  --ceu-alto: #e9efe6;
+  --ceu-baixo: #c9dcd6;
+  --silhueta: #a3c0ba;
+  --silhueta-perto: #7ba09c;
+  --papel: #fdf6e6;
+  --papel-forte: #f3e7cb;
+  --tinta: #2b2a24;
+  --tinta-suave: #5f594a;
+  --borda: #2c434a;
+  --sombra: rgba(28, 46, 51, 0.3);
+  --topo: #1d424d;
+  --topo-texto: #f8eedb;
+  --topo-filete: #d9a441;
+  --destaque: #1f6b78;
+  --destaque-texto: #fff8e8;
+  --frio: #1f6b78;
+  --frio-claro: #d3e5e2;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema='claro']) {
+    --ceu-alto: #0c1518;
+    --ceu-baixo: #1c2d32;
+    --silhueta: #122024;
+    --silhueta-perto: #080e10;
+    --papel: #1d282c;
+    --papel-forte: #28363b;
+    --tinta: #f1e7d0;
+    --tinta-suave: #c0b79f;
+    --borda: #070c0e;
+    --sombra: rgba(0, 0, 0, 0.5);
+    --topo: #0c1518;
+    --topo-texto: #f1e7d0;
+    --topo-filete: #d9a441;
+    --destaque: #6cc0c9;
+    --destaque-texto: #0d1a1d;
+    --frio: #8fd0d6;
+    --frio-claro: #1f3a40;
+  }
+}
+
+:root[data-tema='escuro'] {
+  --ceu-alto: #0c1518;
+  --ceu-baixo: #1c2d32;
+  --silhueta: #122024;
+  --silhueta-perto: #080e10;
+  --papel: #1d282c;
+  --papel-forte: #28363b;
+  --tinta: #f1e7d0;
+  --tinta-suave: #c0b79f;
+  --borda: #070c0e;
+  --sombra: rgba(0, 0, 0, 0.5);
+  --topo: #0c1518;
+  --topo-texto: #f1e7d0;
+  --topo-filete: #d9a441;
+  --destaque: #6cc0c9;
+  --destaque-texto: #0d1a1d;
+  --frio: #8fd0d6;
+  --frio-claro: #1f3a40;
+}

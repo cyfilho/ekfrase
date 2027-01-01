@@ -25,7 +25,7 @@ import { teclaProibida } from './teclas.ts';
 
 export { teclaProibida } from './teclas.ts';
 
-export { anotar, CSP, travas, type Bloqueio } from './servir.ts';
+export { anotar, CSP, CSP_DO_DESKTOP, travas, type Bloqueio } from './servir.ts';
 
 /** Precisa vir ANTES de `app.whenReady()`: o `app://` é um esquema "de verdade" (origem, fetch, cookies). */
 export function registrarEsquema(esquema = 'app'): void {
