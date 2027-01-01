@@ -21,7 +21,7 @@ import '@fontsource/atkinson-hyperlegible-next/latin-700.css';
 import '@ekfrase/nucleo/estilo/tokens.css';
 import { aplicarTema, criarTradutor, iniciarIdioma, montarCatalogo, temaAtual } from '@ekfrase/nucleo';
 import { AcoesTopo, ApagarEspaco, ChavesNesteAparelho, EntradaApp, FaixaDeConflitos, Janela, Lixeira, RedeEAparelhos, RodapeEkfrase, chaves, jogo, entradaPedida, ligarSincroniaPorMidia, limparEntradaPedida, noApp, pluginsInstalados, ponte, site, telaNoApp, type Documento } from '@ekfrase/interface';
-import { oferecerApp, sempreAberto } from '@ekfrase/interface/troca-por-midia.ts';
+import { oferecerApp } from '@ekfrase/interface/troca-por-midia.ts';
 import { DocStore, loadFile, missingPlugins } from '@ekfrase/maker-doc';
 import type { Documento as DocDoNucleo, Papel } from '@ekfrase/sincronia';
 import type { EstadoDaRede } from '@ekfrase/transporte';
@@ -106,6 +106,27 @@ const ESPERA_NUVEM = 4000;
 const ESPERA_ERRO = 30000;
 /** X6: o Maker no núcleo (o mundo é um documento do `@ekfrase/sincronia`); `null` = o caminho de antes. */
 let nucleo: NucleoNoNavegador | null = null;
+/** O núcleo liga uma vez só: ao abrir o editor, ou antes, na entrada, se houver uma mídia para trocar. */
+let ligando: Promise<NucleoNoNavegador | null> | null = null;
+const ligarNucleo = (): Promise<NucleoNoNavegador | null> =>
+  (ligando ??= ligarNoNavegador().then((n) => {
+    if (!n) ligando = null;
+    return n;
+  }));
+let tirarOferta: (() => void) | null = null;
+/**
+ * O Maker se oferece à troca por uma mídia já na entrada, sem abrir nem criar um mundo (M1d): é ali que o Ekfrase Desktop o abre, escondido,
+ * para sincronizar todos os apps.
+ */
+function oferecerOsMundos(): void {
+  tirarOferta ??= oferecerApp({
+    app: 'maker',
+    abrir: async () => {
+      const n = await ligarNucleo();
+      return n && { troca: n.troca, soltar: async () => undefined };
+    },
+  });
+}
 /** O mundo do núcleo aberto agora. */
 let mundoAberto: string | null = null;
 /** Quantos mundos estão abrindo agora: ninguém troca o da tela no meio. */
@@ -203,6 +224,7 @@ export async function iniciarCasca(e: Editor): Promise<void> {
   // ekfrase.com/maker cai na tela inicial (as formas de usar), com ou sem conta; com conta ela tem o "Abrir o Maker"
   if (!estado.carregando && estado.conta) {
     const id = estado.conta.id;
+    oferecerOsMundos();
     if (!entradaPedida()) return abrirEditor(id, true);
     document.body.classList.add('so-entrada');
     render(
@@ -240,11 +262,12 @@ async function restaurar(conta: number | null, nuvem: boolean): Promise<void> {
   dono = conta;
   if (nuvem && conta !== null) {
     // X6: com as chaves aqui e a ponte gravando, o mundo passa a ser um documento do núcleo
-    nucleo = await ligarNoNavegador();
+    nucleo = await ligarNucleo();
     if (nucleo) {
-      oferecerApp(sempreAberto(nucleo.troca));
+      oferecerOsMundos();
       return restaurarNoNucleo(conta);
     }
+    tirarOferta?.();
   }
   // o convite de um mundo compartilhado precisa do núcleo (a conta com chaves aqui)
   if (tirarConviteGuardado()) e.aviso(t('share.error.core'));

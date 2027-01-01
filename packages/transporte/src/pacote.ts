@@ -121,6 +121,8 @@ export interface MontarPacote {
   readonly gravadoPor: string;
   readonly limite?: Limite;
   readonly agora?: number;
+  /** Cada documento de que vai alguma coisa. */
+  readonly aoLevar?: (espaco: string, doc: string) => void;
 }
 
 export interface PacoteLido {
@@ -194,12 +196,15 @@ export async function montarPacote(m: MontarPacote): Promise<Uint8Array> {
     vetores[espaco] = meu;
     for (const doc of Object.keys(meu.docs)) {
       const registros = await m.armazem.registros(doc);
+      let vai = false;
       for (const destino of destinos.length > 0 ? destinos : [null]) {
         for (const r of faltaNoOutro(registros, destino === null ? undefined : m.jaTem?.[destino]?.[espaco]?.docs[doc], limite)) {
           arquivos[`envelopes/${espaco}/${doc}/${r.aparelho}-${r.seq}.env`] = r.bytes;
           aparelhos.add(r.aparelho);
+          vai = true;
         }
       }
+      if (vai) m.aoLevar?.(espaco, doc);
     }
     if (m.temNuvem) {
       for (const doc of docs) {

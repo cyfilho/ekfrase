@@ -704,11 +704,27 @@ não serve para o "confirme no outro aparelho" enquanto não falar com o servido
   por isso a escolha vale em qualquer computador. O pedido e a resposta ficam na mesma pasta e saem quando não servem mais.
 - **Quem mexe nos arquivos** é o processo principal do Desktop e da casca (`TextosNaMidia`). A página recebe só o nome da mídia, um id e a lista dos arquivos, e nunca um caminho. As chaves
   continuam só na página.
-- **Cada app troca o seu, com ele aberto.** No Desktop cada app é um aparelho da conta, com as chaves dele. O Notas só leva e traz as notas enquanto está aberto, e pede a entrada dele.
+- **Cada app troca o que é dele.** No Desktop cada app é um aparelho da conta, com as chaves dele. Pedida dentro de um app, a troca vale só para ele. Pedida na tela do Desktop, vale para todos (a M1d, abaixo).
 - **Quando troca:** ao ligar a mídia, ao abrir o app, ao mudar alguma coisa (na conferência de 60 em 60 segundos) e ao fechar o Writer (espera até 4 segundos). Nada mudou, nada se grava.
 - **O Writer que entrou por uma mídia** abre no formato de antes até a estante chegar, porque quem diz qual passagem ao núcleo vale é ela. O que se escreve nesse tempo, ou o que já
   estava aqui sem conta, entra na conta sem internet só se nunca esteve num servidor. Se já esteve, os ids podem existir lá com outra versão, e aí espera a internet.
 - **Quem entrou pelas 12 palavras sem nenhum arquivo por perto** fica com uma conta provisória (o nome é o começo do endereço) até trazer o primeiro.
+
+**Sincronizar pelo Desktop leva tudo (M1d, 31/12/2026).** A regra do Alcy: "Se eu pedir pelo Desktop, deveria sincronizar TUDO. Se eu pedir por um app específico, sincroniza só arquivos daquele
+app." Vale para "Levar tudo", "Trazer", a troca sozinha e a que vem depois de aprovar um aparelho.
+- **Como.** As chaves de cada app estão na página dele, e só ela abre os documentos. Então o Desktop abre cada app fechado numa janela que ninguém vê, pede a troca, espera a resposta e a fecha, um app por
+  vez. O app que já está aberto troca na própria janela. A fila é o `TrocaDeTodos` (`sistema/motor/src/troca-de-todos.ts`).
+- **Só o castelo pede.** Um app só conta o que ele mesmo trocou, e em números. O nome dele sai da janela, nunca do que a página diz. O processo principal continua sem ver texto nem chave.
+- **O Writer trancado (escolha do Alcy).** A tela do Desktop pede a senha da pasta ali mesmo. O Writer sincroniza sem abrir janela e tranca no fim. A senha vale para aquela vez e não fica guardada. O botão
+  "Abrir o Writer" fica ao lado.
+- **O app em que ninguém entrou (escolha do Alcy).** Não segura o "Já pode tirar". A frase diz qual não foi, e há um botão para abri-lo. O app com outra conta também aparece marcado.
+- **"Já pode tirar" só aparece quando todos terminaram.** Faltando um, a tela diz qual e por quê. Tirada no meio, a mídia continua na tela com o que faltou, e ligá-la de novo termina.
+- **As notas dentro do Writer.** O Writer leva também as notas que estão nele, porque é o que o Writer OS lê. O Notas leva as dele num arquivo à parte, e quem recebe junta os dois.
+- **A troca sozinha não abre app à toa.** O Desktop guarda, por mídia e por app fechado, como estavam os arquivos quando ele ficou em dia (`motor/troca-por-midia.json`). Um app fechado não muda, então só se
+  abre se os arquivos dele mudaram.
+- **A internet ruim não segura a troca.** Um servidor que aceita a ligação e nunca responde prendia cada pergunta por 45 segundos. Na troca por uma mídia, a página desiste em 6 segundos, não pergunta mais por
+  um minuto e segue com a conta e os aparelhos que já conhece, como sem internet.
+- **O que não faz.** No site e no Writer OS nada mudou: não há outros apps para abrir. Sem a janela do castelo aberta, nenhum app fechado troca.
 ### 7.7 Banda estreita (rádio, LoRa)
 - Envelopes pequenos (binários e comprimidos). Arquivos grandes não vão, só a referência deles. A presença fica desligada e
   as bases nunca vão (só as mudanças). Cada adaptador tem um limite configurável. O teste simula 1,2 kbit/s com 5 s de atraso

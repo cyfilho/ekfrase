@@ -35,7 +35,7 @@ export {
   type Vetores,
 } from './pacote.ts';
 export { gravarPedidoDeEntrada, gravarRespostaDeEntrada, nomeDaResposta, nomeDoPedido, oQueEh, type ArquivoDaMidia } from './entrada.ts';
-export { appDeUmSincronizador, juntarNumApp, levarTudo, marcaDoApp, trazerTudo, type AppNaMidia, type LevarTudo, type TrouxeTudo } from './midia.ts';
+export { appDeUmSincronizador, juntarNumApp, levarTudo, marcaDoApp, trazerTudo, type AppNaMidia, type DocNaMidia, type LevarTudo, type TrouxeTudo } from './midia.ts';
 export { bytesDaLista, juntarParte, lerListaDoEspaco, listaDosBytes, pontaDaLista, type ListaDoEspaco, type ParteDaLista, type PontaDaLista } from './lista.ts';
 export {
   lerMensagem,

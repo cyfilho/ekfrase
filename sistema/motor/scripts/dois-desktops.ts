@@ -11,75 +11,49 @@
  *
  * Sem o `--ponte`, a nuvem é outro Servidor Ekfrase, com as mesmas rotas e ao vivo. Nada vai ao ekfrase.com. Sai com 0 se tudo deu certo.
  */
-import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { _electron, type ElectronApplication, type Page } from 'playwright';
-import ptNucleo from '../../../locales/pt-BR/nucleo.json' with { type: 'json' };
-import enNucleo from '../../../locales/en/nucleo.json' with { type: 'json' };
+import type { Page } from 'playwright';
 import ptMaker from '../../../locales/pt-BR/maker.json' with { type: 'json' };
 import enMaker from '../../../locales/en/maker.json' with { type: 'json' };
-import { montarPacote } from '../../../scripts/pacote-app.ts';
-import { assinadorTeste } from '../../../tests/gravador/imagem-teste.ts';
 import ptWriter from '../../../locales/pt-BR/writer.json' with { type: 'json' };
 import enWriter from '../../../locales/en/writer.json' with { type: 'json' };
 import { criarServidor } from '../../servidor/src/index.ts';
-import { electron, montar, MOTOR } from './montar.ts';
+import {
+  abrirApp,
+  abrirOWriter,
+  acabar,
+  ateQue,
+  chamarOMundo,
+  chegou,
+  criarConta,
+  desligarTudo,
+  doMaker,
+  entrar as entrarCom,
+  erros,
+  falhas,
+  irPara,
+  ligar as ligarCom,
+  nomeDoMundo,
+  notaNova,
+  noTrabalho,
+  ok,
+  prepararApps,
+  printsDaFalha,
+  RAIZ,
+  temNota,
+  textos,
+  type Computador,
+} from './computadores.ts';
 
-const RAIZ = join(MOTOR, '..', '..');
-const APPS = ['castelo', 'notas', 'maker', 'writer'] as const;
-type App = (typeof APPS)[number];
-const SENHA = 'uma senha comprida 1';
 const EMAIL = 'ana.dois@exemplo.local';
 const args = process.argv.slice(2);
 const prints = args.find((a) => !a.startsWith('--'));
 if (prints) mkdirSync(prints, { recursive: true });
+await prepararApps(['castelo', 'notas', 'maker', 'writer'], args.includes('--sem-montar'));
 
-if (!args.includes('--sem-montar')) {
-  await montar();
-  await Promise.all(
-    APPS.map(
-      (a) =>
-        new Promise<void>((bem, mal) =>
-          spawn(process.execPath, [join(RAIZ, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--logLevel', 'warn'], { cwd: join(RAIZ, 'apps', a), stdio: 'inherit' }).on('exit', (c) => (c === 0 ? bem() : mal(new Error(`a build do ${a} falhou`)))),
-        ),
-    ),
-  );
-}
-
-let passos = 0;
-const falhas: string[] = [];
-function ok(certo: unknown, texto: string): void {
-  passos++;
-  if (!certo) falhas.push(texto);
-  console.log(`${certo ? '  ok ' : 'XX   '} ${texto} (${Math.round(performance.now() / 1000)} s)`);
-}
-const chegou = (f: Promise<unknown>) => f.then(() => true, () => false);
-async function ateQue(f: () => boolean, ms = 20_000): Promise<boolean> {
-  for (const fim = Date.now() + ms; Date.now() < fim && !f(); ) await new Promise((r) => setTimeout(r, 50));
-  return f();
-}
-
-// ---- os pacotes, os servidores
-const trab = mkdtempSync(join(tmpdir(), 'dois-desktops-'));
-const assinador = assinadorTeste();
-writeFileSync(join(trab, 'chave.pub'), assinador.chave);
-const pacotes = join(trab, 'pacotes');
-mkdirSync(pacotes);
-const itens = APPS.map((id) => {
-  const manifesto = JSON.parse(readFileSync(join(RAIZ, 'apps', id, 'ekfrase.app.json'), 'utf8')) as { versao: string };
-  const { bytes, item } = montarPacote(manifesto, join(RAIZ, 'apps', id, 'dist'));
-  writeFileSync(join(pacotes, `${id}-${manifesto.versao}.ekfr`), bytes);
-  return item;
-});
-const catalogo = Buffer.from(JSON.stringify({ v: 1, emitido: '2026-12-31', apps: itens }));
-writeFileSync(join(pacotes, 'catalogo-apps.json'), catalogo);
-writeFileSync(join(pacotes, 'catalogo-apps.json.minisig'), assinador.assinar(catalogo, 'timestamp:1767139200'));
-
-const erros: string[] = [];
-const novoServidor = (nome: string) => criarServidor({ arquivo: join(trab, nome, 'ekfrase.db'), nome, aoErrar: (e) => erros.push(`${nome}: ${String(e)}`) });
+const novoServidor = (nome: string) => criarServidor({ arquivo: noTrabalho(nome, 'ekfrase.db'), nome, aoErrar: (e) => erros.push(`${nome}: ${String(e)}`) });
 const rede = novoServidor('Servidor da casa');
 /** A nuvem que cai e volta: `ligacoes` é `null` na ponte, que não tem o ao vivo. */
 interface Nuvem {
@@ -115,7 +89,7 @@ interface Ambiente {
 async function nuvemDaPonte(porta: number): Promise<Nuvem> {
   const a = (await import(pathToFileURL(join(RAIZ, 'scripts', 'ambiente.ts')).href)) as Ambiente;
   await a.garantirMariaDB();
-  const segredos = a.escreverSegredos(join(trab, 'ponte', 'segredos.php'), a.banco('ekfrase_dois_desktops_teste'), 'teste', { docs_para_todos: '1' }); // como no site
+  const segredos = a.escreverSegredos(noTrabalho('ponte', 'segredos.php'), a.banco('ekfrase_dois_desktops_teste'), 'teste', { docs_para_todos: '1' }); // como no site
   a.instalarPonte(segredos, ['--recriar']);
   let p: { kill(): boolean } | null = null;
   const voltar = async (): Promise<void> => {
@@ -131,87 +105,8 @@ const portaDaNuvem = nuvem.porta;
 const naNuvem = (n: number): boolean => nuvem.ligacoes() === null || nuvem.ligacoes() === n;
 const { porta: portaDaRede } = await rede.ligar(0);
 
-// ---- um Desktop
-const { ELECTRON_RUN_AS_NODE: _comoNode, ...doSistema } = process.env;
-interface Computador {
-  readonly nome: string;
-  readonly app: ElectronApplication;
-  readonly castelo: Page;
-}
-const abertos: Computador[] = [];
-const noMotor = <R>(c: { app: ElectronApplication }, funcao: string, ...a: unknown[]): Promise<R> =>
-  c.app.evaluate(async (_e, [f, x]) => (await (globalThis as unknown as { ekfraseMotor: Record<string, (...y: unknown[]) => unknown> }).ekfraseMotor[f]!(...x)) as never, [funcao, a] as const) as Promise<R>;
-
-function vigiar(p: Page, quem: string): Page {
-  p.setDefaultTimeout(15_000);
-  p.on('pageerror', (e) => erros.push(`${quem}: ${e.message}`));
-  return p;
-}
-async function ligar(nome: string): Promise<Computador> {
-  const app = await _electron.launch({
-    executablePath: electron(),
-    args: [MOTOR],
-    env: {
-      ...doSistema,
-      EKFRASE_MOTOR_PERFIL: join(trab, `perfil-${nome}`),
-      EKFRASE_MOTOR_PACOTES: pacotes,
-      EKFRASE_MOTOR_CHAVE: join(trab, 'chave.pub'),
-      EKFRASE_MOTOR_TESTE: '1',
-      EKFRASE_MOTOR_SERVIDOR: `http://127.0.0.1:${portaDaNuvem}`,
-      EKFRASE_MOTOR_CASCA: join(trab, 'casca-vazia'),
-      EKFRASE_MOTOR_WRITER_DOCUMENTOS: join(trab, `documentos-${nome}`),
-      EKFRASE_MOTOR_WRITER_SERVIDOR: `http://127.0.0.1:${portaDaNuvem}/api/v1/`,
-    } as Record<string, string>,
-  });
-  const castelo = vigiar(await app.firstWindow(), `${nome}, castelo`);
-  await castelo.waitForSelector('.castelo');
-  // a pergunta do Desktop responde sozinha que sim, e o que ela disse fica guardado
-  await app.evaluate(({ dialog }) => {
-    const g = globalThis as unknown as { __perguntas: string[] };
-    g.__perguntas = [];
-    (dialog as unknown as { showMessageBox: unknown }).showMessageBox = async (_j: unknown, o: { message: string; detail?: string }) => (g.__perguntas.push(`${o.message} ${o.detail ?? ''}`), { response: 0 });
-  });
-  const c: Computador = { nome, app, castelo };
-  abertos.push(c);
-  return c;
-}
-/** Instala e abre um app, já na tela de dentro dele. */
-async function abrirApp(c: Computador, id: App): Promise<Page> {
-  const r = await noMotor<{ ok: boolean; motivo?: string }>(c, 'instalar', pacotes, id);
-  if (!r.ok) throw new Error(`o ${id} não se instalou: ${r.motivo}`);
-  await noMotor(c, 'abrir', id);
-  // pelo endereço: dois apps abrem ao mesmo tempo, e a próxima janela pode ser a do outro
-  const dele = () => c.app.windows().find((w) => w.url().startsWith(`app://${id}/`));
-  await ateQue(() => dele() !== undefined);
-  const p = vigiar(dele()!, `${c.nome}, ${id}`);
-  await p.waitForLoadState('load');
-  return p;
-}
-
-const textos = (chave: keyof typeof ptNucleo): string[] => [ptNucleo[chave], enNucleo[chave]];
-const botao = (p: Page, chave: keyof typeof ptNucleo) => p.locator(textos(chave).map((x) => `button:text-is(${JSON.stringify(x)})`).join(', ')).first();
-const entrou = (p: Page) => p.waitForFunction(() => Object.keys(localStorage).some((k) => /^ekfrase\.aparelho\.[0-9a-f]{32}$/.test(k)), undefined, { timeout: 60_000 });
-async function formulario(p: Page) {
-  const email = p.locator('form input[name=email]').first();
-  const abrir = p.getByRole('button', { name: /^(Entrar|Sign in|Log in)( (na conta Ekfrase|to .*))?$/ }).first();
-  await email.or(abrir).first().waitFor();
-  if (!(await email.isVisible())) await abrir.click();
-  await email.waitFor();
-  return p.locator('form').filter({ has: p.locator('input[name=email]') }).first();
-}
-async function entrar(p: Page, dentro: (p: Page) => Promise<unknown> = entrou): Promise<Page> {
-  const f = await formulario(p);
-  await f.locator('input[name=email]').fill(EMAIL);
-  await f.locator('input[type=password]').first().fill(SENHA);
-  await f.locator('button[type=submit]').click();
-  await dentro(p);
-  return p;
-}
-const irPara = (p: Page, endereco: string) =>
-  p.evaluate((x) => {
-    history.pushState(null, '', x);
-    dispatchEvent(new PopStateEvent('popstate'));
-  }, endereco);
+const ligar = (nome: string): Promise<Computador> => ligarCom(nome, `http://127.0.0.1:${portaDaNuvem}`);
+const entrar = (p: Page): Promise<Page> => entrarCom(p, EMAIL);
 /** Põe o servidor da rede pela tela; `null` = deu certo, senão o aviso que apareceu. */
 async function porARede(c: Computador, codigo: string): Promise<string | null> {
   const p = c.castelo;
@@ -249,35 +144,7 @@ const internet = (paginas: readonly Page[], tem: boolean) =>
     ),
   );
 
-const notaNova = async (p: Page, texto: string): Promise<void> => {
-  await p.locator('[data-teste=nota-nova]').click();
-  await p.locator('.ProseMirror').first().click();
-  await p.keyboard.type(texto);
-};
-const temNota = (p: Page, texto: string, ms = 12_000) => chegou(p.getByText(texto).first().waitFor({ timeout: ms }));
-const nomeDoMundo = (p: Page, nome: string, ms = 12_000) => chegou(p.waitForFunction((n) => (document.getElementById('doc-name') as HTMLInputElement | null)?.value === n, nome, { timeout: ms }));
-const chamarOMundo = async (p: Page, nome: string): Promise<void> => {
-  await p.locator('#doc-name').fill(nome);
-  await p.locator('#doc-name').press('Enter');
-  await p.locator('#doc-name').blur(); // o Maker não troca o nome num campo com o foco
-};
 const estadoDoMundo = (p: Page, chave: keyof typeof ptMaker, ms = 12_000) => chegou(p.waitForFunction((xs) => xs.some((x) => (document.getElementById('doc-cloud')?.textContent ?? '').startsWith(x)), [ptMaker[chave], enMaker[chave]].map((x) => x.split('{')[0]!), { timeout: ms }));
-const doMaker = async (p: Page): Promise<void> => {
-  await p.goto('app://maker/maker/app');
-  await p.locator('#doc-nucleo:not([hidden])').waitFor();
-};
-
-/** O Writer no Desktop guarda os textos numa pasta com senha: a primeira vez passa por ela antes da conta. */
-async function abrirOWriter(c: Computador): Promise<Page> {
-  const p = await abrirApp(c, 'writer');
-  await p.click('[data-teste="casca-sugerida"]');
-  await p.fill('[data-teste="casca-senha"]', SENHA);
-  await p.fill('[data-teste="casca-senha-repetir"]', SENHA);
-  await p.press('[data-teste="casca-senha-repetir"]', 'Enter');
-  await p.click('[data-teste="casca-espelho-sempre"]');
-  await p.locator('[data-teste="entrada-outra-forma"]').waitFor();
-  return entrar(p, (w) => w.locator('[data-teste="tela-estante"]').waitFor({ timeout: 60_000 }));
-}
 /** O indicador da nuvem no topo do Writer, que diz o texto inteiro no nome do botão. */
 const nuvemDoWriter = (p: Page, chave: keyof typeof ptWriter, ms = 30_000) =>
   chegou(p.waitForFunction((xs) => xs.some((x) => document.querySelector('[data-teste="nuvem"]')?.getAttribute('aria-label')?.includes(x)), [ptWriter[chave], enWriter[chave]], { timeout: ms }));
@@ -285,14 +152,7 @@ const nuvemDoWriter = (p: Page, chave: keyof typeof ptWriter, ms = 30_000) =>
 try {
   // ① a conta nasce na nuvem, no castelo do primeiro computador; o segundo entra nela
   const [a, b] = await Promise.all([ligar('a'), ligar('b')]);
-  await irPara(a.castelo, '/conta');
-  await botao(a.castelo, 'conta.criar.link').click();
-  await a.castelo.fill('form input[name="nome"]', 'Ana');
-  await a.castelo.fill('form input[name="email"]', EMAIL);
-  if (nuvem.codigo) await a.castelo.fill('form input[name="codigo"]', nuvem.codigo);
-  await a.castelo.fill('form input[name="senha"]', SENHA);
-  await a.castelo.click('form button[type="submit"]');
-  await botao(a.castelo, 'kit.depois').click({ timeout: 60_000 });
+  await criarConta(a, 'Ana', EMAIL, nuvem.codigo);
   await irPara(b.castelo, '/conta');
   await entrar(b.castelo);
 
@@ -325,7 +185,7 @@ try {
   ok(await ateQue(() => rede.aoVivo() === 6), `os aparelhos novos entraram no servidor da rede sem código (${rede.aoVivo()} ligações)`);
   ok((await estadoDoMundo(makerA, 'cloud.core.both')) && (await estadoDoMundo(makerB, 'cloud.core.both')), 'o Maker diz que está em dia com a nuvem e com a rede local');
 
-  const writerA = await abrirOWriter(a);
+  const writerA = await abrirOWriter(a, EMAIL);
   ok(await nuvemDoWriter(writerA, 'nuvem.rede.as-duas'), 'o Writer diz o mesmo');
 
   // ④ a internet cai
@@ -376,13 +236,8 @@ try {
 } catch (e) {
   falhas.push(String(e));
   console.error(e);
-  if (prints) for (const c of abertos) for (const [i, p] of c.app.windows().entries()) await p.screenshot({ path: join(prints, `falha-${c.nome}-${i}.png`) }).catch(() => undefined);
+  await printsDaFalha(prints);
 } finally {
-  await Promise.all(abertos.map((c) => c.app.close().catch(() => undefined)));
-  await Promise.all([nuvem.cair(), rede.desligar()].map((x) => x.catch(() => undefined)));
-  rmSync(trab, { recursive: true, force: true });
+  await desligarTudo([() => nuvem.cair(), () => rede.desligar()]);
 }
-for (const e of new Set(erros)) falhas.push(e);
-for (const f of falhas) console.log(`  falhou: ${f}`);
-console.log(falhas.length ? 'FALHOU.' : `Dois Desktops: ${passos} passos, tudo certo.`);
-process.exit(falhas.length ? 1 : 0);
+acabar('Dois Desktops');

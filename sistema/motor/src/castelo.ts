@@ -104,6 +104,24 @@ export const CANAIS = {
   midiasMudaram: 'motor:midias-mudaram',
   /** pedido do castelo (M3; `gravador.ts`): abrir a janela do Gravador do Writer OS → `boolean` */
   gravador: 'motor:gravador',
+  /** pedido do castelo (M1d; `troca-de-todos.ts`): todos os apps instalados trocam com uma mídia (`id`, o modo) → `boolean` */
+  trocarTodos: 'motor:trocar-todos',
+  /** pedido do castelo (M1d): a senha da pasta do Writer trancado, para esta vez (o `id` da mídia, a senha) → `{ ok }` ou o erro */
+  trocarWriter: 'motor:trocar-writer',
+  /** pedido do castelo (M1d): parar a troca com uma mídia, ou esquecer a que saiu no meio (`id`) */
+  pararTroca: 'motor:parar-troca',
+  /** pedido do castelo (M1d): como está a troca de cada app → `TrocaNaMidia[]` */
+  trocaDeTodos: 'motor:troca-de-todos',
+  /** aviso do processo principal ao castelo (M1d): a troca de um app andou (`TrocaNaMidia[]`) */
+  trocaMudou: 'motor:troca-mudou',
+  /** pergunta do preload de QUALQUER app, ao carregar (M1d; síncrona): esta janela foi aberta só para sincronizar? → `boolean` */
+  escondida: 'motor:escondida',
+  /** aviso de QUALQUER app (M1d): a página já atende os pedidos de troca */
+  ouvindoTroca: 'motor:ouvindo-troca',
+  /** aviso do processo principal a um app (M1d): troque com esta mídia (`PedidoDeTroca`) */
+  pedirTroca: 'motor:pedir-troca',
+  /** aviso de QUALQUER app (M1d): como foi a troca dele, e só dele (`RelatoDoApp`) */
+  contarTroca: 'motor:contar-troca',
 } as const;
 
 /** Canais IPC exclusivos da janela da Biblioteca (`app://biblioteca/`): acervo sob demanda na pasta «Biblioteca Ekfrase». */

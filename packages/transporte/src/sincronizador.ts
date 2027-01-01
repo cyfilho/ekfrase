@@ -167,6 +167,8 @@ export interface Levar {
   readonly jaTem?: Readonly<Record<string, Vetores>>;
   readonly daPessoa?: DaPessoaNoPacote;
   readonly limite?: Limite;
+  /** Cada documento de que vai alguma coisa. */
+  readonly aoLevar?: (espaco: string, doc: string) => void;
 }
 
 /** O que entrou de um pacote. */
@@ -174,6 +176,8 @@ export interface Aplicado {
   readonly aceitos: number;
   readonly repetidos: number;
   readonly recusados: number;
+  /** Os documentos em que entrou alguma coisa. */
+  readonly docs: readonly string[];
 }
 
 export interface OpcoesDoAplicar {
@@ -454,6 +458,7 @@ export class Sincronizador {
     const meu = (espaco: string) => this.#espacos.has(espaco) && (o.espacos?.includes(espaco) ?? true);
     // (os avisos: os conflitos dos certificados que chegaram e as provas do que entrou; olhados no fim)
     const soma = { aceitos: 0, repetidos: 0, recusados: 0 };
+    const entraram = new Set<string>();
     const porEspaco = new Map<string, Uint8Array[]>();
     for (const [espaco, lista] of Object.entries(pacote.listas)) if (meu(espaco)) await this.fonte.chegouLista?.(espaco, lista);
     for (const e of pacote.envelopes) {
@@ -467,7 +472,7 @@ export class Sincronizador {
       // tenta de novo enquanto cada volta deixar menos
       for (let faltam = todos; ; ) {
         const sobrou: Uint8Array[] = [];
-        const rs = await this.#receber(null, espaco, faltam, sobrou);
+        const rs = await this.#receber(null, espaco, faltam, sobrou, entraram);
         const ultima = sobrou.length === 0 || sobrou.length === faltam.length;
         for (const x of rs) {
           if (x.r === 'aceito') soma.aceitos++;
@@ -486,7 +491,7 @@ export class Sincronizador {
       }
     }
     await this.olharAvisos();
-    return soma;
+    return { ...soma, docs: [...entraram] };
   }
 
   /** A troca com cada caminho de novo, em todo espaço aberto (o servidor passou a conhecer um aparelho que ele recusava). */
@@ -773,7 +778,7 @@ export class Sincronizador {
   }
 
   /** `sobrou` recebe os envelopes que não tinham onde entrar ainda (o app não abriu o documento) ou caíram num `PODE_PASSAR`. */
-  async #receber(de: Transporte | null, espaco: string, envelopes: readonly Uint8Array[], sobrou?: Uint8Array[]): Promise<Recebido[]> {
+  async #receber(de: Transporte | null, espaco: string, envelopes: readonly Uint8Array[], sobrou?: Uint8Array[], entraram?: Set<string>): Promise<Recebido[]> {
     const porDoc = new Map<string, Uint8Array[]>();
     for (const b of [...envelopes.filter(ehEnvelopeDeVolta), ...envelopes.filter((x) => !ehEnvelopeDeVolta(x))]) {
       const e = lerEnvelope(b);
@@ -817,6 +822,7 @@ export class Sincronizador {
         if (dono === null && this.#chegando.get(doc) === espaco) this.#chegando.delete(doc);
       }
       saida.push(...rs);
+      if (rs.some((x) => x.r === 'aceito')) entraram?.add(doc);
       rs.forEach((x, i) => {
         if (x.r === 'recusado' && PODE_PASSAR.has(x.motivo)) sobrou?.push(lista[i] as Uint8Array);
         const e = x.r === 'recusado' && x.motivo === 'desconhecido' ? lerEnvelope(lista[i] as Uint8Array) : null;

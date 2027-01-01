@@ -9,9 +9,10 @@
  */
 import { LINKS } from './config.ts';
 import { site } from './enderecos.ts';
+import type { PedidoDeTroca, RelatoDoApp } from './troca-de-todos.ts';
 
 /** A versão do Motor que a página `/desktop` oferece (a tag `motor-v<versão>` do público). */
-export const MOTOR_VERSAO = '0.1.37';
+export const MOTOR_VERSAO = '0.1.38';
 
 /** Os arquivos do instalador no Release `motor-v<versão>` (os `artifactName` do `electron-builder.yml` do Motor). */
 export const INSTALADOR_DO_MOTOR = { windows: 'Ekfrase-Setup.exe', linux: 'Ekfrase.AppImage' } as const;
@@ -97,6 +98,11 @@ export interface PonteDoDesktop {
   servidorDaRede?(): Promise<unknown>;
   conferirRede?(endereco: string): Promise<unknown>;
   usarRede?(no: string | null): Promise<unknown>;
+  /** M1d (o Desktop de antes da 0.1.38 não tem): esta janela foi aberta só para sincronizar, e ninguém a vê. */
+  readonly escondida?: boolean;
+  /** M1d: o Desktop pede a este app que troque com uma mídia, e o app conta como foi. */
+  aoPedirTroca?(f: (p: PedidoDeTroca) => void): void;
+  contarTroca?(r: RelatoDoApp): void;
 }
 
 /** A ponte do Desktop, ou null (no site, ou um preload que não a pôs). */

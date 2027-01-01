@@ -74,6 +74,7 @@ import { configurarProgramaDoMotor } from './programa.ts';
 import { RedeDosApps, type RedeConferida, type ServidorConferido } from './rede-dos-apps.ts';
 import { ServidorDaRede, type DaRede } from './servidor-da-rede.ts';
 import { semCifraNoCaminho, SERVIDOR_PADRAO, ServidorDoDesktop } from './servidor.ts';
+import { TrocaDeTodos } from './troca-de-todos.ts';
 import { carregaPagina, VigiaDaAbertura } from './vigia.ts';
 import { herdarDaCasca, lembradoDaCasca, lembradoDoMotor } from './writer-herdar.ts';
 import { ligarWriter, WRITER, type WriterNoMotor } from './writer.ts';
@@ -347,13 +348,72 @@ const textos = new TextosNaMidia({
   listar: midiasLigadas,
   aoMudar: (m) => {
     for (const j of janelas.values()) if (!j.isDestroyed()) j.webContents.send(CANAIS_DOS_TEXTOS.mudou, m);
+    todos?.mudaramAsMidias(m);
   },
 });
 for (const [canal, f] of Object.entries(pedidosDosTextos(textos)))
-  ipcMain.handle(canal, (e, ...a: unknown[]) => {
-    if (!appQuePediu(e)) throw new Error('recusado');
-    return f(...a);
+  ipcMain.handle(canal, async (e, ...a: unknown[]) => {
+    const quem = appQuePediu(e);
+    if (!quem) throw new Error('recusado');
+    const r = await f(...a);
+    if (canal === CANAIS_DOS_TEXTOS.gravar && r === 'ok') todos?.gravou(quem, String(a[1]));
+    return r;
   });
+
+/** A troca de todos os apps com uma mídia (M1d; `troca-de-todos.ts`), ligada quando o Writer está pronto. */
+let todos: TrocaDeTodos | null = null;
+/** As janelas que o Desktop abriu só para a troca, sem mostrar. `reabrir`: a pessoa pediu o app enquanto a dele fechava. */
+const escondidas = new Map<string, { fechando: boolean; reabrir?: string }>();
+/** Onde a página abre escondida: dentro do app, que é onde ele se oferece à troca. O Maker se oferece já na entrada, e dentro dele abriria um mundo. */
+const inicioEscondido = (id: string): string => (id === 'maker' ? baseDoApp(id) : `${baseDoApp(id)}app`);
+
+/** Fecha a janela que só servia à troca. A do Writer passa pela página dele e tranca os textos; as outras não podem segurar. */
+function fecharEscondida(id: string): Promise<void> {
+  const j = janelas.get(id);
+  const x = escondidas.get(id);
+  if (!x || !j || j.isDestroyed()) return Promise.resolve();
+  x.fechando = true;
+  return new Promise((ok) => {
+    const prazo = id === WRITER ? null : setTimeout(() => !j.isDestroyed() && j.destroy(), 4_000);
+    j.once('closed', () => {
+      if (prazo) clearTimeout(prazo);
+      ok();
+    });
+    j.close();
+  });
+}
+
+/** A pessoa abriu um app que estava trocando escondido: a janela aparece e a página carrega de novo, agora no lugar pedido. */
+function mostrarEscondida(id: string, janela: BrowserWindow, inicio: string): void {
+  const x = escondidas.get(id);
+  if (x?.fechando) {
+    x.reabrir = inicio;
+    return;
+  }
+  escondidas.delete(id);
+  if (id === WRITER) writer?.dados.perguntarDoEspelho();
+  todos?.apareceu(id);
+  janela.webContents.setBackgroundThrottling(true);
+  void janela.loadURL(`${ESQUEMA}://${id}${inicio}`);
+  janela.show();
+}
+
+ipcMain.handle(CANAIS.trocarTodos, async (e, midia: unknown, modo: unknown): Promise<boolean> => doCastelo(e) && !!todos && todos.trocar(midia, modo));
+ipcMain.handle(CANAIS.trocarWriter, async (e, midia: unknown, senha: unknown) => (doCastelo(e) && todos ? todos.trocarWriter(midia, senha) : { ok: false, erro: 'midia' }));
+ipcMain.handle(CANAIS.pararTroca, async (e, midia: unknown): Promise<void> => {
+  if (doCastelo(e)) await todos?.parar(midia);
+});
+ipcMain.handle(CANAIS.trocaDeTodos, (e) => (doCastelo(e) ? (todos?.estado() ?? []) : []));
+ipcMain.on(CANAIS.escondida, (e) => (e.returnValue = escondidas.has(appQuePediu(e) ?? '')));
+// um app só fala do que é dele: quem é sai da janela, e nunca do que a página diz
+ipcMain.on(CANAIS.ouvindoTroca, (e) => {
+  const quem = appQuePediu(e);
+  if (quem && quem !== CASA) todos?.ouvir(quem);
+});
+ipcMain.on(CANAIS.contarTroca, (e, relato: unknown) => {
+  const quem = appQuePediu(e);
+  if (quem && quem !== CASA) void todos?.contar(quem, relato);
+});
 
 /**
  * Uma mídia entrou ou saiu: relê a lista. No Windows quem avisa é o próprio sistema (`WM_DEVICECHANGE`, que toda janela
@@ -411,7 +471,7 @@ async function voltarApp(id: string, versao: string): Promise<void> {
   console.error(`O ${id} ${v.falhou} não abriu; voltou para a ${v.versao}.`);
   atualizacoes.anotarVolta({ id, ...v });
   const j = janelas.get(id);
-  if (j && !j.isDestroyed()) void j.loadURL(`${ESQUEMA}://${id}${baseDoApp(id)}`);
+  if (j && !j.isDestroyed()) void j.loadURL(`${ESQUEMA}://${id}${escondidas.has(id) ? inicioEscondido(id) : baseDoApp(id)}`);
   avisarOCastelo();
 }
 
@@ -466,15 +526,18 @@ function sessaoDoApp(id: string): Session | null {
 /**
  * Abre (ou traz para a frente) a janela de um app instalado. `caminho`: a tela onde abrir (o castelo escolhe; conferida
  * pelo `caminhoNoApp`); a janela que já estava aberta só vem para a frente, sem trocar de tela (nada se perde nela).
+ * `escondida` (M1d): só para trocar com uma mídia, sem mostrar.
  */
-function abrirApp(id: string, caminho?: unknown): BrowserWindow | null {
+function abrirApp(id: string, caminho?: unknown, escondida = false): BrowserWindow | null {
   if (!ID_APP.test(id) || !pastas.has(id)) return null;
   const inicio = caminhoNoApp(id, caminho);
   if (inicio === null) return null;
   const ja = janelas.get(id);
   if (ja && !ja.isDestroyed()) {
+    if (escondida) return null;
+    if (escondidas.has(id)) mostrarEscondida(id, ja, inicio);
     if (ja.isMinimized()) ja.restore();
-    ja.focus();
+    if (!escondidas.has(id)) ja.focus();
     return ja;
   }
   const sessao = sessaoDoApp(id);
@@ -489,10 +552,13 @@ function abrirApp(id: string, caminho?: unknown): BrowserWindow | null {
     preload: join(__dirname, 'preload.cjs'),
     titulo: comoWriter ? 'Ekfrase Writer' : 'Ekfrase Desktop',
     devTools,
+    escondida,
     // as versões para o "Sobre" do menu do Desktop (D2), e as do Writer
     argumentos: [`--ekfrase-desktop=${app.getVersion()}`, `--ekfrase-app=${id}`, `--ekfrase-app-versao=${versoes.get(id) ?? ''}`, ...(comoWriter ? comoWriter.argumentos(versoes.get(id) ?? '') : [])],
   });
   janelas.set(id, janela);
+  if (escondida) escondidas.set(id, { fechando: false });
+  else if (id !== CASA) todos?.apareceu(id);
   // D4: o ícone do app na janela e, no Windows, o mesmo AppUserModelID do atalho (a barra de tarefas mostra o ícone do app
   // e agrupa cada app à parte do castelo)
   if (id !== CASA) {
@@ -517,13 +583,18 @@ function abrirApp(id: string, caminho?: unknown): BrowserWindow | null {
   // troca de tela dentro da mesma página (D5; `vigia.ts`)
   janela.webContents.on('did-start-navigation', (d) => {
     if (!carregaPagina(d)) return;
+    todos?.recarregou(id);
     doServidorDeAntes.delete(id);
     anotarServida(id);
     vigiar();
   });
   // a página que tinha os fios saiu (recarregou, trocou de versão ou caiu): a nova abre os dela
   janela.webContents.on('did-navigate', () => fios.fecharDoApp(id));
-  janela.webContents.on('render-process-gone', () => fios.fecharDoApp(id));
+  janela.webContents.on('render-process-gone', () => {
+    fios.fecharDoApp(id);
+    // ninguém a vê para fechar
+    if (escondidas.has(id) && !janela.isDestroyed()) janela.destroy();
+  });
   janela.on('closed', () => {
     if (janelas.get(id) === janela) {
       fios.fecharDoApp(id);
@@ -531,6 +602,12 @@ function abrirApp(id: string, caminho?: unknown): BrowserWindow | null {
       servidas.delete(id);
       doServidorDeAntes.delete(id);
       vigia.parar(id);
+      const x = escondidas.get(id);
+      escondidas.delete(id);
+      // sem o castelo não há quem diga o que falta: nada segue aberto por trás
+      if (id === CASA) void todos?.pararTudo();
+      else void todos?.fechou(id, !!x);
+      if (x?.reabrir !== undefined) abrirApp(id, x.reabrir);
     }
   });
   return janela;
@@ -559,6 +636,7 @@ function andar(a: Andamento): void {
 async function trocarServidor(base: unknown): Promise<boolean> {
   const nova = servidor?.escolhivel(base) ?? null;
   if (!servidor || nova === null) return false;
+  await todos?.pararTudo();
   try {
     servidor.usar(nova);
   } catch {
@@ -566,6 +644,7 @@ async function trocarServidor(base: unknown): Promise<boolean> {
   }
   for (const id of janelas.keys()) doServidorDeAntes.add(id);
   fios.fecharTudo();
+  todos?.esquecer();
   try {
     await writer?.mudarServidor();
     await redes?.mudarServidor();
@@ -584,8 +663,9 @@ function recarregarTudo(): void {
 }
 
 /** Passa a usar o servidor da rede que acabou de ser conferido (`no`, o endereço dele), ou tira o de agora (`null`), em todos os apps. */
-function trocarRede(no: unknown): boolean {
+async function trocarRede(no: unknown): Promise<boolean> {
   if (!daRede) return false;
+  await todos?.pararTudo();
   try {
     if (no === null) daRede.esquecer();
     else if (!daRede.usar(no)) return false;
@@ -603,7 +683,7 @@ function trocarRede(no: unknown): boolean {
  */
 async function perguntarOrigem(origem: string, id: string, para: 'conta' | 'rede'): Promise<boolean> {
   const j = janelas.get(id);
-  if (!j || j.isDestroyed()) return false;
+  if (!j || j.isDestroyed() || escondidas.has(id)) return false;
   const msgs = app.getLocale().toLowerCase().startsWith('pt') ? ptNucleo : enNucleo;
   const detalhe = msgs[para === 'rede' ? 'desktop.rede.pergunta.detalhe' : 'desktop.servidor.pergunta.detalhe'].replace('{app}', nomeDoApp(id));
   const r = await dialog.showMessageBox(j, {
@@ -779,7 +859,7 @@ ipcMain.handle(CANAIS.conferirRede, async (e, endereco: unknown): Promise<RedeCo
   const r = await redes.conferirRede(endereco, quem);
   return r.ok && !daRede.propor(r.rede) ? { ok: false, erro: 'da-conta' } : r;
 });
-ipcMain.handle(CANAIS.usarRede, (e, no: unknown): boolean => !!appQuePediu(e) && trocarRede(no));
+ipcMain.handle(CANAIS.usarRede, async (e, no: unknown): Promise<boolean> => !!appQuePediu(e) && trocarRede(no));
 
 /** X13-5: o ao vivo de um app. */
 ipcMain.on(CANAIS.fio, (e, n: unknown, acao: unknown, dado: unknown) => {
@@ -835,7 +915,7 @@ function entregar(id: string, nome: string, bytes: Uint8Array): boolean {
   const chave = randomUUID();
   entregas.set(chave, { app: id, nome, bytes, quando: Date.now() });
   const ja = janelas.get(id);
-  if (ja && !ja.isDestroyed()) {
+  if (ja && !ja.isDestroyed() && !escondidas.has(id)) {
     abrirApp(id);
     ja.webContents.send(CANAIS.entrega, chave);
     return true;
@@ -987,6 +1067,7 @@ function agendar(): void {
 
 /** Tira um app: fecha a janela dele, sai do registro, apaga a pasta. Os dados da sessão dele ficam (são da pessoa). */
 async function tirar(id: string, ouvinte?: OuvinteDoAndamento): Promise<boolean> {
+  await todos?.tirou(id);
   // os textos do Writer trancam antes (a janela sai sem passar pela página)
   if (id === WRITER) await writer?.fechar();
   const j = janelas.get(id);
@@ -1031,7 +1112,7 @@ app.on('second-instance', (_e, argv) => {
     .then(async () => abrirPeloAtalho(argv) || (await abrirDoSistema(argv)))
     .then((tinha) => {
       if (tinha) return;
-      const j = [...janelas.values()].find((x) => !x.isDestroyed());
+      const j = [...janelas].find(([id, x]) => !x.isDestroyed() && !escondidas.has(id))?.[1];
       if (j) {
         if (j.isMinimized()) j.restore();
         j.focus();
@@ -1050,6 +1131,7 @@ async function reiniciarParaAtualizar(): Promise<boolean> {
   const p = programa ? atualizacoes.prontaDoPrograma() : null;
   if (!p || !programa || reiniciando || gravador.segura()) return false;
   reiniciando = true;
+  await todos?.pararTudo();
   const jw = janelas.get(WRITER);
   if (jw && !jw.isDestroyed()) {
     await new Promise<void>((ok) => {
@@ -1092,12 +1174,14 @@ app.on('window-all-closed', () => {
   // todos os textos já trancaram; pergunta rápido se instala agora ou se só sai.
   const p = programa?.jeito === 'nsis' ? atualizacoes.prontaDoPrograma() : null;
   if (!p || !programa) {
-    app.quit();
+    // o Writer que a senha abriu, sem janela, tranca antes de o programa sair (M1d)
+    void Promise.resolve(todos?.pararTudo()).finally(() => app.quit());
     return;
   }
   perguntandoSaida = true;
   void (async () => {
     try {
+      await todos?.pararTudo();
       const msgs = app.getLocale().toLowerCase().startsWith('pt') ? ptNucleo : enNucleo;
       const r = await dialog.showMessageBox({
         type: 'question',
@@ -1147,6 +1231,21 @@ void app.whenReady().then(async () => {
     env,
     janela: () => janelas.get(WRITER) ?? null,
   });
+  todos = new TrocaDeTodos({
+    instalados: () => [...pastas.keys()],
+    midias: () => textos.estado(),
+    janela: (id) => (escondidas.has(id) ? 'escondida' : janelas.has(id) ? 'aberta' : 'fechada'),
+    castelo: () => janelas.has(CASA),
+    abrirEscondida: (id) => !reiniciando && abrirApp(id, inicioEscondido(id), true) !== null,
+    fecharEscondida,
+    pedir: (id, p) => janelas.get(id)?.webContents.send(CANAIS.pedirTroca, p),
+    writer: writer.naTroca,
+    arquivo: join(app.getPath('userData'), 'motor', 'troca-por-midia.json'),
+    aoMudar: (estado) => {
+      const c = janelas.get(CASA);
+      if (c && !c.isDestroyed()) c.webContents.send(CANAIS.trocaMudou, estado);
+    },
+  });
   biblioteca = ligarBiblioteca({
     userData: app.getPath('userData'),
     documentos: app.getPath('documents'),
@@ -1195,6 +1294,8 @@ void app.whenReady().then(async () => {
         levadas,
         atalhosDe: (id: string) => atalhos?.deApp(id) ?? [],
         janelas,
+        escondidas,
+        todos,
         writer: () => writer,
         gravador,
       }

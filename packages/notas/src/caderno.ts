@@ -1326,7 +1326,7 @@ export class NotasNoNucleo {
 
   /** O caderno inteiro numa mídia (M1, `docs/ARQUITETURA.md` §7.6.1): o índice do ciclo e todas as notas. */
   paraAMidia(): AppNaMidia {
-    return appDeUmSincronizador({ app: 'notas', armazem: this.#d.armazem, sinc: () => (this.#fechado ? null : this.#sinc), descarregar: () => this.descarregar() });
+    return appDeUmSincronizador({ app: 'notas', armazem: this.#d.armazem, sinc: () => (this.#fechado ? null : this.#sinc), descarregar: () => this.descarregar(), contar: (docs) => docs.filter((d) => this.#notas.has(d.doc)).length });
   }
 
   /** Este aparelho sabe pela nuvem os fins definitivos? */

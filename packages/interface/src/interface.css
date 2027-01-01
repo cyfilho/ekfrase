@@ -1159,6 +1159,39 @@
   padding-left: 1.4rem;
 }
 
+/* a troca por uma mídia na janela do Desktop: uma linha por app */
+.ekf-apps-da-midia {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.4rem 0 0.4rem 0.6rem;
+  border-left: 2px solid var(--borda);
+  list-style: none;
+}
+
+.ekf-apps-da-midia > li {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 0.2rem 0.6rem;
+  align-items: baseline;
+}
+
+.ekf-apps-da-midia > li > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+  margin-bottom: 0.4rem;
+}
+
+.ekf-apps-da-midia > li > span > small {
+  display: block;
+}
+
+/* depois da lista dos apps, a frase que diz se já pode tirar é o que a pessoa procura */
+.ekf-apps-da-midia + small {
+  color: var(--tinta);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
 /* o aviso da troca sozinha: por cima do app, embaixo, sem cobrir a tela */
 .ekf-aviso-midia {
   position: fixed;

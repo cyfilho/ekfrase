@@ -196,6 +196,44 @@ describe('dados do Writer: pasta → senha → espelho', { timeout: 60_000 }, ()
     await d.trancar();
   });
 
+  it('M1d: aberto só para sincronizar, a pergunta do espelho continua sendo da pessoa; a marca da pasta diz se algum texto mudou', async () => {
+    const base = temp();
+    const d = novo(base);
+    expect(await d.marcaDosTextos()).toBe('');
+    await d.usarPasta(join(base, 'Documentos'));
+    await d.criarSenha('senha dos testes');
+    const armazem = async () => {
+      const alca = await d.abrirArmazem(DONO_LOCAL);
+      return { alca, e: new Escrita((d as unknown as { abertos: Map<string, { armazem: Parameters<typeof servirArmazem>[0] }> }).abertos.get(DONO_LOCAL)!.armazem) };
+    };
+    const { alca, e } = await armazem();
+    await e.criarHistoria({ titulo: 'A travessia' });
+    d.fecharAlca(alca);
+    await d.trancar();
+    const antes = await d.marcaDosTextos();
+    expect(antes).toMatch(/\.db \d+ \d+/);
+    expect(antes).not.toMatch(/cofre|travessia/);
+    expect(await d.marcaDosTextos()).toBe(antes);
+
+    // o Motor abre com a senha, sem janela, e responde "não" por esta vez
+    expect(await d.abrir('senha dos testes')).toMatchObject({ ok: true, estado: { espelho: 'perguntar' } });
+    await d.responderEspelho('nao');
+    d.perguntarDoEspelho();
+    expect(d.estado().espelho).toBe('perguntar');
+    const outra = await armazem();
+    await outra.e.criarHistoria({ titulo: 'A volta' });
+    d.fecharAlca(outra.alca);
+    await d.trancar();
+    expect(await d.marcaDosTextos()).not.toBe(antes);
+
+    // quem já escolheu "sempre" não é perguntado de novo
+    await d.abrir('senha dos testes');
+    await d.responderEspelho('sempre');
+    d.perguntarDoEspelho();
+    expect(d.estado().espelho).toBe('sempre');
+    await d.trancar();
+  });
+
   it('FB-0064: "Esqueci a senha" apaga os textos cifrados, guarda a cópia .md à parte e volta a criar a senha', async () => {
     const base = temp();
     const d = novo(base);
