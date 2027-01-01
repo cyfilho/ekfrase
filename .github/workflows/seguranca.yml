@@ -124,7 +124,19 @@ jobs:
           CONF
           sudo a2dissite -q 000-default
           sudo a2ensite -q ekfrase
-          sudo systemctl restart apache2
+          # Às vezes a máquina do GitHub já vem com alguém na porta 443 (31/12/2026 e 01/01/2027) e o Apache não liga.
+          # A máquina é descartável: diz quem é e derruba.
+          sudo systemctl stop apache2
+          if sudo ss -ltnp 'sport = :443' | grep LISTEN; then
+            echo "::warning::a porta 443 já estava ocupada: $(sudo ss -ltnpH 'sport = :443' | head -n 1)"
+            sudo fuser -k 443/tcp || true
+            sleep 2
+          fi
+          if ! sudo systemctl start apache2; then
+            sudo journalctl -u apache2 --no-pager -n 100
+            sudo ss -ltnp
+            exit 1
+          fi
 
       - name: o banco da ponte (com as contas de exemplo)
         run: sudo env EKFRASE_SEGREDOS=/var/www/ekfrase/ekfrase_segredos.php php ponte/ferramentas/instalar.php --recriar --exemplo
@@ -149,21 +161,35 @@ jobs:
           mkdir -p zap && chmod 777 zap
           cp .github/seguranca/zap-regras.tsv zap/
           set +e
-          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+          docker run --name zap --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
             zap-full-scan.py -t https://localhost/ -j -m 5 -c zap-regras.tsv -I \
             -r zap.html -J zap.json -w zap.md \
             -z "-config scanner.maxScanDurationInMins=45 -config scanner.threadPerHost=4"
           echo "saida=$?" >> "$GITHUB_OUTPUT"
+          # O registro de dentro do ZAP diz quanto cada regra levou: a varredura dura uns 20 ou uns 50 minutos.
+          docker cp zap:/home/zap/.ZAP/zap.log zap/zap.log || echo "::warning::sem o zap.log"
+          docker rm zap > /dev/null
           exit 0
 
+      # O programa e os modelos em versão fixa, conferidos. Sem modelos, o Nuclei sai na hora sem testar nada, e foi
+      # assim que este passo ficou verde sem nunca ter rodado (até 01/01/2027): aqui nada esconde erro.
+      # Para subir a versão: o sha256 está no checksums.txt do Release, o commit em `git ls-remote --tags`.
       - name: Nuclei
         id: nuclei
+        timeout-minutes: 45
         env:
           GH_TOKEN: ${{ github.token }}
+          NUCLEI: 3.12.0
+          NUCLEI_SHA256: c318e4758b7a7771db2bda1ecb196b9017ca6b2e23d9e54914280de97d8ea09c
+          MODELOS: v10.5.7
+          MODELOS_COMMIT: 65c4044bb04335e6f8cb56f1285d7acf62c27776
         run: |
-          gh release download -R projectdiscovery/nuclei --pattern 'nuclei_*_linux_amd64.zip' -O nuclei.zip
+          set -euo pipefail
+          gh release download "v$NUCLEI" -R projectdiscovery/nuclei --pattern "nuclei_${NUCLEI}_linux_amd64.zip" -O nuclei.zip
+          echo "$NUCLEI_SHA256  nuclei.zip" | sha256sum -c -
           unzip -q nuclei.zip nuclei
-          ./nuclei -version
+          git clone -q --depth 1 --branch "$MODELOS" https://github.com/projectdiscovery/nuclei-templates nuclei-templates
+          test "$(git -C nuclei-templates rev-parse HEAD)" = "$MODELOS_COMMIT"
           cat > alvos.txt <<'TXT'
           https://localhost/
           https://localhost/writer/
@@ -176,8 +202,16 @@ jobs:
           https://localhost/api/v1/conta/eu
           https://localhost/api/v1/conta/parametros
           TXT
-          ./nuclei -l alvos.txt -severity low,medium,high,critical -exclude-tags dos,intrusive -rate-limit 50 \
-            -no-interactsh -disable-update-check -jsonl -o nuclei.jsonl -silent || true
+          # -no-mhe: sem ele, 30 erros num endereço e o Nuclei para de testar o endereço sem falhar.
+          ./nuclei -l alvos.txt -t nuclei-templates -severity low,medium,high,critical -exclude-tags dos,intrusive \
+            -rate-limit 150 -no-mhe -no-interactsh -disable-update-check -no-color -stats -stats-interval 60 \
+            -jsonl -o nuclei.jsonl > /dev/null 2> nuclei.log || { tail -n 40 nuclei.log; exit 1; }
+          tail -n 40 nuclei.log
+          modelos=$(sed -n 's/.*Templates loaded for current scan: \([0-9]*\).*/\1/p' nuclei.log)
+          if [ -z "$modelos" ] || [ "$modelos" = 0 ]; then
+            echo "::error::o Nuclei não carregou nenhum modelo"; exit 1
+          fi
+          echo "modelos=$modelos" >> "$GITHUB_OUTPUT"
           touch nuclei.jsonl
           graves=$(jq -s '[.[] | select(.info.severity == "high" or .info.severity == "critical")] | length' nuclei.jsonl)
           echo "graves=$graves" >> "$GITHUB_OUTPUT"
@@ -192,11 +226,19 @@ jobs:
             else
               echo "sem relatório"
             fi
+            echo "### as 8 regras do ZAP que mais demoraram (segundos)"
+            sed -n 's/.*completed host\/plugin [^|]*| \([^ ]*\) in \([0-9.]*\)s with \([0-9]*\) message.*/- \2 s: \1 (\3 pedidos)/p' zap/zap.log 2>/dev/null | sort -k2 -rn | head -n 8
             echo "## Nuclei"
-            if [ -s nuclei.jsonl ]; then
-              jq -r '"- \(.info.severity): \(.info.name) em \(.matched-at)"' nuclei.jsonl | sort | uniq
+            modelos="${{ steps.nuclei.outputs.modelos }}"
+            if [ -z "$modelos" ]; then
+              echo "**não rodou**"
             else
-              echo "nada acima de informativo"
+              echo "modelos que rodaram: $modelos"
+              if [ -s nuclei.jsonl ]; then
+                jq -r '"- \(.info.severity): \(.info.name) em \(.["matched-at"])"' nuclei.jsonl | sort | uniq
+              else
+                echo "nada acima de informativo"
+              fi
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           cat "$GITHUB_STEP_SUMMARY"
@@ -209,11 +251,13 @@ jobs:
             zap/zap.html
             zap/zap.json
             zap/zap.md
+            zap/zap.log
             nuclei.jsonl
+            nuclei.log
 
       - name: o veredito
         run: |
           z="${{ steps.zap.outputs.saida }}"
           n="${{ steps.nuclei.outputs.graves }}"
-          echo "ZAP saiu com $z (0 = nada em FAIL; 1 = regra em FAIL; 3 = o ZAP falhou). Nuclei: $n achado(s) alto(s) ou crítico(s)."
+          echo "ZAP saiu com $z (0 = nada em FAIL; 1 = regra em FAIL; 3 = o ZAP falhou). Nuclei: ${{ steps.nuclei.outputs.modelos }} modelos, $n achado(s) alto(s) ou crítico(s)."
           [ "$z" = 0 ] && [ "$n" = 0 ]
