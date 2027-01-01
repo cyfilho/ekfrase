@@ -63,7 +63,7 @@ export interface Editor {
   /** O mundo da última vez já está aberto: o editor pode atender os pedidos do endereço. */
   pronto(): void;
   /** Um mundo em branco no editor (o caminho de antes, sem o núcleo). */
-  novo(): void;
+  novo(vazio?: boolean): void;
   /** O nome de um mundo novo ("Sem título"). */
   nomeNovo(): string;
   /** Passa a usar um mundo do núcleo (X6); `avisar` mostra "Aberto: …". */
@@ -431,12 +431,12 @@ function trocarSeAcabou(avisar = true): Promise<void> {
 }
 
 /** Um mundo novo no núcleo (em branco ou o retrato de um arquivo). */
-async function novoNoNucleo(avisar: boolean, arquivo?: Uint8Array): Promise<void> {
+async function novoNoNucleo(avisar: boolean, arquivo?: Uint8Array, vazio = false): Promise<void> {
   const n = nucleo!.nucleo;
   const e = editor!;
   const retrato = arquivo ? loadFile(arquivo).store.snapshot() : null; // lança o erro do arquivo antes de criar
   const doc = await n.criarMundo();
-  const store = retrato ? DocStore.fromSnapshot(retrato, { doc: doc.y }) : DocStore.create(blankWorld(e.nomeNovo()), { doc: doc.y });
+  const store = retrato ? DocStore.fromSnapshot(retrato, { doc: doc.y }) : DocStore.create(blankWorld(e.nomeNovo(), vazio), { doc: doc.y });
   e.usar(store, avisar);
   mundoAberto = doc.id;
   ligarAoEditor(doc);
@@ -446,12 +446,12 @@ async function novoNoNucleo(avisar: boolean, arquivo?: Uint8Array): Promise<void
   mostrarEstado();
 }
 
-/** "Novo" e "Gerar novo mundo": um mundo em branco (no núcleo, ele já fica guardado e na lista). */
-export async function mundoNovo(): Promise<void> {
+/** "Novo mundo", "Mundo vazio" e "Sortear outro mundo": um documento novo (no núcleo, ele já fica guardado e na lista). */
+export async function mundoNovo(vazio = false): Promise<void> {
   if (!editor) return;
-  if (nucleo) return novoNoNucleo(false);
+  if (nucleo) return novoNoNucleo(false, undefined, vazio);
   esquecerNuvem();
-  editor.novo();
+  editor.novo(vazio);
   editor.marcarSujo();
 }
 

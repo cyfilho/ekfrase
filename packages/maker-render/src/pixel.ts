@@ -49,6 +49,7 @@ import {
   type Ramp,
 } from './color';
 import type { BoxLookup, EditIndex } from './edits';
+import { soloEm } from './mundo';
 import { gradPx, hashPx, smoothPx } from './noise';
 import { renderMapTile } from './mapa';
 import { CONIFER_HEIGHTS, DETAIL, HOUSE_WIDTHS, SPRITES, TREE_RADII, sizeClass, type Sprite } from './sprites';
@@ -89,6 +90,9 @@ const BIOME_CODE: Readonly<Record<BiomeId, number>> = {
   forest: B_FOREST,
   swamp: B_SWAMP,
 };
+
+/** Mata apagada pela pessoa: nada de árvore, nem a rara do campo. */
+const T_NONE = 3;
 
 /** Margem da grade calculada em volta do ladrilho (relevo, sombra da borda da mata, copas vizinhas). */
 const GM = 10;
@@ -149,7 +153,7 @@ interface Node {
   readonly moist: number;
   readonly b: number;
   readonly rugged: number;
-  /** Árvores pintadas: 0 nenhuma, 1 folhosas, 2 coníferas. */
+  /** Árvores pintadas: 0 nenhuma, 1 folhosas, 2 coníferas, 3 mata apagada (T_NONE). */
   readonly trees: number;
   readonly building: number;
 }
@@ -224,32 +228,9 @@ export function renderTile(input: TileInput): Uint8ClampedArray {
     const hit = nodes.get(key);
     if (hit) return hit;
     const p = { x: (2 * ci + 1) * m, y: (2 * cj + 1) * m };
-    const s = input.sampler.sample(p, level);
-    let b = BIOME_CODE[s.biome];
-    let e = s.elevationM;
-    let rugged = 0;
-    if (box?.relief) {
-      const rv = box.relief(p);
-      if (rv.h > 0) {
-        e += rv.h;
-        rugged = rv.rugged;
-        if (b === B_OCEAN && e > 2) b = s.temperatureC < -2 ? B_TUNDRA : B_PLAIN; // montanha no mar = ilha
-      }
-    }
-    let trees = 0;
-    let building = 0;
-    if (box?.paint) {
-      const painted = box.paint(p);
-      if (painted?.biome) {
-        b = BIOME_CODE[painted.biome];
-        // Pintar terra no mar ergue o chão; pintar água na terra abre um lago.
-        e = b === B_OCEAN ? Math.min(e, -25) : Math.max(e, 3);
-      }
-      if (painted?.trees) trees = painted.trees === 'conifer' ? 2 : 1;
-      if (painted?.building) building = 1;
-    }
-    e = b === B_OCEAN ? Math.min(e, -0.5) : Math.max(e, 0.5);
-    const n: Node = { e, tmp: s.temperatureC, moist: s.moisture, b, rugged, trees, building };
+    const o = soloEm(input.sampler.sample(p, level), box, p);
+    const trees = o.trees === null ? 0 : o.trees === 'none' ? T_NONE : o.trees === 'conifer' ? 2 : 1;
+    const n: Node = { e: o.e, tmp: o.tmp, moist: o.moist, b: BIOME_CODE[o.biome], rugged: o.rugged, trees, building: o.building ? 1 : 0 };
     nodes.set(key, n);
     return n;
   }
@@ -386,6 +367,7 @@ export function renderTile(input: TileInput): Uint8ClampedArray {
   // ---------- cobertura de copas (0–1), igual em todos os zooms ----------
   /** Cobertura esperada do talhão: bioma, árvores pintadas, clareiras e limite das árvores na altitude. */
   function standCover(xm: number, ym: number, f: Px): number {
+    if (f.trees === T_NONE) return 0;
     if (f.water || f.building) return f.building ? 0.06 : 0;
     let c: number;
     if (f.trees) c = 0.95;

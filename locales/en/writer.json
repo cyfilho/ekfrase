@@ -516,6 +516,8 @@
   "modo.sem-menus": "No menus",
   "cmd.sem-menus-ligar": "Write with no menus (hide the top and the footer)",
   "cmd.sem-menus-desligar": "Bring the menus back to the writing sheet",
+  "cmd.tela-cheia": "Write in full screen",
+  "cmd.tela-cheia-sair": "Exit full screen",
   "ajustes.sem-menus-dica": "The top and the footer disappear and only come back with the mouse at the edge of the screen, with Esc or with Alt+M.",
   "importar.escolher-pendrive": "Choose from a USB drive…",
   "importar.outro-app-os": "This file belongs to the {app} app, which isn't on Writer OS. Open it in {app} on another computer.",

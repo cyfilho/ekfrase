@@ -24,6 +24,15 @@ const MAIS: readonly Px[] = [[5, 2, 2, 8], [2, 5, 8, 2]];
 const MENU: readonly Px[] = [[5, 1, 2, 2], [5, 5, 2, 2], [5, 9, 2, 2]];
 // O sanduíche (o menu do topo no celular, FB-0067): três barras.
 const SANDUICHE: readonly Px[] = [[1, 2, 10, 2], [1, 5, 10, 2], [1, 8, 10, 2]];
+// A tela cheia: os quatro cantos para fora; para sair, os quatro para dentro.
+// prettier-ignore
+const TELA_CHEIA: readonly Px[] = [
+  [1, 1, 4, 2], [1, 3, 2, 2], [7, 1, 4, 2], [9, 3, 2, 2], [1, 9, 4, 2], [1, 7, 2, 2], [7, 9, 4, 2], [9, 7, 2, 2],
+];
+// prettier-ignore
+const SAIR_DA_TELA_CHEIA: readonly Px[] = [
+  [1, 3, 4, 2], [3, 1, 2, 2], [7, 3, 4, 2], [7, 1, 2, 2], [1, 7, 4, 2], [3, 9, 2, 2], [7, 7, 4, 2], [7, 9, 2, 2],
+];
 // A lupa (a paleta de comandos).
 // prettier-ignore
 const LUPA: readonly Px[] = [
@@ -79,6 +88,7 @@ export const IconeAlfinete = (p: P) => <Pixels px={ALFINETE} {...p} />;
 export const IconeEntra = (p: P) => <Pixels px={ENTRA} {...p} />;
 export const IconeMais = (p: P) => <Pixels px={MAIS} {...p} />;
 export const IconeMenu = (p: P) => <Pixels px={MENU} {...p} />;
+export const IconeTelaCheia = ({ cheia, ...p }: P & { cheia: boolean }) => <Pixels px={cheia ? SAIR_DA_TELA_CHEIA : TELA_CHEIA} {...p} />;
 export const IconeSanduiche = (p: P) => <Pixels px={SANDUICHE} {...p} />;
 export const IconeLupa = (p: P) => <Pixels px={LUPA} {...p} />;
 // a engrenagem é comum a todo app (packages/interface): ajustes e, no Writer OS, o menu do sistema

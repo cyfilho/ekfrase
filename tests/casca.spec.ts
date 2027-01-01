@@ -142,6 +142,24 @@ export async function percorrerCasca(abrir: Abrir, falar: (linha: string) => voi
       .catch(() => null);
     r.ok((await p.getAttribute('[data-teste="gravacao"]', 'data-estado')) === 'salvo', 'o texto foi gravado sem internet');
 
+    // ---- a tela cheia: a tecla entra como a de um teclado de verdade, e a janela inteira acompanha
+    const f11 = async () => {
+      await app.evaluate(({ BrowserWindow }) => {
+        const wc = BrowserWindow.getAllWindows()[0]?.webContents;
+        wc?.sendInputEvent({ type: 'keyDown', keyCode: 'F11' });
+        wc?.sendInputEvent({ type: 'keyUp', keyCode: 'F11' });
+      });
+      await p.waitForTimeout(1200);
+      return { pagina: await p.evaluate(() => document.fullscreenElement !== null), janela: await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isFullScreen() === true) };
+    };
+    const ligada = await f11();
+    r.ok(ligada.pagina && ligada.janela, `F11 liga a tela cheia (${JSON.stringify(ligada)})`);
+    r.ok(await r.focoEm('editor'), 'F11: o foco continua no texto');
+    const desligada = await f11();
+    r.ok(!desligada.pagina && !desligada.janela, `F11 de novo sai dela (${JSON.stringify(desligada)})`);
+    const negadas = await app.evaluate(() => ((globalThis as unknown as { ekfraseCasca?: { travas: { bloqueado: { tipo: string; alvo: string }[] } } }).ekfraseCasca?.travas.bloqueado ?? []).filter((b) => b.tipo === 'permissao').map((b) => b.alvo));
+    r.ok(negadas.length === 0, `nenhuma permissão recusada na tela cheia (${negadas.join(', ')})`);
+
     // ---- as travas (PLANO §7)
     const pagina = await p.evaluate(async () => {
       const w = window as unknown as Record<string, unknown>;

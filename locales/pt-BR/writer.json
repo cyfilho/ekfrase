@@ -516,6 +516,8 @@
   "modo.sem-menus": "Sem menus",
   "cmd.sem-menus-ligar": "Escrever sem menus (esconder topo e rodapé)",
   "cmd.sem-menus-desligar": "Voltar os menus à folha de escrever",
+  "cmd.tela-cheia": "Escrever em tela cheia",
+  "cmd.tela-cheia-sair": "Sair da tela cheia",
   "ajustes.sem-menus-dica": "O topo e o rodapé somem e só voltam com o mouse na borda da tela, com Esc ou com Alt+M.",
   "importar.escolher-pendrive": "Escolher num pendrive…",
   "importar.outro-app-os": "Este arquivo é do app {app}, que não existe no Writer OS. Abra-o no {app} em outro computador.",

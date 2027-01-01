@@ -163,9 +163,9 @@ export function travarConteudo(wc: WebContents, devTools = false): void {
   }
 }
 
-/** As permissões da sessão da página: quase nada. */
+/** As permissões da sessão da página: quase nada. `keyboardLock` só vale na tela cheia (o Esc continua do app; segurado, sai). */
 export function travarPermissoes(sessao: Session): void {
-  const pode = new Set(['clipboard-sanitized-write', 'fullscreen']);
+  const pode = new Set(['clipboard-sanitized-write', 'fullscreen', 'keyboardLock']);
   sessao.setPermissionRequestHandler((_wc, permissao, responder) => {
     const ok = pode.has(permissao);
     if (!ok) anotar({ tipo: 'permissao', alvo: permissao });

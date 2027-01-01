@@ -44,12 +44,13 @@ import { cursoresDosOutros } from './cursores.ts';
 import { alternar, alternarTitulo, criarEditor, type DestaqueDeComentario, type Editor, type PresencaDaFolha } from './editor.ts';
 import type { AcaoDaFolha, EstadoDaFolha, FolhaRica } from './folha-rica.ts';
 import { pulsar, useMembros, useNaoLidas, usePresencaHistoria, useSessao, useVivo } from './estado.ts';
-import { IconeAa, IconeComentario, IconeConversa, IconeEngrenagem, IconeLampada, IconeLupa, IconeNotas, IconeRelogio, IconeVoltar } from './icones.tsx';
+import { IconeAa, IconeComentario, IconeConversa, IconeEngrenagem, IconeLampada, IconeLupa, IconeNotas, IconeRelogio, IconeTelaCheia, IconeVoltar } from './icones.tsx';
 import { comenta, escreveTexto } from './papeis.ts';
 import { pedir, useHistoriaDeAgora } from './pedidos.ts';
 import { mudarPrefs, usePrefs } from './prefs.ts';
 import { esquecerRascunho, guardarRascunho, resumo } from './rascunho.ts';
 import { ir } from './rotas.ts';
+import { alternarTelaCheia, podeTelaCheia, useTelaCheia } from './tela-cheia.ts';
 import { t, textoDoErro, tr } from './textos.ts';
 import { Camada, Campo, ESPERA_GRAVAR, avisar, useCamadaAberta } from './ui.tsx';
 
@@ -152,6 +153,7 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
   const [gravacao, setGravacao] = useState<Gravacao>('salvo');
   const [palavras, setPalavras] = useState(cena.palavras);
   const [topo, setTopo] = useState(!semMenus);
+  const cheia = useTelaCheia();
   const semMenusRef = useRef(semMenus);
   semMenusRef.current = semMenus;
   const [digitando, setDigitando] = useState(false);
@@ -896,6 +898,19 @@ function Folha({ cena, palavrasDoDia, metaDoDia, maquina, foco, semMenus, letra,
           <button type="button" class="botao-modo" aria-pressed={semMenus} onClick={() => mudarPrefs({ semMenus: !semMenus })} title={`${t('writer.cmd.sem-menus-ligar')} (Alt+M)`} data-teste="modo-sem-menus">
             {t('writer.modo.sem-menus')}
           </button>
+          {podeTelaCheia() && (
+            <button
+              type="button"
+              class="ekf-icone"
+              aria-pressed={cheia}
+              title={`${t(cheia ? 'writer.cmd.tela-cheia-sair' : 'writer.cmd.tela-cheia')} (F11)`}
+              aria-label={t(cheia ? 'writer.cmd.tela-cheia-sair' : 'writer.cmd.tela-cheia')}
+              onClick={() => void alternarTelaCheia().then(focarTexto)}
+              data-teste="folha-tela-cheia"
+            >
+              <IconeTelaCheia cheia={cheia} tamanho={16} />
+            </button>
+          )}
           <button type="button" class="botao-modo" aria-pressed={foco} onClick={() => mudarPrefs({ foco: !foco })} data-teste="modo-foco">
             {t('writer.modo.foco')}
           </button>

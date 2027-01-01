@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { CoreError, cellAt, cellKey, spacing, type Cell, type Point } from '@ekfrase/maker-core';
+import { CoreError, cellAt, cellCenter, cellKey, spacing, type Cell, type Point } from '@ekfrase/maker-core';
 import { chaveNoEndereco, enderecoDaEntrega, entregar, identificar, podeAbrir, receber } from '@ekfrase/arquivo';
 import { aoMudarEndereco, avisarMudanca, capturarLinks, ligarAppNoCelular, linksDoApp, migrarHashAntigo, noApp, telaNoApp } from '@ekfrase/interface';
 import { DocError, type Command } from '@ekfrase/maker-doc';
-import { BIOMES, DEFAULT_GENERATOR, GenError, type BiomeId } from '@ekfrase/maker-gen';
-import { dentroDaBorracha } from './borracha';
-import { BRUSHES, brushAvailable, layersOf, miniaturaDoBioma, type Brush, type BrushGroup, type BrushLayer } from './brushes';
+import { BIOMES, GenError, type BiomeId } from '@ekfrase/maker-gen';
+import { CAMADAS_DO_ALVO, comandosDaBorracha, comandosDoPincel, type Alvo } from './borracha';
+import { BRUSHES, brushAvailable, layersOf, miniaturaDoBioma, type Brush, type BrushGroup } from './brushes';
 import {
   abrirCompartilhar,
   abrirMeusMundos,
@@ -26,7 +26,7 @@ import {
   type CursorDeOutro,
   type PresencaDoMapa,
 } from './casca';
-import { DocumentSession, randomSeed, SoLeitura } from './document';
+import { DocumentSession, geradorNovo, randomSeed, SoLeitura } from './document';
 import { porIcones } from './icones';
 import { noLugar } from './lugar';
 import { TerrainView } from './terrain';
@@ -175,7 +175,7 @@ function drawFrame(now: number): void {
       width,
       height,
       level,
-      hover: pincelSobOMouse(level),
+      hover: pincelSobOMouse(nivelDoPincel()),
       tiles,
       grid: optGrid.checked,
       pin: lugar,
@@ -203,7 +203,7 @@ function updateHud(level: number): void {
   const key = `${level}|${camera.scale}|${getLocale()}`;
   if (key === lastHud) return;
   lastHud = key;
-  renderDicaDoPincel(level);
+  renderDicaDoPincel(nivelDoPincel());
 
   // Barra de escala com um valor "redondo" (1, 2 ou 5 × 10^n) de até ~140 px.
   const maxMetres = 140 / camera.scale;
@@ -332,7 +332,7 @@ function fitWorld(animate = true): void {
 }
 
 /** Muda a semente ou o tamanho do mundo aberto (o que foi desenhado fica onde está; Desfazer volta). */
-function applyWorld(seed: string): void {
+function applyWorld(seed: string, vazio?: boolean): void {
   const ns = Number(worldNs.value);
   const ew = Number(worldEw.value);
   const before = session.store.world().extentKm;
@@ -342,33 +342,43 @@ function applyWorld(seed: string): void {
     worldEw.value = String(before.ew);
     return;
   }
-  runCommand(() => session.apply({ type: 'world.update', patch: { seed, extentKm: { ns, ew } } }));
+  runCommand(() => session.apply({ type: 'world.update', patch: { seed, extentKm: { ns, ew }, ...(vazio === undefined ? {} : { generator: geradorNovo(vazio) }) } }));
   if (before.ns !== ns || before.ew !== ew) fitWorld();
 }
 
 /**
- * "Sortear outro mundo" (e o globo do castelo). Um mundo com algo feito (pintura, nomes, nome próprio) não
+ * "Sortear outro mundo" (e o globo do castelo) e "Começar só com o oceano" (`vazio`). Um mundo com algo feito (pintura, nomes, nome próprio) não
  * é trocado: o atual fica salvo em Meus mundos e abre um documento novo, com outra semente (FB-0001).
  * Um mundo ainda intocado só troca de semente.
  */
-async function gerarNovoMundo(): Promise<void> {
+async function gerarNovoMundo(vazio = false): Promise<void> {
   const meta = session.store.getMeta();
   const temAlgo = session.store.editCount() > 0 || labels.length > 0 || meta.name !== t('doc.untitled');
   if (!temAlgo) {
     const seed = randomSeed();
     worldSeed.value = seed;
-    applyWorld(seed);
+    applyWorld(seed, vazio);
+    if (vazio) comecarPelaTerra();
     return;
   }
   if (!(await guardarAntesDeTrocar())) return;
-  await mundoNovo();
+  await mundoNovo(vazio);
   abrirLugar(null);
   fitWorld();
-  showToast(t('world.newKept'));
+  if (vazio) comecarPelaTerra();
+  else showToast(t('world.newKept'));
+}
+
+/** O mundo só tem mar: a ferramenta Terreno já na mão, com a planície, e o que fazer. */
+function comecarPelaTerra(): void {
+  chosen.biome = BRUSHES.find((b) => b.id === 'biome:plain')!;
+  setTool('biome');
+  showToast(t('world.emptyStart'));
 }
 
 function setupWorld(): void {
   $('world-apply').addEventListener('click', () => void gerarNovoMundo());
+  $('world-empty').addEventListener('click', () => void gerarNovoMundo(true));
   // vale ao sair do campo ou com Enter
   worldSeed.addEventListener('change', () => {
     const atual = session.store.world().seed;
@@ -381,7 +391,7 @@ function setupWorld(): void {
     runCommand(() =>
       session.apply({
         type: 'world.update',
-        patch: { generator: { id: DEFAULT_GENERATOR.id, version: DEFAULT_GENERATOR.version, params: {} } },
+        patch: { generator: geradorNovo(false) },
       }),
     ),
   );
@@ -675,15 +685,22 @@ const chosen: Record<BrushGroup, Brush> = {
   building: firstOf('building'),
 };
 let lastGroup: BrushGroup = 'biome';
-type Alvo = 'all' | BrushLayer;
-const ERASER: readonly { readonly alvo: Alvo; readonly key: string }[] = [
-  { alvo: 'all', key: 'eraser.all' },
-  { alvo: 'biome', key: 'tool.biome' },
-  { alvo: 'relief', key: 'tool.relief' },
-  { alvo: 'trees', key: 'tool.vegetation' },
-  { alvo: 'building', key: 'tool.building' },
+const ERASER: readonly { readonly alvo: Alvo; readonly key: string; readonly img: string }[] = [
+  { alvo: 'all', key: 'eraser.all', img: miniaturaDoBioma('plain') },
+  { alvo: 'relief', key: 'tool.relief', img: firstOf('relief').img },
+  { alvo: 'trees', key: 'tool.vegetation', img: firstOf('vegetation').img },
+  { alvo: 'building', key: 'tool.building', img: firstOf('building').img },
+  { alvo: 'land', key: 'eraser.land', img: miniaturaDoBioma('ocean') },
+  { alvo: 'original', key: 'eraser.original', img: miniaturaDoBioma('forest') },
 ];
-const LAYERS: readonly BrushLayer[] = ['biome', 'relief', 'trees', 'building'];
+const ERASER_HINT: Readonly<Record<Alvo, string>> = {
+  all: 'eraser.hint.all',
+  relief: 'eraser.hint.relief',
+  trees: 'eraser.hint.trees',
+  building: 'eraser.hint.building',
+  land: 'eraser.hint.land',
+  original: 'eraser.hint.original',
+};
 /** O que a borracha apaga. */
 let alvo: Alvo = 'all';
 let optionsOpen = true;
@@ -713,6 +730,21 @@ const PREVIEW_BIOME: Readonly<Record<BrushGroup, BiomeId>> = {
 /** O pincel da ferramenta em uso; null na mão, nos nomes e na borracha. */
 function currentBrush(): Brush | null {
   return tool === 'move' || tool === 'label' || tool === 'eraser' ? null : chosen[tool];
+}
+
+/** O tamanho do toque: quantos níveis mais fino que o do zoom (cada nível é umas 2,6 vezes menor). */
+const TAMANHOS = [
+  { menos: 2, id: 'tamanho-p' },
+  { menos: 1, id: 'tamanho-m' },
+  { menos: 0, id: 'tamanho-g' },
+] as const;
+const TAMANHO_KEY = 'ekfrase.maker.tamanho';
+let menos = Number(localStorage.getItem(TAMANHO_KEY) ?? 1);
+if (!TAMANHOS.some((x) => x.menos === menos)) menos = 1;
+
+/** O nível das células que o pincel e a borracha tocam neste zoom. */
+function nivelDoPincel(): number {
+  return Math.max(0, activeLevel(camera.scale) - menos);
 }
 
 function painting(): boolean {
@@ -787,13 +819,15 @@ function renderTools(): void {
   const foco = [...caixa.children].indexOf(document.activeElement as Element);
   caixa.replaceChildren();
   if (tool === 'eraser') {
-    for (const o of ERASER) caixa.append(botaoDePincel(t(o.key), null, o.alvo === alvo, () => (alvo = o.alvo)));
+    for (const o of ERASER) caixa.append(botaoDePincel(t(o.key), o.img, o.alvo === alvo, () => (alvo = o.alvo)));
   } else if (tool !== 'label') {
     const g = tool;
     for (const b of BRUSHES) if (b.group === g) caixa.append(botaoDePincel(t(b.nameKey), b.img, b === chosen[g], () => (chosen[g] = b)));
   }
   if (foco >= 0) (caixa.children[foco] as HTMLElement | undefined)?.focus();
-  renderDicaDoPincel(activeLevel(camera.scale));
+  for (const x of TAMANHOS) $(x.id).setAttribute('aria-pressed', String(x.menos === menos));
+  $('opcoes-tamanho').hidden = tool === 'label';
+  renderDicaDoPincel(nivelDoPincel());
 }
 
 /** O que o pincel faz neste zoom: o tamanho do toque ou, longe demais, o botão que aproxima. */
@@ -806,7 +840,7 @@ function renderDicaDoPincel(level: number): void {
   for (const el of $('pinceis').children) (el as HTMLButtonElement).disabled = longe;
   const size = formatDistance(spacing(level));
   if (tool === 'label') dica.textContent = t('label.howto');
-  else if (tool === 'eraser') dica.textContent = t('eraser.hint', { size });
+  else if (tool === 'eraser') dica.textContent = t(ERASER_HINT[alvo], { size });
   else if (longe) dica.textContent = t('brush.tooFar');
   else if (tool === 'relief') dica.textContent = t('brush.reliefSize', { size });
   else dica.textContent = t('brush.size', { size });
@@ -824,14 +858,22 @@ function setupFerramentas(): void {
     optionsOpen = false;
     renderTools();
   });
+  for (const x of TAMANHOS) {
+    $(x.id).addEventListener('click', () => {
+      menos = x.menos;
+      localStorage.setItem(TAMANHO_KEY, String(menos));
+      renderTools();
+      requestDraw();
+    });
+  }
   $('opcoes-aproximar').addEventListener('click', () => {
     const b = currentBrush();
-    if (b?.maxLevel !== undefined) animateTo({ ...camera, scale: scaleForLevel(b.maxLevel) }, 900);
+    if (b?.maxLevel !== undefined) animateTo({ ...camera, scale: scaleForLevel(b.maxLevel + menos) }, 900);
   });
 }
 
 function startStroke(screen: Point, pointer: number): boolean {
-  const level = activeLevel(camera.scale);
+  const level = nivelDoPincel();
   const b = currentBrush();
   if (b && !brushAvailable(b, level)) {
     showToast(t('brush.tooFar'));
@@ -874,32 +916,23 @@ function addStrokePoint(screen: Point): void {
 function flushStroke(): void {
   if (!stroke) return;
   const store = session.store;
-  const commands: Command[] = [];
-  const novas = new Map<string, Cell>();
+  const novas: Cell[] = [];
   for (const [key, c] of stroke.cells) {
     if (stroke.flushed.has(key)) continue;
     stroke.flushed.add(key);
-    novas.set(key, c);
+    novas.push(c);
   }
+  if (novas.length === 0) return;
   const b = currentBrush();
-  if (b) {
-    for (const c of novas.values()) if (store.getEdit(c, b.layer) !== b.value) commands.push({ type: 'edit.set', cell: c, prop: b.layer, value: b.value });
-  } else if (novas.size > 0) {
-    const pintadas = camadasDaBorracha().flatMap((prop) => store.editsOf(prop).map(({ cell }) => ({ cell, prop })));
-    for (const e of dentroDaBorracha(pintadas, new Set(novas.keys()), stroke.level)) commands.push({ type: 'edit.clear', cell: e.cell, prop: e.prop });
-    stroke.erased += commands.length;
-  }
+  const commands = b ? comandosDoPincel(store, novas, stroke.level, b.layer, b.value) : comandosDaBorracha(store, novas, stroke.level, alvo);
+  if (!b) stroke.erased += commands.length;
   stroke.lastFlush = performance.now();
   if (commands.length) runCommand(() => session.applyAll(commands));
 }
 
-function camadasDaBorracha(): readonly BrushLayer[] {
-  return alvo === 'all' ? LAYERS : [alvo];
-}
-
-/** A borracha não achou nada para apagar, mas a pintura que se vê ali foi feita de mais longe? */
+/** "Mapa original" não achou nada para tirar, mas a pintura que se vê ali foi feita de mais longe? */
 function pintadaDeMaisLonge(cells: Iterable<Cell>): boolean {
-  for (const c of cells) for (const prop of camadasDaBorracha()) if (session.store.effectiveEdit(c, prop)) return true;
+  for (const c of cells) for (const prop of CAMADAS_DO_ALVO[alvo]) if (session.store.effectiveEdit(c, prop)) return true;
   return false;
 }
 
@@ -912,9 +945,20 @@ function endStroke(commit: boolean): void {
   if (!commit) strokePreview = null;
   else if (tool === 'eraser' && fim.erased === 0) {
     strokePreview = null;
-    if (pintadaDeMaisLonge(fim.cells.values())) showToast(t('eraser.farther'));
-  }
+    if (alvo === 'original' && pintadaDeMaisLonge(fim.cells.values())) showToast(t('eraser.farther'));
+  } else if ((tool === 'vegetation' || tool === 'building') && soMar(fim.cells.values())) showToast(t('brush.onSea'));
   requestDraw();
+}
+
+/** Mata e casas só aparecem em terra: a pincelada inteira caiu no mar? */
+function soMar(cells: Iterable<Cell>): boolean {
+  const l = paintedLayers();
+  const edits = new EditIndex(l.paint, l.relief, session.store.world().s0M);
+  for (const c of cells) {
+    const s = terrain.sample(c);
+    if (!s || noLugar(s, edits, cellCenter(c, session.store.world().s0M), c.level).biome !== 'ocean') return false;
+  }
+  return true;
 }
 
 /** Camadas pintadas do documento, para os Workers. */
@@ -1350,7 +1394,7 @@ function init(): void {
       abrirLugar(null);
       fitWorld(false);
     },
-    novo: () => session.newDocument(t('doc.untitled')),
+    novo: (vazio) => session.newDocument(t('doc.untitled'), vazio),
     nomeNovo: () => t('doc.untitled'),
     usar: (store, avisar = true) => {
       session.use(store);

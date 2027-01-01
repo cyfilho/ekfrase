@@ -52,6 +52,11 @@
               <button class="mini" id="opcoes-fechar" data-icone="fechar" data-i18n-title="options.hide" data-i18n-aria-label="options.hide"></button>
             </div>
             <div class="pinceis" id="pinceis"></div>
+            <div class="escolha" id="opcoes-tamanho" role="group" data-i18n-aria-label="brush.sizeLabel" data-i18n-title="brush.sizeLabel">
+              <button type="button" id="tamanho-p" data-i18n="brush.small"></button>
+              <button type="button" id="tamanho-m" data-i18n="brush.medium"></button>
+              <button type="button" id="tamanho-g" data-i18n="brush.large"></button>
+            </div>
             <p class="dica" id="opcoes-dica"></p>
             <button class="ekf-botao" id="opcoes-aproximar" data-i18n="brush.getCloser" hidden></button>
           </section>
@@ -139,6 +144,7 @@
           <summary data-i18n="section.world"></summary>
           <div class="secao-corpo">
             <button class="ekf-botao principal largo" id="world-apply" data-icone="dado"><span data-i18n="world.apply"></span></button>
+            <button class="ekf-botao largo" id="world-empty" data-icone="mar"><span data-i18n="world.empty"></span></button>
             <p class="dica" data-i18n="world.applyHint" id="world-apply-dica"></p>
             <div class="campos">
               <label class="campo"><span data-i18n="world.extentEw"></span><input id="world-ew" type="number" min="1" max="20000" step="1" inputmode="numeric" /></label>
