@@ -2,6 +2,7 @@
 
 import logoEkfrase from '@ekfrase/nucleo/estilo/img/ekfrase-logo.png';
 import { ambienteFechado } from './ambiente.ts';
+import { SeloBeta } from './Beta.tsx';
 import { noMotor } from './motor.ts';
 import { site } from './enderecos.ts';
 import { LINKS } from './config.ts';
@@ -28,6 +29,7 @@ export function RodapeEkfrase({ t, familia = true, completo = false }: { t: T; f
         {t('nucleo.familia.parte')} <span class="ekf-nome-marca">Ekfrase</span>
         {t('nucleo.familia.fim')}
       </span>
+      <SeloBeta t={t} />
     </>
   );
   return (
@@ -52,7 +54,11 @@ export function RodapeEkfrase({ t, familia = true, completo = false }: { t: T; f
           <a href={site.pagina('termos')}>{t('nucleo.rodape.termos')}</a>
         </nav>
       )}
-      {completo && <p>{t('nucleo.rodape.livre')}</p>}
+      {completo && (
+        <p>
+          {!familia && <SeloBeta t={t} />} {t('nucleo.rodape.livre')}
+        </p>
+      )}
       {completo && !fechado && LINKS.patreon && (
         <p>
           <a class="ekf-botao" href={LINKS.patreon} target="_blank" rel="noopener">

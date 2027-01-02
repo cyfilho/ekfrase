@@ -136,7 +136,8 @@ body,
 
 /* celular estreito com todos os botões do modo jogo: ícones menores e só o castelinho da marca */
 @media (max-width: 26rem) {
-  .ekf-topo:has(.botao-sair) .ekf-marca span {
+  .ekf-topo:has(.botao-sair) .ekf-marca span,
+  .ekf-topo:has(.botao-sair) .ekf-beta {
     display: none;
   }
 
@@ -171,10 +172,6 @@ body,
 
 .dialogo h2 {
   margin: 0 0 0.4rem;
-}
-
-.dialogo .obras {
-  font-style: italic;
 }
 
 .acoes {
@@ -515,7 +512,6 @@ body,
 }
 
 .inicio-pontos,
-.inicio-caminho,
 .inicio-apps,
 .inicio-lista {
   list-style: none;
@@ -526,19 +522,16 @@ body,
 }
 
 .inicio-pontos,
-.inicio-caminho,
 .inicio-apps {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
 }
 
 /* um cartão aberto não estica os vizinhos da mesma fileira */
-.inicio-caminho,
 .inicio-apps {
   align-items: start;
 }
 
-.inicio-pontos li,
-.inicio-caminho li {
+.inicio-pontos li {
   display: grid;
   gap: 0.25rem;
   padding: 0.9rem 1rem;
@@ -547,20 +540,12 @@ body,
   box-shadow: var(--px) var(--px) 0 0 var(--sombra);
 }
 
-.inicio-pontos strong,
-.inicio-caminho strong {
+.inicio-pontos strong {
   font-size: 1.1rem;
 }
 
-.inicio-pontos span,
-.inicio-caminho span {
+.inicio-pontos span {
   color: var(--tinta-suave);
-}
-
-.inicio-caminho li {
-  background: var(--papel-forte);
-  border-style: dashed;
-  box-shadow: none;
 }
 
 .inicio-app {
@@ -596,11 +581,6 @@ body,
   gap: 1rem 1.4rem;
   align-items: center;
   margin-top: 0.8rem;
-}
-
-.inicio-caminho .retratil > span {
-  display: block;
-  margin-top: 0.4rem;
 }
 
 @media (min-width: 46rem) {
@@ -1430,7 +1410,7 @@ ul.livros-conversa {
   border: var(--px) solid var(--borda);
 }
 
-/* Para onde vamos (`/futuro`, `futuro.tsx`): pilares, fases e nota do que corre em paralelo. */
+/* Para onde vamos (`/futuro`, `futuro.tsx`): pilares e fases. */
 .futuro-pilares,
 .futuro-fases {
   list-style: none;
@@ -1447,6 +1427,7 @@ ul.livros-conversa {
 .futuro-pilares li,
 .futuro-fases li {
   display: grid;
+  align-content: start;
   gap: 0.25rem;
   margin: 0;
   padding: 0.9rem 1rem;
@@ -1474,13 +1455,6 @@ ul.livros-conversa {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--destaque);
-}
-
-.futuro-paralelo {
-  margin: 1rem 0 0;
-  padding: 0.9rem 1rem;
-  background: var(--papel-forte);
-  border: var(--px) dashed var(--borda);
 }
 
 .futuro-diagrama {
@@ -1586,72 +1560,6 @@ ul.livros-conversa {
 .futuro-caminho-item span {
   font-size: 0.9rem;
   color: var(--tinta-suave);
-}
-
-.futuro-fluxo {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.55rem;
-}
-
-.futuro-fluxo-passo {
-  display: grid;
-  gap: 0.25rem;
-  align-content: start;
-  flex: 1;
-  padding: 0.85rem;
-  background: var(--papel);
-  border: var(--px) solid var(--borda);
-}
-
-.futuro-fluxo-passo.destaque {
-  border-color: var(--destaque);
-}
-
-.futuro-fluxo-passo span {
-  font-size: 0.9rem;
-  color: var(--tinta-suave);
-}
-
-.futuro-etiqueta-caixa {
-  display: inline-block;
-  width: fit-content;
-  margin-top: 0.25rem;
-  padding: 0.15rem 0.45rem;
-  font-size: 0.82rem;
-  font-weight: 700;
-  background: var(--frio-claro);
-  border: var(--px) solid var(--frio);
-}
-
-.futuro-seta {
-  width: 1.6rem;
-  height: 1.6rem;
-  align-self: center;
-  color: var(--destaque);
-  transform: rotate(90deg);
-  flex-shrink: 0;
-}
-
-.futuro-diag-controle {
-  margin: 0.8rem 0 0;
-  padding: 0.55rem 0.8rem;
-  font-size: 0.92rem;
-  font-weight: 700;
-  background: var(--papel);
-  border-left: calc(var(--px) * 2) solid var(--frio);
-}
-
-@media (min-width: 720px) {
-  .futuro-fluxo {
-    flex-direction: row;
-    align-items: stretch;
-  }
-
-  .futuro-seta {
-    transform: none;
-  }
 }
 
 /* O mapa do castelo (DEC-P073): o pergaminho com o desenho e a lista (`mapa.tsx`). */

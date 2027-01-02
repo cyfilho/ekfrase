@@ -9,7 +9,7 @@
  * o acesso de cada objeto (o ladrilho onde a pessoa fica para usá-lo).
  */
 import { CLASSES_CDD, classesComLivros } from '@ekfrase/interface/acervo.ts';
-import { CENAS_CENTRAIS, INTERIORES_COM_CENA, estadoDoApp, hallDe, portaDoApp } from './central';
+import { CENAS_CENTRAIS, INTERIORES_COM_CENA, corDoApp, estadoDoApp, hallDe, portaDoApp } from './central';
 import dados from './lugares.json';
 
 export { INTERIORES_COM_CENA, hallDe };
@@ -51,7 +51,7 @@ export type TipoObjeto =
   | 'arco'
   // a estufa dos simuladores de vida (A2-9, `estufa.ts`: a casa de vidro com a cúpula e o pórtico)
   | 'estufa'
-  // o anfiteatro do Tutti (A2-10, `anfiteatro.ts`: as arquibancadas, o palco, os pilares com os estandartes)
+  // o anfiteatro (A2-10, `anfiteatro.ts`: as arquibancadas, o palco, os pilares com os estandartes)
   | 'anfiteatro'
   // interiores
   | 'mesa-mapa'
@@ -110,18 +110,18 @@ export interface Objeto {
   readonly endereco?: string;
   readonly cena?: string;
   /**
-   * O hall: o balcão de baixar o app, ou a porta das salas (pede login; a da Biblioteca é livre e a do
-   * Books está em obras: `estado`). A Biblioteca: a estante de uma classe da CDD (`classe`) e o
+   * O hall: o balcão de baixar o app, ou a porta das salas (pede login; a da Biblioteca é livre e a
+   * outra de lá não abre: `estado`). A Biblioteca: a estante de uma classe da CDD (`classe`) e o
    * balcão da bibliotecária (a busca). O pátio: a placa da estrada abre a lista de Lugares (FB-0015).
    */
   readonly papel?: 'baixar' | 'salas' | 'estante' | 'bibliotecaria' | 'lugares' | Papel;
   /** A classe da CDD da estante ("800"; DEC-P058). */
   readonly classe?: string;
   /**
-   * O hall da Biblioteca tem duas portas: `biblioteca` (o acervo) e `books` (o Ekfrase Books). Os
-   * textos são `castelo.porta.<porta>.nome/.texto/.entrar`; o nome vai numa placa pregada na porta.
+   * O hall da Biblioteca tem duas portas: `biblioteca` (o acervo) e `fechada` (só decoração). Os textos
+   * são `castelo.porta.<porta>.nome/.texto/.entrar`; o nome da que abre vai numa placa pregada nela.
    */
-  readonly porta?: 'biblioteca' | 'books';
+  readonly porta?: 'biblioteca' | 'fechada';
   readonly estado?: Estado;
   readonly forma?: 'redonda' | 'quadrada';
   readonly cobertura?: 'cone' | 'piramide' | 'cupula';
@@ -250,7 +250,6 @@ function saidaDoHall(app: string): { cena: string; chegada: Ponto } {
 
 /** As salas de um app (30 × 20): a saída leva de volta ao hall, na frente da porta grande. */
 function interior(id: string, estilo: Estilo, tapetes: readonly (readonly [number, number, number, number])[], objetos: Objeto[]): Cena {
-  const torre = dados.torres.find((t) => t.id === id)!;
   return {
     id,
     tipo: 'salas',
@@ -259,7 +258,7 @@ function interior(id: string, estilo: Estilo, tapetes: readonly (readonly [numbe
     objetos,
     inicio: { x: 14, y: 17 },
     saida: { cena: hallDe(id), chegada: { ...HALL_PORTA } },
-    cor: torre.bandeira,
+    cor: corDoApp(id),
     estilo,
   };
 }
@@ -273,7 +272,7 @@ const HALL_PORTA: Ponto = { x: 10, y: 3 };
  * ao pátio, na frente da torre.
  */
 function hall(id: string, estilo: Estilo): Cena {
-  const torre = dados.torres.find((t) => t.id === id)!;
+  const cor = corDoApp(id);
   const L = 22;
   const A = 14;
   return {
@@ -282,8 +281,8 @@ function hall(id: string, estilo: Estilo): Cena {
     app: id,
     planta: montarSala(estilo.chao, [[10, 4, 2, 9]], L, A),
     objetos: [
-      { id: 'portao', tipo: 'portao', x: 9, y: 1, w: 4, h: 2, acesso: { ...HALL_PORTA }, cena: id, papel: 'salas', bandeira: torre.bandeira },
-      { id: 'balcao', tipo: 'balcao', x: 3, y: 6, w: 4, h: 1, acesso: { x: 4, y: 7 }, papel: 'baixar', bandeira: torre.bandeira },
+      { id: 'portao', tipo: 'portao', x: 9, y: 1, w: 4, h: 2, acesso: { ...HALL_PORTA }, cena: id, papel: 'salas', bandeira: cor },
+      { id: 'balcao', tipo: 'balcao', x: 3, y: 6, w: 4, h: 1, acesso: { x: 4, y: 7 }, papel: 'baixar', bandeira: cor },
       enfeite('vaso-1', 'vaso', 1, 3),
       enfeite('vaso-2', 'vaso', 20, 3),
       enfeite('vaso-3', 'vaso', 1, 12),
@@ -297,7 +296,7 @@ function hall(id: string, estilo: Estilo): Cena {
     guia: { x: 16, y: 7 },
     inicio: { x: L / 2 - 1, y: A - 2 },
     saida: saidaDoHall(id),
-    cor: torre.bandeira,
+    cor,
     estilo: { ...estilo, janelas: [2, 18] },
   };
 }
@@ -305,8 +304,8 @@ function hall(id: string, estilo: Estilo): Cena {
 /**
  * O hall da Biblioteca (26 × 14; DEC-P058): como o dos outros apps (balcão com nuvem, computador e
  * código; a anfitriã que explica), mas com DUAS portas no fundo: à esquerda a Ekfrase Biblioteca (o
- * acervo, aberto a todos, sem login) e à direita o Ekfrase Books (o app pessoal de livros; em obras
- * até existir). Cada porta tem uma placa com o nome; o tapete sai da entrada e se abre para as duas.
+ * acervo, aberto a todos, sem login, com a placa do nome) e à direita uma porta pregada com tábuas, só
+ * decoração, sem placa. O tapete sai da entrada e se abre para as duas.
  */
 function hallBiblioteca(estilo: Estilo): Cena {
   const torre = dados.torres.find((t) => t.id === 'biblioteca')!;
@@ -319,7 +318,7 @@ function hallBiblioteca(estilo: Estilo): Cena {
     planta: montarSala(estilo.chao, [[12, 6, 2, 7], [6, 4, 14, 2]], L, A),
     objetos: [
       { id: 'porta-biblioteca', tipo: 'portao', x: 5, y: 1, w: 4, h: 2, acesso: { ...BIBLIOTECA_PORTA }, cena: 'biblioteca', papel: 'salas', porta: 'biblioteca', bandeira: torre.bandeira },
-      { id: 'porta-books', tipo: 'portao', x: 17, y: 1, w: 4, h: 2, acesso: { x: 18, y: 3 }, papel: 'salas', porta: 'books', estado: 'obras', bandeira: '#c9a24a' },
+      { id: 'porta-fechada', tipo: 'portao', x: 17, y: 1, w: 4, h: 2, acesso: { x: 18, y: 3 }, papel: 'salas', porta: 'fechada', estado: 'obras', bandeira: '#c9a24a' },
       { id: 'balcao', tipo: 'balcao', x: 3, y: 8, w: 4, h: 1, acesso: { x: 4, y: 9 }, papel: 'baixar', bandeira: torre.bandeira },
       enfeite('estante-1', 'estante', 10, 3, 2),
       enfeite('estante-2', 'estante', 14, 3, 2),
@@ -528,7 +527,7 @@ const cenas: Record<string, Cena> = {
     ],
   ),
 };
-// Um app que voltou para obras (o Vernákula, 05/12/2026, docs/REDE.md §8) perde o hall e a sala: a porta fica barrada também
+// Um app que saiu do ar (o Vernákula, 05/12/2026, docs/REDE.md §8) perde o hall e a sala: a porta fica barrada também
 // por /#/<app>. Os desenhos ficam aqui para quando ele voltar.
 for (const app of INTERIORES_COM_CENA) {
   if (estadoDoApp(app) === 'aberta') continue;

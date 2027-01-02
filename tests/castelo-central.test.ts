@@ -5,6 +5,7 @@
  * toda chegada são chão livre e se alcançam a pé a partir da entrada da cena, e o castelo fica no eixo do portão.
  * A2-7: a praça do chafariz e o adro simétricos no eixo, e os dois mapas (o dos terrenos e a planta de dentro, que cresce).
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { APPS_DO_CASTELO, AREAS, CENAS_CENTRAIS, CONSTRUCOES, GRANDE_HALL, JARDIM, TERRENOS, cantosDaPraca, cenaDaArea, dentroDaPraca, elipseDaPraca, larguraDaArea, larguraDosRetratos } from '../apps/castelo/src/central';
 import { desenharMapa, MAPA_W } from '../apps/castelo/src/mapa-arte';
@@ -23,7 +24,7 @@ const alcanca = (c: Cena, de: Ponto, para: Ponto) => (de.x === para.x && de.y ==
 
 describe('o castelo central (A1, a planta)', () => {
   it('todo app mora num lugar só: numa área do castelo ou numa construção dos terrenos', () => {
-    const ids = dados.torres.map((t) => t.id).sort();
+    const ids = [...dados.torres, ...dados.fechadas.lugares].map((t) => t.id).sort();
     expect([...APPS_DO_CASTELO].sort()).toEqual(ids);
     expect(new Set(APPS_DO_CASTELO).size).toBe(APPS_DO_CASTELO.length);
   });
@@ -33,10 +34,10 @@ describe('o castelo central (A1, a planta)', () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(AREAS.map((a) => a.onde)).size).toBe(AREAS.length);
     // os endereços novos (/#/castelo, /#/castelo/<área>) não podem bater com um app nem com uma página do site
-    const apps = dados.torres.map((t) => t.id);
+    const apps = [...dados.torres, ...dados.fechadas.lugares].map((t) => t.id);
     for (const id of [...ids, 'castelo', 'terrenos']) expect(apps.includes(id), id).toBe(false);
     for (const id of [...ids, ...CONSTRUCOES.map((c) => c.id), 'castelo', 'terrenos']) expect((PAGINAS_DO_SITE as readonly string[]).includes(id), id).toBe(false);
-    // a área sem nenhum app aberto fica fechada (a escada do Persis enquanto ele está em obras) e não tem cena
+    // a área sem nenhum app aberto fica fechada (a escada com o cordão de veludo) e não tem cena
     for (const a of AREAS) expect(Boolean(CENAS_CENTRAIS[cenaDaArea(a.id)]), a.id).toBe(a.estado === 'aberta');
   });
 
@@ -370,5 +371,25 @@ describe('A2-7: a praça do chafariz, o adro e os dois mapas', () => {
     const b = desenharPlanta(p2);
     expect([b.w, b.hgt]).toEqual([p2.w, p2.h]);
     expect(b.noite).toBe(false);
+  });
+});
+
+describe('só o que existe (RN-1, DEC-P111)', () => {
+  it('nenhum texto do castelo nem da casca comum cita um app que não existe', () => {
+    const fora = /\b(aqy|tutti|aldeia|persis|ekfrase books)\b|the village/i;
+    for (const idioma of ['pt-BR', 'en']) {
+      for (const arquivo of ['castelo', 'nucleo']) {
+        const textos = JSON.parse(readFileSync(new URL(`../locales/${idioma}/${arquivo}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+        for (const [chave, texto] of Object.entries(textos)) expect(fora.test(texto), `${idioma}/${arquivo}: ${chave}`).toBe(false);
+      }
+    }
+  });
+
+  it('lugar fechado não tem nome de app: nem texto próprio, nem cena, nem hall', () => {
+    for (const { id } of dados.fechadas.lugares) {
+      expect(dados.torres.some((t) => t.id === id), id).toBe(false);
+      expect(CENAS[hallDe(id)], id).toBeUndefined();
+      expect((pt as Record<string, string>)[`lugar.${id}.texto`], id).toBeUndefined();
+    }
   });
 });

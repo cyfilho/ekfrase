@@ -29,7 +29,7 @@ export const MAPA_W = 320;
 export const MAPA_H = 200;
 
 /** Os lugares do desenho: as partes do castelo (pelo `onde` das áreas), os jardins e as construções dos terrenos. */
-export type LugarDoMapa = 'castelo' | 'retratos' | 'oeste' | 'leste' | 'escada' | 'fundo' | 'jardins' | 'estufa' | 'anfiteatro' | 'aldeia';
+export type LugarDoMapa = 'castelo' | 'retratos' | 'oeste' | 'leste' | 'escada' | 'fundo' | 'jardins' | 'estufa' | 'anfiteatro' | 'alem-do-rio';
 
 type Caixa = readonly [number, number, number, number];
 
@@ -47,7 +47,7 @@ export const LUGARES_DO_MAPA: Readonly<Record<LugarDoMapa, { caixas: readonly Ca
   jardins: { caixas: [[38, 109, 193, 33]], rotulo: [134, 136] },
   estufa: { caixas: [[32, 58, 49, 38]], rotulo: [57, 97] },
   anfiteatro: { caixas: [[188, 58, 49, 38]], rotulo: [212, 97] },
-  aldeia: { caixas: [[256, 70, 52, 60]], rotulo: [292, 134] },
+  'alem-do-rio': { caixas: [[256, 70, 52, 60]], rotulo: [292, 134] },
 };
 
 /** As cores dos estandartes de cada parte (as das áreas e dos apps, vindas dos dados). */

@@ -50,8 +50,8 @@ export interface EntradaAppProps {
    */
   outraForma?: { icone?: VNode; titulo: string; texto: string; botao: string; aoEscolher: () => void };
   /**
-   * O app para o computador: sem isto, o cartão diz "Em breve" (até o Motor); com `aoEscolher`, o
-   * botão Baixar leva à página de download do app; `null` esconde o cartão (já está no computador).
+   * O app para o computador: com `aoEscolher`, o botão Baixar leva à página de download. Sem isto, ou
+   * com `null` (já está no computador), o cartão não aparece (DEC-P111: nada de "Em breve").
    */
   computador?: { aoEscolher: () => void } | null;
   /** O app num pendrive (o Writer OS): botão que leva à página dele; sem isto, o cartão não aparece. */
@@ -127,21 +127,15 @@ export function EntradaApp(p: EntradaAppProps) {
             </div>
           </li>
           )}
-          {p.computador !== null && (
+          {p.computador && (
             <li class="ekf-forma">
               <IconeBaixar tamanho={36} />
               <h2>{t('nucleo.entrada.computador.titulo')}</h2>
               <p>{t('nucleo.entrada.computador.texto')}</p>
               <div class="ekf-linha">
-                {p.computador ? (
-                  <button type="button" class="ekf-botao" data-teste="entrada-computador" onClick={p.computador.aoEscolher}>
-                    {t('nucleo.entrada.computador.baixar')}
-                  </button>
-                ) : (
-                  <button type="button" class="ekf-botao" disabled>
-                    {t('nucleo.entrada.computador.breve')}
-                  </button>
-                )}
+                <button type="button" class="ekf-botao" data-teste="entrada-computador" onClick={p.computador.aoEscolher}>
+                  {t('nucleo.entrada.computador.baixar')}
+                </button>
               </div>
             </li>
           )}

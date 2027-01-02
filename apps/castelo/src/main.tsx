@@ -59,7 +59,7 @@ import { Jogo, aoMudarPreferenciaDoJogo, gravarOnde, gravarOndeLocal, gravarZoom
 import { oferecerApp, sempreAberto } from '@ekfrase/interface/troca-por-midia.ts';
 import { lembrarNaSemente, ligarPessoalNoNavegador } from './nucleo-pessoal';
 import type { PessoalNoNucleo, PreferenciasPessoais } from './pessoal';
-import { AREAS, noPatio } from './central';
+import { AREAS, CONSTRUCOES, corDoApp, estadoDoApp, noPatio } from './central';
 import { MapaDoCastelo, type QualMapa } from './mapa';
 import { CENAS, TORRES, atualizarBiblioteca, formasDe, hallDe, type Cena, type Objeto, type Ponto } from './mundo';
 import { roupaDoAvatar } from './pessoas';
@@ -553,10 +553,9 @@ function ListaApps() {
       {!motor && <AbrirArquivo />}
       {motor && <AbrirArquivoNoMotor t={t} nome={nomeDoApp} />}
       {motor && <AppsNoMotor t={t} nome={nomeDoApp} idioma={tr.idioma()} />}
-      {/* os disponíveis primeiro, depois os que virão, cada grupo em ordem alfabética; a descrição só com o cartão aberto
-          (pedido do Alcy, 20/12/2026) */}
+      {/* em ordem alfabética; a descrição só com o cartão aberto (pedido do Alcy, 20/12/2026) */}
       {!motor && <ul class="cartoes">
-        {emOrdemDosApps(TORRES, (x) => nomeTorre(x.id), (x) => x.estado === 'aberta', tr.idioma()).map((x) => (
+        {emOrdemDosApps(TORRES, (x) => nomeTorre(x.id), undefined, tr.idioma()).map((x) => (
           <li key={x.id} class="painel cartao" style={{ borderTopColor: x.bandeira }}>
             <details class="retratil">
               <summary>
@@ -564,13 +563,9 @@ function ListaApps() {
               </summary>
               <p>{t(`castelo.lugar.${x.id}.texto`)}</p>
             </details>
-            {x.estado === 'aberta' ? (
-              <a class="botao principal" href={`/${x.id}/`}>
-                {t('castelo.lugares.entrar')}
-              </a>
-            ) : (
-              <p class="obras">{t('castelo.estado.obras')}</p>
-            )}
+            <a class="botao principal" href={`/${x.id}/`}>
+              {t('castelo.lugares.entrar')}
+            </a>
           </li>
         ))}
       </ul>}
@@ -739,7 +734,7 @@ function Passeio({ cena, lista, setLista, aoMudarFaixa }: { cena: string; lista:
         } else irAoEndereco(enderecoDaCena(nova), { substituir: true });
       },
       // as placas: a classe da CDD nas estantes da Biblioteca, o nome do app nas portas do hall dela
-      (o) => (o.classe ? `${o.classe} ${t(`biblioteca.cdd.${o.classe}.curto`)}` : o.porta ? t(`castelo.porta.${o.porta}.nome`) : placaDoCastelo(o)),
+      (o) => (o.classe ? `${o.classe} ${t(`biblioteca.cdd.${o.classe}.curto`)}` : o.porta ? (o.estado === 'obras' ? null : t(`castelo.porta.${o.porta}.nome`)) : placaDoCastelo(o)),
     );
     j.aoNotas = abrirNotas;
     // levantou (uma seta, um toque fora do banco, trocou de cena): a janela de quem estava sentado fecha (a nota grava)
@@ -789,6 +784,13 @@ function Passeio({ cena, lista, setLista, aoMudarFaixa }: { cena: string; lista:
     setEncontro(null);
     setMapa(null);
     irAoEndereco(enderecoDaCena(nova));
+  };
+
+  /** "Levar até lá": a pessoa anda até o lugar do pátio (a porta do app ou a construção dos terrenos). */
+  const levar = (app: string) => {
+    setLista(false);
+    const o = noPatio(app);
+    if (o?.acesso) jogo.current?.irPara(o.acesso, { tipo: 'objeto', objeto: o });
   };
 
   // conversa aberta: Enter aperta o botão principal (Entrar, Próxima…) e Esc fecha
@@ -873,24 +875,26 @@ function Passeio({ cena, lista, setLista, aoMudarFaixa }: { cena: string; lista:
                 <span class="faixa" style={{ background: x.bandeira }} aria-hidden="true" />
                 <div>
                   <strong>{nomeTorre(x.id)}</strong>
-                  <small>{t(`castelo.estado.${x.estado}`)}</small>
                 </div>
                 <div class="acoes">
-                  {x.estado === 'aberta' && (
-                    <button type="button" class="botao pequeno principal" onClick={() => (setLista(false), x.cena ? irPara(x.cena) : abrirEndereco(x.endereco!))}>
-                      {t('castelo.lugares.entrar')}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    class="botao pequeno"
-                    onClick={() => {
-                      setLista(false);
-                      // nos terrenos: a porta do castelo (os apps de dentro) ou a construção do app
-                      const o = noPatio(x.id);
-                      if (o?.acesso) jogo.current?.irPara(o.acesso, { tipo: 'objeto', objeto: o });
-                    }}
-                  >
+                  <button type="button" class="botao pequeno principal" onClick={() => (setLista(false), x.cena ? irPara(x.cena) : abrirEndereco(x.endereco!))}>
+                    {t('castelo.lugares.entrar')}
+                  </button>
+                  <button type="button" class="botao pequeno" onClick={() => levar(x.id)}>
+                    {t('castelo.lugares.levar')}
+                  </button>
+                </div>
+              </li>
+            ))}
+            {/* a estufa, o anfiteatro e a ponte: só para passear até lá */}
+            {CONSTRUCOES.map((k) => (
+              <li key={k.id}>
+                <span class="faixa" style={{ background: corDoApp(k.apps[0] ?? '') }} aria-hidden="true" />
+                <div>
+                  <strong>{t(k.id === 'alem-do-rio' ? 'castelo.ponte.nome' : `castelo.construcao.${k.id}.nome`)}</strong>
+                </div>
+                <div class="acoes">
+                  <button type="button" class="botao pequeno" onClick={() => levar(k.apps[0] ?? '')}>
                     {t('castelo.lugares.levar')}
                   </button>
                 </div>
@@ -952,7 +956,6 @@ function Conversa({ o, cena, logado, entrar, mapa, fechar }: { o: Objeto; cena: 
       <>
         <h2 id="dialogo-titulo">{nomeTorre(o.id)}</h2>
         <p>{t(`castelo.lugar.${o.id}.texto`)}</p>
-        {o.estado === 'obras' && <p class="obras">{t('castelo.obras.texto')}</p>}
         <div class="acoes">
           {o.estado === 'aberta' && o.cena && (
             <button type="button" class="botao principal" onClick={() => entrar(o.cena!)}>
@@ -1000,14 +1003,10 @@ function Conversa({ o, cena, logado, entrar, mapa, fechar }: { o: Objeto; cena: 
           <a class="botao principal" href={`/${app}/`}>
             {t('castelo.hall.balcao.nuvem')}
           </a>
-          {formas.computador ? (
+          {formas.computador && (
             <a class="botao" href={formas.computador}>
               {t('nucleo.entrada.computador.baixar')}
             </a>
-          ) : (
-            <button type="button" class="botao" disabled>
-              {t('nucleo.entrada.computador.breve')}
-            </button>
           )}
           {formas.pendrive && (
             <a class="botao" href={formas.pendrive}>
@@ -1026,7 +1025,7 @@ function Conversa({ o, cena, logado, entrar, mapa, fechar }: { o: Objeto; cena: 
       </>
     );
   }
-  // as duas portas do hall da Biblioteca (DEC-P058): o acervo (livre, sem login) e o Ekfrase Books (em obras)
+  // as duas portas do hall da Biblioteca (DEC-P058): o acervo (livre, sem login) e a fechada (só decoração)
   if (o.porta) {
     const base = `castelo.porta.${o.porta}`;
     const aberta = o.estado !== 'obras' && o.cena;
@@ -1034,7 +1033,6 @@ function Conversa({ o, cena, logado, entrar, mapa, fechar }: { o: Objeto; cena: 
       <>
         <h2 id="dialogo-titulo">{t(`${base}.nome`)}</h2>
         <p>{t(`${base}.texto`)}</p>
-        {!aberta && <p class="obras">{t('castelo.estado.obras')}</p>}
         <div class="acoes">
           {aberta && (
             <button type="button" class="botao principal" onClick={() => entrar(o.cena!)}>
@@ -1094,9 +1092,9 @@ function Conversa({ o, cena, logado, entrar, mapa, fechar }: { o: Objeto; cena: 
 
 // ---------- o castelo central (DEC-P073) ----------
 
-/** A plaqueta com o nome, pregada nas portas e nos retratos do castelo central. */
+/** A plaqueta com o nome, pregada nas portas e nos retratos do castelo central (os lugares só de enfeite não têm nome). */
 function placaDoCastelo(o: Objeto): string | null {
-  if ((o.papel === 'porta-app' || o.papel === 'retrato') && o.app) return nomeTorre(o.app);
+  if ((o.papel === 'porta-app' || o.papel === 'retrato') && o.app) return o.estado === 'obras' ? null : nomeTorre(o.app);
   if (o.papel === 'retratos') return t('castelo.cena.retratos');
   if (o.papel === 'area' && o.tipo === 'porta' && o.area) return t(`castelo.area.${o.area}.nome`);
   return null;
@@ -1105,7 +1103,6 @@ function placaDoCastelo(o: Objeto): string | null {
 interface ConversaSimples {
   titulo: string;
   textos: string[];
-  obras?: boolean;
   /** O botão principal: o texto e o que faz. */
   botao?: { rotulo: string; fazer: () => void };
 }
@@ -1117,7 +1114,7 @@ function conversaDoCastelo(o: Objeto, entrar: (cena: string) => void, mapa: () =
     case 'castelo':
       return { titulo: t('castelo.porta_castelo.nome'), textos: [t('castelo.porta_castelo.texto')], ...(ir ? { botao: ir } : {}) };
     case 'construcao':
-      return { titulo: t(`castelo.construcao.${o.id}.nome`), textos: [t(`castelo.construcao.${o.id}.texto`)], obras: o.estado === 'obras' };
+      return { titulo: t(`castelo.construcao.${o.id}.nome`), textos: [t(`castelo.construcao.${o.id}.texto`)] };
     case 'ponte':
       return { titulo: t('castelo.ponte.nome'), textos: [t('castelo.ponte.texto')] };
     case 'mapa':
@@ -1126,33 +1123,32 @@ function conversaDoCastelo(o: Objeto, entrar: (cena: string) => void, mapa: () =
         ? { titulo: t('castelo.mapa.terrenos.nome'), textos: [t('castelo.mapa.terrenos.texto')], botao: { rotulo: t('castelo.mapa.abrir'), fazer: mapa } }
         : { titulo: t('castelo.mapa.nome'), textos: [t('castelo.mapa.texto')], botao: { rotulo: t('castelo.mapa.abrir'), fazer: mapa } };
     case 'area':
-      return { titulo: t(`castelo.area.${o.area}.nome`), textos: [t(`castelo.area.${o.area}.texto`)], obras: o.estado === 'obras', ...(ir ? { botao: ir } : {}) };
+      return { titulo: t(`castelo.area.${o.area}.nome`), textos: [t(`castelo.area.${o.area}.texto`)], ...(ir ? { botao: ir } : {}) };
     case 'placa-area': {
       const a = AREAS.find((x) => x.id === o.area);
-      return { titulo: t(`castelo.area.${o.area}.nome`), textos: [t('castelo.placa_area.texto'), ...(a?.apps ?? []).map((x) => `· ${nomeTorre(x)}`)] };
+      return { titulo: t(`castelo.area.${o.area}.nome`), textos: [t('castelo.placa_area.texto'), ...(a?.apps ?? []).filter((x) => estadoDoApp(x) === 'aberta').map((x) => `· ${nomeTorre(x)}`)] };
     }
     case 'porta-app':
-      if (!o.app) return { titulo: t('castelo.porta_obras.nome'), textos: [t('castelo.porta_obras.texto')] };
-      return { titulo: nomeTorre(o.app), textos: [t(`castelo.lugar.${o.app}.texto`)], obras: o.estado === 'obras', ...(ir ? { botao: ir } : {}) };
+      if (!o.app || o.estado === 'obras') return { titulo: t('castelo.porta_obras.nome'), textos: [t('castelo.porta_obras.texto')] };
+      return { titulo: nomeTorre(o.app), textos: [t(`castelo.lugar.${o.app}.texto`)], ...(ir ? { botao: ir } : {}) };
     case 'retratos':
       return { titulo: t('castelo.cena.retratos'), textos: [t('castelo.retratos.texto')], ...(ir ? { botao: ir } : {}) };
     case 'retrato':
       return o.cena
         ? { titulo: nomeTorre(o.app!), textos: [t('castelo.retrato.texto', { nome: nomeTorre(o.app!) })], botao: { rotulo: t('castelo.retrato.atravessar'), fazer: () => entrar(o.cena!) } }
-        : { titulo: nomeTorre(o.app!), textos: [t('castelo.retrato.coberto')] };
+        : { titulo: t('castelo.retrato.coberto.nome'), textos: [t('castelo.retrato.coberto')] };
     default:
       return null;
   }
 }
 
-function Simples({ titulo, textos, obras, botao, fechar }: ConversaSimples & { fechar: () => void }) {
+function Simples({ titulo, textos, botao, fechar }: ConversaSimples & { fechar: () => void }) {
   return (
     <>
       <h2 id="dialogo-titulo">{titulo}</h2>
       {textos.map((x, i) => (
         <p key={i}>{x}</p>
       ))}
-      {obras && <p class="obras">{t('castelo.estado.obras')}</p>}
       <div class="acoes">
         {botao && (
           <button type="button" class="botao principal" onClick={botao.fazer}>

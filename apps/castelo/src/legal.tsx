@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { AvisoBeta } from '@ekfrase/interface';
 import type { ComponentChild } from 'preact';
 
 /**
@@ -53,6 +54,7 @@ export function PaginaLegal({ t, pagina }: { t: T; pagina: PaginaLegal }) {
     <main class="portal legal">
       <h1>{t(`castelo.legal.${pagina}.titulo`)}</h1>
       <p class="lema">{t(`castelo.legal.${pagina}.intro`)}</p>
+      {pagina === 'sobre' && <AvisoBeta t={t} />}
       {(pagina === 'privacidade' || pagina === 'termos') && <p class="dica">{t('castelo.legal.atualizado')}</p>}
       {secoes.map((n) => (
         <section key={n}>

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { INSTALADOR_DO_MOTOR, LINKS, MOTOR_VERSAO, enderecoDoMotor, paginaDoApp, site } from '@ekfrase/interface';
+import { AvisoBeta, INSTALADOR_DO_MOTOR, LINKS, MOTOR_VERSAO, enderecoDoMotor, paginaDoApp, site } from '@ekfrase/interface';
 
 type T = (chave: string, params?: Record<string, string | number>) => string;
 
@@ -24,6 +24,7 @@ export function NoDesktop({ t }: { t: T }) {
         </a>
       </p>
       <p>{t('castelo.computador.versao', { v: MOTOR_VERSAO })}</p>
+      <AvisoBeta t={t} />
 
       <section>
         <h2>{t('castelo.computador.apps.t')}</h2>

@@ -13,6 +13,7 @@ import { avisarSeRedefinida } from './Chaves.tsx';
 import { FormConta } from './Conta.tsx';
 import { Janela } from './Janela.tsx';
 import { BotaoInstalar, FaixaInstalar } from './InstalarNoCelular.tsx';
+import { SeloBeta } from './Beta.tsx';
 import { ambienteFechado } from './ambiente.ts';
 import { MenuDoDesktop } from './MenuDoDesktop.tsx';
 import { noMotor } from './motor.ts';
@@ -216,11 +217,13 @@ export function TopoEkfrase(p: AcoesTopoProps) {
           <img src={logoEkfrase} width={48} height={36} alt="" />
           <span>Ekfrase</span>
           {noMotor() && <span class="ekf-marca-desktop">Desktop</span>}
+          <SeloBeta t={p.t} />
         </span>
       ) : (
         <a class="ekf-marca" href="/">
           <img src={logoEkfrase} width={48} height={36} alt="" />
           <span>Ekfrase</span>
+          <SeloBeta t={p.t} />
         </a>
       )}
       <AcoesTopo {...p} />
