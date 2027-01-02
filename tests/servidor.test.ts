@@ -131,7 +131,7 @@ describe('Servidor Ekfrase com e-mail', { timeout: 30_000 }, () => {
     };
     const criar = async (email: string) => {
       const c = await novo();
-      const { chaves } = await fazerChaves(c.desafio, senha);
+      const { chaves } = await fazerChaves(c, senha);
       return { c, r: (await c.pedir('POST', 'conta/criar', { nome: 'Alguém', email, codigo: aqui.s.codigo(), chaves })).dados };
     };
     const { c } = await criar('guardado@exemplo.local');
@@ -166,7 +166,7 @@ describe('o que só o Servidor Ekfrase tem', { timeout: 30_000 }, () => {
     return c;
   };
   const criar = async (c: Cliente, codigo: unknown, email = 'ana@exemplo.local') =>
-    c.pedir('POST', 'conta/criar', { nome: 'Ana', email, codigo, chaves: (await fazerChaves(c.desafio, 'uma senha')).chaves });
+    c.pedir('POST', 'conta/criar', { nome: 'Ana', email, codigo, chaves: (await fazerChaves(c, 'uma senha')).chaves });
 
   it('fala a versão do protocolo que o app espera, e diz a versão do pacote', async () => {
     expect(VERSAO_PROTOCOLO).toBe(PROTOCOLO_DO_APP);
@@ -236,7 +236,7 @@ describe('o que só o Servidor Ekfrase tem', { timeout: 30_000 }, () => {
   it('dez códigos errados numa hora bloqueiam, até para o certo; depois da hora, volta', async () => {
     const { s, raiz, arquivo } = await abrir();
     const c = await novo(raiz);
-    const { chaves } = await fazerChaves(c.desafio, 'uma senha');
+    const { chaves } = await fazerChaves(c, 'uma senha');
     const tentar = (codigo: string) => c.pedir('POST', 'conta/criar', { nome: 'Ana', email: 'ana@exemplo.local', codigo, chaves });
     for (let i = 0; i < 10; i++) expect((await tentar('AAAA-AAAA')).status).toBe(403);
     const r = await tentar(s.codigo());
@@ -355,7 +355,7 @@ describe('a senha esquecida num servidor sem e-mail', { timeout: 30_000 }, () =>
   };
   const criar = async (nome: string) => {
     const c = await novo();
-    const k = await fazerChaves(c.desafio, 'a senha de antes');
+    const k = await fazerChaves(c, 'a senha de antes');
     const email = `${nome}@exemplo.local`;
     expect((await c.pedir('POST', 'conta/criar', { nome, email, codigo: aqui.s.codigo(), chaves: k.chaves })).dados['ok']).toBe(true);
     return { c, k, email };
@@ -366,7 +366,7 @@ describe('a senha esquecida num servidor sem e-mail', { timeout: 30_000 }, () =>
     const kdf = novosParametros();
     const s = await derivarDaSenha(senha, kdf);
     const { dados } = await c.pedir('POST', 'chaves/desafio', {});
-    return assinarSenhaPeloKit(identidadeDaSemente(semente), { entrar: b64(s.entrar), cofre: fecharCofre(semente, s.cofre, kdf), desafio: String(dados['desafio']) });
+    return assinarSenhaPeloKit(identidadeDaSemente(semente), { servidor: c.servidor, entrar: b64(s.entrar), cofre: fecharCofre(semente, s.cofre, kdf), desafio: String(dados['desafio']) });
   };
   const recuperar = async (c: Cliente, p: unknown) => {
     const r = await c.pedir('POST', 'conta/recuperar', { pedido: p });
@@ -426,7 +426,7 @@ describe('a senha esquecida num servidor sem e-mail', { timeout: 30_000 }, () =>
     for (const [nome, x] of Object.entries(casos)) {
       sql('DELETE FROM tentativas_entrada');
       // cada um com um desafio novo na sessão: o que barra é o caso, não a falta do desafio
-      if (x !== undefined && !Array.isArray(x)) expect((x as { v: number }).v).toBe(1);
+      if (x !== undefined && !Array.isArray(x)) expect((x as { v: number }).v).toBe(2);
       expect(await recuperar(c, x), nome).toBe('403 kit_conta');
     }
     sql('DELETE FROM tentativas_entrada');
@@ -446,7 +446,7 @@ describe('a senha esquecida num servidor sem e-mail', { timeout: 30_000 }, () =>
     try {
       const c = new Cliente(r.raiz);
       await c.pedir('GET', 'conta/eu');
-      const k = await fazerChaves(c.desafio, 'a senha de antes');
+      const k = await fazerChaves(c, 'a senha de antes');
       await c.pedir('POST', 'conta/criar', { nome: 'Vence', email: 'vence@exemplo.local', codigo: r.s.codigo(), chaves: k.chaves });
       const tarde = await pedido(c, k.semente);
       agora += 5 * 60 * 1000 + 1;
@@ -473,7 +473,7 @@ describe('a senha esquecida num servidor sem e-mail', { timeout: 30_000 }, () =>
   it('dez kits errados do mesmo lugar bloqueiam por 15 minutos', async () => {
     const { k } = await criar('teimosa');
     const c = await novo();
-    for (let i = 0; i < 10; i++) expect(await recuperar(c, {})).toBe('403 kit_conta');
+    for (let i = 0; i < 10; i++) expect(await recuperar(c, { servidor: c.servidor })).toBe('403 kit_conta');
     const r = await c.pedir('POST', 'conta/recuperar', { pedido: await pedido(c, k.semente) });
     expect([r.status, r.dados]).toEqual([429, { ok: false, erro: 'bloqueado', minutos: 15 }]);
   });
@@ -484,7 +484,7 @@ describe('a senha esquecida num servidor sem e-mail', { timeout: 30_000 }, () =>
     try {
       const c = new Cliente(r.raiz);
       await c.pedir('GET', 'conta/eu');
-      const k = await fazerChaves(c.desafio, 'a senha de antes');
+      const k = await fazerChaves(c, 'a senha de antes');
       await c.pedir('POST', 'conta/criar', { nome: 'Com e-mail', email: 'com@exemplo.local', codigo: r.s.codigo(), chaves: k.chaves });
       expect(await recuperar(c, await pedido(c, k.semente))).toBe('404 rota');
       expect((await entrarComSenha(c, 'com@exemplo.local', 'a senha de antes')).dados['ok']).toBe(true);
@@ -544,8 +544,8 @@ describe('as chaves deste aparelho são de um servidor só', { timeout: 30_000 }
   const guardado = new Map<string, string>();
   const ligados: Awaited<ReturnType<typeof ligar>>[] = [];
   let pedidos: string[] = [];
-  const novoServidor = async (arquivo = novoArquivo()) => {
-    const s = await ligar(arquivo);
+  const novoServidor = async (arquivo = novoArquivo(), mais: Parameters<typeof ligar>[1] = {}) => {
+    const s = await ligar(arquivo, mais);
     ligados.push(s);
     return s;
   };
@@ -656,7 +656,8 @@ describe('as chaves deste aparelho são de um servidor só', { timeout: 30_000 }
   });
 
   it('o mesmo servidor por dois endereços: entrar pelo segundo com a senha vale, e sair por qualquer um apaga as chaves', async () => {
-    const a = await novoServidor();
+    // quem liga o servidor diz o endereço `https` dele: é um dos nomes que ele aceita no que se assina (identidade §17)
+    const a = await novoServidor(novoArquivo(), { caminhos: () => [{ tipo: 'http', rede: 'internet', url: 'https://escola.exemplo/' }] });
     const outro = 'https://escola.exemplo/api/v1';
     const c = new Cliente(a.raiz);
     usar(c, a.raiz);

@@ -25,7 +25,7 @@ canônico (os bits de sobra do último caractere são zero; quem lê recusa qual
 - `assinatura = Ed25519.sign(segredo_assinar, utf8("ekfrase/" + contexto) ‖ 0x00 ‖ mensagem)`, 64 bytes.
 - O contexto casa com `^[a-z][a-z0-9-]{0,62}$`. Os de hoje: `certificado-aparelho`, `certificado-aparelho-posse` (a prova de
   posse, §4), `revogacao-aparelho`,
-  `caixa-da-pessoa` (§9), `cofre-da-pessoa` (§10), `sessao-aparelho` (§12), `pedido-aparelho` (§13), `senha-pelo-kit` (§15), `ficha-de-entrada` (§16) e `envelope-doc` (os envelopes dos documentos,
+  `caixa-da-pessoa` (§9), `cofre-da-pessoa` (§10), `sessao-aparelho` (§12), `pedido-aparelho` (§13), `senha-pelo-kit` (§15), `ficha-de-entrada` (§16), `criar-conta` (§18), `mudar-conta` (§19) e `envelope-doc` (os envelopes dos documentos,
   `../envelopes/README.md`) `membros-espaco` (as entradas da lista de membros, `../membros/README.md`) (o próximo: os pacotes).
 - **Conferir é estrito** (RFC 8032 §5.1.7, sem as folgas do ZIP-215): `S < L`, a pública e o `R` na codificação
   canônica, nada de ponto de ordem pequena, como no `crypto_sign_verify_detached` do libsodium. Ao ler as públicas
@@ -160,9 +160,14 @@ JSON_UNESCAPED_UNICODE)` (cuidado com o objeto vazio, que o `json_decode(…, tr
 Sem a senha e sem sessão (a senha foi redefinida pelo e-mail e as sessões caíram), um aparelho da pessoa ainda prova quem
 é com a chave DELE e pede à ponte uma de três coisas:
 ```json
-{ "v": 1, "pessoa": "<endereço da pessoa>", "aparelho": "<endereço de quem assina>", "acao": "tirar",
-  "alvo": "<endereço do aparelho a tirar>", "desafio": "<64 letras hex>", "assinatura": "<b64u>" }
+{ "v": 2, "servidor": "<o nome do servidor, §17>", "pessoa": "<endereço da pessoa>",
+  "aparelho": "<endereço de quem assina>", "acao": "tirar", "alvo": "<endereço do aparelho a tirar>",
+  "desafio": "<64 letras hex>", "assinatura": "<b64u>" }
 ```
+- `servidor` (versão 2, X13-9): o mesmo aparelho pode estar na conta da pessoa em dois servidores, e sem o nome um deles repassaria o
+  desafio do outro. O nome errado responde `outro_servidor` (409), e nunca `assinatura`, porque com `assinatura` o app apaga as chaves deste aparelho.
+- **A versão 1** é igual, sem o `servidor`. O Servidor Ekfrase a recusa (`versao`). A ponte ainda a aceita, pelos apps de antes, só na conta
+  que nunca mudou de servidor.
 - `acao`: `ver` (o aviso "a senha foi redefinida em <data>" e os aparelhos da conta), `tirar` (o `alvo` perde a guarda,
   as sessões e o "lembrar" e fica marcado "tirado"; a revogação de verdade, com a geração nova, vem quando o cofre abrir)
   ou `cancelar` (a senha de antes volta a valer e quem redefiniu perde a sessão). `alvo` só no `tirar`, e diferente de
@@ -171,7 +176,7 @@ Sem a senha e sem sessão (a senha foi redefinida pelo e-mail e as sessões caí
   `assinatura`. O `desafio` é o que a ponte sorteou para o pedido (vale uma vez e por poucos minutos).
 - **Conferir:** o formato; o desafio igual ao esperado; o aparelho da `pessoa` registrado na conta, sem revogação e sem
   "tirado"; e a assinatura com a pública de assinar do certificado dele (§4). Qualquer falha tem a mesma resposta.
-- Casos: `geracoes.json` (`pedido`: um `tirar` e um `cancelar` assinados pelo `aparelho` do mesmo arquivo).
+- Casos: `geracoes.json` (`pedido`: um `tirar` e um `cancelar` assinados pelo `aparelho` do mesmo arquivo; `pedido_v1`, os mesmos sem o servidor).
 
 ## 14. O que é só da pessoa (X6)
 O que todos os aparelhos da pessoa têm de achar sozinhos, sem combinar nada por servidor nenhum, e que ninguém de fora
@@ -210,8 +215,8 @@ tem de refazer a chave sozinho em todos os aparelhos dele.
 Num servidor sem e-mail não há link de "esqueci a senha". Quem tem o kit de 12 palavras (§6) refaz a chave da pessoa e
 assina com ela a senha nova:
 ```json
-{ "v": 1, "pessoa": "<endereço da pessoa>", "entrar": "<b64u, 32 bytes>", "cofre": { "…": "o cofre do §8" },
-  "desafio": "<64 letras hex>", "assinatura": "<b64u>" }
+{ "v": 2, "servidor": "<o nome do servidor, §17>", "pessoa": "<endereço da pessoa>", "entrar": "<b64u, 32 bytes>",
+  "cofre": { "…": "o cofre do §8" }, "desafio": "<64 letras hex>", "assinatura": "<b64u>" }
 ```
 - `entrar` é a chave de entrar da senha nova e `cofre`, a semente da pessoa fechada com a chave do cofre da mesma senha
   (§8). O `kdf` que o servidor passa a responder no `conta/parametros` é o de dentro do `cofre`. Exatamente esses campos:
@@ -226,10 +231,8 @@ assina com ela a senha nova:
 - **Só num servidor sem e-mail.** Onde há e-mail, a rota não existe (`rota`, 404): ali, a senha nova pede o e-mail, e um
   kit roubado sozinho não abre a conta. O servidor que aceita a senha pelo kit diz `"kit": true` junto do
   `email_desligado`; sem esse campo, o app manda a pessoa falar com quem cuida do servidor.
-- **O que o corpo não diz é o servidor.** Hoje cada conta nasce com uma pessoa nova, e a chave de uma pessoa só vale num
-  servidor. Se a mesma pessoa puder ter conta em dois (X13-9), um servidor malicioso poderia pedir o desafio ao outro,
-  dá-lo a quem usa o kit e levar para lá a senha assinada. Antes disso, a versão 2 deste pedido tem de trazer o endereço
-  do servidor.
+- **O `servidor` (versão 2, X13-9):** a mesma pessoa pode ter conta em dois servidores. Sem o nome, um deles pediria o desafio ao outro, o daria a
+  quem usa o kit e levaria para lá a senha assinada. O nome de outro servidor responde `outro_servidor` (409). A versão 1, sem o campo, não vale mais (`versao`).
 - Casos: `geracoes.json` (`senha_pelo_kit`: a pessoa do mesmo arquivo, com o cofre e a chave de entrar de `cofre.json`).
 
 ## 16. Entrar na conta por uma mídia (M1)
@@ -270,3 +273,59 @@ geração de agora dá a pública declarada.
 tentativa. O código barra as duas trocas: um pedido de outro aparelho no lugar do verdadeiro, e uma resposta que poria o aparelho na conta de
 outra pessoa.
 - Casos: `por-midia.json`.
+
+## 17. O nome do servidor (X13-9)
+A mesma pessoa pode ter conta em mais de um servidor. O que ela assina para um não pode servir ao outro, então o pedido leva o nome de quem o recebe:
+- num endereço `https`, a **origem**: `https://ekfrase.com`, `https://escola.exemplo:8443` (minúsculas, sem a porta de sempre, sem `/` no fim);
+- nos outros, **`no:` e o endereço do nó**, as 32 letras hex do descritor (`../nos/README.md`): `no:00112233445566778899aabbccddeeff`;
+- a origem em `http` só serve ao servidor que não tem chave de nó, que é a ponte no computador de quem desenvolve.
+
+**O servidor** compara com o nome que ele sabe ter, da configuração ou da chave dele. Nunca com o cabeçalho `Host` nem com outra coisa que veio no pedido: quem repassa um desafio repassa também
+o cabeçalho. O Servidor Ekfrase tem sempre o `no:` e, atendendo por `https`, a origem que quem cuida dele escreveu. A ponte tem um só, o `site` dos segredos dela.
+
+**O app** tira o nome do endereço em que está falando. Em `https`, é a origem, e ele não pergunta nada. Em `http`, é o que o servidor diz no campo `servidor` do `conta/eu`, e **o app recusa um
+nome `https` que venha de um endereço `http`**: seria um servidor da rede se passando pelo ekfrase.com. O servidor que não diz nenhum `servidor` é de antes da X13-9 e não entende estes pedidos.
+
+O que isto não resolve:
+- Em `http`, no primeiro contato, o app acredita em quem respondeu. Um intruso na rede da casa pode dizer o nome de outro nó da mesma rede.
+- **A senha não leva nome de servidor.** O `entrar` (§8) sai da senha e do sal, e o sal quem diz é o servidor. Quem digita num servidor mal-intencionado a mesma senha e o mesmo e-mail que usa noutro pode receber dele o sal
+  daquele outro, que qualquer um obtém pelo `conta/parametros`, e entregar assim a chave de entrar de lá. Essa chave abre a conta, e não abre o cofre: os textos seguem cifrados. Um app pode lembrar de qual servidor é cada sal e recusar
+  o mesmo sal noutro nome. O nosso ainda não faz isso.
+- Casos: `conta.json` (`nomes`).
+
+## 18. A pessoa pede a conta (X13-9)
+O pacote das chaves que cria uma conta (`conta/criar`, `conta/cadastro`, `chaves/pessoa` e a conta de antes que ganha chaves) tem estes campos:
+```json
+{ "entrar": "<b64u, 32 bytes>", "cofre": { "…": "§8" }, "assinatura_cofre": "<b64u, §10>", "caixa": { "…": "a declaração da geração de agora, §9" },
+  "certificado": { "…": "o deste aparelho, §4" }, "guarda": "<b64u, 32 bytes, §11>", "prova": "<b64u, §12>",
+  "declaracoes": [ "…" ], "aparelhos": [ { "certificado": { "…": "§4" }, "revogacao": null } ],
+  "pedido": { "v": 1, "pessoa": "<endereço da pessoa>", "servidor": "<o nome do servidor, §17>", "pacote": "<b64u, 32 bytes>",
+    "desafio": "<64 letras hex>", "assinatura": "<b64u>" } }
+```
+- **O `pedido`** é assinado pela **pessoa** (§2, contexto `criar-conta`) sobre o JSON canônico dele sem a `assinatura`. `pacote` é o SHA-256 do JSON canônico do pacote inteiro sem o campo `pedido`, e
+  `desafio` é o da sessão (o mesmo da `prova`). É obrigatório em toda conta nova. Com ele, ninguém no caminho troca a chave de entrar, tira uma revogação ou leva o pacote a outro servidor.
+- **`declaracoes` e `aparelhos`** vêm juntos, e só quando a pessoa já existe em outro servidor:
+  - `declaracoes`: as gerações da chave de caixa antes da de agora, todas, da 1 em diante e em ordem (vazia na geração 1). No máximo 200: cada uma nasceu de um aparelho revogado.
+  - `aparelhos`: de 1 a 200, com os revogados e a revogação de cada um, no formato do `rede/entrar` (`../transporte/README.md` §5.13). O aparelho que pede está entre eles, sem revogação.
+  - Sem os dois campos, a pessoa nasce ali, e a `caixa` tem de ser a da geração 1.
+- **Conferir**, nesta ordem: os campos exatos; o `servidor` do pedido (`outro_servidor`, 409); o cofre, a caixa, o certificado, a prova e o pedido, todos da mesma pessoa (`chaves`); que o aparelho que pede não
+  foi revogado, na lista ou no que o servidor já sabia (`revogado`, 409). Sem o campo `pedido`, o app é de antes: `versao`.
+- Um aparelho da lista que não confere, ou que já é de outra conta dali, fica de fora, e a conta nasce sem ele. As revogações que o servidor já tinha continuam valendo, mesmo que o pacote não as traga.
+- A pessoa que já está ali pelo segundo caminho (`rede/entrar`) ganha com este pacote a senha, o cofre e o e-mail. O código do servidor não é pedido: quem assina é a própria pessoa. Se ela já tem conta com
+  senha ali, a resposta é `conta_daqui` (409), e o app entra nela com a senha.
+- Casos: `conta.json` (`pacote`).
+
+## 19. A pessoa avisa o servidor que ela deixou (X13-9)
+```json
+{ "v": 1, "pessoa": "<endereço da pessoa>", "servidor": "<o nome do servidor que a conta deixa, §17>",
+  "para": "https://ekfrase.com/", "desafio": "<64 letras hex>", "assinatura": "<b64u>" }
+```
+- Assinado pela **pessoa** (§2, contexto `mudar-conta`), sobre um desafio do `chaves/desafio`. `para` é o endereço da web do servidor em que a conta está agora: `http` ou `https`, terminado em `/`, sem usuário,
+  busca nem `#`, com até 300 letras.
+- O servidor passa a guardar a conta como segundo caminho: saem a senha, o cofre e o e-mail, e ficam a pessoa, os aparelhos e os documentos. Ele guarda à parte o resumo da chave de entrar e o `para`, e responde
+  `conta_mudou` (409, com o `para`) **só a quem entra com a senha certa ou ainda tem a sessão de antes**. A senha errada responde como sempre.
+- O app pergunta antes de trocar de servidor. O `para` diz aonde a pessoa disse que foi, e não que aquele servidor mereça confiança.
+- Com o cofre trancado, a conta não sai (`trancado`, 409). Também não sai enquanto vale o "não fui eu" de uma troca de e-mail, que dura 7 dias: a resposta é `email_recente` (409, com `ate`). Sem isso, quem tomasse a conta e trocasse o
+  e-mail apagaria com este pedido o link que a devolve ao dono.
+- Hoje só o Servidor Ekfrase aceita este pedido.
+- Casos: `conta.json` (`mudanca`).

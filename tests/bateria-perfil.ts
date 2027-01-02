@@ -27,7 +27,7 @@ export function bateriaDoPerfil(alvo: () => AlvoDasChaves): void {
   };
   const criar = async (nome: string) => {
     const c = await novo();
-    const k = await fazerChaves(c.desafio, SENHA);
+    const k = await fazerChaves(c, SENHA);
     const r = await alvo().criarCom(c, { nome: `Pessoa ${nome}`, email: email(nome) }, k.chaves);
     expect(r.dados, JSON.stringify(r.dados)).toMatchObject({ ok: true });
     limparLimites();

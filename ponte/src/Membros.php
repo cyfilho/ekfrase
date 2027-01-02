@@ -1043,6 +1043,36 @@ final class Membros
         return ['ficou' => 'nova', 'n' => $s['ultimo']['n'], 'id' => $s['ultimo']['id']];
     }
 
+    /**
+     * X13-9: uma pessoa que já existia em outro servidor acabou de ganhar conta aqui (`$pacote`, o do `Chaves::lerPacote`).
+     * Ela volta a ser membro dos espaços cuja lista já a tinha, sem outro convite. A chave pública dela aparece em toda
+     * entrada que fala dela. Roda depois que a conta já está gravada: um espaço que falhe aqui não desfaz a conta, e se
+     * acerta na próxima lista que alguém levar.
+     */
+    public static function chegou(array $pacote): void
+    {
+        if ($pacote['trazida'] === null) {
+            return;
+        }
+        $espacos = Banco::linhas(
+            'SELECT DISTINCT e.id, e.nome, e.dono_conta FROM doc_registro r JOIN doc_espacos e ON e.id = r.espaco_id WHERE INSTR(CAST(r.entrada AS BINARY), :a) > 0',
+            ['a' => (string) $pacote['pessoa']['json']['assinar']]
+        );
+        foreach ($espacos as $l) {
+            $esp = ['id' => (int) $l['id'], 'nome' => (string) $l['nome'], 'dono' => (int) $l['dono_conta']];
+            try {
+                Docs::travado($esp['id'], static function () use ($esp): void {
+                    [$s] = self::guardado($esp['id'], $esp['nome']);
+                    if ($s !== null) {
+                        self::refazerOsMembros($esp, $s);
+                    }
+                });
+            } catch (\Throwable $e) {
+                error_log('[ponte] a pessoa que chegou não entrou no espaço ' . $esp['id'] . ': ' . $e->getMessage());
+            }
+        }
+    }
+
     /** Põe em `doc_membros`, `escopos_fechados` e `lista_v` o que a lista inteira diz, seja o que for que estava lá. */
     private static function refazerOsMembros(array $esp, array $s): void
     {

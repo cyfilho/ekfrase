@@ -9,12 +9,14 @@ import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer as criarCifrado, getCACertificates, setDefaultCACertificates, TLSSocket } from 'node:tls';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { assinarMudancaDeConta } from '@ekfrase/identidade';
 import { dataEscrita, lerOpcoesDeEmail } from '../sistema/servidor/src/correio.ts';
 import { criarServidor } from '../sistema/servidor/src/index.ts';
 import { escrever, temaDo } from '../sistema/servidor/src/mensagem.ts';
 import { mandarPorSmtp, montarCarta, type Carta, type Smtp } from '../sistema/servidor/src/smtp.ts';
 import { Cliente, fazerChaves } from './apoio-protocolo.ts';
+import { sqlNoServidor } from './sql-do-servidor.ts';
 
 const pasta = mkdtempSync(join(tmpdir(), 'ekfrase-servidor-email-'));
 afterAll(() => rmSync(pasta, { recursive: true, force: true }));
@@ -121,7 +123,7 @@ describe('a carta', () => {
   });
 
   it('nenhum aviso sai com um {parâmetro} sem valor ou uma chave sem texto, nos dois idiomas', () => {
-    const p = { nome: 'Ana', quando: '25/12/2026 14:30', minutos: 60, horas: 24, dias: 7, email: 'a@b.com', aparelho: 'Celular' };
+    const p = { nome: 'Ana', quando: '25/12/2026 14:30', minutos: 60, horas: 24, dias: 7, email: 'a@b.com', aparelho: 'Celular', para: 'https://ekfrase.com/' };
     const tipos: Record<string, string[]> = {
       redefinir: ['ola', 'texto', 'nao_fui'],
       senha_trocada: ['ola', 'texto', 'nao_fui'],
@@ -130,6 +132,7 @@ describe('a carta', () => {
       email_novo: ['ola', 'texto', 'nao_fui'],
       email_trocado: ['ola', 'texto', 'nao_fui'],
       email_ja_usado: ['ola', 'texto', 'nao_fui'],
+      conta_mudou: ['ola', 'texto', 'nao_fui'],
     };
     for (const idioma of ['pt-BR', 'en']) {
       for (const [tipo, partes] of Object.entries(tipos)) {
@@ -218,13 +221,65 @@ describe('o SMTP', () => {
     const { porta } = await s.ligar(0);
     const c = new Cliente(`http://127.0.0.1:${porta}/api/v1/`);
     await c.pedir('GET', 'conta/eu');
-    const { chaves } = await fazerChaves(c.desafio, 'uma senha');
+    const { chaves } = await fazerChaves(c, 'uma senha');
     await c.pedir('POST', 'conta/criar', { nome: 'Ana', email: 'ana@exemplo.local', codigo: s.codigo(), chaves });
     expect((await c.pedir('POST', 'conta/esqueci', { email: 'ana@exemplo.local', app: 'writer', idioma: 'en' })).dados).toEqual({ ok: true });
     await s.desligar();
     expect(textos(f)).toContain('RCPT TO:<ana@exemplo.local>');
     expect(textos(f)).toContain('.');
     expect(erros).toEqual([]);
+  });
+
+  it('a conta que mudou de servidor: o aviso chega ao e-mail dela e diz aonde ela foi', async () => {
+    const f = await smtpDeMentira();
+    const s = criarServidor({ arquivo: join(pasta, 'mudou', 'ekfrase.db'), nome: 'Casa', email: { site: 'https://site.teste', envio: paraEle(f) } });
+    const { porta } = await s.ligar(0);
+    const c = new Cliente(`http://127.0.0.1:${porta}/api/v1/`);
+    await c.pedir('GET', 'conta/eu');
+    const { chaves, pessoa } = await fazerChaves(c, 'uma senha');
+    await c.pedir('POST', 'conta/criar', { nome: 'Ana', email: 'ana@exemplo.local', codigo: s.codigo(), chaves });
+    const desafio = String((await c.pedir('POST', 'chaves/desafio', {})).dados['desafio']);
+    const pedido = assinarMudancaDeConta(pessoa, { servidor: c.servidor, para: 'https://ekfrase.com/', desafio });
+    expect((await c.pedir('POST', 'conta/mudar', { pedido })).dados).toEqual({ ok: true, mudou_para: 'https://ekfrase.com/' });
+    await s.desligar();
+    const l = textos(f);
+    expect(l.filter((x) => x.startsWith('RCPT'))).toEqual(['RCPT TO:<ana@exemplo.local>']);
+    const blocos = l.join('\n').split(/--ekfrase-[0-9a-f]+(?:--)?\n?/);
+    const texto = Buffer.from(blocos[1]!.slice(blocos[1]!.indexOf('\n\n')).replace(/\s/g, ''), 'base64').toString();
+    expect(texto).toContain('passou para https://ekfrase.com/.');
+  });
+
+  it('quem tomou a conta e trocou o e-mail não a leva para outro servidor enquanto o "não fui eu" do dono vale', async () => {
+    const f = await smtpDeMentira();
+    const arquivo = join(pasta, 'tomada', 'ekfrase.db');
+    const s = criarServidor({ arquivo, nome: 'Casa', email: { site: 'https://site.teste', envio: paraEle(f) } });
+    const { porta } = await s.ligar(0);
+    const c = new Cliente(`http://127.0.0.1:${porta}/api/v1/`);
+    await c.pedir('GET', 'conta/eu');
+    const { chaves, pessoa } = await fazerChaves(c, 'uma senha');
+    await c.pedir('POST', 'conta/criar', { nome: 'Ana', email: 'ana@exemplo.local', codigo: s.codigo(), chaves });
+    const mudar = async () => {
+      const desafio = String((await c.pedir('POST', 'chaves/desafio', {})).dados['desafio']);
+      return c.pedir('POST', 'conta/mudar', { pedido: assinarMudancaDeConta(pessoa, { servidor: c.servidor, para: 'https://ekfrase.com/', desafio }) });
+    };
+    /** O código do link do último e-mail para este endereço (o servidor manda depois da resposta). */
+    const codigoPara = async (email: string) => {
+      const deste = () => textos(f).join('\n').split('RCPT TO:').filter((x) => x.startsWith(`<${email}>`)).at(-1) ?? '';
+      await vi.waitFor(() => expect(deste()).toMatch(/\n\.(\n|$)/));
+      const bloco = deste().split(/--ekfrase-[0-9a-f]+(?:--)?\n?/)[1]!;
+      return /[0-9a-f]{64}/.exec(Buffer.from(bloco.slice(bloco.indexOf('\n\n')).replace(/\s/g, ''), 'base64').toString())![0];
+    };
+
+    expect((await c.pedir('POST', 'conta/perfil', { nome: 'Ana', email: 'ladrao@exemplo.local', entrar_atual: chaves.entrar })).dados['ok']).toBe(true);
+    expect((await c.pedir('POST', 'conta/cadastro', { codigo: await codigoPara('ladrao@exemplo.local') })).dados['ok']).toBe(true);
+    const r = await mudar();
+    expect(r).toEqual({ status: 409, dados: { ok: false, erro: 'email_recente', ate: expect.any(Number) } });
+    expect(Number(r.dados['ate']) - Date.now()).toBeGreaterThan(6.9 * 86_400_000);
+
+    // o dono desfaz a troca pelo link que recebeu, e a conta está onde estava
+    expect((await c.pedir('POST', 'conta/cadastro', { codigo: await codigoPara('ana@exemplo.local') })).dados['ok']).toBe(true);
+    expect(sqlNoServidor(arquivo, 'SELECT email FROM contas')).toBe('ana@exemplo.local');
+    await s.desligar();
   });
 });
 

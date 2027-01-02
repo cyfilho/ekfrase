@@ -47,7 +47,7 @@ import { contaAtual } from '../packages/interface/src/ponte.ts';
 import * as midia from '../packages/interface/src/por-midia.ts';
 import { ArmazemMemoria } from '../packages/sincronia/src/index.ts';
 import { oQueEh } from '../packages/transporte/src/index.ts';
-import { Cliente, entrarComSenha, fazerChaves, type Chaves, type Resposta } from './apoio-protocolo.ts';
+import { Cliente, comPedido, entrarComSenha, fazerChaves, type Chaves, type Resposta } from './apoio-protocolo.ts';
 import type { Alvo } from './bateria-conta.ts';
 
 export interface AlvoDasChaves extends Alvo {
@@ -84,7 +84,7 @@ export function bateriaDasChaves(alvo: () => AlvoDasChaves): void {
   }
   async function criar(nome: string, email: string, senha: string) {
     const c = await cliente();
-    const k = await fazerChaves(c.desafio, senha);
+    const k = await fazerChaves(c, senha);
     const r = await criarCom(c, nome, email, k.chaves);
     expect(r.dados, JSON.stringify(r.dados)).toMatchObject({ ok: true });
     return { c, k };
@@ -108,7 +108,7 @@ export function bateriaDasChaves(alvo: () => AlvoDasChaves): void {
     const c = await cliente();
     const kdf = novosParametros();
     const nova = await derivarDaSenha(senha, kdf);
-    const k = await fazerChaves(c.desafio, senha, { kdf });
+    const k = await fazerChaves(c, senha, { kdf });
     const r = await c.pedir('POST', 'conta/redefinir', { codigo, entrar: b64(nova.entrar), kdf, chaves: k.chaves });
     expect(r.dados['ok']).toBe(true);
     return { c, kdf, nova, r };
@@ -137,7 +137,7 @@ export function bateriaDasChaves(alvo: () => AlvoDasChaves): void {
 
   it('criar conta: pacote estragado, de outra pessoa ou com a pessoa de outra conta é recusado', async () => {
     const c = await cliente();
-    const k = await fazerChaves(c.desafio, 'senha qualquer 1');
+    const k = await fazerChaves(c, 'senha qualquer 1');
     const outra = novaPessoa().identidade;
     const casos: [string, unknown][] = [
       ['cofre assinado por outra pessoa', { ...k.chaves, assinatura_cofre: assinarCofre(outra, k.chaves.cofre) }],
@@ -148,11 +148,15 @@ export function bateriaDasChaves(alvo: () => AlvoDasChaves): void {
       ['campo a mais', { ...k.chaves, senha: 'x' }],
     ];
     const tentar = (chaves: unknown) => criarCom(c, 'X', 'recusada-x2@exemplo.local', chaves);
-    for (const [nome, chaves] of casos) expect((await tentar(chaves)).dados['erro'], nome).toBe('chaves');
+    for (const [nome, chaves] of casos) {
+      expect((await tentar(chaves)).dados['erro'], nome).toBe('chaves');
+      // e nem com o pedido refeito pela pessoa (X13-9): o que barra é a parte, não só o resumo do pacote
+      expect((await tentar(comPedido(k.pessoa, c, chaves as object))).dados['erro'], `${nome}, assinado de novo`).toBe('chaves');
+    }
     // a pessoa (o kit) de outra conta não vira uma segunda conta
-    expect((await tentar((await fazerChaves(c.desafio, 'senha qualquer 1', { semente: ana.semente })).chaves)).status).toBe(409);
+    expect((await tentar((await fazerChaves(c, 'senha qualquer 1', { semente: ana.semente })).chaves)).status).toBe(409);
     // X4c-3 (R2e M4): o certificado sem a prova de posse (a versão 1) é de um app de antes
-    const v1 = { ...k.chaves, certificado: emitirCertificado(k.pessoa, k.aparelho.publicas, 'Notebook de teste') };
+    const v1 = comPedido(k.pessoa, c, { ...k.chaves, certificado: emitirCertificado(k.pessoa, k.aparelho.publicas, 'Notebook de teste') });
     expect((await tentar(v1)).dados['erro']).toBe('versao');
     expect(sql("SELECT COUNT(*) FROM contas WHERE email = 'recusada-x2@exemplo.local'")).toBe('0');
   }, 30_000);
@@ -263,8 +267,8 @@ export function bateriaDasChaves(alvo: () => AlvoDasChaves): void {
     ).toThrow(/Duplicate entry|UNIQUE constraint failed: id_aparelhos\.endereco/);
     // o pacote de uma conta nova com o aparelho de outra conta também não passa
     const cRui = await cliente();
-    const kRepetido = await fazerChaves(cRui.desafio, 'senha qualquer 2');
-    const pacote = { ...kRepetido.chaves, certificado: apresentarAparelho(kRepetido.pessoa, bia.aparelho, 'X'), prova: provarSessao(bia.aparelho, cRui.desafio) };
+    const kRepetido = await fazerChaves(cRui, 'senha qualquer 2');
+    const pacote = comPedido(kRepetido.pessoa, cRui, { ...kRepetido.chaves, certificado: apresentarAparelho(kRepetido.pessoa, bia.aparelho, 'X'), prova: provarSessao(bia.aparelho, cRui.desafio) });
     const res = await criarCom(cRui, 'Zé', 'ze-alheio@exemplo.local', pacote);
     expect([res.status, res.dados['erro']]).toEqual([409, 'aparelho_alheio']);
     expect(sql("SELECT COUNT(*) FROM contas WHERE email = 'ze-alheio@exemplo.local'")).toBe('0');
@@ -445,10 +449,10 @@ export function bateriaDasChaves(alvo: () => AlvoDasChaves): void {
     const { c: antigo, k } = await criar('Cida Chaves', 'cida-x2@exemplo.local', 'senha da Cida 1');
     const { c, kdf } = await redefinir('cida-x2@exemplo.local', 'senha nova da Cida');
     passarEspera();
-    const nova = await fazerChaves(c.desafio, 'senha nova da Cida', { kdf });
+    const nova = await fazerChaves(c, 'senha nova da Cida', { kdf });
     const errada = await derivarDaSenha('outra', kdf);
     expect((await c.pedir('POST', 'chaves/pessoa', { entrar: b64(errada.entrar), chaves: nova.chaves })).dados['erro']).toBe('senha_atual');
-    const outroKdf = await fazerChaves(c.desafio, 'senha nova da Cida');
+    const outroKdf = await fazerChaves(c, 'senha nova da Cida');
     expect((await c.pedir('POST', 'chaves/pessoa', { entrar: nova.chaves.entrar, chaves: outroKdf.chaves })).dados['erro']).toBe('chaves');
     // o aparelho de antes estava com um documento aberto: o aviso dele sai junto
     sql(`INSERT INTO doc_espacos (nome, dono_conta) SELECT 'presenca-da-cida', id FROM contas WHERE email = 'cida-x2@exemplo.local'`);
@@ -533,7 +537,7 @@ export function bateriaDasChaves(alvo: () => AlvoDasChaves): void {
     await criar('Joana Chaves', 'joana-x2@exemplo.local', 'senha da Joana 1');
     const { c, kdf } = await redefinir('joana-x2@exemplo.local', 'senha nova da Joana');
     passarEspera();
-    const nova = await fazerChaves(c.desafio, 'senha nova da Joana', { kdf });
+    const nova = await fazerChaves(c, 'senha nova da Joana', { kdf });
     const antes = emails().length;
     expect((await c.pedir('POST', 'chaves/pessoa', { entrar: nova.chaves.entrar, chaves: nova.chaves, app: 'vernakula' })).dados['ok']).toBe(true);
     await new Promise((r) => setTimeout(r, 300));
@@ -586,7 +590,7 @@ export function bateriaDasChaves(alvo: () => AlvoDasChaves): void {
       const s = await cliente();
       const d = (await s.pedir('POST', 'chaves/desafio', {})).dados['desafio'] as string;
       expect(d).toMatch(/^[0-9a-f]{64}$/);
-      const p = assinarPedido(quem, k.pessoa.endereco, acao, alvo, d);
+      const p = assinarPedido(quem, k.pessoa.endereco, acao, alvo, d, s.servidor);
       return s.pedir('POST', 'chaves/assinado', { pedido: mexer ? mexer(p) : p });
     };
     // sem redefinição: o aviso não tem nada; tirar e cancelar não valem
@@ -601,10 +605,22 @@ export function bateriaDasChaves(alvo: () => AlvoDasChaves): void {
       const s = await cliente();
       const outra = await cliente();
       const d = (await s.pedir('POST', 'chaves/desafio', {})).dados['desafio'] as string;
-      const p = assinarPedido(k.aparelho, k.pessoa.endereco, 'ver', null, d);
+      const p = assinarPedido(k.aparelho, k.pessoa.endereco, 'ver', null, d, s.servidor);
       expect((await outra.pedir('POST', 'chaves/assinado', { pedido: p })).dados['erro']).toBe('assinatura');
       expect((await s.pedir('POST', 'chaves/assinado', { pedido: p })).dados['ok']).toBe(true);
       expect((await s.pedir('POST', 'chaves/assinado', { pedido: p })).dados['erro']).toBe('assinatura');
+    }
+    // X13-9: o pedido feito para outro servidor diz isso (com `assinatura`, o app apagaria as chaves daqui), e trocar o nome depois estraga a assinatura
+    {
+      const s = await cliente();
+      const desafio = async () => (await s.pedir('POST', 'chaves/desafio', {})).dados['desafio'] as string;
+      const repassado = assinarPedido(k.aparelho, k.pessoa.endereco, 'ver', null, await desafio(), 'https://outro.exemplo');
+      const r = await s.pedir('POST', 'chaves/assinado', { pedido: repassado });
+      expect([r.status, r.dados['erro']]).toEqual([409, 'outro_servidor']);
+      const trocado = { ...assinarPedido(k.aparelho, k.pessoa.endereco, 'ver', null, await desafio(), 'https://outro.exemplo'), servidor: s.servidor };
+      expect((await s.pedir('POST', 'chaves/assinado', { pedido: trocado })).dados['erro']).toBe('assinatura');
+      const { servidor: _, ...semNome } = assinarPedido(k.aparelho, k.pessoa.endereco, 'ver', null, await desafio(), s.servidor);
+      expect((await s.pedir('POST', 'chaves/assinado', { pedido: semNome })).dados['erro']).toBe('versao');
     }
     // quem tem o e-mail do Rui redefine a senha
     const { c: ladrao } = await redefinir(email, 'senha do ladrão');
@@ -656,7 +672,7 @@ export function bateriaDasChaves(alvo: () => AlvoDasChaves): void {
     const comOCodigo = (rota: string, corpo: unknown) => (rota === 'conta/criar' ? { ...(corpo as object), ...alvo().criar } : corpo);
     /** Passa a falar "deste" aparelho (o chaves.ts guarda o estado em memória como uma aba guardaria). */
     async function em(a: Aparelho) {
-      app.usarPonte((async (metodo: 'GET' | 'POST', rota: string, corpo?: unknown) => (await a.c.pedir(metodo, rota, comOCodigo(rota, corpo))).dados) as app.Pedir);
+      app.usarPonte((async (metodo: 'GET' | 'POST', rota: string, corpo?: unknown) => (await a.c.pedir(metodo, rota, comOCodigo(rota, corpo))).dados) as app.Pedir, a.c.servidor);
       usarArmazem({ getItem: (k) => a.m.get(k) ?? null, setItem: (k, v) => void a.m.set(k, v), removeItem: (k) => void a.m.delete(k) });
       const v = await app.verChaves();
       return v;

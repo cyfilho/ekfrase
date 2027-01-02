@@ -1061,7 +1061,9 @@ só conta quando uma página carrega de verdade, e a versão que falhou é tenta
 | **X13-6** (feita em 26/12/2026) | o marco da saída (até onde vai a cadeia de cada aparelho de quem sai ou perde um capítulo), a lista de membros por qualquer caminho e a regra dos dois ramos | quem foi tirado no ekfrase.com não escreve mais por um servidor da rede que ficou sem internet, depois que a lista chega; casos em `docs/protocolo/membros/` | Opus, Extra High |
 | **X13-7** (feita em 31/12/2026) | o descritor de nó (`docs/protocolo/nos/`), o papel `guarda` na lista e a poda (o servidor apaga o que uma base cobre) | casos em JSON; um aparelho novo monta tudo depois da poda | Opus, alto |
 | **X13-8** (feita em 31/12/2026) | os dois caminhos ao mesmo tempo: o servidor da rede ao lado do ekfrase.com, com a entrada pela chave do aparelho e o código | sem internet, dois computadores seguem juntos pela rede; ela volta, e tudo chega ao ekfrase.com | Opus, alto |
-| **X13-9** | a conta que muda de servidor: nasce na rede e vai ao ekfrase.com ou à comunidade com a mesma pessoa (as mesmas 12 palavras), os documentos e as histórias compartilhadas; o pedido de senha nova pelo kit passa a dizer o servidor (identidade §15) | a conta só da rede entra no ekfrase.com com tudo, sem documento repetido nem coautor perdido | Opus, Extra High |
+| **X13-9a** | o protocolo e os dois servidores, sem tela: o nome do servidor no que se assina, a conta que nasce de uma pessoa que já existe, a conta que vira segundo caminho, quem volta aos espaços ao chegar | os casos novos em JSON e as baterias passam na ponte e no servidor | Opus, Extra High |
+| **X13-9b** | a ida: da rede para o ekfrase.com ou para a comunidade, no Desktop, com as telas e os documentos | a conta só da rede entra no ekfrase.com com tudo, sem documento repetido nem coautor perdido | Opus, Extra High |
+| **X13-9c** | a volta: do ekfrase.com para um servidor próprio ou da comunidade | o coautor que só tem conta no ekfrase.com continua na história, e o celular da pessoa também | Opus, Extra High |
 | **X13-10** | dentro do Desktop: "Este computador é o servidor", o endereço, o código, quem está ligado, desligar | o roteiro no Electron liga o servidor e outro Desktop entra por ele | Opus, alto |
 | **X13-11** | celulares e tablets: o servidor entrega os apps ao navegador, com o botão e o aviso; o que falta aos apps numa página sem HTTPS (`crypto.randomUUID`, a área de transferência) | um celular escreve no Writer pelo endereço da rede; desligado, a porta não entrega página nenhuma | Opus, alto |
 | **X13-12** | o servidor sozinho: o executável (Windows e Linux), o Docker e o Raspberry Pi, a cópia de segurança, o CORS das origens configuradas, o `docs/SERVIDOR.md` do público e a revisão de segurança do conjunto | instala seguindo só o guia, num Linux limpo do CI do público | Opus, alto |
@@ -1105,6 +1107,85 @@ entrar na conta era desconhecido do outro enquanto a nuvem estava fora (`GET doc
 - Sem data: o Writer no computador (a casca) e o Writer OS não têm o segundo caminho, porque não têm o fio. O site também não: uma página HTTPS não abre um endereço da rede local.
 - Uma história cujo dono não usa aquele servidor não vai por ele. A que tem um coautor de fora vai, sem o que esse coautor escreve, que segue chegando pela nuvem.
 - O servidor da rede só fica sabendo que um aparelho foi tirado da conta quando outro, que viu a revogação, fala com ele.
+
+**O desenho da X13-9, a conta que muda de servidor (02/01/2027; DEC-P106; ainda sem código).**
+
+*As respostas do Alcy.*
+1. **A conta que ficou no servidor da casa vira o segundo caminho.** Há uma conta com senha, a do servidor novo. O da casa passa a reconhecer os aparelhos pela chave, como na X13-8. Pela mesma regra, quem já
+   tem conta no ekfrase.com não cria outra com senha no servidor da casa.
+2. **O e-mail que já tem conta lá, com outras 12 palavras: o app avisa e não junta.** Dá duas saídas: usar outro e-mail, ou entrar na conta que existe e levar os textos por arquivo `.ekfr`.
+3. **A história dividida com quem só tem conta na casa segue dividida.** O aparelho da dona, que fala com os dois servidores, leva ao ekfrase.com o que o coautor escreveu, cifrado. O app diz a ela quem ainda só está na casa.
+4. **A volta entra já na X13-9:** quem tem conta no ekfrase.com também pode levá-la a um servidor próprio ou da comunidade. A conta do ekfrase.com fica como está até a pessoa a excluir.
+
+*A ida, passo a passo (X13-9b).* No castelo do Desktop, em Minha conta:
+1. A pessoa escolhe o destino e dá a senha. O cofre abre, e a semente fica na memória só até o passo 4.
+2. O destino cria a conta com a **mesma** pessoa. No ekfrase.com, com o código que chega por e-mail. Na comunidade, com o código do servidor. A senha pode ser a mesma, porque o sal é outro e nenhum servidor a vê.
+3. O servidor da casa troca a conta com senha por uma `pela_rede`, com um pedido assinado pela pessoa.
+4. O Desktop passa a ter o destino como servidor da conta e o da casa como servidor da rede. As janelas recarregam, e a sincronia da X13-8 leva os documentos.
+
+Cada passo pode cair e ser repetido. Até o 3, nada mudou no servidor da casa. Entre o 3 e o 4, o app abre oferecendo terminar. **Nenhum passo apaga documento.** Cada app do Desktop é um aparelho com sua sessão (DEC-P099),
+então cada um pede a senha na primeira vez que abrir, com o e-mail pronto. A tela diz quais apps ainda não entraram, porque os documentos de um app só sobem quando ele abre. Até lá, eles seguem no servidor da casa.
+
+*O que o destino recebe ao criar a conta.* O pacote de hoje só serve a uma pessoa que acabou de nascer: ele exige a geração 1 e traz um aparelho. O novo leva também:
+- a declaração da geração de agora e as de antes (identidade §9), porque quem já tirou um aparelho está na 2 ou mais;
+- todos os aparelhos, **com as revogações**, no formato do `rede/entrar` (transporte §5.13). Sem os que saíram, um computador roubado voltaria pelo servidor novo, e o que ele escrevesse depois seria aceito;
+- o pedido assinado pela pessoa, com o nome do servidor (abaixo).
+
+Se o destino já conhece a pessoa como `pela_rede`, essa conta ganha a senha, o cofre e o e-mail, sem código. Quem assina é a pessoa, e um aparelho sozinho não consegue. Se a pessoa já tem conta com senha ali, o app só entra nela.
+
+*O nome do servidor no que se assina.* Com a mesma pessoa em dois servidores, um deles, mal-intencionado, poderia pegar o desafio do outro, dá-lo à pessoa e levar para lá a assinatura. Passam a dizer para qual servidor são: a senha nova
+pelo kit (identidade §15, versão 2), o pedido do aparelho (§13, versão 2) e a criação da conta (contexto novo, obrigatório em toda conta nova).
+- O nome é a origem, quando o endereço é `https` (`https://ekfrase.com`), e `no:<endereço>` do descritor nos outros (`docs/protocolo/nos/`).
+- Cada servidor compara com o **seu** nome, que vem da configuração ou da chave dele, nunca do cabeçalho `Host`: quem repassa o pedido escolhe esse cabeçalho. Na ponte, é o `Email::site()`.
+- A versão 1 do kit deixa de valer no Servidor Ekfrase (`versao`). A versão 1 do pedido do aparelho segue valendo na ponte só para a conta que nunca mudou de servidor, para o "não fui eu" dos programas que ainda não se atualizaram.
+- **O limite:** num endereço `http`, o primeiro contato confia em quem respondeu, como já era na X13-8. O QR da X14 resolve.
+
+*Os espaços e as histórias divididas.*
+- O nome do espaço sai da pessoa, e por isso continua o mesmo. Nada é copiado nem recifrado.
+- **Quem chega volta aos seus lugares.** A ponte ganha o que o servidor já faz no `porNosEspacosDaLista`: a pessoa nova ali vira membro de todo espaço cuja lista já a tinha. O coautor que muda depois não precisa de convite.
+- **O texto de quem só está na casa.** O ekfrase.com recusa os envelopes dele (`desconhecido`). O aparelho da dona faz uma base inteira quando a nuvem não cobre o que ele escreveu, e ela o leva. Um aparelho novo, que não conhece
+  esse coautor, aceita a base inteira na hora (envelopes §3, regra 7). O administrador também pode fazê-la. O Coautor não.
+- **A poda:** o destino recebe as bases, também as feitas por outros aparelhos, como o caminho `rede` já faz. A condição do `ponte.ts` passa a valer também para o servidor da conta quando ele não tem o que a base cobre.
+- **Os convites abertos** seguem valendo com o mesmo link, nos dois servidores, porque estão na lista assinada. Se duas pessoas aceitarem o mesmo em servidores diferentes, a regra dos ramos fica com uma (membros §9), e a outra lê que o convite já foi usado.
+- **A época do ramo que perdeu** (a pendência da X13-6): o teste com os dois servidores de verdade entra na X13-9b.
+
+*Os outros programas da pessoa.* O Writer no computador e o Writer OS não têm o segundo caminho. O servidor da casa guarda, da conta que saiu, o resumo da chave de entrar e o endereço novo, e responde `conta_mudou` com ele só a quem entra
+com a senha certa ou ainda tem a sessão. O app mostra o endereço e **pergunta**. Ele nunca troca de servidor sozinho. Os textos do aparelho ficam onde estão e sobem depois de entrar.
+
+*O link do e-mail.* Hoje ele abre no navegador uma página que faz nascer uma pessoa nova, com outras 12 palavras. No cadastro pedido por uma mudança, o e-mail traz só o código, e a página do link, se alguém chegar a ela, manda voltar ao Desktop.
+
+*De quem são as chaves deste aparelho.* O `ekfrase.aparelho-servidor` guarda hoje endereços, e não sabe se dois deles são o mesmo servidor. Passa a guardar o nome do servidor, com os endereços dele embaixo. Sair de um tira só ele da lista, e as chaves
+só se apagam quando não sobra nenhum. O "Sair" do menu continua a deixar o computador limpo: ele sai dos dois.
+
+*O que mais vai:* o personagem, a foto, o inventário e a marca da passagem do Writer (`escrita/migracao`). **O que não vai:** as escolas, os textos da escola, os arquivos do Vernákula e os feedbacks, que só existem no ekfrase.com.
+
+*A volta (X13-9c).* O mesmo botão. Três coisas mudam:
+- **O ekfrase.com vira o segundo caminho do Desktop, com sessão.** A ponte não tem o fio que reconhece o aparelho pela chave, e a conta de lá continua com a senha dela. O Desktop guarda a sessão dos dois servidores, e o `TransportePonte` aprende a ser
+  o caminho do lado por HTTP. Sem isso, quem divide a história pelo ekfrase.com deixaria de receber o que a dona escreve, e os celulares dela também.
+- **As senhas ficam duas** até a pessoa excluir a conta do ekfrase.com, e a tela diz isso. Tirar um aparelho vale nos dois quando o Desktop fala com os dois. Se um está fora, fica pendente.
+- **Excluir a conta do ekfrase.com** apaga de lá os espaços de que ela é dona. Antes, a tela mostra as histórias divididas e quem só tem conta ali, pelo nome.
+
+*O que fica de fora:* juntar duas contas de pessoas diferentes. Entrar nos outros apps do Desktop sem digitar a senha de novo.
+
+**Como ficou a X13-9a (02/01/2027; `docs/protocolo/identidade/README.md` §13, §15 e §17 a §19).** O protocolo e os dois servidores estão prontos, sem tela. Nenhum app leva uma conta ainda.
+- **O nome do servidor** vai em tudo o que a pessoa ou o aparelho assina para entrar, criar conta, trocar a senha pelo kit ou pedir algo sem sessão. Em `https`, o app usa o endereço que está vendo. Em `http`, usa o que o servidor diz no
+  `conta/eu` (`servidor`), e recusa um nome `https` vindo dali. O pedido com o nome de outro dá `outro_servidor`. Ele não dá `assinatura`, porque com esse erro o app apaga as chaves do aparelho.
+- **Criar conta** leva um pedido que a pessoa assina sobre o pacote inteiro. Um app de antes recebe `versao` e pede para atualizar. Entrar, trocar a senha e sincronizar seguem funcionando nele.
+- **A pessoa que já existe** chega com as declarações de antes e todos os aparelhos, com as revogações. O aparelho revogado não volta pelo destino, e quem chega volta aos espaços cuja lista já a tinha. Vale na ponte e no Servidor Ekfrase.
+- **No Servidor Ekfrase,** `conta/mudar` faz da conta com senha uma `pela_rede`, e o `conta/criar` faz o contrário, sem código, porque quem assina é a pessoa. O aviso `conta_mudou`, com o endereço novo, só vai a quem acerta a senha ou ainda tem a
+  sessão.
+- **Na ponte,** o cadastro pedido com `mudanca: true` leva só o código. O e-mail que já tem conta recebe a mesma carta, e só quem digita o código fica sabendo (`tem_conta`).
+- **O servidor com HTTPS na frente** precisa do `--caminho https://…`. Sem ele, ninguém cria conta por aquele endereço (`outro_servidor`).
+
+*Escolhas que não estavam no desenho:*
+- O nome `no:` vem no `conta/eu`, e não de um `GET no` a mais.
+- O pedido de criar a conta é obrigatório também para quem começa com uma pessoa nova (`chaves/pessoa`).
+- Quando a conta que tinha saído volta com senha, as sessões de antes caem.
+- Nos 7 dias do "não fui eu" de uma troca de e-mail, a conta não sai do servidor (`email_recente`, com a data). Veio da revisão de segurança.
+- Na ponte, voltar aos espaços acontece depois de a conta estar gravada. Um espaço com problema não desfaz a conta.
+
+*O limite que ela deixa (para a X13-9b):* a senha não leva nome de servidor. Quem digita a senha do ekfrase.com num servidor mal-intencionado pode entregar a ele a chave de entrar, porque esse servidor pode repassar o sal da conta verdadeira
+(identidade §17). O cofre não abre com ela, e os textos seguem cifrados. A ideia é o aparelho lembrar de qual servidor é cada sal e recusar o mesmo sal noutro nome.
 
 ---
 

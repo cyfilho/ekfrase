@@ -299,14 +299,16 @@ final class Cripto
         return [$pessoa, (int) $d['geracao']];
     }
 
-    /** O contexto de uma caixa (§5). */
     /**
-     * O pedido assinado por um aparelho (§13, X2c-4), conferido no formato e no desafio (a assinatura, quem chama
-     * confere com a chave do certificado guardado). Devolve `[pessoa, aparelho, acao, alvo, corpo]` ou `null`.
+     * O pedido assinado por um aparelho (§13, X2c-4), conferido no formato e no desafio. Quem chama confere o nome do
+     * servidor (a versão 2) e a assinatura, com a chave do certificado guardado. Devolve
+     * `[pessoa, aparelho, acao, alvo, corpo]` ou `null`.
      */
     public static function pedido(mixed $p, string $desafio): ?array
     {
-        if (!self::soEstes($p, ['v', 'pessoa', 'aparelho', 'acao', 'alvo', 'desafio', 'assinatura']) || $p['v'] !== 1) {
+        $v = is_array($p) ? $p['v'] ?? null : null;
+        $campos = ['v', 'pessoa', 'aparelho', 'acao', 'alvo', 'desafio', 'assinatura'];
+        if (!in_array($v, [1, 2], true) || !self::soEstes($p, $v === 2 ? [...$campos, 'servidor'] : $campos)) {
             return null;
         }
         if (!self::enderecoValido($p['pessoa']) || !self::enderecoValido($p['aparelho']) || !in_array($p['acao'], ['ver', 'tirar', 'cancelar'], true)) {
@@ -320,6 +322,25 @@ final class Cripto
         return $corpo === null ? null : [$p['pessoa'], $p['aparelho'], $p['acao'], $p['alvo'], $corpo];
     }
 
+    /**
+     * O pedido com que a pessoa cria a conta (§18): dela, sobre este desafio e sobre o pacote inteiro. O nome do servidor,
+     * quem chama já comparou com o seu.
+     */
+    public static function pedidoDeConta(mixed $p, array $pessoa, array $pacote, string $desafio): bool
+    {
+        if (!self::soEstes($p, ['v', 'pessoa', 'servidor', 'pacote', 'desafio', 'assinatura']) || $p['v'] !== 1 || $p['pessoa'] !== $pessoa['endereco']) {
+            return false;
+        }
+        unset($pacote['pedido']);
+        $resto = self::canonico($pacote);
+        $corpo = self::corpo($p);
+        return $resto !== null && $corpo !== null
+            && $desafio !== '' && $p['desafio'] === $desafio
+            && $p['pacote'] === self::paraB64u(hash('sha256', $resto, true))
+            && self::conferir($pessoa['assinar'], 'criar-conta', $corpo, $p['assinatura']);
+    }
+
+    /** O contexto de uma caixa (§5). */
     public static function contextoDeCaixa(mixed $c): bool
     {
         return is_string($c) && preg_match('/^[a-z][a-z0-9-]{0,62}(:[A-Za-z0-9._-]{1,128}){0,4}$/D', $c) === 1;
@@ -501,19 +522,53 @@ final class Chaves
 
     // ---------- o pacote das chaves de uma conta nova (ou que troca) ----------
 
+    /** Quantas gerações de antes e quantos aparelhos (com os revogados) um pacote traz de outro servidor. */
+    private const TRAZIDOS_MAXIMO = 200;
+
+    /**
+     * O que a pessoa assinou é para este servidor? O nome errado diz isso, e não que a assinatura é falsa: com
+     * `assinatura`, o app apaga as chaves dele.
+     */
+    private static function exigirEsteServidor(array $pedido): void
+    {
+        if (!is_string($pedido['servidor'] ?? null)) {
+            Resposta::erro('versao');
+        }
+        if ($pedido['servidor'] !== Email::nomeDoServidor()) {
+            Resposta::erro('outro_servidor', 409);
+        }
+    }
+
+    /** A pessoa que já tem conta aqui não ganha outra: o app entra na dela. */
+    private static function exigirPessoaSemConta(string $pessoa, int $menos): void
+    {
+        if (Banco::valor('SELECT 1 FROM id_pessoas WHERE endereco = :e AND conta_id <> :c', ['e' => $pessoa, 'c' => $menos]) !== null) {
+            Resposta::erro('conta_daqui', 409);
+        }
+    }
+
     /**
      * Confere o pacote que o aparelho manda ao criar as chaves de uma conta (criar conta, a troca da conta antiga,
-     * redefinir uma conta antiga, a pessoa nova):
-     * `{entrar, cofre, assinatura_cofre, caixa (a declaração da geração 1), certificado, guarda, prova}`.
-     * A pessoa é a da declaração; o certificado tem de ser dela; o cofre, assinado por ela; a prova, a do aparelho
-     * sobre o desafio desta sessão. `$kdf` (canônico) obriga os parâmetros do cofre.
+     * redefinir uma conta antiga, a pessoa nova), na ordem da identidade §18:
+     * `{entrar, cofre, assinatura_cofre, caixa (a declaração da geração de agora), certificado, guarda, prova, pedido}`.
+     * A pessoa é a da declaração; o pedido é dela, para este servidor e sobre o pacote inteiro; o certificado tem de ser
+     * dela; o cofre, assinado por ela; a prova, a do aparelho sobre o desafio desta sessão. `$kdf` (canônico) obriga os
+     * parâmetros do cofre. Com `$trazer` (criar conta e o cadastro), a pessoa pode já existir em outro servidor, e o
+     * pacote traz também `declaracoes` e `aparelhos` (X13-9); sem eles, ela nasce aqui, na geração 1.
      */
-    public static function lerPacote(mixed $p, ?string $kdf = null): array
+    public static function lerPacote(mixed $p, ?string $kdf = null, bool $trazer = false): array
     {
         self::exigirSodium();
-        if (!Cripto::soEstes($p, ['entrar', 'cofre', 'assinatura_cofre', 'caixa', 'certificado', 'guarda', 'prova'])) {
+        if (is_array($p) && !array_is_list($p) && !array_key_exists('pedido', $p)) {
+            Resposta::erro('versao'); // um app de antes da X13-9
+        }
+        $campos = ['entrar', 'cofre', 'assinatura_cofre', 'caixa', 'certificado', 'guarda', 'prova', 'pedido'];
+        $daTrazida = ['declaracoes', 'aparelhos'];
+        $trazida = $trazer && is_array($p) && array_intersect_key($p, array_flip($daTrazida)) !== [];
+        if (!Cripto::soEstes($p, $trazida ? [...$campos, ...$daTrazida] : $campos) || !is_array($p['pedido'])) {
             Resposta::erro('chaves');
         }
+        self::exigirEsteServidor($p['pedido']);
         $entrar = Cripto::b64u($p['entrar'], 32);
         $cofre = Cripto::cofre($p['cofre']);
         $dec = Cripto::declaracao($p['caixa']);
@@ -522,7 +577,10 @@ final class Chaves
             Resposta::erro('chaves');
         }
         [$pessoa, $geracao] = $dec;
-        if ($geracao !== 1 || $cert['pessoa']['endereco'] !== $pessoa['endereco'] || ($kdf !== null && $cofre[1] !== $kdf)) {
+        if (!Cripto::pedidoDeConta($p['pedido'], $pessoa, $p, Sessao::desafio())) {
+            Resposta::erro('chaves');
+        }
+        if ((!$trazida && $geracao !== 1) || $cert['pessoa']['endereco'] !== $pessoa['endereco'] || ($kdf !== null && $cofre[1] !== $kdf)) {
             Resposta::erro('chaves');
         }
         if (!Cripto::conferir($pessoa['assinar'], 'cofre-da-pessoa', $cofre[0], $p['assinatura_cofre'])) {
@@ -535,6 +593,8 @@ final class Chaves
         if (!$cert['posse'] && !self::aparelhoRegistrado(Sessao::contaId(), $cert['aparelho']['endereco'])) {
             Resposta::erro('versao');
         }
+        $deFora = $trazida ? self::lerTrazida($p['declaracoes'], $p['aparelhos'], $pessoa['endereco'], $geracao, $cert['aparelho']['endereco']) : null;
+        self::exigirPessoaSemConta($pessoa['endereco'], Sessao::contaId() ?? 0);
         if (Banco::valor('SELECT 1 FROM id_aparelhos WHERE endereco = :e AND conta_id <> :c', ['e' => $cert['aparelho']['endereco'], 'c' => Sessao::contaId() ?? 0]) !== null) {
             Resposta::erro('aparelho_alheio', 409); // um aparelho, uma conta (o gravarAparelho confere de novo, dentro da transação)
         }
@@ -544,18 +604,61 @@ final class Chaves
             'kdf' => $cofre[1],
             'pessoa' => $pessoa,
             'caixa' => Cripto::canonico($p['caixa']),
+            'geracao' => $geracao,
             'certificado' => $cert,
             'certificado_json' => Cripto::canonico($p['certificado']),
             'guarda' => (string) $p['guarda'],
+            'trazida' => $deFora,
         ];
+    }
+
+    /**
+     * O que a pessoa traz de outro servidor: as gerações de antes, todas e em ordem (cada aparelho revogado fez nascer
+     * uma), e os aparelhos dela. O que pede a conta está entre eles, e não pode ter sido revogado. Um aparelho que não
+     * confere fica de fora.
+     * @return array{declaracoes: string[], aparelhos: array<string, array{certificado: array, json: string, revogacao: ?string}>}
+     */
+    private static function lerTrazida(mixed $declaracoes, mixed $aparelhos, string $pessoa, int $geracao, string $este): array
+    {
+        foreach ([$declaracoes, $aparelhos] as $l) {
+            if (!is_array($l) || !array_is_list($l) || count($l) > self::TRAZIDOS_MAXIMO) {
+                Resposta::erro('chaves');
+            }
+        }
+        if (count($declaracoes) !== $geracao - 1) {
+            Resposta::erro('chaves');
+        }
+        foreach ($declaracoes as $i => $x) {
+            $d = Cripto::declaracao($x);
+            if ($d === null || $d[0]['endereco'] !== $pessoa || $d[1] !== $i + 1) {
+                Resposta::erro('chaves');
+            }
+        }
+        $lidos = [];
+        foreach ($aparelhos as $x) {
+            $cert = is_array($x) ? Cripto::certificado($x['certificado'] ?? null) : null;
+            if ($cert === null || $cert['pessoa']['endereco'] !== $pessoa || !$cert['posse']) {
+                continue;
+            }
+            $e = $cert['aparelho']['endereco'];
+            $lidos[$e] ??= ['certificado' => $cert, 'json' => (string) Cripto::canonico($x['certificado']), 'revogacao' => null];
+            if (Cripto::revogacao($x['revogacao'] ?? null) === [$pessoa, $e]) {
+                $lidos[$e]['revogacao'] = (string) Cripto::canonico($x['revogacao']);
+            }
+        }
+        if (!isset($lidos[$este])) {
+            Resposta::erro('chaves');
+        }
+        if ($lidos[$este]['revogacao'] !== null) {
+            Resposta::erro('revogado', 409);
+        }
+        return ['declaracoes' => array_map(static fn (array $d): string => (string) Cripto::canonico($d), $declaracoes), 'aparelhos' => $lidos];
     }
 
     /** Grava o pacote conferido (dentro de uma transação de quem chama) e liga esta sessão ao aparelho. */
     public static function gravarPacote(int $conta, array $k): void
     {
-        if (Banco::valor('SELECT 1 FROM id_pessoas WHERE endereco = :e AND conta_id <> :c', ['e' => $k['pessoa']['endereco'], 'c' => $conta]) !== null) {
-            Resposta::erro('chaves', 409);
-        }
+        self::exigirPessoaSemConta($k['pessoa']['endereco'], $conta);
         $antes = Banco::valor('SELECT endereco FROM id_pessoas WHERE conta_id = :c', ['c' => $conta]);
         Banco::executar('DELETE FROM id_pessoas WHERE conta_id = :c', ['c' => $conta]);
         if ($antes !== null && (string) $antes !== $k['pessoa']['endereco']) {
@@ -564,17 +667,44 @@ final class Chaves
             Banco::executar("DELETE FROM doc_membros WHERE conta_id = :c AND papel <> 'dono'", ['c' => $conta]);
         }
         Banco::executar(
-            'INSERT INTO id_pessoas (conta_id, endereco, assinar, cifrar, caixa, geracao) VALUES (:c, :e, :a, :f, :x, 1)',
-            ['c' => $conta, 'e' => $k['pessoa']['endereco'], 'a' => $k['pessoa']['json']['assinar'], 'f' => $k['pessoa']['json']['cifrar'], 'x' => $k['caixa']]
+            'INSERT INTO id_pessoas (conta_id, endereco, assinar, cifrar, caixa, geracao, trazida) VALUES (:c, :e, :a, :f, :x, :g, :t)',
+            [
+                'c' => $conta, 'e' => $k['pessoa']['endereco'], 'a' => $k['pessoa']['json']['assinar'], 'f' => $k['pessoa']['json']['cifrar'],
+                'x' => $k['caixa'], 'g' => $k['geracao'], 't' => $k['trazida'] === null ? 0 : 1,
+            ]
         );
-        self::guardarDeclaracao($conta, 1, (string) $k['caixa'], true);
+        foreach ([...($k['trazida']['declaracoes'] ?? []), (string) $k['caixa']] as $i => $d) {
+            self::guardarDeclaracao($conta, $i + 1, $d, $i === 0);
+        }
         Banco::executar(
             'INSERT INTO id_cofres (conta_id, kdf, cofre, trancado) VALUES (:c, :k, :f, 0)
              ON DUPLICATE KEY UPDATE kdf = VALUES(kdf), cofre = VALUES(cofre), trancado = 0, redefinida_em = NULL, senha_antes = NULL, kdf_antes = NULL',
             ['c' => $conta, 'k' => $k['kdf'], 'f' => $k['cofre']]
         );
         Banco::executar('UPDATE contas SET senha_hash = :h WHERE id = :c', ['h' => password_hash($k['entrar'], PASSWORD_DEFAULT), 'c' => $conta]);
+        self::porTrazidos($conta, $k['trazida']['aparelhos'] ?? [], $k['certificado']['aparelho']['endereco']);
         self::gravarAparelho($conta, $k['certificado'], (string) $k['certificado_json'], $k['guarda']);
+    }
+
+    /**
+     * Os outros aparelhos da pessoa que chegou de outro servidor. O que já é de outra conta daqui fica de fora. Dos que
+     * ainda valem, entram os que cabem; os revogados entram todos, e por isso nenhum deles volta por aqui.
+     */
+    private static function porTrazidos(int $conta, array $aparelhos, string $este): void
+    {
+        $ativos = 1;
+        foreach ($aparelhos as $e => $a) {
+            if ($e === $este || ($a['revogacao'] === null && $ativos >= self::APARELHOS_MAXIMO)
+                || Banco::valor('SELECT 1 FROM id_aparelhos WHERE endereco = :e AND conta_id <> :c', ['e' => $e, 'c' => $conta]) !== null) {
+                continue;
+            }
+            self::gravarAparelho($conta, $a['certificado'], $a['json'], null, false);
+            if ($a['revogacao'] === null) {
+                $ativos++;
+            } else {
+                Banco::executar('UPDATE id_aparelhos SET revogado_em = NOW(), revogacao = :r WHERE conta_id = :c AND endereco = :e', ['r' => $a['revogacao'], 'c' => $conta, 'e' => $e]);
+            }
+        }
     }
 
     /** M9: guarda a declaração da geração `g` (todas ficam: o aparelho confere com elas o que chega na caixa). */
@@ -1278,7 +1408,9 @@ final class Chaves
     /**
      * POST chaves/assinado {pedido}: o aparelho, sem a senha e sem sessão, assina (contexto `pedido-aparelho`, §13) o
      * pedido sobre o desafio desta sessão. A ponte confere com o certificado do aparelho (da mesma pessoa, sem
-     * revogação e sem "tirado"). Qualquer falha na conferência = `assinatura` 403, sem dizer o quê.
+     * revogação e sem "tirado"). Qualquer falha na conferência = `assinatura` 403, sem dizer o quê. O pedido feito para
+     * outro servidor é `outro_servidor` 409. A versão 1, que não diz o servidor, só vale na conta que nasceu aqui: a pessoa
+     * que veio de outro tem o mesmo aparelho lá, e um pedido sem nome serviria nos dois (`versao`).
      * - `ver`: o aviso da senha redefinida (`redefinida_em`, `espera_ate`, `pode_cancelar`) e os aparelhos da conta;
      * - `tirar` (só com o cofre trancado): o `alvo` perde a guarda, as caixas, as sessões e o "lembrar" e fica
      *   "tirado"; a revogação de verdade (a geração nova) o app faz quando o cofre abrir;
@@ -1293,19 +1425,26 @@ final class Chaves
         [$esperado, $vence] = is_array($_SESSION['pedido_desafio'] ?? null) ? $_SESSION['pedido_desafio'] + ['', 0] : ['', 0];
         unset($_SESSION['pedido_desafio']); // vale uma vez, dê certo ou não
         $j = Entrada::json()['pedido'] ?? null;
+        $semNome = is_array($j) && ($j['v'] ?? null) === 1;
+        if (is_array($j) && !$semNome) {
+            self::exigirEsteServidor($j);
+        }
         $lido = is_string($esperado) && is_int($vence) && $vence >= time() ? Cripto::pedido($j, $esperado) : null;
         if ($lido === null) {
             Resposta::erro('assinatura', 403);
         }
         [$pessoa, $aparelho, $acao, $alvo, $corpo] = $lido;
         $l = Banco::linha(
-            'SELECT a.conta_id, a.certificado FROM id_aparelhos a JOIN id_pessoas p ON p.conta_id = a.conta_id AND p.endereco = a.pessoa
+            'SELECT a.conta_id, a.certificado, p.trazida FROM id_aparelhos a JOIN id_pessoas p ON p.conta_id = a.conta_id AND p.endereco = a.pessoa
               WHERE a.endereco = :e AND a.pessoa = :p AND a.revogado_em IS NULL AND a.tirado_em IS NULL',
             ['e' => $aparelho, 'p' => $pessoa]
         );
         $cert = $l === null ? null : Cripto::certificado(json_decode((string) $l['certificado'], true));
         if ($cert === null || $cert['aparelho']['endereco'] !== $aparelho || !Cripto::conferir($cert['aparelho']['assinar'], 'pedido-aparelho', $corpo, $j['assinatura'])) {
             Resposta::erro('assinatura', 403);
+        }
+        if ($semNome && (int) $l['trazida'] === 1) {
+            Resposta::erro('versao');
         }
         $conta = (int) $l['conta_id'];
         Banco::executar('UPDATE id_aparelhos SET visto_em = NOW() WHERE conta_id = :c AND endereco = :e', ['c' => $conta, 'e' => $aparelho]);

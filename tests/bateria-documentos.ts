@@ -76,11 +76,11 @@ export function prepararDocumentos(alvo: () => AlvoDasChaves) {
   const enviar = (c: Cliente, espaco: string, es: readonly { bytes: Uint8Array }[]) => c.pedir('POST', 'docs/enviar', { espaco, envelopes: b64e(es) });
 
   /** Uma conta nova, com a sessão e as chaves dela. */
-  const novaPessoa = async (nome: string, email: string, senha: string): Promise<{ c: Cliente; k: Chaves }> => {
+  const novaPessoa = async (nome: string, email: string, senha: string, deFora: Parameters<typeof fazerChaves>[2] = {}): Promise<{ c: Cliente; k: Chaves }> => {
     const c = new Cliente(alvo().raiz);
     await c.pedir('GET', 'conta/eu');
     sql('DELETE FROM tentativas_entrada');
-    const k = await fazerChaves(c.desafio, senha);
+    const k = await fazerChaves(c, senha, deFora);
     expect((await alvo().criarCom(c, { nome, email }, k.chaves)).dados['ok']).toBe(true);
     return { c, k };
   };

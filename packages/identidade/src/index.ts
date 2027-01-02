@@ -117,6 +117,18 @@ export {
   type PedidoDoAparelho,
 } from './guarda.ts';
 export { assinarSenhaPeloKit, conferirSenhaPeloKit, CONTEXTO_SENHA_PELO_KIT, type SenhaPeloKit } from './senha-pelo-kit.ts';
+export { enderecoDeServidor, NOME_DO_SERVIDOR_MAXIMO, nomeDeServidorValido, nomeDoNo, nomePeloEndereco } from './servidor.ts';
+export {
+  assinarMudancaDeConta,
+  assinarPedidoDeConta,
+  conferirMudancaDeConta,
+  conferirPedidoDeConta,
+  CONTEXTO_CRIAR_CONTA,
+  CONTEXTO_MUDAR_CONTA,
+  resumoDoPacote,
+  type PedidoDeConta,
+  type PedidoDeMudanca,
+} from './pedido-de-conta.ts';
 export {
   ARGON2ID_DO_CODIGO,
   CAIXA_DA_ENTRADA,

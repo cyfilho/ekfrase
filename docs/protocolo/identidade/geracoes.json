@@ -77,6 +77,28 @@
   },
   "pedido": {
     "tirar": {
+      "v": 2,
+      "servidor": "https://ekfrase.com",
+      "pessoa": "3b98041e2b6b0799c6db09d32d30a928",
+      "aparelho": "fb314d9aa303c1f399d10355ba59a01b",
+      "acao": "tirar",
+      "alvo": "00112233445566778899aabbccddeeff",
+      "desafio": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "assinatura": "5S7PUXL39EWAtLaN90G_1MD9lVGJsC3CSKKugZ9hUoa9gC8nIQlNxwsj3FLPRPx2Av0iqoTCiOGHLKTBH0QPAg"
+    },
+    "cancelar": {
+      "v": 2,
+      "servidor": "https://ekfrase.com",
+      "pessoa": "3b98041e2b6b0799c6db09d32d30a928",
+      "aparelho": "fb314d9aa303c1f399d10355ba59a01b",
+      "acao": "cancelar",
+      "alvo": null,
+      "desafio": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "assinatura": "mTRHa7OHuS2zkF3jkXWrPSjmtfeQXYubLF5cwo5oJxvCXq_OZnI2hdPuum6JKr6cj5eqoFkS1QEE7Z6FnjK7Cg"
+    }
+  },
+  "pedido_v1": {
+    "tirar": {
       "v": 1,
       "pessoa": "3b98041e2b6b0799c6db09d32d30a928",
       "aparelho": "fb314d9aa303c1f399d10355ba59a01b",
@@ -96,8 +118,9 @@
     }
   },
   "senha_pelo_kit": {
-    "v": 1,
+    "v": 2,
     "pessoa": "3b98041e2b6b0799c6db09d32d30a928",
+    "servidor": "no:00112233445566778899aabbccddeeff",
     "entrar": "wfhfvBxJzfIvUhr0Hn2glOmDJbfWK_Q6v1syNPTNKYM",
     "cofre": {
       "v": 1,
@@ -112,6 +135,6 @@
       "cifrado": "3ePQCxN4wMLstEar6LxLgz8buuzBUc91stFWXgj7UNA"
     },
     "desafio": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
-    "assinatura": "KPqHrfU2zkDA8ZNg6q4J3fzuWut6IzRSjTERHr3GSpUahfj_R5fBSFqSz7GrbvfRgk3i7p5YU2IzsQ_GRJDBCg"
+    "assinatura": "Qnitxrix4ftHZ9u5vGqbZI__9HyFD9wUM_ZsfknCBOWbqRZEWshXkm75kCzUVWY98W0rb3EvJTM0G5Fe8ROGBA"
   }
 }

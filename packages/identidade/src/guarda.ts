@@ -15,12 +15,14 @@
  *   assim a ponte liga a sessão ao aparelho (revogar o aparelho tira a sessão dele) sem confiar só na palavra dele.
  * - **O pedido assinado pelo aparelho** (X2c-4): sem a senha e sem sessão, um aparelho da pessoa assina, sobre um
  *   desafio da ponte, o pedido de ver o aviso da senha redefinida, de tirar outro aparelho ou de cancelar a redefinição.
+ *   Desde a versão 2 (X13-9), o pedido diz para qual servidor é. A 1 só a ponte ainda aceita, e só de quem nunca mudou de servidor.
  */
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { concatBytes, doBase64url, doBase64urlCom, paraBase64url, randomBytes, utf8ToBytes } from './bytes.ts';
 import { bytesCanonicos, type ValorCanonico } from './canonico.ts';
 import { assinar, conferirAssinatura, enderecoValido, type ChavesPublicas, type Identidade } from './chaves.ts';
+import { nomeDeServidorValido } from './servidor.ts';
 
 export type Guardado = {
   readonly v: 1;
@@ -83,7 +85,9 @@ export const CONTEXTO_PEDIDO = 'pedido-aparelho';
 export type AcaoDoPedido = 'ver' | 'tirar' | 'cancelar';
 
 export type PedidoDoAparelho = {
-  readonly v: 1;
+  readonly v: 2;
+  /** O nome do servidor a que se pede (`servidor.ts`). */
+  readonly servidor: string;
   /** O endereço da pessoa (a do certificado do aparelho). */
   readonly pessoa: string;
   /** O endereço do aparelho que assina. */
@@ -100,30 +104,31 @@ const ACOES: readonly string[] = ['ver', 'tirar', 'cancelar'];
 
 /**
  * O aparelho assina o pedido (contexto `pedido-aparelho`, sobre o JSON canônico sem a `assinatura`). Lança
- * `RangeError` com endereço, ação ou desafio mal escritos, ou com o `alvo` fora da regra (só no `tirar`, e outro).
+ * `RangeError` com endereço, ação, desafio ou servidor mal escritos, ou com o `alvo` fora da regra (só no `tirar`, e outro).
  */
-export function assinarPedido(aparelho: Identidade, pessoa: string, acao: AcaoDoPedido, alvo: string | null, desafio: string): PedidoDoAparelho {
-  const corpo = { v: 1 as const, pessoa, aparelho: aparelho.endereco, acao, alvo, desafio };
+export function assinarPedido(aparelho: Identidade, pessoa: string, acao: AcaoDoPedido, alvo: string | null, desafio: string, servidor: string): PedidoDoAparelho {
+  const corpo = { v: 2 as const, servidor, pessoa, aparelho: aparelho.endereco, acao, alvo, desafio };
   if (!pedidoBemEscrito(corpo)) throw new RangeError('pedido inválido');
   return { ...corpo, assinatura: paraBase64url(assinar(aparelho, CONTEXTO_PEDIDO, bytesCanonicos(corpo))) };
 }
 
 function pedidoBemEscrito(p: Record<string, unknown>): boolean {
   const { pessoa, aparelho, acao, alvo, desafio } = p;
-  if (p['v'] !== 1 || !enderecoValido(pessoa) || !enderecoValido(aparelho) || typeof acao !== 'string' || !ACOES.includes(acao)) return false;
+  if (p['v'] !== 2 || !nomeDeServidorValido(p['servidor']) || !enderecoValido(pessoa) || !enderecoValido(aparelho) || typeof acao !== 'string' || !ACOES.includes(acao)) return false;
   if (typeof desafio !== 'string' || !/^[0-9a-f]{64}$/.test(desafio)) return false;
   return acao === 'tirar' ? enderecoValido(alvo) && alvo !== aparelho : alvo === null;
 }
 
 /**
- * Confere o pedido com a pública de assinar do aparelho (a do certificado dele) e o desafio esperado. Exatamente os
+ * Confere o pedido com a pública de assinar do aparelho (a do certificado dele), o desafio esperado e os nomes deste servidor. Exatamente os
  * campos do tipo: campo a mais ou a menos é `false`. Quem confere ainda olha se o aparelho vale (não revogado nem tirado).
  */
-export function conferirPedido(pedido: unknown, publicaDoAparelho: Uint8Array, desafio: string): pedido is PedidoDoAparelho {
+export function conferirPedido(pedido: unknown, publicaDoAparelho: Uint8Array, desafio: string, servidores: readonly string[]): pedido is PedidoDoAparelho {
   if (!pedido || typeof pedido !== 'object' || Array.isArray(pedido)) return false;
   const p = pedido as Record<string, unknown>;
   const campos = Object.keys(p).sort().join(',');
-  if (campos !== 'acao,alvo,aparelho,assinatura,desafio,pessoa,v' || !pedidoBemEscrito(p) || p['desafio'] !== desafio) return false;
+  if (campos !== 'acao,alvo,aparelho,assinatura,desafio,pessoa,servidor,v' || !pedidoBemEscrito(p)) return false;
+  if (p['desafio'] !== desafio || !servidores.includes(p['servidor'] as string)) return false;
   const assinatura = doBase64urlCom(p['assinatura'], 64);
   if (!assinatura) return false;
   const { assinatura: _, ...corpo } = p;

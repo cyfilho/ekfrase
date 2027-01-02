@@ -6,7 +6,7 @@
  *
  * A chave de assinar nasce na primeira vez e fica no banco; a de cifrar é a do fio ao vivo. Copiar a pasta leva as duas, e o nó continua o mesmo.
  */
-import { assinarDescritor, CAMINHOS_DO_NO, doBase64url, enderecoDe, identidadeDaSemente, novaSementeDeAparelho, paraBase64url, type CaminhoDoNo, type DescritorDeNo, type Identidade } from '@ekfrase/identidade';
+import { assinarDescritor, CAMINHOS_DO_NO, doBase64url, enderecoDe, identidadeDaSemente, nomeDoNo, nomePeloEndereco, novaSementeDeAparelho, paraBase64url, type CaminhoDoNo, type DescritorDeNo, type Identidade } from '@ekfrase/identidade';
 import type { ParX25519 } from '@ekfrase/transporte';
 import type { NetworkInterfaceInfo } from 'node:os';
 import type { Banco } from './banco.ts';
@@ -45,6 +45,15 @@ export class NoDoServidor {
     const { publicas, segredos } = identidadeDaSemente(semente);
     const juntas = { assinar: publicas.assinar, cifrar: fio.publica };
     this.#quem = { endereco: enderecoDe(juntas), publicas: juntas, segredos: { assinar: segredos.assinar, cifrar: fio.segredo } };
+  }
+
+  /**
+   * Os nomes deste servidor nos pedidos assinados (identidade §17): o da chave dele e, se ele atende por `https`, a origem que quem cuida dele
+   * escreveu nos caminhos. O cabeçalho do pedido não entra aqui: quem repassa um desafio de outro servidor repassa também o cabeçalho.
+   */
+  nomes(): readonly string[] {
+    const https = this.#caminhos().flatMap((c) => (c.tipo === 'http' ? (nomePeloEndereco(c.url) ?? []) : []));
+    return [nomeDoNo(this.#quem.endereco), ...https];
   }
 
   descritor(agora = Date.now()): DescritorDeNo {

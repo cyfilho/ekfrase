@@ -1,0 +1,158 @@
+{
+  "descricao": "a conta em mais de um servidor (X13-9, §17 e §18): os nomes de servidor; o pacote das chaves de uma pessoa que já existe (na geração 2, com um aparelho revogado) com o pedido de criar a conta; e o pedido que avisa o servidor de antes. A pessoa e o aparelho são os de geracoes.json",
+  "nomes": {
+    "valem": [
+      "https://ekfrase.com",
+      "https://escola.exemplo:8443",
+      "no:00112233445566778899aabbccddeeff",
+      "http://127.0.0.1:5310"
+    ],
+    "nao_valem": [
+      "https://ekfrase.com/",
+      "https://Ekfrase.com",
+      "https://ekfrase.com:443",
+      "https://ekfrase.com/api/v1",
+      "https://alguem@ekfrase.com",
+      "ekfrase.com",
+      "no:0011",
+      "no:00112233445566778899AABBCCDDEEFF",
+      "ftp://ekfrase.com",
+      ""
+    ],
+    "pelo_endereco": [
+      {
+        "endereco": "https://ekfrase.com/api/v1",
+        "nome": "https://ekfrase.com"
+      },
+      {
+        "endereco": "https://Escola.Exemplo:443/api/v1/",
+        "nome": "https://escola.exemplo"
+      },
+      {
+        "endereco": "http://192.168.0.10:4747/api/v1",
+        "nome": null
+      }
+    ]
+  },
+  "desafio": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+  "pacote": {
+    "entrar": "wfhfvBxJzfIvUhr0Hn2glOmDJbfWK_Q6v1syNPTNKYM",
+    "cofre": {
+      "v": 1,
+      "kdf": {
+        "alg": "argon2id",
+        "m": 19456,
+        "t": 2,
+        "p": 1,
+        "sal": "AgICAgICAgICAgICAgICAg"
+      },
+      "nonce": "rxN8vPq5E5IWQcTQFzCok9NTeqcj2ein",
+      "cifrado": "3ePQCxN4wMLstEar6LxLgz8buuzBUc91stFWXgj7UNA"
+    },
+    "assinatura_cofre": "nxaIVtnYWZg8syBd9dho39Y8XgLxAz26ogncx7QAADE8ibpgBfXY_2eW2-pSZgKaA5UHIhjg_VQNRAY7DPC_Bw",
+    "caixa": {
+      "v": 1,
+      "pessoa": {
+        "assinar": "kEPeECKnOlErtNbShFgfqN4f1gk2x7QDMyeocP7RFCU",
+        "cifrar": "ISQWuu6kGbwf09gCUTSXPsQ4lDpqH5BCcdGbxqxDvic"
+      },
+      "geracao": 2,
+      "cifrar": "Okq2GnO4Y-E89nB752TYYyA6HKSb6_NP2uVG2WLYUCQ",
+      "quando": 1796000000003,
+      "assinatura": "eNmSN8rPxxMhKuV32Q2HCxo6KVzJ5CVjLPJ-VcEkvAAG0G1T98bE9D5gAtuAJKkXfIkVlcnMxDr81uVhahOVDQ"
+    },
+    "certificado": {
+      "v": 2,
+      "pessoa": {
+        "assinar": "kEPeECKnOlErtNbShFgfqN4f1gk2x7QDMyeocP7RFCU",
+        "cifrar": "ISQWuu6kGbwf09gCUTSXPsQ4lDpqH5BCcdGbxqxDvic"
+      },
+      "aparelho": {
+        "assinar": "EI2xZ2Gyg0APbfQBx6O2xVPzRgDOEaf5vzfW8HlHW1g",
+        "cifrar": "PGIG-dJCqVe_icPP6I93en03ZasiOfWuvQcfl1aB0kg"
+      },
+      "nome": "Notebook",
+      "criado": 1796000000000,
+      "posse": "MN_1N_IAOEKlLErPj7XltclhzYeav4FW9xEWEtGanvtzUKqv-80eWqk8bzRzNpfAjdb0XJRpNgT6LDpbGgI3Aw",
+      "assinatura": "n4NsMCasnZn9uwybcOWUZAF27dgpV-EN9UOzmswxPhcfTRKK51uSRWr7H34BJvFkOewz1NROGq9kEanke944CQ"
+    },
+    "guarda": "TlZIuddiUOECtWbWVeS5gb6SQkS7fbaIfK5_X8gkRqI",
+    "prova": "f4COsvy5spyugiDeAPRaRi9XXiOWi7neU-11dL1T9BzA4ctt4769wldk8F1wkBf68JJnK0nfV2IQXp9YhWFaDg",
+    "declaracoes": [
+      {
+        "v": 1,
+        "pessoa": {
+          "assinar": "kEPeECKnOlErtNbShFgfqN4f1gk2x7QDMyeocP7RFCU",
+          "cifrar": "ISQWuu6kGbwf09gCUTSXPsQ4lDpqH5BCcdGbxqxDvic"
+        },
+        "geracao": 1,
+        "cifrar": "g-1_XBaXha6mowzq4B8p4seGqgtTG057uhPeMC1-fko",
+        "quando": 1795000000000,
+        "assinatura": "PB16V0xuBK4-IoEUDMfeKhzDVB37k12WfBBm-lJnUx8eT560cjj-OEBs0QYIy-xDIk1G6w7pWDgl5i7pGPJPDw"
+      }
+    ],
+    "aparelhos": [
+      {
+        "certificado": {
+          "v": 2,
+          "pessoa": {
+            "assinar": "kEPeECKnOlErtNbShFgfqN4f1gk2x7QDMyeocP7RFCU",
+            "cifrar": "ISQWuu6kGbwf09gCUTSXPsQ4lDpqH5BCcdGbxqxDvic"
+          },
+          "aparelho": {
+            "assinar": "EI2xZ2Gyg0APbfQBx6O2xVPzRgDOEaf5vzfW8HlHW1g",
+            "cifrar": "PGIG-dJCqVe_icPP6I93en03ZasiOfWuvQcfl1aB0kg"
+          },
+          "nome": "Notebook",
+          "criado": 1796000000000,
+          "posse": "MN_1N_IAOEKlLErPj7XltclhzYeav4FW9xEWEtGanvtzUKqv-80eWqk8bzRzNpfAjdb0XJRpNgT6LDpbGgI3Aw",
+          "assinatura": "n4NsMCasnZn9uwybcOWUZAF27dgpV-EN9UOzmswxPhcfTRKK51uSRWr7H34BJvFkOewz1NROGq9kEanke944CQ"
+        },
+        "revogacao": null
+      },
+      {
+        "certificado": {
+          "v": 2,
+          "pessoa": {
+            "assinar": "kEPeECKnOlErtNbShFgfqN4f1gk2x7QDMyeocP7RFCU",
+            "cifrar": "ISQWuu6kGbwf09gCUTSXPsQ4lDpqH5BCcdGbxqxDvic"
+          },
+          "aparelho": {
+            "assinar": "7N8y-ECkQedoT5OCbxGM3prqHprKpeGDOCw449lXSfU",
+            "cifrar": "gltilIVQu_lH7qmXvU_QjOb-SMGZeAyqQz7-5yuXXQ4"
+          },
+          "nome": "Celular perdido",
+          "criado": 1796000000001,
+          "posse": "03Zcp2d5focmX--IGBI7jPgpI87iUa_QE1w_1rPNSODdxn7N6HHxbY6ahBSVqjnssD_yV5BAo_xlkME0rOc9AQ",
+          "assinatura": "D5BL3fXXDYCP8MFh2IO6SKWX-wA65byiCyUW_KcEo_SdsScGBwICjF3ZMY0xxNxCTIagA94-A6bpJOyyfzs5BA"
+        },
+        "revogacao": {
+          "v": 1,
+          "pessoa": {
+            "assinar": "kEPeECKnOlErtNbShFgfqN4f1gk2x7QDMyeocP7RFCU",
+            "cifrar": "ISQWuu6kGbwf09gCUTSXPsQ4lDpqH5BCcdGbxqxDvic"
+          },
+          "aparelho": "e8bb70e0570e378d9878f8edfd4b9939",
+          "quando": 1796000000002,
+          "assinatura": "BArz4BkowujLl2WPUxm7sPiQbeO388yVDxmWCvPdFn3So1axj4ldlFsxbK050h2PTVFkkjVSUWmxjK-QqyAcDw"
+        }
+      }
+    ],
+    "pedido": {
+      "v": 1,
+      "pessoa": "3b98041e2b6b0799c6db09d32d30a928",
+      "servidor": "https://ekfrase.com",
+      "pacote": "ZsFXPU5CxvTr856nklsHRYccrfEteHTDJB99WGr6gKw",
+      "desafio": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "assinatura": "eWbjSNLBQvo86uEwnbyOhaIAVCDrr3G4AMhIV-ZFkCnCb8zT9rATmhr-Bf3uaO5__4MafW6M2I6evnKyndrkBQ"
+    }
+  },
+  "mudanca": {
+    "v": 1,
+    "pessoa": "3b98041e2b6b0799c6db09d32d30a928",
+    "servidor": "no:00112233445566778899aabbccddeeff",
+    "para": "https://ekfrase.com/",
+    "desafio": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+    "assinatura": "sx5QYQF3jSYc4G8nJlP8wKf6Ut2QH4Xq6FmALhQoG2kJ6sxqtt2mmNy4IhyJDhbzozIMTs_wC-OKzvT_1ORhAA"
+  }
+}

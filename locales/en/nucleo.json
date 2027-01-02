@@ -245,6 +245,10 @@
   "cadastro.confirmar_email.botao": "Send the link",
   "cadastro.confirmar_email.enviado": "We sent the link to {email}. It's valid for 24 hours (check your spam folder too).",
   "conta.erro.servidor_antigo": "This server runs an old version and can't protect your password. Let whoever runs it know.",
+  "conta.erro.outro_servidor": "This server introduces itself with a different address, so the request was stopped for safety. Check the address with whoever runs it.",
+  "conta.erro.conta_daqui": "You already have an account on this server. Sign in with its email and password.",
+  "conta.erro.conta_mudou": "Your account is no longer on this server. It moved to {para}.",
+  "conta.erro.geracao": "Another device of yours has just changed the account keys. Try again.",
   "conta.erro.recente": "We just sent an email. Wait {minutos} minutes and try again.",
   "chaves.trancado.espera": "For your safety, the copy kept on your devices and new keys are only available on {data}, 72 hours after the password was reset by email. Your recovery kit works right now.",
   "chaves.aparelhos.tirado_etiqueta": "Removed",
@@ -625,5 +629,6 @@
   "midia.writer.erro.pasta": "The Writer folder wasn't found. Open Writer to choose where it is.",
   "midia.writer.erro.nao-abre": "The Writer folder didn't open. Open Writer to see what happened.",
   "midia.writer.erro.aberto": "Writer is already open. Type the password in its window.",
-  "midia.writer.erro.midia": "The drive isn't connected anymore. Plug it back in."
+  "midia.writer.erro.midia": "The drive isn't connected anymore. Plug it back in.",
+  "conta.erro.email_recente": "This account's email changed recently. For your safety, the account can only move to another server on {data}."
 }

@@ -23,18 +23,20 @@ import * as inventario from './inventario.ts';
 import * as membros from './membros.ts';
 import { NoDoServidor } from './no.ts';
 import * as passagem from './passagem.ts';
-import type { Pedido, PedidoDosDocs } from './pedido.ts';
+import { exigirConta, type Pedido, type PedidoDosDocs } from './pedido.ts';
 import * as perfil from './perfil.ts';
 import * as rede from './rede.ts';
 import * as redefinir from './redefinir.ts';
 import { SERVICOS } from './servicos.ts';
 import { Sessao, Sessoes } from './sessao.ts';
 
-export const VERSAO = '0.9.0';
+export const VERSAO = '0.10.0';
 /** A mesma `VERSAO_PROTOCOLO` do `packages/writer-nucleo` (o teste confere). */
 export const VERSAO_PROTOCOLO = 1;
 const PREFIXO = '/api/v1/';
 const CORPO_MAXIMO = 256 * 1024;
+/** O pacote de uma pessoa que já existe traz até 200 aparelhos e as declarações dela, e quem cria a conta ainda não está em nenhuma. */
+const CORPO_SEM_LOGIN: ReadonlyMap<string, number> = new Map([['POST conta/criar', 1024 * 1024]]);
 /** O endereço do fio ao vivo: um WebSocket, e nada mais. */
 const FIO = 'GET fio';
 /** O balcão: também um WebSocket, para o aparelho que este servidor ainda não conhece (`rede.ts`). */
@@ -56,7 +58,10 @@ export interface Opcoes {
   readonly sessoes?: Sessoes;
   /** Sem isto, o servidor não manda e-mail, e a senha esquecida se resolve pelo kit de recuperação. */
   readonly email?: OpcoesDeEmail;
-  /** Por onde se chega a este servidor, para o descritor dele (`GET no`). Sem isto, ele não diz nenhum. */
+  /**
+   * Por onde se chega a este servidor, para o descritor dele (`GET no`). Sem isto, ele não diz nenhum. Atrás de um HTTPS, o endereço `https` tem de
+   * estar aqui: é o nome que o app assina ali, e sem ele ninguém cria conta por esse endereço (`outro_servidor`).
+   */
   readonly caminhos?: () => readonly CaminhoDoNo[];
   /** Os tempos do fio ao vivo (os testes encurtam). */
   readonly temposDoFio?: Partial<TemposDoFio>;
@@ -113,6 +118,7 @@ const COM_SESSAO: ReadonlyMap<string, RotaComSessao> = new Map<string, RotaComSe
   ['POST conta/perfil', conta.perfil],
   ['POST conta/senha', conta.senha],
   ['POST conta/excluir', conta.excluir],
+  ['POST conta/mudar', conta.mudar],
   ['POST conta/esqueci', redefinir.esqueci],
   ['POST conta/redefinir', redefinir.redefinir],
   ['POST conta/recuperar', redefinir.recuperar],
@@ -181,7 +187,8 @@ function responder(res: ServerResponse, status: number, corpo: Corpo, cookies: r
 function recusaSemLogin(sessao: Sessao, req: IncomingMessage): Recusa | null {
   try {
     sessao.exigirCsrf(req.headers['x-csrf-token']);
-    return sessao.contaId() === null ? new Recusa('login', 401) : null;
+    exigirConta({ s: sessao });
+    return null;
   } catch (e) {
     if (e instanceof Recusa) return e;
     throw e;
@@ -202,7 +209,7 @@ export function criarServidor(o: Opcoes): Servidor {
   function preparar(rota: string, ip: string, avisar: Avisar) {
     const paraDepois: (() => void)[] = [];
     return {
-      comum: { b, ip, correio, avisar, depois: (f: () => void) => void paraDepois.push(f), registrar: (e: unknown) => aoErrar(e, rota) },
+      comum: { b, ip, servidores: no.nomes(), correio, avisar, depois: (f: () => void) => void paraDepois.push(f), registrar: (e: unknown) => aoErrar(e, rota) },
       /** No mesmo passo, sem outro pedido no meio; uma tarefa pode pedir outra. */
       depois: () => {
         for (const fazer of paraDepois) {
@@ -233,7 +240,7 @@ export function criarServidor(o: Opcoes): Servidor {
         sessao = abrir();
         antes = recusaSemLogin(sessao, req);
       }
-      const corpo = req.method === 'POST' ? await lerCorpo(req, grande ?? CORPO_MAXIMO, antes === null) : {};
+      const corpo = req.method === 'POST' ? await lerCorpo(req, grande ?? CORPO_SEM_LOGIN.get(rota) ?? CORPO_MAXIMO, antes === null) : {};
       if (antes) throw antes;
       // daqui até a resposta nada espera: a rota inteira roda sem outro pedido no meio
       sessao = abrir();
