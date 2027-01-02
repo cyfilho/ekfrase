@@ -12,6 +12,13 @@
 > **Respondido em 26/11/2026:** o Alcy aceitou todas as recomendações do §19; as decisões são a DEC-P076 a P081 do
 > `DECISOES.md`. **A X1 foi feita em 26/11** (`packages/identidade`, a especificação em `docs/protocolo/identidade/`);
 > dois ajustes dela estão no §5.2 e no §13.3.
+>
+> **Mudança de rota em 02/01/2027 (DEC-P107 a P114).** O Ekfrase passou a ser uma suíte para criar e aprender, em fase beta de testes. Neste documento isso muda o seguinte:
+> - **Os apps:** ficam o Writer, o Maker, o Notas e a Biblioteca, que absorveu o plano do Books. Nascem no núcleo o Timer, o Pomodoro, a Agenda, o Estudos, o Planos, o Conlang e a Página pública.
+>   O Aqy, o Tutti, a Aldeia e o Persis, citados abaixo, não são mais apps da família. O Vernákula está parado.
+> - **O modo jogo (o castelo)** passa a existir só no Desktop.
+> - **A ordem:** primeiro a renovação dos apps, depois a cifra pós-quântica (§13.7) e o que falta da X13 em diante (§16).
+> - **Os arquivos:** a rede leva o que é criado no Ekfrase. Não há álbum de fotos nem drive (X20 e X21).
 > **Atualizado em 05/12/2026 (Rede Ekfrase, DEC-P085 a P088, §20):** o Vernákula foi adiado e a etapa **X11** saiu do
 > roteiro atual (volta quando ele voltar); entram a visão de rede sem dono (papel `guarda`, descritor de nó,
 > computador servindo via Motor sem abrir porta, enxame fechado vs torrents públicos) e as etapas **X19 a X25**.
@@ -68,7 +75,6 @@
 | **Vernákula** | na ponte (MariaDB): escolas, cursos, turmas, matrículas, convites, textos, arquivos | o servidor decide (sessão + papéis) | não | não | não |
 | **Biblioteca** | acervo estático; onde parou e as anotações em `inventario/item` (ponte) | pedido a pedido | não | não | ler sim (PWA); anotar só com conta e rede |
 | **Castelo / conta** | `lugares.json` estático; perfil, foto, inventário na ponte | pedido a pedido | não | não | em parte |
-| **Books** | não começou (`docs/books/PLANO.md`) | — | — | — | — |
 | **Notas** | só o plano (`docs/notas/PLANO.md`) | — | — | — | — |
 
 **Peças que já servem e ficam:**
@@ -117,7 +123,7 @@ primeiro, um PR por entrega, o protocolo da ponte como contrato com teste (regra
 ## 3. O desenho
 
 ```
- ┌──────── apps: Writer · Maker · Vernákula · Biblioteca · Books · Notas · castelo · (Persis, Aqy, Tutti, Aldeia) ────────┐
+ ┌──────── apps: Writer · Maker · Biblioteca · Notas · castelo · (os que vêm: Timer, Pomodoro, Agenda, Estudos…) ────────┐
  │  telas (Preact) · cada app = um manifesto + o que ele oferece aos outros + os encaixes de plugin                       │
  └──────────────────────────────────────┬─────────────────────────────────────────────────────────────────────────────────┘
                                         │  ekfrase.<serviço>.<ação>(…)   (o protocolo do Motor, §8)
@@ -269,7 +275,7 @@ Um `Documento` é um Y.Doc com id (UUID v7), tipo, Espaço e a versão do esquem
 | Writer | `historia` (a árvore: capítulos, cenas sem o texto, personagens, as ideias da história, a ordem por índice fracionário) · `cena` (o texto, em Y.Text, e os comentários ancorados) · `ideias` (as soltas, da pessoa) |
 | Notas | `caderno` (pastas e lista) · `nota` (Y.Text) |
 | Maker | `mundo` (o de hoje, inteiro) |
-| Biblioteca / Books | `leitura` por livro (onde parou, anotações) · `estante` (Books) |
+| Biblioteca | `leitura` por livro (onde parou, anotações) · `estante` (os livros da pessoa) |
 | Conta / castelo | `pessoal` (preferências, aparelhos, revogações, o que é só da pessoa) |
 | Vernákula | `escola` (a estrutura) · `turma` (mural, materiais, aulas) · `caderno` (aluno × turma) |
 
@@ -593,7 +599,7 @@ mesma conferência (§6.3), venha de onde vier.
   (`docs/protocolo/identidade/README.md` §4); sem ela, `versao`. A versão 1 só vale para o aparelho que já estava registrado
   naquela conta, e nunca no lugar de um certificado que já tem a posse; a 2 troca o guardado. **Um aparelho, uma conta:** o
   endereço do aparelho é único no servidor inteiro; o de outra conta dá `aparelho_alheio` 409.
-- `blobs/*`: os arquivos grandes, cifrados e em pedaços (anexos, imagens, os livros do Books só entre os aparelhos da
+- `blobs/*`: os arquivos grandes, cifrados e em pedaços (anexos, imagens, os livros da pessoa só entre os aparelhos da
   pessoa, DEC-P067).
 - **Tabelas novas** (no `esquema.sql`, que só acrescenta; a ponte aplica sozinha): `doc_espacos`, `doc_membros`,
   `doc_envelopes` (espaço, seq do servidor, aparelho, bytes), `doc_bases`, `doc_presenca`, `id_pessoas`, `id_aparelhos`,
@@ -757,7 +763,7 @@ app." Vale para "Levar tudo", "Trazer", a troca sozinha e a que vem depois de ap
   - o Notas pede `writer.ideias.criar` ("virar ideia");
   - o castelo pede `notas.abrir` (sentar nos bancos);
   - o Maker oferece `maker.lugares.escolher`, para o Writer ligar uma cena a um lugar do mapa;
-  - o Books pede `biblioteca.livro.abrir`.
+  - o Estudos pede `biblioteca.livro.abrir`.
 - **`apiVersion`:** cada app e cada plugin declara a sua. O Motor atende a versão atual e a anterior (um ano de convivência).
 
 ### 8.2 Os apps também têm manifesto
@@ -787,13 +793,12 @@ app." Vale para "Levar tudo", "Trazer", a troca sozinha e a que vem depois de ap
 - **Por que não no endereço do site:** todos os apps moram em `ekfrase.com`, e um código de terceiro ali leria os textos de
   todos eles.
 - **Limites:** tempo e memória (o anfitrião fecha a caixa que travou) e um plugin por caixa.
-- Os apps da Ekfrase rodam no endereço normal, porque são parte do site. O QuickJS (que o `07` citou para o Aqy) fica para o
-  Aqy, se ele precisar de roteiros dentro da simulação.
+- Os apps da Ekfrase rodam no endereço normal, porque são parte do site.
 
 ### 8.5 Permissões
 - **Pedidas no manifesto** (ex.: `documentos.ler:mundo`, `writer.ideias.criar`, `rede:<domínio>`), mostradas ao instalar ("Este
   plugin poderá: …") e com confirmação. Dá para tirar depois, na tela "Plugins".
-- **Dados sensíveis** (no futuro, a saúde, as finanças e o diário do Persis) pedem confirmação à parte a cada uso novo.
+- **Dados sensíveis** (no futuro, o diário da Agenda e o desempenho no Estudos) pedem confirmação à parte a cada uso novo.
 - **`rede` vem desligada.** O plugin que pede internet mostra os endereços em vermelho; no Writer OS, nunca recebe.
 - **Cada plugin tem o seu cantinho de dados**, e o dono dele é o próprio plugin.
 
@@ -1061,10 +1066,10 @@ só conta quando uma página carrega de verdade, e a versão que falhou é tenta
 | **X13-6** (feita em 26/12/2026) | o marco da saída (até onde vai a cadeia de cada aparelho de quem sai ou perde um capítulo), a lista de membros por qualquer caminho e a regra dos dois ramos | quem foi tirado no ekfrase.com não escreve mais por um servidor da rede que ficou sem internet, depois que a lista chega; casos em `docs/protocolo/membros/` | Opus, Extra High |
 | **X13-7** (feita em 31/12/2026) | o descritor de nó (`docs/protocolo/nos/`), o papel `guarda` na lista e a poda (o servidor apaga o que uma base cobre) | casos em JSON; um aparelho novo monta tudo depois da poda | Opus, alto |
 | **X13-8** (feita em 31/12/2026) | os dois caminhos ao mesmo tempo: o servidor da rede ao lado do ekfrase.com, com a entrada pela chave do aparelho e o código | sem internet, dois computadores seguem juntos pela rede; ela volta, e tudo chega ao ekfrase.com | Opus, alto |
-| **X13-9a** | o protocolo e os dois servidores, sem tela: o nome do servidor no que se assina, a conta que nasce de uma pessoa que já existe, a conta que vira segundo caminho, quem volta aos espaços ao chegar | os casos novos em JSON e as baterias passam na ponte e no servidor | Opus, Extra High |
+| **X13-9a** (feita em 02/01/2027) | o protocolo e os dois servidores, sem tela: o nome do servidor no que se assina, a conta que nasce de uma pessoa que já existe, a conta que vira segundo caminho, quem volta aos espaços ao chegar | os casos novos em JSON e as baterias passam na ponte e no servidor | Opus, Extra High |
 | **X13-9b** | a ida: da rede para o ekfrase.com ou para a comunidade, no Desktop, com as telas e os documentos | a conta só da rede entra no ekfrase.com com tudo, sem documento repetido nem coautor perdido | Opus, Extra High |
 | **X13-9c** | a volta: do ekfrase.com para um servidor próprio ou da comunidade | o coautor que só tem conta no ekfrase.com continua na história, e o celular da pessoa também | Opus, Extra High |
-| **X13-10** | dentro do Desktop: "Este computador é o servidor", o endereço, o código, quem está ligado, desligar | o roteiro no Electron liga o servidor e outro Desktop entra por ele | Opus, alto |
+| **X13-10** | dentro do Desktop: "Este computador é o servidor", num botão, com o endereço, o QR code, quem está ligado, desligar | o roteiro no Electron liga o servidor e outro Desktop entra por ele; **um professor sem treino liga sozinho e a turma entra** (02/01/2027) | Opus, alto |
 | **X13-11** | celulares e tablets: o servidor entrega os apps ao navegador, com o botão e o aviso; o que falta aos apps numa página sem HTTPS (`crypto.randomUUID`, a área de transferência) | um celular escreve no Writer pelo endereço da rede; desligado, a porta não entrega página nenhuma | Opus, alto |
 | **X13-12** | o servidor sozinho: o executável (Windows e Linux), o Docker e o Raspberry Pi, a cópia de segurança, o CORS das origens configuradas, o `docs/SERVIDOR.md` do público e a revisão de segurança do conjunto | instala seguindo só o guia, num Linux limpo do CI do público | Opus, alto |
 
@@ -1220,9 +1225,9 @@ só se apagam quando não sobra nenhum. O "Sair" do menu continua a deixar o com
 | **Notas** | só o plano | nasce no núcleo (P3). Responde à P8 do plano dele: o texto de cada nota é Y.Text desde o começo | — | X7 |
 | **Biblioteca** | onde parou e as anotações no `inventario/item` | `leitura` por livro (cifrado) | lê o item da ponte, cria o documento e confere | X10 |
 | **Castelo / conta** | perfil, foto e inventário na ponte | o perfil continua na ponte (é público: aparece para os outros); o inventário também (a contagem pública dos livros precisa dele); as preferências e o que é só da pessoa vão para o `pessoal` | sem migração pesada | X10 |
-| **Books** | não começou | nasce no núcleo (`estante`, `leitura`); os arquivos dos livros ficam só nos aparelhos (DEC-P067) e andam entre eles, nunca pela nuvem | — | depois do X10 (o prompt do L muda) |
+| **Biblioteca, os livros da pessoa** (era o Books) | não começou | nasce no núcleo (`estante`, `leitura`); os arquivos dos livros ficam só nos aparelhos (DEC-P067) e andam entre eles, nunca pela nuvem | — | a renovação (RN-19) |
 | **Vernákula** | tudo na ponte; o servidor decide | **adiado em 05/12/2026 (DEC-P085; X11 fora do roteiro atual)** — código e tabelas da ponte congelados até voltar; quando voltar: (a) ler sem internet e turmas em documentos; (b) escola como Espaço | (a) sem mexer nas tabelas; (b) a ponte espelha os papéis de hoje no registro assinado, e a escola confirma | X11 (adiada) |
-| **Persis, Aqy, Tutti, Aldeia** | não estão aqui | nascem no núcleo | — | — |
+| **Timer, Pomodoro, Agenda, Estudos, Planos, Conlang, Página pública** | não começaram | nascem no núcleo | — | a renovação (RN-17 e RN-21 a RN-25) |
 
 **Como ficou a X6, parte 1 (02/12/2026; `apps/maker/CLAUDE.md`):** cada mundo é um documento `mundo` (id UUID v4 sorteado) num
 espaço só dele; a lista dos mundos é o documento-índice `maker-mundos`, só da pessoa, cujo id, espaço e chaves saem das
@@ -1271,7 +1276,7 @@ completa as chaves de quem entrou por um link antigo e abre a época nova quando
 
 ### 13.1 O que protegemos
 Os textos (Writer, Notas), os mundos, as anotações, os dados das escolas (com menores de idade: LGPD e ECA) e, no futuro, os
-dados de saúde, finanças e diário do Persis. Também as chaves e a conta.
+dados do diário e do desempenho nos estudos. Também as chaves e a conta.
 
 ### 13.2 As ameaças e as respostas
 
@@ -1356,6 +1361,20 @@ recebe**. As camadas, da mais simples à mais forte:
 
 **Feita em 02/12/2026 (etapa XP, DEC-P082).** O que o Alcy decidiu: o portal foi ao público de hoje (`cyfilho/ekfrase`, que já nasceu sem o histórico do privado), ampliado com o castelo, a ponte, a pasta `publicar`, a montagem, todos os textos, o `package-lock` e o `.ekfrase-fonte` (o commit de onde saiu); os internos continuam fora, menos este documento e o guia; as ferramentas só do computador do Alcy também; o código do castelo é MPL-2.0 e o visual é marca (`TRADEMARK.md`: um portal próprio pode usá-lo com o crédito "Feito com o Ekfrase", sem se apresentar como o ekfrase.com nem usar o nome e a logo como seus). Como ficou: o `publicar-local.ts` gera o `manifesto.json` (o SHA-256 de cada arquivo) e o assina (`manifesto.json.minisig`, o assinador minisign em JS de `packages/atualizacoes/src/assinar.ts`); uma cópia de cada publicação vai ao ramo `publicacoes` do público; o workflow `site.yml` de lá monta o site a partir do público e compara byte a byte com o manifesto da mesma fonte, confere o site no ar (`npm run conferir-site`) e roda o gitleaks em todo o histórico; a página `ekfrase.com/conferir` é só o passo a passo de conferir pelos repositórios públicos (desde 10/12/2026 ela não confere nada no navegador: uma conferência que vem do próprio site depende do próprio site). Daqui em diante, toda publicação do site atualiza também o público. **Os furos estreitados em 19/12/2026:** o `.htaccess` da raiz vai dentro do manifesto assinado, e o `conferir-site` exige que o manifesto servido seja o último do ramo `publicacoes` (com 15 minutos de folga para a publicação chegar aos dois lados), baixa cada arquivo como um navegador comum e como ele mesmo (acusa se vierem diferentes), confere os cabeçalhos de segurança (`Header always set`) de cada resposta e as rotas limpas, que têm de dar o `index.html` certo; a conferência do site no ar roda a cada 6 horas. Continuam de fora o servidor que reconhece quem confere pelo IP ou pela hora, os arquivos de `api/` e uma página fora da lista e das rotas (a página `/conferir` diz isso).
 
+### 13.7 A cifra pós-quântica (etapa PQ; DEC-P113, 02/01/2027; ainda sem desenho nem código)
+**O risco.** O texto de um documento usa uma cifra simétrica de 256 bits (§13.3), que um computador quântico não ameaça na prática. O ponto fraco é a **entrega das chaves**, feita com X25519: um computador quântico
+grande a quebraria. Quem copiar hoje os envelopes e as entregas poderia abri-los no futuro.
+
+**A direção.**
+- A caixa para uma pessoa (§13.3) passa a ser híbrida, com X25519 e ML-KEM-768 juntos. Quem quiser abrir precisa quebrar os dois. O candidato é o X-Wing, cuja entrega tem 1.120 bytes, contra 32 de hoje.
+- O fio ao vivo (o Noise da X13-5) recebe a mesma troca.
+- Os certificados dos aparelhos e da pessoa ganham a chave nova, com a passagem das contas que já existem. Um documento só fica protegido a partir de uma época nova.
+- As assinaturas (Ed25519) ficam para depois. Elas só poderiam ser forjadas quando o computador existir, e nada do que se copia hoje serve para isso.
+- O Argon2id e a senha não mudam.
+
+**O que a etapa decide:** a biblioteca (licença, auditoria, tamanho no navegador), o que já está padronizado no dia, o custo num celular fraco, o que a banda estreita (§7.7) faz com entregas maiores. **Nenhum texto do site anuncia isso antes de uma
+revisão de fora.**
+
 ---
 
 ## 14. Conhecimento offline (ZIM) e os ajudantes sem IA
@@ -1371,7 +1390,7 @@ recebe**. As camadas, da mais simples à mais forte:
   - por texto inteiro, no computador. O índice dos `.zim` é Xapian, que não roda bem no navegador, então o Motor usa um
     programa à parte (o `kiwix-serve` ou a `libzim`). A licença deles é GPL e pede que fiquem como programa separado: conferir
     na etapa.
-- **Onde aparece:** a Biblioteca e o Books (abrir um `.zim` como livro de consulta), o Writer (pesquisar ao lado da cena), o
+- **Onde aparece:** a Biblioteca (abrir um `.zim` como livro de consulta), o Writer (pesquisar ao lado da cena), o
   Vernákula (dicionários), a ajuda e os NPCs (§14.2). Sempre com a origem: "do arquivo X, artigo Y".
 - **Ideia:** publicar o acervo da Biblioteca também como `.zim`, para quem usa o Kiwix ler sem o Ekfrase (P12).
 
@@ -1426,21 +1445,22 @@ A ordem do Alcy: (1) o núcleo e cada app em Yjs e plugins; (2) o núcleo offlin
 | **Parte 2: o núcleo offline (Fase 1 da Rede Ekfrase: X12 → X13 → X14, com Writer, Notas e Maker na rede local)** | | | |
 | **X12** (em cinco partes, §11.8) | o Motor desktop v0 (`sistema/motor`, da casca do Writer): os pacotes dos apps, o castelo offline, o gerenciador, as atualizações dos pacotes; o Writer dentro; os instaladores pelo público | instala sem internet a partir de uma pasta; o castelo mostra só os instalados; a atualização de um app chega e volta se falhar | Opus, alto |
 | **X13** (em doze partes, §11.9) | o Servidor Ekfrase (`sistema/servidor`): o contrato da ponte que os apps usam + `docs/*` + WebSocket + os apps; dentro do Motor e sozinho; **+ descritor de nó (`docs/protocolo/nos/`) e papel `guarda` no protocolo (§20.2)** | `tests/ponte.test.ts` passa contra a ponte e, no que ele oferece (§11.9), contra ele | Opus, alto |
+| **PQ** (02/01/2027, DEC-P113; **antes da X13-9b**) | a cifra pós-quântica (§13.7): a caixa híbrida, as chaves dos aparelhos e da pessoa, uma época nova por documento, o fio ao vivo | uma conta antiga passa sem perder nada; casos em JSON, nos dois servidores | Opus, Extra High |
 | **X14** | o Assistente de Rede (§9) + `packages/regras` | os caminhos 1, 2 e 3 em duas máquinas virtuais (CI do público) e no notebook do Alcy; o 4 com prints | Opus, alto |
 | **X15** | o WebRTC | dois navegadores se falam, com a apresentação pela ponte e, na rede local, pelo servidor | Opus, alto |
 | **Parte 3: tudo para baixar** | | | |
-| **X16** | "No computador" em todo app (o Motor com o app), o pendrive "El Paquete", o servidor próprio empacotado, as fontes de atualização (servidor da rede e pendrive), o "Só quando eu mandar" | o começo 100% sem internet a partir do pendrive | Opus, alto (as partes de página podem ir em Sonnet, médio) |
+| **X16** (em parte feita pela M1, M2 e M3, 30 e 31/12/2026: a sincronia, as atualizações e o Gravador por pendrive) | falta o pendrive "El Paquete" com tudo dentro (os apps, os livros, a Wikipédia), as atualizações vindas do servidor da rede e o "Só quando eu mandar" | o começo 100% sem internet a partir do pendrive | Opus, alto (as partes de página podem ir em Sonnet, médio) |
 | **X17** | o ZIM (§14.1) | o teste de conhecimento estático | Opus, alto |
 | **X18** | o Reticulum/LXMF (§7.8) + correio por rádio (só texto, guardar e passar adiante) + guia de nó repetidor LoRa/Yggdrasil/LibreMesh | duas máquinas trocam um pacote pelo Reticulum; com rádio, se houver | Opus, alto |
 | **Parte 4: a Rede Ekfrase (05/12/2026, §20, DEC-P085 a P088)** | | | |
 | **X19** | contatos por consentimento (código de uso único, licença assinada em `docs/protocolo/contatos/`, bloquear) + **Correio Ekfrase e conversa ao vivo** (texto, fotos, áudios; mesmo espaço, dois ritmos) + caixa de entrada nos nós | ninguém recebe mensagem sem licença assinada; dois contatos trocam mensagens e áudios pela ponte e pela rede local | Opus, Extra High |
 | **X19b** | **MLS** (RFC 9420) nas conversas e correio (sigilo das mensagens antigas) + revisão de segurança | vazar uma chave atual não abre o histórico antigo; revisão de segurança verde | Opus, Extra High |
-| **X20** | o `blobs/*` endereçado pelo conteúdo (§20.2: árvore de Merkle SHA-256, pedaços de 16 KiB) + **enxame fechado** para arquivos privados (álbuns, anexos, materiais entre membros autenticados) | pedaço vale igual venha de onde vier e é conferido pelo hash; não-membro não baixa nem abre | Opus, alto |
-| **X21** | arquivos públicos por torrent (**WebTorrent** + BitTorrent v2): materiais abertos, álbuns públicos, Biblioteca | download de múltiplos pares no navegador e no computador, só quando marcado como público | Opus, alto |
+| **X20** | o `blobs/*` endereçado pelo conteúdo (§20.2: árvore de Merkle SHA-256, pedaços de 16 KiB) + **enxame fechado** para os arquivos privados do que é criado nos apps (as imagens de uma história, os anexos de um trabalho, os materiais de uma turma) | pedaço vale igual venha de onde vier e é conferido pelo hash; não-membro não baixa nem abre | Opus, alto |
+| **X21** | arquivos públicos por torrent (**WebTorrent** + BitTorrent v2): materiais abertos e os livros da Biblioteca | download de múltiplos pares no navegador e no computador, só quando marcado como público | Opus, alto |
 | **X22** | os **nós da comunidade**: papel `guarda` (§20.2); um Servidor Ekfrase guarda espaços de quem pedir; `ekfrase.com` vira só mais um guarda | espaços sincronizam entre nós comunitários sem depender do `ekfrase.com` | Opus, alto |
 | **X23** | achar pares sem servidor central (`libp2p` ou `Hyperswarm`) + relés comunitários (STUN/TURN próprios) | dois nós atrás de CGNAT se acham e sincronizam usando relé da comunidade | Opus, alto |
-| **X24** | as **páginas pessoais**: pacote assinado servido pelo Motor (ligação de saída ao relé, caixa isolada, limite de visitas, horário de funcionamento, botão "fechar agora"); cópia opcional em nós amigos; ponte opcional `ekfrase.com/p/<endereço>` | o notebook serve a página só no horário escolhido sem abrir porta; o portal pode tirar uma página do ar sem tirar a rede | Opus, alto |
-| **X25** | **o castelo compartilhado**: andar e ver quem está lá (só canal de presença; conversas por perto só entre contatos ou grupo; depois salas e eventos) | duas pessoas se veem no pátio via Servidor Ekfrase; posição nunca vira documento | Opus, alto |
+| **X24** | a **Página pública** (blocos prontos, sem código da pessoa) servida do computador dela: pacote assinado servido pelo Motor (ligação de saída ao relé, caixa isolada, limite de visitas, horário de funcionamento, botão "fechar agora"); cópia opcional em nós amigos; ponte opcional `ekfrase.com/p/<endereço>` | o notebook serve a página só no horário escolhido sem abrir porta; o portal pode tirar uma página do ar sem tirar a rede | Opus, alto |
+| **X25** | **o castelo compartilhado, só no Desktop** (rede local ou servidor da comunidade): andar e ver quem está lá (só canal de presença; conversas por perto só entre contatos ou grupo; depois salas e eventos) | duas pessoas se veem no pátio via Servidor Ekfrase; posição nunca vira documento | Opus, alto |
 
 **Observações:**
 - A **X11** (Vernákula) saiu do roteiro atual em 05/12/2026 (DEC-P085) e volta quando o Vernákula voltar ao site; o débito das escolas nas tabelas da ponte fica congelado junto. A Fase 1 da Rede passa a ser **X12 → X13 → X14**, com Writer, Notas e Maker como primeiros casos na rede local.
@@ -1448,9 +1468,9 @@ A ordem do Alcy: (1) o núcleo e cada app em Yjs e plugins; (2) o núcleo offlin
 - A X17 não depende das outras e pode vir antes, se você quiser.
 - Depois da X2 e da X4, a revisão de segurança (a R2 crescida), em Opus, Extra High.
 - **Efeito no resto do `COMECAR.md`:**
-  - a arte (A2-11 em diante, C3) continua esperando, como diz a PRIORIDADE AGORA;
+  - a arte do castelo parou em 02/01/2027 (DEC-P110);
   - a N1 do Notas é refeita sobre o núcleo na X7 (a P3 foi sim);
-  - o Books (L) passa a nascer no núcleo, depois da X10;
+  - o Books (L) virou parte da Biblioteca em 02/01/2027, e nasce no núcleo;
   - o C5 entrou aqui.
 
 ---
@@ -1562,8 +1582,8 @@ Sobre a fundação já construída (Yjs local-first, Ed25519/X25519, envelopes c
 1. **A rede sem dono:** nós da comunidade guardando e repassando envelopes sem conseguir ler; o `ekfrase.com` vira apenas mais um nó, dispensável (mesmo se um dia houver servidores próprios de uma eventual entidade Ekfrase).
 2. **O correio e a conversa ao vivo com consentimento mútuo:** sem diretório nem busca de pessoas; cada conversa exige aprovação prévia por código e licença assinada.
 3. **Os arquivos de pessoa para pessoa:** enxame fechado entre membros para arquivos privados; torrent público apenas quando marcado como público.
-4. **As páginas pessoais com horário de funcionamento:** servidas do próprio computador pelo Motor, com o portal oficial opcionalmente servindo apenas de ponte.
-5. **O castelo compartilhado:** andar pelo castelo e encontrar outras pessoas (somente presença; interação limitada pela DEC-P074).
+4. **A Página pública com horário de funcionamento:** servida do próprio computador pelo Motor, com o portal oficial opcionalmente servindo apenas de ponte.
+5. **O castelo compartilhado, no Desktop:** andar pelo castelo e encontrar outras pessoas (somente presença; interação limitada pela DEC-P074).
 
 **Limite honesto:** uma página da web no navegador não consegue receber conexões de fora como servidor. Tudo o que exige nó ligado (rede local, página pessoal, guardar para os outros, rádio) é papel do **Motor desktop** (X12) ou de um servidor pequeno (VPS, Raspberry Pi). **O site é a porta de entrada; o computador é a casa.**
 
@@ -1584,7 +1604,7 @@ Sobre a fundação já construída (Yjs local-first, Ed25519/X25519, envelopes c
 - **Computador servindo sem abrir porta (X13/X24):** o Motor nunca abre porta para a internet; ele abre conexão de saída para um relé (comunitário ou da Ekfrase) e atende visitas por ali (na rede local, só quando a pessoa ligar). Serve **apenas** o que foi publicado (pacote assinado e envelopes cifrados), numa caixa isolada sem acesso ao restante do disco, com limite de visitas por segundo, horário de funcionamento e botão "fechar agora".
 - **Páginas pessoais fora do horário:** opção de "deixar nós amigos guardarem uma cópia", desligada por padrão (P6); ponte opcional `ekfrase.com/p/<endereço>` para quem não tem o Ekfrase (P7).
 - **Enxame fechado (privado) vs WebTorrent (público):**
-  - Álbum ou material privado (ex.: futuro Ekfrase Fotos): espaço em que **só o dono convida**; arquivos cifrados com a chave do espaço; os computadores dos membros trocam pedaços estilo torrent **somente** com quem prova pela chave que é membro. Limite honesto: quem vê uma foto pode tirar print/copiar; o protocolo garante que o link vazado não abre nada e repassar pelo Ekfrase exige autorização do dono.
+  - Material privado (as imagens de uma história, os anexos de um trabalho): espaço em que **só o dono convida**; arquivos cifrados com a chave do espaço; os computadores dos membros trocam pedaços estilo torrent **somente** com quem prova pela chave que é membro. Limite honesto: quem vê uma imagem pode copiá-la; o protocolo garante que o link vazado não abre nada e repassar pelo Ekfrase exige autorização do dono.
   - Arquivo explicitamente marcado como público (X21): usa WebTorrent + BitTorrent v2 para baixar de vários pares.
 
 ### 20.4 Correio Ekfrase e conversa ao vivo (X19 e X19b)
@@ -1603,5 +1623,5 @@ Sobre a fundação já construída (Yjs local-first, Ed25519/X25519, envelopes c
 - **Fase 3 — Arquivos P2P:** **X20** (`blobs/*` + enxame fechado) → **X15** (WebRTC) → **X21** (WebTorrent público).
 - **Fase 4 — A rede sem dono:** **X22** (nós da comunidade com papel `guarda`) → **X23** (descoberta sem servidor central + relés comunitários) → **X24** (páginas pessoais com horário).
 - **Fase 5 — Rádio:** **X18** (Reticulum/LXMF + correio por rádio + guia de repetidores/redes comunitárias).
-- **Fase 6 — O castelo compartilhado:** **X25**.
+- **Fase 6 — O castelo compartilhado, no Desktop:** **X25**.
 - **Em paralelo / depois:** **X17** (ZIM offline, a qualquer momento), **X9** e **X10** (seguem no roteiro), volta do Vernákula (**X11**) quando retomado, app de celular e chamadas após a Fase 4.

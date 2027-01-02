@@ -1,7 +1,7 @@
 {
   "name": "ekfrase-plataforma",
   "private": true,
-  "description": "Ekfrase: apps livres para ensinar, aprender e criar (ekfrase.com)",
+  "description": "Ekfrase: aplicativos livres para criar e aprender (ekfrase.com)",
   "license": "MPL-2.0",
   "type": "module",
   "workspaces": [
