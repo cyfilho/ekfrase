@@ -28,13 +28,17 @@ import {
   ARGON2ID_PADRAO,
   assinar,
   assinarCofre,
+  assinarMudancaDeConta,
   assinarPedido,
+  assinarPedidoDeConta,
   assinarSenhaPeloKit,
   chaveDeCaixa,
   codigoDoAparelho,
   conferirCofreAssinado,
   conferirDeclaracaoDeCaixa,
+  conferirMudancaDeConta,
   conferirPedido,
+  conferirPedidoDeConta,
   conferirSenhaPeloKit,
   contextoDeGeracao,
   CONTEXTO_SESSAO,
@@ -59,6 +63,7 @@ import {
   emitirCertificado,
   entregarChave,
   enderecoDe,
+  enderecoDeServidor,
   ErroCanonico,
   fecharCaixa,
   fecharCofre,
@@ -68,6 +73,9 @@ import {
   lerCofre,
   lerKit,
   levarSemente,
+  nomeDeServidorValido,
+  nomeDoNo,
+  nomePeloEndereco,
   novaChaveDeDocumento,
   novaPessoa,
   novoAparelho,
@@ -81,11 +89,14 @@ import {
   publicasParaJson,
   receberChave,
   receberSemente,
+  resumoDoPacote,
   revogarAparelho,
   segredoReticulum,
   trocarSenha,
   novaSementeDeAparelho,
   type ParametrosDaSenha,
+  type PedidoDeConta,
+  type PedidoDeMudanca,
   type PedidoDoAparelho,
   type SenhaPeloKit,
   type ValorCanonico,
@@ -291,6 +302,7 @@ describe('os casos congelados do protocolo (docs/protocolo/identidade)', () => {
       entrega_de_geracao: { contexto: string; caixa: string; segredo: string };
       sessao: { desafio: string; prova: string };
       pedido: { tirar: PedidoDoAparelho; cancelar: PedidoDoAparelho };
+      pedido_v1: { tirar: Omit<PedidoDoAparelho, 'v' | 'servidor'>; cancelar: Omit<PedidoDoAparelho, 'v' | 'servidor'> };
       senha_pelo_kit: SenhaPeloKit;
     };
     const c = caso<G>('geracoes.json');
@@ -314,21 +326,76 @@ describe('os casos congelados do protocolo (docs/protocolo/identidade)', () => {
     expect(provarSessao(aparelho, c.sessao.desafio)).toBe(c.sessao.prova);
     // X2c-4: o pedido assinado pelo aparelho (determinístico) e a conferência dele
     for (const p of [c.pedido.tirar, c.pedido.cancelar]) {
-      expect(assinarPedido(aparelho, p.pessoa, p.acao, p.alvo, p.desafio)).toEqual(p);
-      expect(conferirPedido(p, aparelho.publicas.assinar, p.desafio)).toBe(true);
+      expect(assinarPedido(aparelho, p.pessoa, p.acao, p.alvo, p.desafio, p.servidor)).toEqual(p);
+      expect(conferirPedido(p, aparelho.publicas.assinar, p.desafio, [p.servidor])).toBe(true);
     }
+    // a versão 1 não diz o servidor: aqui ela já não confere (só a ponte ainda a lê, `tests/ponte.test.ts`)
+    for (const p of [c.pedido_v1.tirar, c.pedido_v1.cancelar]) expect(conferirPedido(p, aparelho.publicas.assinar, p.desafio, ['https://ekfrase.com'])).toBe(false);
     // X13-2: a senha nova pelo kit, assinada pela pessoa
     const kit = c.senha_pelo_kit;
     expect(assinarSenhaPeloKit(pessoa, kit)).toEqual(kit);
-    expect(conferirSenhaPeloKit(kit, pessoa.publicas.assinar, kit.desafio)).toBe(true);
+    expect(conferirSenhaPeloKit(kit, pessoa.publicas.assinar, kit.desafio, [kit.servidor])).toBe(true);
+  });
+
+  type ContaCaso = {
+    nomes: { valem: string[]; nao_valem: string[]; pelo_endereco: { endereco: string; nome: string | null }[] };
+    desafio: string;
+    pacote: Record<string, ValorCanonico> & { pedido: PedidoDeConta };
+    mudanca: PedidoDeMudanca;
+  };
+
+  it('conta.json: o nome do servidor se escreve de um jeito só (X13-9)', () => {
+    const { nomes } = caso<ContaCaso>('conta.json');
+    for (const n of nomes.valem) expect(nomeDeServidorValido(n), n).toBe(true);
+    for (const n of [...nomes.nao_valem, null, 7, `https://${'a'.repeat(300)}.exemplo`]) expect(nomeDeServidorValido(n), String(n)).toBe(false);
+    for (const { endereco, nome } of nomes.pelo_endereco) expect(nomePeloEndereco(endereco), endereco).toBe(nome);
+    expect(nomePeloEndereco('nada')).toBeNull();
+    expect(nomeDoNo('00112233445566778899aabbccddeeff')).toBe(nomes.valem[2]);
+    expect(() => nomeDoNo('curto')).toThrow(RangeError);
+    for (const e of ['https://ekfrase.com/', 'http://192.168.0.10:4747/', 'https://escola.exemplo/ekfrase/']) expect(enderecoDeServidor(e), e).toBe(true);
+    for (const e of ['https://ekfrase.com', 'https://ekfrase.com/?x', 'https://a@ekfrase.com/', 'javascript:alert(1)/', 'file:///c:/', '/conta/', null]) expect(enderecoDeServidor(e), String(e)).toBe(false);
+  });
+
+  it('conta.json: os pedidos de criar a conta e de avisar o servidor de antes (X13-9)', () => {
+    const c = caso<ContaCaso>('conta.json');
+    const pessoa = identidadeDaSemente(h('000102030405060708090a0b0c0d0e0f'));
+    const outra = identidadeDaSemente(novaSementeDeAparelho());
+    const { pedido, ...pacote } = c.pacote;
+    expect(pedido.pacote).toBe(resumoDoPacote(c.pacote));
+    expect(assinarPedidoDeConta(pessoa, { servidor: pedido.servidor, pacote, desafio: c.desafio })).toEqual(pedido);
+    const onde = { servidores: ['no:00112233445566778899aabbccddeeff', pedido.servidor], pacote, desafio: c.desafio };
+    const vale = (p: unknown, publica = pessoa.publicas.assinar, o: Partial<typeof onde> = {}): boolean => conferirPedidoDeConta(p, publica, { ...onde, ...o });
+    expect(vale(pedido)).toBe(true);
+    expect(vale(pedido, outra.publicas.assinar)).toBe(false);
+    // outro servidor, outro desafio, e o pacote que mudou no caminho (a chave de entrar, ou uma revogação a menos)
+    expect(vale(pedido, undefined, { servidores: ['https://outro.exemplo'] })).toBe(false);
+    expect(vale(pedido, undefined, { desafio: 'cd'.repeat(32) })).toBe(false);
+    expect(vale(pedido, undefined, { pacote: { ...pacote, entrar: paraBase64url(new Uint8Array(32)) } })).toBe(false);
+    expect(vale(pedido, undefined, { pacote: { ...pacote, aparelhos: [(pacote['aparelhos'] as ValorCanonico[])[0]!] } })).toBe(false);
+    for (const p of [{ ...pedido, servidor: onde.servidores[0] }, { ...pedido, extra: 1 }, { ...pedido, v: 2 }, null, [pedido]]) expect(vale(p)).toBe(false);
+
+    const m = c.mudanca;
+    expect(assinarMudancaDeConta(pessoa, m)).toEqual(m);
+    const deixa = { servidores: [m.servidor], desafio: m.desafio };
+    expect(conferirMudancaDeConta(m, pessoa.publicas.assinar, deixa)).toBe(true);
+    expect(conferirMudancaDeConta(m, outra.publicas.assinar, deixa)).toBe(false);
+    expect(conferirMudancaDeConta({ ...m, para: 'https://outro.exemplo/' }, pessoa.publicas.assinar, deixa)).toBe(false);
+    expect(conferirMudancaDeConta(m, pessoa.publicas.assinar, { ...deixa, servidores: ['https://ekfrase.com'] })).toBe(false);
+    // um pedido não passa pelo outro
+    expect(conferirMudancaDeConta(pedido, pessoa.publicas.assinar, { ...onde })).toBe(false);
+    expect(() => assinarMudancaDeConta(pessoa, { ...m, para: 'javascript:alert(1)/' })).toThrow(RangeError);
+    expect(() => assinarPedidoDeConta(pessoa, { servidor: 'ekfrase.com', pacote, desafio: c.desafio })).toThrow(RangeError);
   });
 
   it('a senha nova pelo kit: formato estrito, o desafio certo e a chave da pessoa (X13-2)', () => {
     const kit = caso<{ senha_pelo_kit: SenhaPeloKit }>('geracoes.json').senha_pelo_kit;
     const pessoa = identidadeDaSemente(h('000102030405060708090a0b0c0d0e0f'));
     const outra = identidadeDaSemente(novaSementeDeAparelho());
-    const vale = (p: unknown, publica = pessoa.publicas.assinar, desafio = kit.desafio): boolean => conferirSenhaPeloKit(p, publica, desafio);
+    const vale = (p: unknown, publica = pessoa.publicas.assinar, desafio = kit.desafio, servidores = [kit.servidor]): boolean => conferirSenhaPeloKit(p, publica, desafio, servidores);
     expect(vale(kit)).toBe(true);
+    // o pedido feito para um servidor não serve a outro (X13-9)
+    expect(vale(kit, undefined, undefined, ['https://outro.exemplo'])).toBe(false);
+    expect(vale({ ...kit, servidor: 'https://outro.exemplo' }, undefined, undefined, ['https://outro.exemplo'])).toBe(false);
     expect(vale(kit, outra.publicas.assinar)).toBe(false);
     expect(vale(kit, pessoa.publicas.assinar, 'cd'.repeat(32))).toBe(false);
     // o que foi assinado não muda: a senha, o cofre, a pessoa e o desafio
@@ -339,11 +406,12 @@ describe('os casos congelados do protocolo (docs/protocolo/identidade)', () => {
     // campo a mais ou a menos, e o que não é um pedido
     expect(vale({ ...kit, extra: 1 })).toBe(false);
     const { cofre: _, ...semCofre } = kit;
-    for (const lixo of [semCofre, null, 'x', [kit], { ...kit, v: 2 }, { ...kit, assinatura: 'curta' }]) expect(vale(lixo)).toBe(false);
+    for (const lixo of [semCofre, null, 'x', [kit], { ...kit, v: 1 }, { ...kit, assinatura: 'curta' }]) expect(vale(lixo)).toBe(false);
     // a assinatura de outro contexto não serve
     expect(vale({ ...kit, assinatura: assinarCofre(pessoa, kit.cofre) })).toBe(false);
     expect(() => assinarSenhaPeloKit(pessoa, { ...kit, desafio: 'curto' })).toThrow(RangeError);
     expect(() => assinarSenhaPeloKit(pessoa, { ...kit, entrar: 'curta' })).toThrow(RangeError);
+    expect(() => assinarSenhaPeloKit(pessoa, { ...kit, servidor: 'ekfrase.com' })).toThrow(RangeError);
   });
 
   it('o pedido assinado pelo aparelho: formato estrito, o desafio certo e a chave do aparelho (X2c-4)', () => {
@@ -351,21 +419,28 @@ describe('os casos congelados do protocolo (docs/protocolo/identidade)', () => {
     const outro = identidadeDaSemente(novaSementeDeAparelho());
     const pessoa = '3b98041e2b6b0799c6db09d32d30a928';
     const d = 'ab'.repeat(32);
-    const p = assinarPedido(ap, pessoa, 'tirar', outro.endereco, d);
-    expect(conferirPedido(p, ap.publicas.assinar, d)).toBe(true);
-    expect(conferirPedido(p, ap.publicas.assinar, 'cd'.repeat(32))).toBe(false); // outro desafio
-    expect(conferirPedido(p, outro.publicas.assinar, d)).toBe(false); // outra chave
-    expect(conferirPedido({ ...p, alvo: pessoa }, ap.publicas.assinar, d)).toBe(false); // mudou o que foi assinado
-    expect(conferirPedido({ ...p, extra: 1 }, ap.publicas.assinar, d)).toBe(false);
+    const aqui = 'https://ekfrase.com';
+    const fazer = (alvo: string | null, acao: PedidoDoAparelho['acao'] = 'tirar', desafio = d, servidor = aqui, quem = pessoa) => assinarPedido(ap, quem, acao, alvo, desafio, servidor);
+    const vale = (x: unknown, publica = ap.publicas.assinar, desafio = d, servidores = [aqui]) => conferirPedido(x, publica, desafio, servidores);
+    const p = fazer(outro.endereco);
+    expect(vale(p)).toBe(true);
+    expect(vale(p, undefined, 'cd'.repeat(32))).toBe(false); // outro desafio
+    expect(vale(p, outro.publicas.assinar)).toBe(false); // outra chave
+    expect(vale({ ...p, alvo: pessoa })).toBe(false); // mudou o que foi assinado
+    expect(vale({ ...p, extra: 1 })).toBe(false);
+    // feito para um servidor, não vale no outro (X13-9)
+    expect(vale(p, undefined, undefined, ['https://outro.exemplo'])).toBe(false);
+    expect(vale({ ...p, servidor: 'https://outro.exemplo' }, undefined, undefined, ['https://outro.exemplo'])).toBe(false);
     const { alvo: _, ...semAlvo } = p;
-    expect(conferirPedido(semAlvo, ap.publicas.assinar, d)).toBe(false);
-    expect(conferirPedido(assinarPedido(ap, pessoa, 'ver', null, d), ap.publicas.assinar, d)).toBe(true);
+    expect(vale(semAlvo)).toBe(false);
+    expect(vale(fazer(null, 'ver'))).toBe(true);
     // o alvo só no tirar, e nunca o próprio aparelho
-    expect(() => assinarPedido(ap, pessoa, 'tirar', null, d)).toThrow(RangeError);
-    expect(() => assinarPedido(ap, pessoa, 'tirar', ap.endereco, d)).toThrow(RangeError);
-    expect(() => assinarPedido(ap, pessoa, 'cancelar', outro.endereco, d)).toThrow(RangeError);
-    expect(() => assinarPedido(ap, pessoa, 'ver', null, 'curto')).toThrow(RangeError);
-    expect(() => assinarPedido(ap, 'XYZ', 'ver', null, d)).toThrow(RangeError);
+    expect(() => fazer(null)).toThrow(RangeError);
+    expect(() => fazer(ap.endereco)).toThrow(RangeError);
+    expect(() => fazer(outro.endereco, 'cancelar')).toThrow(RangeError);
+    expect(() => fazer(null, 'ver', 'curto')).toThrow(RangeError);
+    expect(() => fazer(null, 'ver', d, aqui, 'XYZ')).toThrow(RangeError);
+    expect(() => fazer(null, 'ver', d, 'ekfrase.com')).toThrow(RangeError);
   });
 
   it('cofre.json: a senha dá as mesmas chaves e abre o cofre', async () => {
@@ -857,10 +932,13 @@ foreach ($e['assinados'] as $a) {
   $posse = isset($o['posse']) ? b64u($o['posse']) : null;
   unset($o['assinatura'], $o['posse']);
   $corpo = canonico($o);
-  $ok = sodium_crypto_sign_verify_detached($sig, 'ekfrase/' . $a['contexto'] . chr(0) . $corpo, b64u($o['pessoa']['assinar']))
+  $ok = sodium_crypto_sign_verify_detached($sig, 'ekfrase/' . $a['contexto'] . chr(0) . $corpo, b64u($a['publica'] ?? $o['pessoa']['assinar']))
     && ($posse === null || sodium_crypto_sign_verify_detached($posse, 'ekfrase/certificado-aparelho-posse' . chr(0) . $corpo, b64u($o['aparelho']['assinar'])));
   $r['assinados'][] = ['corpo' => $corpo, 'ok' => $ok];
 }
+$p = $e['pacote'];
+unset($p['pedido']);
+$r['pacote'] = u64b(hash('sha256', canonico($p), true));
 $d = $e['documento'];
 $ct = hex2bin($d['cifrado']);
 $ad = 'ekfrase/doc/v1' . chr(0) . $d['doc'] . chr(0) . pack('N', $d['epoca']) . hex2bin($d['aad']);
@@ -882,10 +960,24 @@ describe.skipIf(!temSodium)('conferência cruzada com o sodium do PHP', () => {
     const documento = caso<{ casos: unknown[] }>('documento.json').casos[0];
     const identidades = caso<{ identidades: IdCaso[] }>('chaves.json').identidades;
     // só os certificados que valem (os estragados de propósito ficam de fora); a versão 2 também com a posse
-    const assinados = [...certs.certificados.filter((o) => conferirCertificado(o).ok).map((o) => ({ objeto: o, contexto: 'certificado-aparelho' })), ...certs.revogacoes.map((o) => ({ objeto: o, contexto: 'revogacao-aparelho' }))];
-    const saida = rodarPhp(CONFERIR_PHP, { cofre, assinados, documento, identidades });
+    const conta = caso<{ pacote: { pedido: PedidoDeConta }; mudanca: PedidoDeMudanca }>('conta.json');
+    const geracoes = caso<{ pessoa: { publicas: { assinar: string } }; aparelho: { publicas: { assinar: string } }; pedido: { tirar: PedidoDoAparelho; cancelar: PedidoDoAparelho }; senha_pelo_kit: SenhaPeloKit }>('geracoes.json');
+    const daPessoa = geracoes.pessoa.publicas.assinar;
+    const doAparelho = geracoes.aparelho.publicas.assinar;
+    const assinados = [
+      ...certs.certificados.filter((o) => conferirCertificado(o).ok).map((o) => ({ objeto: o, contexto: 'certificado-aparelho' })),
+      ...certs.revogacoes.map((o) => ({ objeto: o, contexto: 'revogacao-aparelho' })),
+      // os pedidos que dizem o servidor (X13-9): quem assina não vai escrito neles com a chave, só o endereço
+      { objeto: geracoes.pedido.tirar, contexto: 'pedido-aparelho', publica: doAparelho },
+      { objeto: geracoes.pedido.cancelar, contexto: 'pedido-aparelho', publica: doAparelho },
+      { objeto: geracoes.senha_pelo_kit, contexto: 'senha-pelo-kit', publica: daPessoa },
+      { objeto: conta.pacote.pedido, contexto: 'criar-conta', publica: daPessoa },
+      { objeto: conta.mudanca, contexto: 'mudar-conta', publica: daPessoa },
+    ];
+    const saida = rodarPhp(CONFERIR_PHP, { cofre, assinados, documento, identidades, pacote: conta.pacote });
     expect(saida.stderr).toBe('');
-    const php = JSON.parse(saida.stdout) as { mestra: string; entrar: string; chave_do_cofre: string; segredo: string | null; assinados: { corpo: string; ok: boolean }[]; documento: string | null; publicas: { assinar: string; cifrar: string }[] };
+    const php = JSON.parse(saida.stdout) as { mestra: string; entrar: string; chave_do_cofre: string; segredo: string | null; assinados: { corpo: string; ok: boolean }[]; documento: string | null; pacote: string; publicas: { assinar: string; cifrar: string }[] };
+    expect(php.pacote).toBe(conta.pacote.pedido.pacote);
     expect(php.mestra).toBe(cofre.mestra);
     expect(php.entrar).toBe(cofre.entrar);
     expect(php.chave_do_cofre).toBe(cofre.chave_do_cofre);
@@ -893,7 +985,7 @@ describe.skipIf(!temSodium)('conferência cruzada com o sodium do PHP', () => {
     expect(php.documento).toBe((documento as { dados: string }).dados);
     expect(php.publicas).toEqual(identidades.map((i) => i.publicas));
     php.assinados.forEach((a, i) => {
-      const { assinatura: _s, posse: _p, ...corpo } = assinados[i]!.objeto as Record<string, ValorCanonico>;
+      const { assinatura: _s, posse: _p, ...corpo } = assinados[i]!.objeto as unknown as Record<string, ValorCanonico>;
       expect(a.corpo).toBe(canonico(corpo));
       expect(a.ok).toBe(true);
     });

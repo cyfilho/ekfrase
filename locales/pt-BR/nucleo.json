@@ -245,6 +245,10 @@
   "cadastro.confirmar_email.botao": "Mandar o link",
   "cadastro.confirmar_email.enviado": "Enviamos o link para {email}. Ele vale por 24 horas (confira também o spam).",
   "conta.erro.servidor_antigo": "Este servidor é de uma versão antiga e não sabe proteger sua senha. Avise quem cuida dele.",
+  "conta.erro.outro_servidor": "Este servidor se apresenta com outro endereço e, por segurança, o pedido parou. Confira o endereço com quem cuida dele.",
+  "conta.erro.conta_daqui": "Você já tem uma conta neste servidor. Entre com o e-mail e a senha dela.",
+  "conta.erro.conta_mudou": "Sua conta não está mais neste servidor. Ela passou para {para}.",
+  "conta.erro.geracao": "Outro aparelho seu acabou de mudar as chaves da conta. Tente de novo.",
   "conta.erro.recente": "Já mandamos um e-mail há pouco. Espere {minutos} minutos e tente de novo.",
   "chaves.trancado.espera": "Por segurança, a cópia guardada nos seus aparelhos e as chaves novas só ficam disponíveis em {data}, 72 horas depois de redefinir a senha pelo e-mail. O kit de recuperação abre agora.",
   "chaves.aparelhos.tirado_etiqueta": "Tirado",
@@ -625,5 +629,6 @@
   "midia.writer.erro.pasta": "A pasta do Writer não foi encontrada. Abra o Writer para escolher onde ela está.",
   "midia.writer.erro.nao-abre": "A pasta do Writer não abriu. Abra o Writer para ver o que houve.",
   "midia.writer.erro.aberto": "O Writer já está aberto. Digite a senha na janela dele.",
-  "midia.writer.erro.midia": "A mídia não está mais ligada. Ligue de novo."
+  "midia.writer.erro.midia": "A mídia não está mais ligada. Ligue de novo.",
+  "conta.erro.email_recente": "O e-mail desta conta mudou há pouco. Por segurança, ela só pode passar para outro servidor em {data}."
 }

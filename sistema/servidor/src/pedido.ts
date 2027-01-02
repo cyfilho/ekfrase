@@ -18,6 +18,8 @@ export interface Pedido {
   /** O número do endereço (`chaves/pedidos/<id>/recusar`), ou 0. */
   readonly id: number;
   readonly ip: string;
+  /** Os nomes deste servidor, para o pedido assinado que diz a qual servidor é (X13-9; identidade §17). Nunca vêm do pedido HTTP. */
+  readonly servidores: readonly string[];
   /** O e-mail deste servidor, ou `null` quando ninguém o ligou. */
   readonly correio: Correio | null;
   /** Fica para depois da resposta: um e-mail não faz ninguém esperar, nem conta no tempo que ela diz se há conta. */
@@ -42,11 +44,18 @@ export const idiomaDo = (corpo: Corpo): string | null => {
   return /^[a-z]{2,3}(-[A-Z]{2})?$/.test(i) ? i : null;
 };
 
-/** A conta desta sessão, ou `login`. */
+/** A conta desta sessão, ou `login`. A sessão de uma conta que passou a outro servidor recebe `conta_mudou`, com o endereço novo. */
 export function exigirConta({ s }: { readonly s: QuemPede }): number {
   const id = s.contaId();
-  if (id === null) throw new Recusa('login', 401);
-  return id;
+  if (id !== null) return id;
+  const para = s.mudouPara?.() ?? null;
+  throw para === null ? new Recusa('login', 401) : new Recusa('conta_mudou', 409, { para });
+}
+
+/** O pedido assinado é para este servidor? O nome errado diz isso, e não que a assinatura é falsa: com `assinatura`, o app apaga as chaves dele. */
+export function exigirEsteServidor(p: Pick<Pedido, 'servidores'>, pedido: Corpo): void {
+  if (typeof pedido['servidor'] !== 'string') throw new Recusa('versao');
+  if (!p.servidores.includes(pedido['servidor'])) throw new Recusa('outro_servidor', 409);
 }
 
 /** O que muda a conta pede de novo a senha (a chave de entrar que o aparelho tira dela). */

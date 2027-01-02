@@ -113,7 +113,7 @@ export function derrubarTodas(b: Banco, conta: number): void {
 }
 
 /** O aparelho está na conta com a senha de agora: o fio ao vivo dele vale (`aovivo.ts`). */
-const aparelhoEmDia = (b: Banco, conta: number, aparelho: string | null): void =>
+export const aparelhoEmDia = (b: Banco, conta: number, aparelho: string | null): void =>
   void b.executar('UPDATE id_aparelhos SET sessao_versao = (SELECT sessao_versao FROM contas WHERE id = ?1) WHERE conta_id = ?1 AND endereco = ?2', conta, aparelho);
 
 /** O aparelho foi revogado ou tirado: ele não volta sozinho. */
@@ -144,7 +144,7 @@ export class Sessao {
       this.id = '';
       this.trocarId();
     }
-    if (this.contaId() === null && cookies.has(COOKIE_LEMBRAR)) this.restaurar();
+    if (this.contaId() === null && this.d.conta === null && cookies.has(COOKIE_LEMBRAR)) this.restaurar();
   }
 
   cabecalhos(): string[] {
@@ -192,18 +192,26 @@ export class Sessao {
 
   /**
    * De quem é a sessão. Ela cai quando a conta sumiu ou pediu exclusão, quando a senha (ou a pessoa) mudou depois que ela
-   * abriu, e quando o aparelho dela saiu da conta.
+   * abriu, e quando o aparelho dela saiu da conta. A conta que passou a outro servidor (X13-9) já não abre aqui, mas a sessão
+   * continua sabendo de quem era, para dizer aonde ela foi (`mudouPara`).
    */
   contaId(): number | null {
     const id = this.d.conta;
     if (id === null) return null;
-    const c = this.b.linha('SELECT sessao_versao, exclusao_pedida_em FROM contas WHERE id = ?', id);
+    const c = this.b.linha('SELECT sessao_versao, exclusao_pedida_em, pela_rede FROM contas WHERE id = ?', id);
     const vale =
       c !== null && c['exclusao_pedida_em'] === null && Number(c['sessao_versao']) === this.d.versao && (this.d.aparelho === null || !aparelhoForaDaConta(this.b, id, this.d.aparelho));
-    if (vale) return id;
+    if (vale) return c['pela_rede'] === 1 ? null : id;
     this.d.conta = null;
     this.d.aparelho = null;
     return null;
+  }
+
+  /** O endereço do servidor para onde foi a conta desta sessão, ou `null`. */
+  mudouPara(): string | null {
+    if (this.contaId() !== null || this.d.conta === null) return null;
+    const para = this.b.valor('SELECT para FROM contas_mudadas WHERE conta_id = ?', this.d.conta);
+    return typeof para === 'string' ? para : null;
   }
 
   /** Entra numa conta: outro id, outro CSRF e outro desafio (uma prova de antes não vale nesta conta). */

@@ -26,6 +26,7 @@ const ERROS = new Set([
   'kit_quantidade', 'kit_palavra', 'kit_conferencia', 'kit_outra_pessoa', 'sem_copia', 'pedido_vencido', 'cancelado',
   'nao_trancado', 'muitos', 'prova', 'outra_pessoa', 'nome', 'codigo_errado', 'codigo_recusado', 'servidor_antigo', 'recente',
   'espera', 'tirado', 'sem_aparelho', 'nao_existe', 'aparelho_alheio', 'kit_conta', 'codigo_servidor', 'inesperado',
+  'outro_servidor', 'conta_daqui', 'conta_mudou', 'email_recente', 'geracao',
 ]);
 /** A chave do texto de um código de erro da conta (para quem guarda o aviso como chave, como o Vernákula). */
 export function chaveDoErro(codigo: string): string {
@@ -33,7 +34,7 @@ export function chaveDoErro(codigo: string): string {
 }
 /** O texto de um código de erro da conta (o que não tem texto vira "algo deu errado no servidor"). */
 export function textoDoErro(t: T, codigo: string, extra: Record<string, unknown> = {}): string {
-  return t(chaveDoErro(codigo), { minutos: Number(extra['minutos'] ?? 15), restam: Number(extra['restam'] ?? 0), data: dataDoErro(extra['ate']) });
+  return t(chaveDoErro(codigo), { minutos: Number(extra['minutos'] ?? 15), restam: Number(extra['restam'] ?? 0), data: dataDoErro(extra['ate']), para: String(extra['para'] ?? '') });
 }
 
 /** A data de um erro que diz "só a partir de" (`espera`, X2c-4: `ate` em milissegundos), para ler. */

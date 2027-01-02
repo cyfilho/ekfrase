@@ -137,9 +137,18 @@ async function writer(): Promise<void> {
   conferir(await chegou(b.locator('[data-teste=editor]').getByText('O rio subiu de noite.').waitFor()), 'writer: o texto da cena também');
 
   // ao vivo: os dois na mesma cena, e nada de documentos pelo HTTP enquanto escrevem
-  await ateQue(() => s.aoVivo() >= 2);
   const pedidos: string[] = [];
-  for (const p of [a, b]) p.on('request', (r) => r.url().includes('/api/v1/docs/') && pedidos.push(new URL(r.url()).pathname));
+  let ultimo = Date.now();
+  for (const p of [a, b]) {
+    p.on('request', (r) => {
+      if (!r.url().includes('/api/v1/docs/')) return;
+      pedidos.push(new URL(r.url()).pathname);
+      ultimo = Date.now();
+    });
+  }
+  // a página que acabou de abrir pergunta por HTTP até o fio dela ficar pronto, e o `aoVivo` conta também os fios do Notas e do Maker
+  await ateQue(() => s.aoVivo() >= 2 && Date.now() - ultimo > 2000);
+  pedidos.length = 0;
   await b.locator('[data-teste=editor]').click();
   await b.keyboard.press('Control+End');
   await b.keyboard.type(' E ninguém ouviu.');

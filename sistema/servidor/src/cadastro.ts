@@ -61,10 +61,20 @@ const fecharLinks = (b: Banco, conta: number, tipo: Tipo): void =>
 /** A senha mudou, ou a conta vai sair: a troca de e-mail que alguém pediu antes disso não vale mais. */
 export const fecharTrocas = (b: Banco, conta: number): void => fecharLinks(b, conta, 'email');
 
-/** O e-mail é de uma conta, ou o de antes de outra (`menos` não conta), que ainda pode voltar a ele com o "não fui eu". */
+/**
+ * O e-mail é de uma conta, de uma que passou a outro servidor, ou o de antes de outra, que ainda pode voltar a ele com o "não fui eu" (`menos`
+ * não conta).
+ */
 export const emailOcupado = (b: Banco, email: string, menos = 0): boolean =>
   b.linha('SELECT 1 FROM contas WHERE email = ? AND id <> ?', email, menos) !== null ||
+  b.linha('SELECT 1 FROM contas_mudadas WHERE email = ? AND conta_id <> ?', email, menos) !== null ||
   b.linha(`SELECT 1 FROM cadastros WHERE tipo = 'desfazer' AND email = ? AND conta_id <> ? AND usado_em IS NULL AND expira_em > datetime('now')`, email, menos) !== null;
+
+/** Até quando vale o último "não fui eu" de uma troca de e-mail desta conta, em milissegundos, ou `null`. */
+export function desfazerAte(b: Banco, conta: number): number | null {
+  const ate = b.valor(`SELECT MAX(unixepoch(expira_em)) FROM cadastros WHERE tipo = 'desfazer' AND conta_id = ? AND usado_em IS NULL AND expira_em > datetime('now')`, conta);
+  return ate === null ? null : Number(ate) * 1000;
+}
 
 /** Quem pediu, em que app e em que idioma. */
 function quemPediu({ b, corpo }: Pedido, conta: number) {

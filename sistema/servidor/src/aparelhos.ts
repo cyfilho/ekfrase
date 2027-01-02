@@ -20,7 +20,7 @@ import { deixarNaCaixa, caixaValida } from './caixas.ts';
 import { base64urlCom, ehObjeto, esperaDa, estadoDasChaves, pessoaDa, provaDaSessao, soEstes } from './chaves.ts';
 import { reverDaConta } from './ciclo.ts';
 import { Recusa, type Corpo } from './http.ts';
-import { exigirConta, type Pedido } from './pedido.ts';
+import { exigirConta, exigirEsteServidor, type Pedido } from './pedido.ts';
 import { esquecerAparelho, esquecerTodos } from './sessao.ts';
 
 /** Quantos aparelhos não revogados cabem numa conta. */
@@ -248,7 +248,7 @@ export function desafio({ s }: Pedido): Corpo {
 /**
  * POST chaves/assinado {pedido}: um aparelho da conta, sem a senha e sem sessão, vê o aviso da senha redefinida (`ver`) e,
  * com o cofre ainda trancado, tira outro aparelho (`tirar`) ou cancela a redefinição (`cancelar`). Tudo o que falha na
- * conferência é `assinatura`, sem dizer o quê.
+ * conferência é `assinatura`, sem dizer o quê, menos o pedido de um app de antes (`versao`) e o feito para outro servidor.
  */
 export function assinado(p: Pedido): Corpo {
   const { b, s, corpo } = p;
@@ -256,6 +256,7 @@ export function assinado(p: Pedido): Corpo {
   const pedido = corpo['pedido'];
   const recusado = () => new Recusa('assinatura', 403);
   if (esperado === null || !ehObjeto(pedido) || !enderecoValido(pedido['aparelho']) || !enderecoValido(pedido['pessoa'])) throw recusado();
+  exigirEsteServidor(p, pedido);
   const l = b.linha(
     `SELECT a.conta_id, a.certificado FROM id_aparelhos a JOIN id_pessoas p ON p.conta_id = a.conta_id AND p.endereco = a.pessoa
       WHERE a.endereco = ? AND a.pessoa = ? AND a.revogado_em IS NULL AND a.tirado_em IS NULL`,
@@ -263,7 +264,7 @@ export function assinado(p: Pedido): Corpo {
     pedido['pessoa'],
   );
   const c = l && conferirCertificado(JSON.parse(String(l['certificado'])));
-  if (!l || !c?.ok || c.aparelho !== pedido['aparelho'] || !conferirPedido(pedido, c.publicas.assinar, esperado)) throw recusado();
+  if (!l || !c?.ok || c.aparelho !== pedido['aparelho'] || !conferirPedido(pedido, c.publicas.assinar, esperado, p.servidores)) throw recusado();
 
   const conta = Number(l['conta_id']);
   b.executar(`UPDATE id_aparelhos SET visto_em = datetime('now') WHERE conta_id = ? AND endereco = ?`, conta, c.aparelho);

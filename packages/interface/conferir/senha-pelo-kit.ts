@@ -32,7 +32,7 @@ const EMAIL = 'rosa@exemplo.local';
 const { kit } = novaPessoa('pt');
 const c = new Cliente(`${raiz}/api/v1/`);
 await c.pedir('GET', 'conta/eu');
-const { chaves } = await fazerChaves(c.desafio, 'a senha de antes', { semente: kit.semente });
+const { chaves } = await fazerChaves(c, 'a senha de antes', { semente: kit.semente });
 assert.equal((await c.pedir('POST', 'conta/criar', { nome: 'Rosa', email: EMAIL, codigo: s.codigo(), chaves })).dados['ok'], true);
 
 const nav = await chromium.launch();

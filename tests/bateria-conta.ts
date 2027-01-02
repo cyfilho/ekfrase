@@ -10,12 +10,16 @@ import {
   declararCaixa,
   derivarDaSenha,
   emitirCertificado,
+  novaPessoa,
+  novoAparelho,
   paraBase64url as b64,
   provarSessao,
+  revogarAparelho,
+  type Identidade,
   type ParametrosDaSenha,
 } from '@ekfrase/identidade';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Cliente, fazerChaves } from './apoio-protocolo.ts';
+import { Cliente, comPedido, fazerChaves, type Trazida } from './apoio-protocolo.ts';
 
 export interface Alvo {
   readonly raiz: string;
@@ -42,7 +46,7 @@ export function bateriaDaConta(alvo: () => Alvo): void {
     c.pedir('POST', 'conta/criar', { nome: `Pessoa ${nome}`, email: email(nome), idioma: 'pt-BR', ...alvo().criar, chaves, ...mais });
   const criar = async (nome: string) => {
     const c = await novo();
-    const k = await fazerChaves(c.desafio, SENHA);
+    const k = await fazerChaves(c, SENHA);
     const r = await pedirCriar(c, nome, k.chaves);
     expect(r.dados, JSON.stringify(r.dados)).toMatchObject({ ok: true });
     return { c, k, r, entrar: k.chaves.entrar };
@@ -146,7 +150,7 @@ export function bateriaDaConta(alvo: () => Alvo): void {
     it('entrar numa conta troca a sessão, o CSRF e o desafio', async () => {
       const c = await novo();
       const antes = { cookie: c.cookie, csrf: c.csrf, desafio: c.desafio };
-      const k = await fazerChaves(c.desafio, SENHA);
+      const k = await fazerChaves(c, SENHA);
       expect((await pedirCriar(c, 'troca', k.chaves)).dados['ok']).toBe(true);
       expect(c.cookie).not.toBe(antes.cookie);
       expect(c.csrf).not.toBe(antes.csrf);
@@ -165,7 +169,7 @@ export function bateriaDaConta(alvo: () => Alvo): void {
 
     it('recusa o nome e o e-mail que não servem, o robô e o app de antes', async () => {
       const c = await novo();
-      const { chaves } = await fazerChaves(c.desafio, SENHA);
+      const { chaves } = await fazerChaves(c, SENHA);
       const erro = async (mais: Dados) => (await pedirCriar(c, 'recusada', chaves, mais)).dados['erro'];
       expect(await erro({ nome: '  ' })).toBe('vazio');
       expect(await erro({ email: '' })).toBe('vazio');
@@ -181,8 +185,8 @@ export function bateriaDaConta(alvo: () => Alvo): void {
 
     it('recusa o pacote mexido, seja qual for a parte', async () => {
       const c = await novo();
-      const k = await fazerChaves(c.desafio, SENHA);
-      const outro = await fazerChaves(c.desafio, SENHA);
+      const k = await fazerChaves(c, SENHA);
+      const outro = await fazerChaves(c, SENHA);
       const { guarda: _, ...semGuarda } = k.chaves;
       const casos: Record<string, unknown> = {
         'uma parte falta': semGuarda,
@@ -207,8 +211,12 @@ export function bateriaDaConta(alvo: () => Alvo): void {
       for (const [nome, chaves] of Object.entries(casos)) {
         const r = await pedirCriar(c, 'mexida', chaves);
         expect([r.status, r.dados], nome).toEqual([400, { ok: false, erro: 'chaves' }]);
+        if (typeof chaves !== 'object' || Array.isArray(chaves)) continue;
+        // com o pedido refeito pela pessoa (X13-9), o que barra é a parte errada, e não só o resumo do pacote
+        const r2 = await pedirCriar(c, 'mexida', comPedido(k.pessoa, c, chaves as object));
+        expect([r2.status, r2.dados], `${nome}, assinado de novo`).toEqual([400, { ok: false, erro: 'chaves' }]);
       }
-      const v1 = { ...k.chaves, certificado: emitirCertificado(k.pessoa, k.aparelho.publicas, 'Sem a posse') };
+      const v1 = comPedido(k.pessoa, c, { ...k.chaves, certificado: emitirCertificado(k.pessoa, k.aparelho.publicas, 'Sem a posse') });
       expect((await pedirCriar(c, 'mexida', v1)).dados['erro']).toBe('versao');
       expect(alvo().sql(`SELECT COUNT(*) FROM contas WHERE email = '${email('mexida')}'`)).toBe('0');
       // o mesmo pacote, sem mexer, vale: nenhuma recusa gastou o desafio
@@ -218,19 +226,163 @@ export function bateriaDaConta(alvo: () => Alvo): void {
     it('um e-mail, uma pessoa e um aparelho são de uma conta só', async () => {
       const { k } = await criar('dona');
       const c = await novo();
-      const outra = await fazerChaves(c.desafio, SENHA);
+      const outra = await fazerChaves(c, SENHA);
       const repetido = await pedirCriar(c, 'dona', outra.chaves);
       expect([repetido.status, repetido.dados['erro']]).toEqual([409, 'email_usado']);
 
-      const mesmaPessoa = await fazerChaves(c.desafio, SENHA, { semente: k.semente });
+      const mesmaPessoa = await fazerChaves(c, SENHA, { semente: k.semente });
       const p = await pedirCriar(c, 'mesma-pessoa', mesmaPessoa.chaves);
-      expect([p.status, p.dados['erro']]).toEqual([409, 'chaves']);
+      expect([p.status, p.dados['erro']]).toEqual([409, 'conta_daqui']);
 
-      const alheio = { ...outra.chaves, certificado: apresentarAparelho(outra.pessoa, k.aparelho, 'O dela'), prova: provarSessao(k.aparelho, c.desafio) };
+      const alheio = comPedido(outra.pessoa, c, { ...outra.chaves, certificado: apresentarAparelho(outra.pessoa, k.aparelho, 'O dela'), prova: provarSessao(k.aparelho, c.desafio) });
       const a = await pedirCriar(c, 'mesmo-aparelho', alheio);
       expect([a.status, a.dados['erro']]).toEqual([409, 'aparelho_alheio']);
       // nada ficou pela metade
       expect(alvo().sql(`SELECT COUNT(*) FROM contas WHERE email IN ('${email('mesma-pessoa')}', '${email('mesmo-aparelho')}')`)).toBe('0');
+    });
+  });
+
+  describe('a pessoa que vem de outro servidor (X13-9)', () => {
+    const OUTRO = 'https://outro.exemplo';
+    const erroDe = async (r: ReturnType<typeof pedirCriar>) => {
+      const { status, dados } = await r;
+      return dados['ok'] === true ? 'ok' : `${status} ${String(dados['erro'])}`;
+    };
+    /** Uma pessoa na geração 3: dois aparelhos revogados e outro que segue com ela. */
+    const pessoaDeFora = () => {
+      const { identidade: pessoa, kit } = novaPessoa('pt');
+      const um = (nome: string) => {
+        const aparelho = novoAparelho().identidade;
+        return { aparelho, certificado: apresentarAparelho(pessoa, aparelho, nome) };
+      };
+      const [celular, perdido, velho] = [um('Celular'), um('Perdido'), um('Velho')];
+      const trazida: Trazida = {
+        caixa: declararCaixa(kit.semente, 3),
+        declaracoes: [declararCaixa(kit.semente, 1), declararCaixa(kit.semente, 2)],
+        aparelhos: [
+          { certificado: celular.certificado, revogacao: null },
+          ...[perdido, velho].map((x) => ({ certificado: x.certificado, revogacao: revogarAparelho(pessoa, x.aparelho.endereco) })),
+        ],
+      };
+      return { pessoa, semente: kit.semente, celular, perdido, velho, trazida };
+    };
+
+    it('sem o pedido assinado, o app é de antes; o pedido feito para outro servidor não vale aqui', async () => {
+      const c = await novo();
+      const k = await fazerChaves(c, SENHA);
+      const { pedido, ...semPedido } = k.chaves;
+      expect(await erroDe(pedirCriar(c, 'para-outro', semPedido))).toBe('400 versao');
+      // o servidor malicioso passou o desafio deste a quem criava conta nele, e trouxe para cá o que a pessoa assinou
+      const repassado = await fazerChaves({ desafio: c.desafio, servidor: OUTRO }, SENHA);
+      expect(await erroDe(pedirCriar(c, 'para-outro', repassado.chaves))).toBe('409 outro_servidor');
+      // trocar só o nome não adianta, nem pôr uma chave de entrar dele num pacote assinado para cá
+      const casos: Record<string, object> = {
+        'o nome trocado': { ...repassado.chaves, pedido: { ...repassado.chaves.pedido, servidor: c.servidor } },
+        'outra chave de entrar': { ...k.chaves, entrar: b64(randomBytes(32)) },
+        'o pedido de outra pessoa': { ...semPedido, pedido: comPedido(novaPessoa().identidade, c, semPedido).pedido },
+        'o pedido de outro desafio': { ...semPedido, pedido: comPedido(k.pessoa, { desafio: '0'.repeat(64), servidor: c.servidor }, semPedido).pedido },
+        'o pedido com um campo a mais': { ...semPedido, pedido: { ...pedido, mais: 1 } },
+        'o pedido que não é um objeto': { ...semPedido, pedido: 'sim' },
+      };
+      for (const [nome, chaves] of Object.entries(casos)) expect(await erroDe(pedirCriar(c, 'para-outro', chaves)), nome).toBe('400 chaves');
+      expect(alvo().sql(`SELECT COUNT(*) FROM contas WHERE email = '${email('para-outro')}'`)).toBe('0');
+      expect(await erroDe(pedirCriar(c, 'para-outro', k.chaves))).toBe('ok');
+    });
+
+    it('chega com a geração de agora, as de antes e todos os aparelhos, com as revogações', async () => {
+      const f = pessoaDeFora();
+      const c = await novo();
+      const k = await fazerChaves(c, SENHA, { semente: f.semente, trazida: f.trazida, nome: 'Notebook' });
+      const r = await pedirCriar(c, 'chegou', k.chaves);
+      expect(r.dados, JSON.stringify(r.dados)).toMatchObject({ ok: true, conta: { email: email('chegou') }, chaves: { geracao: 3, caixa: f.trazida.caixa, trancado: false, aparelho: k.aparelho.endereco } });
+      const lista = (await c.pedir('GET', 'chaves/aparelhos')).dados['aparelhos'] as { endereco: string; nome: string; certificado: unknown; revogacao: unknown; revogado_em: string | null; este: boolean }[];
+      const um = (e: string) => lista.find((a) => a.endereco === e);
+      expect(lista).toHaveLength(4);
+      expect(um(k.aparelho.endereco)).toMatchObject({ nome: 'Notebook', este: true, revogacao: null, revogado_em: null });
+      expect(um(f.celular.aparelho.endereco)).toMatchObject({ nome: 'Celular', certificado: f.celular.certificado, este: false, revogado_em: null });
+      for (const [i, x] of [f.perdido, f.velho].entries()) {
+        expect(um(x.aparelho.endereco)).toMatchObject({ certificado: x.certificado, revogacao: f.trazida.aparelhos[i + 1]!.revogacao, revogado_em: expect.any(String) });
+      }
+      // as gerações de antes vieram também: é por elas que um aparelho novo confere as chaves que recebe
+      expect(alvo().sql(`SELECT GROUP_CONCAT(d.geracao) FROM id_declaracoes d JOIN contas c ON c.id = d.conta_id WHERE c.email = '${email('chegou')}'`)).toBe('1,2,3');
+
+      // o aparelho que veio na lista entra com a senha; o revogado não volta pelo destino, nem com a senha na mão
+      const entrarCom = async (x: { aparelho: Identidade; certificado: unknown }) => {
+        const d = await novo();
+        expect((await d.pedir('POST', 'conta/entrar', { email: email('chegou'), entrar: k.chaves.entrar })).dados['ok']).toBe(true);
+        return erroDe(d.pedir('POST', 'chaves/aparelhos', { certificado: x.certificado, prova: provarSessao(x.aparelho, d.desafio) }));
+      };
+      expect(await entrarCom(f.celular)).toBe('ok');
+      expect(await entrarCom(f.perdido)).toBe('409 revogado');
+    });
+
+    it('o aparelho revogado não traz a conta, nem escondendo a revogação dele', async () => {
+      const f = pessoaDeFora();
+      const c = await novo();
+      const pacote = (trazida: Trazida) => fazerChaves(c, SENHA, { semente: f.semente, aparelho: f.perdido.aparelho, trazida });
+      const k = await pacote(f.trazida);
+      const comEle = comPedido(f.pessoa, c, { ...k.chaves, aparelhos: f.trazida.aparelhos });
+      expect(await erroDe(pedirCriar(c, 'revogada', comEle))).toBe('409 revogado');
+      // tirar a revogação do pacote desfaz a assinatura da pessoa, e o aparelho sozinho não tem a chave dela para refazer
+      const escondida = f.trazida.aparelhos.map((a) => ({ ...a, revogacao: null }));
+      expect(await erroDe(pedirCriar(c, 'revogada', { ...comEle, aparelhos: escondida }))).toBe('400 chaves');
+      expect(await erroDe(pedirCriar(c, 'revogada', comPedido(f.perdido.aparelho, c, { ...comEle, aparelhos: escondida })))).toBe('400 chaves');
+      expect(alvo().sql(`SELECT COUNT(*) FROM contas WHERE email = '${email('revogada')}'`)).toBe('0');
+    });
+
+    it('recusa a lista torta, mesmo assinada pela pessoa', async () => {
+      const f = pessoaDeFora();
+      const outra = pessoaDeFora();
+      const c = await novo();
+      const k = await fazerChaves(c, SENHA, { semente: f.semente, trazida: f.trazida });
+      const [d1, d2] = f.trazida.declaracoes as [object, object];
+      const { declaracoes: _, ...semDeclaracoes } = k.chaves;
+      const { aparelhos: __, ...semAparelhos } = k.chaves;
+      const casos: Record<string, object> = {
+        'só os aparelhos': semDeclaracoes,
+        'só as declarações': semAparelhos,
+        'falta uma geração': { ...k.chaves, declaracoes: [d2] },
+        'fora de ordem': { ...k.chaves, declaracoes: [d2, d1] },
+        'a de agora entre as de antes': { ...k.chaves, declaracoes: [d1, d2, f.trazida.caixa] },
+        'a de outra pessoa': { ...k.chaves, declaracoes: [d1, outra.trazida.declaracoes[1]] },
+        'declarações que não são uma lista': { ...k.chaves, declaracoes: { 0: d1, 1: d2 } },
+        'nenhum aparelho': { ...k.chaves, aparelhos: [] },
+        'sem o aparelho que pede': { ...k.chaves, aparelhos: f.trazida.aparelhos },
+        'aparelhos demais': { ...k.chaves, aparelhos: Array.from({ length: 201 }, () => k.chaves.aparelhos![0]) },
+      };
+      for (const [nome, chaves] of Object.entries(casos)) expect(await erroDe(pedirCriar(c, 'torta', comPedido(f.pessoa, c, chaves))), nome).toBe('400 chaves');
+      expect(alvo().sql(`SELECT COUNT(*) FROM contas WHERE email = '${email('torta')}'`)).toBe('0');
+      // o aparelho de outra pessoa, ou já de outra conta daqui, fica de fora; a conta nasce sem ele
+      const { k: dona } = await criar('dona-do-aparelho');
+      const doOutro = { certificado: apresentarAparelho(f.pessoa, dona.aparelho, 'Já tem conta'), revogacao: null };
+      const comAlheios = comPedido(f.pessoa, c, { ...k.chaves, aparelhos: [...k.chaves.aparelhos!, outra.trazida.aparelhos[0], doOutro, 'lixo', { certificado: 7 }] });
+      expect(await erroDe(pedirCriar(c, 'torta', comAlheios))).toBe('ok');
+      expect((await c.pedir('GET', 'chaves/aparelhos')).dados['aparelhos']).toHaveLength(4);
+      expect(alvo().sql(`SELECT COUNT(*) FROM id_aparelhos a JOIN contas c ON c.id = a.conta_id WHERE c.email = '${email('dona-do-aparelho')}' AND a.endereco = '${dona.aparelho.endereco}'`)).toBe('1');
+    });
+
+    it('cabe o pacote de quem já teve 200 aparelhos', async () => {
+      const f = pessoaDeFora();
+      const muitos = Array.from({ length: 196 }, (_, i) => {
+        const a = novoAparelho().identidade;
+        return { certificado: apresentarAparelho(f.pessoa, a, `Aparelho antigo ${i}`), revogacao: revogarAparelho(f.pessoa, a.endereco) };
+      });
+      const c = await novo();
+      const k = await fazerChaves(c, SENHA, { semente: f.semente, trazida: { ...f.trazida, aparelhos: [...f.trazida.aparelhos, ...muitos] } });
+      expect(JSON.stringify(k.chaves).length).toBeGreaterThan(150_000);
+      expect(await erroDe(pedirCriar(c, 'duzentos', k.chaves))).toBe('ok');
+      expect((await c.pedir('GET', 'chaves/aparelhos')).dados['aparelhos']).toHaveLength(200);
+    }, 60_000);
+
+    it('quem já tem conta com senha aqui fica sabendo, e entra nela', async () => {
+      const f = pessoaDeFora();
+      const c = await novo();
+      const k = await fazerChaves(c, SENHA, { semente: f.semente, trazida: f.trazida });
+      expect(await erroDe(pedirCriar(c, 'ja-tem', k.chaves))).toBe('ok');
+      const d = await novo();
+      const deNovo = await fazerChaves(d, SENHA, { semente: f.semente, trazida: f.trazida });
+      expect(await erroDe(pedirCriar(d, 'ja-tem-2', deNovo.chaves))).toBe('409 conta_daqui');
+      expect(await contaDe(c)).toMatchObject({ email: email('ja-tem') });
     });
   });
 

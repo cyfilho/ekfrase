@@ -50,6 +50,22 @@ final class Email
         return rtrim((string) (Segredos::todos()['site'] ?? 'https://ekfrase.com'), '/');
     }
 
+    /**
+     * O nome deste servidor no que a pessoa assina (identidade §17): a origem do `site`, em minúsculas e sem a porta de
+     * sempre. Vem do segredo, nunca do `Host`: quem repassa o desafio de um servidor ao outro escolhe esse cabeçalho.
+     */
+    public static function nomeDoServidor(): string
+    {
+        $u = parse_url(self::site());
+        if (!is_array($u) || !isset($u['scheme'], $u['host'])) {
+            return self::site();
+        }
+        $esquema = strtolower($u['scheme']);
+        $deSempre = ['https' => 443, 'http' => 80][$esquema] ?? null;
+        $porta = isset($u['port']) && $u['port'] !== $deSempre ? ':' . $u['port'] : '';
+        return $esquema . '://' . strtolower($u['host']) . $porta;
+    }
+
     /** Manda agora. Nunca lança: devolve se deu certo (o erro vai para o log). */
     public static function enviar(string $para, string $nome, string $assunto, string $texto, string $html): bool
     {

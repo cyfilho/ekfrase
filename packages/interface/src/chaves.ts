@@ -49,7 +49,10 @@ import {
   parametrosValidos,
   pessoaDoKit,
   assinarPedido,
+  assinarPedidoDeConta,
   assinarSenhaPeloKit,
+  nomeDeServidorValido,
+  nomePeloEndereco,
   provarSessao,
   publicaDaGeracao,
   publicasDoJson,
@@ -145,9 +148,14 @@ export interface Opcoes {
 export type Pedir = <T = object>(metodo: 'GET' | 'POST', rota: string, corpo?: unknown, pressa?: boolean) => Promise<Resposta<T>>;
 
 let pedir: Pedir = pedirNaPonte;
-/** Troca o caminho até a ponte (o teste usa um cliente com o cookie dele; a casca, o servidor escolhido). */
-export function usarPonte(p: Pedir | null): void {
+let nomeDado: string | null = null;
+/**
+ * Troca o caminho até a ponte (o teste usa um cliente com o cookie dele; a casca, o servidor escolhido). `nome` = o nome do servidor
+ * (identidade §17), quando o caminho não deixa ver o endereço dele: o teste fala em `http` com uma ponte configurada para um site em `https`.
+ */
+export function usarPonte(p: Pedir | null, nome: string | null = null): void {
   pedir = p ?? pedirNaPonte;
+  nomeDado = nome;
 }
 
 let nomeDoAparelho: string | (() => string) | null = null;
@@ -446,9 +454,36 @@ function adotarPendente(e: EstadoDasChaves): void {
   gravarAparelho(pessoa, p);
 }
 
-async function desafioDaSessao(): Promise<string | null> {
-  const r = await pedir<{ desafio?: unknown }>('GET', 'conta/eu');
-  return r.ok && typeof r.desafio === 'string' && /^[0-9a-f]{64}$/.test(r.desafio) ? r.desafio : null;
+/** O que a pessoa assina junto do pedido: para qual servidor é, e o desafio da sessão. */
+interface ParaAssinar {
+  readonly desafio: string;
+  readonly servidor: string;
+}
+
+/**
+ * O desafio e o NOME deste servidor (X13-9; identidade §17). Sem o nome, um servidor em que a pessoa entra repassaria a outro, onde ela também tem
+ * conta, o que ela assinou para ele. Num endereço `https`, o nome é o endereço que esta página vê, e não o que o servidor diz. Em `http` não há
+ * certificado, e vale o que ele responde; mas ali ele não pode dizer que é um endereço `https`.
+ */
+async function sessaoDoServidor(): Promise<Resposta<ParaAssinar>> {
+  const r = await pedir<{ desafio?: unknown; servidor?: unknown }>('GET', 'conta/eu');
+  if (!r.ok) return r;
+  if (typeof r.desafio !== 'string' || !/^[0-9a-f]{64}$/.test(r.desafio)) return falha('servidor');
+  if (!nomeDeServidorValido(r.servidor)) return falha('servidor_antigo');
+  const s = await servidorDeAgora();
+  const daqui = nomeDado ?? nomePeloEndereco(s ? s.base : typeof location === 'undefined' ? '' : location.origin);
+  if (daqui === null && r.servidor.startsWith('https:')) return falha('outro_servidor');
+  return { ok: true, desafio: r.desafio, servidor: daqui ?? r.servidor };
+}
+
+/** Um desafio à parte, para um pedido assinado sem sessão (`chaves/assinado`, `conta/recuperar`): vale uma vez. */
+async function desafioNovo(): Promise<Resposta<ParaAssinar>> {
+  const s = await sessaoDoServidor();
+  if (!s.ok) return s;
+  const d = await pedir<{ desafio?: unknown }>('POST', 'chaves/desafio', {});
+  if (!d.ok) return d;
+  if (typeof d.desafio !== 'string' || !/^[0-9a-f]{64}$/.test(d.desafio)) return falha('servidor');
+  return { ok: true, desafio: d.desafio, servidor: s.servidor };
 }
 
 // ---------- o pacote das chaves de uma pessoa que nasce ----------
@@ -487,15 +522,16 @@ function declararPara(pessoa: string, semente: Uint8Array, ate: number): void {
 
 /**
  * O pacote que a ponte confere ao nascer uma pessoa (criar conta, a conta de antes que troca, redefinir a de antes,
- * a pessoa nova): o cofre com a senha, assinado; a geração 1; este aparelho apresentado, com a guarda e a prova.
+ * a pessoa nova): o cofre com a senha, assinado; a geração 1; este aparelho apresentado, com a guarda e a prova. O `pedido`
+ * (X13-9, identidade §18) é a pessoa assinando o pacote inteiro para este servidor.
  */
-function fazerPacote(semente: Uint8Array, senha: ChavesDaSenha, kdf: ParametrosDaSenha, desafio: string) {
+function fazerPacote(semente: Uint8Array, senha: ChavesDaSenha, kdf: ParametrosDaSenha, { desafio, servidor }: ParaAssinar) {
   const pessoa = identidadeDaSemente(semente);
   const cofre = fecharCofre(semente, senha.cofre, kdf);
   const ap = novoAparelho();
   const certificado = apresentarAparelho(pessoa, ap.identidade, nomePadraoDoAparelho());
   const { guarda, guardado } = guardarSemente(semente, ap.identidade.endereco);
-  const chaves = {
+  const pacote = {
     entrar: b64(senha.entrar),
     cofre,
     assinatura_cofre: assinarCofre(pessoa, cofre),
@@ -504,6 +540,7 @@ function fazerPacote(semente: Uint8Array, senha: ChavesDaSenha, kdf: ParametrosD
     guarda: b64(guarda),
     prova: provarSessao(ap.identidade, desafio),
   };
+  const chaves = { ...pacote, pedido: assinarPedidoDeConta(pessoa, { servidor, pacote, desafio }) };
   apagar(guarda);
   const local = comGeracoes({ v: 1, semente: b64(ap.semente), certificado, guardado, caixas: {} }, semente, 1);
   apagar(ap.semente);
@@ -709,12 +746,12 @@ export async function criarConta(d: { nome: string; email: string; senha: string
   const email = d.email.trim().toLowerCase();
   if (!d.nome.trim() || !email || !d.senha) return falha('vazio');
   if (d.senha.length < 8) return falha('senha_curta');
-  const desafio = await desafioDaSessao();
-  if (!desafio) return falha('servidor');
+  const sessao = await sessaoDoServidor();
+  if (!sessao.ok) return sessao;
   const kdf = novosParametros();
   const k = await derivar(d.senha, kdf, o.aoProgredir);
   const nova = novaPessoa(idiomaDoKit(o.idioma ?? d.idioma));
-  const pac = fazerPacote(nova.kit.semente, k, kdf, desafio);
+  const pac = fazerPacote(nova.kit.semente, k, kdf, sessao);
   apagar(k.entrar, k.cofre);
   const kit = kitDe(nova.kit.semente, nova.kit.idioma);
   apagar(nova.kit.semente);
@@ -800,12 +837,12 @@ export async function verCadastro(c: CodigoDoCadastro): Promise<Resposta<{ cadas
 export async function terminarCadastro(c: CodigoDoCadastro, senha: string, o: Opcoes = {}): Promise<ComConta> {
   if (!senha) return falha('vazio');
   if (senha.length < 8) return falha('senha_curta');
-  const desafio = await desafioDaSessao();
-  if (!desafio) return falha('servidor');
+  const sessao = await sessaoDoServidor();
+  if (!sessao.ok) return sessao;
   const kdf = novosParametros();
   const k = await derivar(senha, kdf, o.aoProgredir);
   const nova = novaPessoa(idiomaDoKit(o.idioma ?? 'pt-BR'));
-  const pac = fazerPacote(nova.kit.semente, k, kdf, desafio);
+  const pac = fazerPacote(nova.kit.semente, k, kdf, sessao);
   apagar(k.entrar, k.cofre);
   const kit = kitDe(nova.kit.semente, nova.kit.idioma);
   apagar(nova.kit.semente);
@@ -832,12 +869,12 @@ export async function primeiroAcesso(
   const email = d.email.trim().toLowerCase();
   if (!d.codigo || !d.organizacao.trim() || !d.nome.trim() || !email || !d.senha) return falha('vazio');
   if (d.senha.length < 8) return falha('senha_curta');
-  const desafio = await desafioDaSessao();
-  if (!desafio) return falha('servidor');
+  const sessao = await sessaoDoServidor();
+  if (!sessao.ok) return sessao;
   const kdf = novosParametros();
   const k = await derivar(d.senha, kdf, o.aoProgredir);
   const nova = novaPessoa(idiomaDoKit(o.idioma ?? d.idioma));
-  const pac = fazerPacote(nova.kit.semente, k, kdf, desafio);
+  const pac = fazerPacote(nova.kit.semente, k, kdf, sessao);
   apagar(k.entrar, k.cofre);
   const kit = kitDe(nova.kit.semente, nova.kit.idioma);
   apagar(nova.kit.semente);
@@ -860,12 +897,12 @@ export async function primeiroAcesso(
 export async function redefinir(codigo: string, nova: string, o: Opcoes = {}): Promise<ComConta> {
   if (!nova) return falha('vazio');
   if (nova.length < 8) return falha('senha_curta');
-  const desafio = await desafioDaSessao();
-  if (!desafio) return falha('servidor');
+  const sessao = await sessaoDoServidor();
+  if (!sessao.ok) return sessao;
   const kdf = novosParametros();
   const k = await derivar(nova, kdf, o.aoProgredir);
   const pessoa = novaPessoa(idiomaDoKit(o.idioma ?? 'pt-BR'));
-  const pac = fazerPacote(pessoa.kit.semente, k, kdf, desafio);
+  const pac = fazerPacote(pessoa.kit.semente, k, kdf, sessao);
   const kit = kitDe(pessoa.kit.semente, pessoa.kit.idioma);
   apagar(pessoa.kit.semente);
   try {
@@ -903,10 +940,9 @@ export async function redefinirComKit(palavras: string, nova: string, o: Opcoes 
     const kdf = novosParametros();
     const k = await derivar(nova, kdf, o.aoProgredir);
     try {
-      const d = await pedir<{ desafio: unknown }>('POST', 'chaves/desafio', {});
+      const d = await desafioNovo();
       if (!d.ok) return d;
-      if (typeof d.desafio !== 'string' || !/^[0-9a-f]{64}$/.test(d.desafio)) return falha('servidor');
-      const pedido = assinarSenhaPeloKit(kit.identidade, { entrar: b64(k.entrar), cofre: fecharCofre(kit.semente, k.cofre, kdf), desafio: d.desafio });
+      const pedido = assinarSenhaPeloKit(kit.identidade, { servidor: d.servidor, entrar: b64(k.entrar), cofre: fecharCofre(kit.semente, k.cofre, kdf), desafio: d.desafio });
       const r = await pedir<{ conta: Conta; chaves: unknown }>('POST', 'conta/recuperar', { pedido });
       if (!r.ok) return r;
       const est = lerEstado(r.chaves);
@@ -1071,10 +1107,12 @@ export async function pedirAoOutroAparelho(senha?: string, o: Opcoes & { interva
 export async function comecarPessoaNova(senha?: string, o: Opcoes = {}): Promise<Resposta<{ chaves: EstadoDasChaves; kit: KitParaMostrar }>> {
   const p = await garantirPendente(senha, o);
   if (!p.ok) return p;
+  const sessao = await sessaoDoServidor();
+  if (!sessao.ok) return sessao;
   if (!pendente) return falha('senha_atual');
   const antes = p.estado.pessoa?.endereco ?? '';
   const nova = novaPessoa(idiomaDoKit(o.idioma ?? 'pt-BR'));
-  const pac = fazerPacote(nova.kit.semente, { entrar: pendente.entrar, cofre: pendente.cofre }, pendente.kdf, p.estado.desafio);
+  const pac = fazerPacote(nova.kit.semente, { entrar: pendente.entrar, cofre: pendente.cofre }, pendente.kdf, sessao);
   const kit = kitDe(nova.kit.semente, nova.kit.idioma);
   apagar(nova.kit.semente);
   const r = await pedir<{ chaves: unknown }>('POST', 'chaves/pessoa', { entrar: pac.chaves.entrar, chaves: pac.chaves });
@@ -1373,12 +1411,11 @@ async function pedidoAssinado<T extends object>(acao: 'ver' | 'tirar' | 'cancela
   const local = pessoa ? lerAparelho(pessoa) : null;
   const ap = local ? sementeDoAparelho(local) : null;
   if (!pessoa || !ap || !(await servidorDoAparelhoEhEste(pessoa))) return falha('sem_aparelho');
-  const d = await pedir<{ desafio: string }>('POST', 'chaves/desafio', {});
+  const d = await desafioNovo();
   if (!d.ok) return d;
-  if (typeof d.desafio !== 'string' || !/^[0-9a-f]{64}$/.test(d.desafio)) return falha('servidor');
   let pedido;
   try {
-    pedido = assinarPedido(ap, pessoa, acao, alvo, d.desafio);
+    pedido = assinarPedido(ap, pessoa, acao, alvo, d.desafio, d.servidor);
   } catch {
     return falha('nao_existe'); // o alvo mal escrito ou este mesmo aparelho
   }

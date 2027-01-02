@@ -485,6 +485,7 @@ final class Conta
      * `site` é a armadilha de robô (campo escondido): preenchido, nada acontece.
      * - **Servidor com e-mail** (`modo` "email"): é o passo 1 (`Cadastro::pedir`): sem as chaves; a resposta é sempre
      *   `{ok:true, modo:"email"}` e o e-mail leva o link e o código. O app de antes, que manda as chaves aqui, recebe `versao`.
+     *   Com `mudanca: true` (a conta que vem de outro servidor, X13-9), o e-mail leva só o código.
      * - **O convite de escola** (`convite` = o código do link): o convite já provou o e-mail; com as chaves, a conta nasce
      *   na hora, com o e-mail confirmado (tem de ser o do convite).
      * - **Servidor sem e-mail** (`modo` "direto"): com as chaves, cria na hora, como antes (o e-mail sem confirmar).
@@ -511,7 +512,7 @@ final class Conta
             if (isset($j['chaves']) || isset($j['senha'])) {
                 Resposta::erro('versao');
             }
-            Cadastro::pedir($nome, $email, $idioma, Entrada::texto('app', 40), Mensagem::tema(Entrada::texto('app', 40)));
+            Cadastro::pedir($nome, $email, $idioma, Entrada::texto('app', 40), Mensagem::tema(Entrada::texto('app', 40)), ($j['mudanca'] ?? null) === true);
         }
         $confirmado = false;
         if ($convite !== '') {
@@ -521,7 +522,7 @@ final class Conta
             }
             $confirmado = true;
         }
-        $chaves = Chaves::lerPacote(Chaves::pacoteDoPedido());
+        $chaves = Chaves::lerPacote(Chaves::pacoteDoPedido(), null, true);
         $chave = hash('sha256', 'criar|' . (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
         $feitas = (int) Banco::valor(
             'SELECT COUNT(*) FROM tentativas_entrada WHERE chave = :c AND em > (NOW() - INTERVAL 1 HOUR)',
@@ -554,6 +555,7 @@ final class Conta
             throw $e;
         }
         Banco::executar('INSERT INTO tentativas_entrada (chave, em) VALUES (:c, NOW())', ['c' => $chave]);
+        Membros::chegou($chaves);
 
         $aparelho = Sessao::aparelho();
         Sessao::comecarConta($id);
@@ -587,6 +589,8 @@ final class Conta
         }
         // o desafio que o aparelho assina para provar que é ele (criar conta, apresentar o aparelho)
         $extra['desafio'] = Sessao::desafio();
+        // X13-9: o nome que o que se assina para cá tem de levar
+        $extra['servidor'] = Email::nomeDoServidor();
         // X2c-2: como este servidor cria conta ("email": em dois passos, pelo e-mail; "direto": na hora). É do servidor
         // inteiro: não diz nada de conta nenhuma.
         $extra['cadastro'] = Cadastro::modo();

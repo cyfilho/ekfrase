@@ -348,4 +348,17 @@ export const MIGRACOES: readonly string[] = [
   ALTER TABLE contas ADD COLUMN pela_rede INTEGER NOT NULL DEFAULT 0;
   CREATE TABLE id_saidas (endereco TEXT NOT NULL PRIMARY KEY) STRICT;
   `,
+
+  // 9 (X13-9): a conta que passou a outro servidor. Aqui ela fica como a do passo 8, e isto é o que sobra da de antes: quem acerta o e-mail e a
+  // senha fica sabendo para onde ela foi.
+  `
+  CREATE TABLE contas_mudadas (
+    conta_id INTEGER PRIMARY KEY REFERENCES contas (id) ON DELETE CASCADE,
+    email TEXT NOT NULL UNIQUE,
+    senha_hash TEXT NOT NULL,
+    kdf TEXT NOT NULL,
+    para TEXT NOT NULL,
+    mudou_em TEXT NOT NULL DEFAULT (datetime('now'))
+  ) STRICT;
+  `,
 ];

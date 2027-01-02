@@ -4,12 +4,16 @@
  * teste): os mesmos pedidos e as mesmas respostas na ponte PHP e no Servidor Ekfrase. Usa as contas do `prepararDocumentos`.
  */
 import {
+  apresentarAparelho,
   chaveDeCaixa,
   chaveDoDono,
   declararCaixa,
   doBase64url,
   epocaSeguinte,
+  identidadeDaSemente,
   novaChaveDeDocumento,
+  novaPessoa as pessoaNova,
+  novoAparelho,
   paraBase64url,
   publicasParaJson,
   type ParametrosDaSenha,
@@ -922,7 +926,7 @@ export function bateriaDosMembros(apoio: ApoioDosDocumentos): void {
       // com o cofre trancado (e a espera de 72 h já passada), a conta começa uma pessoa nova
       sql(`UPDATE id_cofres SET trancado = 1 WHERE conta_id = ${contaEva}`);
       const kdf = (((await eva.c.pedir('GET', 'chaves/eu')).dados['chaves']) as { kdf: ParametrosDaSenha }).kdf;
-      const nova = await fazerChaves(eva.c.desafio, SENHA, { kdf });
+      const nova = await fazerChaves(eva.c, SENHA, { kdf });
       const troca = await eva.c.pedir('POST', 'chaves/pessoa', { entrar: nova.chaves.entrar, chaves: nova.chaves });
       expect(troca.dados['ok']).toBe(true);
       expect(nova.pessoa.endereco).not.toBe(eva.k.pessoa.endereco);
@@ -1091,6 +1095,51 @@ export function bateriaDosMembros(apoio: ApoioDosDocumentos): void {
       for (const l of [tirado, deAntes, deAntes.slice(0, 1)]) {
         expect((await levar(caio.c, esp, l)).dados).toEqual({ ok: true, ficou: 'guardada', ...ponta(tirado) });
       }
+      expect((await ana.c.pedir('POST', 'docs/apagar', { espaco: esp })).dados['ok']).toBe(true);
+    }, 120_000);
+
+    it.each([1, 2] as const)('X13-9: v: %i, quem chega de outro servidor volta aos espaços cuja lista já o tinha; quem já saiu dela, não', async (v) => {
+      const esp = await comLista(v, [[leo, v === 1 ? 'editor' : 'escritor']]);
+      const doc = v === 1 ? novoDoc() : `k.0011223344556677.${novoDoc()}`;
+      const doLeo = cadeia(leo.k.aparelho, doc, novaChaveDeDocumento(doc), 1);
+      expect(resultados((await enviar(leo.c, esp, doLeo)).dados)[0]?.r).toBe('aceito');
+      // no outro servidor, duas pessoas sem conta aqui entraram, e uma delas já saiu
+      const deFora = () => {
+        const semente = pessoaNova('pt').kit.semente;
+        const pessoa = identidadeDaSemente(semente);
+        const aparelho = novoAparelho().identidade;
+        return { semente, k: { pessoa, aparelho, certificado: apresentarAparelho(pessoa, aparelho, 'Da casa') } };
+      };
+      const [gil, hana] = [deFora(), deFora()];
+      const escopos = v === 1 ? {} : { escopos: ['*'] };
+      const papel: Papel = v === 1 ? 'editor' : 'escritor';
+      const passo = (l: EntradaDeMembros[], p: { k: Pick<Chaves, 'pessoa' | 'aparelho' | 'certificado'> }, acao: EntradaDeMembros['acao'], campos: CamposDaEntrada) =>
+        [...l, (v === 1 ? montarEntrada : montarEntradaComArvore)({ identidade: p.k.aparelho, certificado: p.k.certificado }, esp, ponta(l), acao as never, campos as never) as EntradaDeMembros];
+      let lista = await registro(ana.c, esp);
+      for (const p of [gil, hana]) {
+        const s = novoSegredoDeConvite();
+        lista = passo(lista, ana, 'convite', { papel, ...escopos, codigo: s.codigo, ate: Date.now() + 60_000 });
+        lista = passo(lista, p, 'aceita', { pessoa: publicasParaJson(p.k.pessoa.publicas), papel, ...escopos, alvo: lista.at(-1)!.n, segredo: b64(s.segredo) });
+      }
+      lista = passo(lista, ana, 'sai', { pessoa: publicasParaJson(hana.k.pessoa.publicas), epoca: depoisDe(v === 1 ? 0 : 2 ** 20) });
+      expect((await levar(ana.c, esp, lista)).dados).toMatchObject({ ok: true, ficou: 'nova' });
+      const membros = () => sql(`SELECT COUNT(*) FROM doc_membros m JOIN doc_espacos e ON e.id = m.espaco_id WHERE e.nome = '${esp}'`);
+      expect(membros()).toBe('2');
+
+      const chegar = (nome: string, p: ReturnType<typeof deFora>) =>
+        novaPessoa(`${nome} v${v}`, `${nome}-x139-${v}@exemplo.local`, `senha de ${nome}`, {
+          semente: p.semente,
+          aparelho: p.k.aparelho,
+          trazida: { caixa: declararCaixa(p.semente, 1), declaracoes: [], aparelhos: [] },
+        });
+      const { c: cGil } = await chegar('gil', gil);
+      expect(membros()).toBe('3');
+      expect((await cGil.pedir('GET', `docs/membros?espaco=${esp}`)).dados).toMatchObject({ ok: true, papel });
+      expect(await guardados(cGil, esp, doc)).toEqual(doLeo.map((e) => e.id));
+      expect(resultados((await enviar(cGil, esp, cadeia(gil.k.aparelho, doc, novaChaveDeDocumento(doc), 1))).dados)[0]?.r).toBe('aceito');
+      const { c: cHana } = await chegar('hana', hana);
+      expect(membros()).toBe('3');
+      expect(await cHana.pedir('GET', `docs/mudancas?espaco=${esp}`)).toMatchObject({ status: 404, dados: { erro: 'espaco' } });
       expect((await ana.c.pedir('POST', 'docs/apagar', { espaco: esp })).dados['ok']).toBe(true);
     }, 120_000);
 

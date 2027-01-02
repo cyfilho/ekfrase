@@ -26,6 +26,8 @@ import { chaveDoSoquete, SoqueteDoServidor } from './soquete.ts';
 export interface QuemPede {
   contaId(): number | null;
   readonly aparelho: string | null;
+  /** A conta desta sessão passou a outro servidor, neste endereço (X13-9). */
+  mudouPara?(): string | null;
 }
 
 /** O que uma rota conta a quem está ao vivo. Quem mandou não recebe de volta. */

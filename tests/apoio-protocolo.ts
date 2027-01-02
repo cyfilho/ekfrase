@@ -6,6 +6,7 @@
 import {
   apresentarAparelho,
   assinarCofre,
+  assinarPedidoDeConta,
   declararCaixa,
   derivarDaSenha,
   fecharCofre,
@@ -16,7 +17,11 @@ import {
   novosParametros,
   paraBase64url as b64,
   provarSessao,
+  type CertificadoDeAparelho,
+  type DeclaracaoDeCaixa,
+  type Identidade,
   type ParametrosDaSenha,
+  type Revogacao,
 } from '@ekfrase/identidade';
 
 /** A ponte que o `ponte.test.ts` liga. */
@@ -34,6 +39,8 @@ export class Cliente {
   csrf = '';
   /** O desafio da sessão (o aparelho o assina para provar que é ele). */
   desafio = '';
+  /** O nome que o servidor diz ter no `conta/eu` (identidade §17). O app de verdade só acredita nele em `http`; aqui, vale para os dois. */
+  servidor = '';
   /** Mexe no corpo antes de mandar (o bloco "X4" põe o sal do espaço, como o app). */
   static antes: ((rota: string, corpo: unknown) => unknown) | null = null;
   /** Outro caminho até o servidor (o fio ao vivo, `servidor-aovivo.test.ts`); `null` = este pedido vai pelo HTTP. */
@@ -58,32 +65,49 @@ export class Cliente {
     const dados = (await r.json()) as Record<string, unknown>;
     if (typeof dados['csrf'] === 'string') this.csrf = dados['csrf'];
     if (typeof dados['desafio'] === 'string') this.desafio = dados['desafio'];
+    if (typeof dados['servidor'] === 'string') this.servidor = dados['servidor'];
     const ch = dados['chaves'] as { desafio?: unknown } | undefined;
     if (ch && typeof ch.desafio === 'string') this.desafio = ch.desafio;
     return { status: r.status, dados };
   }
 }
 
-/** O pacote das chaves de uma conta (criar conta, trocar a conta de antes, redefinir a de antes, a pessoa nova). */
-export async function fazerChaves(desafio: string, senha: string, o: { kdf?: ParametrosDaSenha; semente?: Uint8Array; nome?: string } = {}) {
+/** O que a sessão dá para assinar: o desafio e o nome do servidor (um `Cliente` depois do `conta/eu`). */
+export type Sessao = Pick<Cliente, 'desafio' | 'servidor'>;
+
+/** Assina o pacote com a chave da pessoa (identidade §18): refaz o `pedido` de um pacote em que se mexeu. */
+export const comPedido = <T extends object>(pessoa: Identidade, s: Sessao, pacote: T) => ({ ...pacote, pedido: assinarPedidoDeConta(pessoa, { servidor: s.servidor, pacote, desafio: s.desafio }) });
+
+/** O que uma pessoa que já existe traz de outro servidor. */
+export interface Trazida {
+  readonly caixa: DeclaracaoDeCaixa;
+  readonly declaracoes: readonly DeclaracaoDeCaixa[];
+  /** Os outros aparelhos dela; o que faz a conta entra sozinho, no começo. */
+  readonly aparelhos: readonly { readonly certificado: CertificadoDeAparelho; readonly revogacao: Revogacao | null }[];
+}
+
+/** O pacote das chaves de uma conta (criar conta, trocar a conta de antes, redefinir a de antes, a pessoa nova, a que vem de outro servidor). */
+export async function fazerChaves(sessao: Sessao, senha: string, o: { kdf?: ParametrosDaSenha; semente?: Uint8Array; nome?: string; aparelho?: Identidade; trazida?: Trazida } = {}) {
   const semente = o.semente ?? novaPessoa('pt').kit.semente;
   const pessoa = identidadeDaSemente(semente);
   const kdf = o.kdf ?? novosParametros();
   const senhaK = await derivarDaSenha(senha, kdf);
   const cofre = fecharCofre(semente, senhaK.cofre, kdf);
-  const aparelho = novoAparelho().identidade;
+  const aparelho = o.aparelho ?? novoAparelho().identidade;
   const certificado = apresentarAparelho(pessoa, aparelho, o.nome ?? 'Notebook de teste');
   const { guarda, guardado } = guardarSemente(semente, aparelho.endereco);
+  const t = o.trazida;
   return {
-    chaves: {
+    chaves: comPedido(pessoa, sessao, {
       entrar: b64(senhaK.entrar),
       cofre,
       assinatura_cofre: assinarCofre(pessoa, cofre),
-      caixa: declararCaixa(semente, 1),
+      caixa: t?.caixa ?? declararCaixa(semente, 1),
       certificado,
       guarda: b64(guarda),
-      prova: provarSessao(aparelho, desafio),
-    },
+      prova: provarSessao(aparelho, sessao.desafio),
+      ...(t ? { declaracoes: t.declaracoes, aparelhos: [{ certificado, revogacao: null }, ...t.aparelhos] } : {}),
+    }),
     semente,
     pessoa,
     aparelho,

@@ -505,7 +505,8 @@ dentro da cifra porque leva o código do servidor, que não deve andar à vista 
   `conta_daqui` 409 (a pessoa tem naquele servidor uma conta com senha, e por aqui um aparelho passaria por cima dela); `bloqueado` 429 (600 por hora por IP, e os
   limites do código e de criar conta).
 - Passando de 30 aparelhos, saem primeiro os que o pedido não trouxe, do que não aparece há mais tempo ao mais novo. O que ainda é da pessoa volta quando se apresentar.
-- A conta feita assim não entra com senha nem troca a senha pelo kit.
+- A conta feita assim não entra com senha nem troca a senha pelo kit. A pessoa pode dar a ela uma senha, com o pacote do `conta/criar` (`../identidade/README.md` §18). Uma conta com senha também pode virar uma destas, quando a pessoa passa
+  a outro servidor (`conta/mudar`, §19 de lá).
 
 **`GET docs/aparelhos`** (também pelo fio): `{aparelhos: [{certificado, revogacao}]}`, até 200, só os da pessoa de quem pergunta. Sem a internet, é por aqui que um
 aparelho aceita o que outro, novo na conta, escreveu. Quem recebe confere a assinatura da pessoa em cada um.

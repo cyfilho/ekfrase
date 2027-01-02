@@ -13,7 +13,7 @@ import { EXCLUIR_DIAS, daConta } from './conta.ts';
 import { Recusa, texto, type Corpo } from './http.ts';
 import { anotar, exigirLimite, limiteDeEsqueci, limiteDoKit } from './limites.ts';
 import { temaDo } from './mensagem.ts';
-import { emailDo, emailValido, type Pedido } from './pedido.ts';
+import { emailDo, emailValido, exigirEsteServidor, type Pedido } from './pedido.ts';
 import { guardarEntrar, sha256, sortear } from './segredo.ts';
 import { derrubarTodas } from './sessao.ts';
 
@@ -122,12 +122,13 @@ export function recuperar(p: Pedido): Corpo {
   exigirLimite(b, limite);
   const desafio = s.gastarDesafioDoPedido();
   const pedido = corpo['pedido'];
+  if (ehObjeto(pedido)) exigirEsteServidor(p, pedido);
   const dona =
     ehObjeto(pedido) && enderecoValido(pedido['pessoa'])
       ? b.linha(`SELECT c.id, c.exclusao_pedida_em IS NOT NULL AS saindo FROM id_pessoas p JOIN contas c ON c.id = p.conta_id WHERE p.endereco = ? AND c.pela_rede = 0 AND ${DENTRO_DO_PRAZO}`, pedido['pessoa'])
       : null;
   const conta = Number(dona?.['id']);
-  if (!dona || desafio === null || !conferirSenhaPeloKit(pedido, pessoaDa(b, conta).assinar, desafio)) {
+  if (!dona || desafio === null || !conferirSenhaPeloKit(pedido, pessoaDa(b, conta).assinar, desafio, p.servidores)) {
     anotar(b, limite);
     throw new Recusa('kit_conta', 403);
   }

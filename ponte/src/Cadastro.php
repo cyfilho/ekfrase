@@ -14,6 +14,8 @@ namespace Ekfrase\Ponte;
  * - **Passo 2** (`conta/cadastro`, `terminar`): pelo código do link (64 hex) ou pelo e-mail + o código curto (a tela
  *   que ficou esperando, o Writer OS). Sem `chaves`, só mostra o cadastro; com elas, cria a conta já confirmada e entra.
  *   O mesmo endereço termina o "confirmar", o "trocar o e-mail" e o "desfazer" (esses não pedem senha: o link basta).
+ * - **A conta que vem de outro servidor** (`mudanca`, X13-9): o e-mail leva só o código. O link abriria no navegador a
+ *   tela que faz nascer uma pessoa nova, com outras 12 palavras. Aqui a pessoa já existe, e o pacote a traz.
  * - **Servidor sem e-mail** (`modo` "direto": a rede local, o servidor de alguém, o teste local): cria na hora, como
  *   antes, com o e-mail sem confirmar. O modo é do servidor inteiro (`conta/eu` diz `cadastro`).
  */
@@ -97,7 +99,7 @@ final class Cadastro
      * Um cadastro novo; os abertos do mesmo tipo e da mesma pessoa deixam de valer. O "não fui eu" não fecha o de antes:
      * quem trocou o e-mail sem ser o dono trocaria de novo só para isso. Devolve [código do link, curto].
      */
-    private static function novo(string $tipo, ?int $conta, string $email, ?string $antigo, string $nome, ?string $idioma, string $app, int $horas, bool $comCurto): array
+    private static function novo(string $tipo, ?int $conta, string $email, ?string $antigo, string $nome, ?string $idioma, string $app, int $horas, bool $comCurto, bool $mudanca = false): array
     {
         if ($conta === null) {
             Banco::executar('UPDATE cadastros SET expira_em = NOW() WHERE tipo = :t AND email = :e AND conta_id IS NULL AND usado_em IS NULL AND expira_em > NOW()', ['t' => $tipo, 'e' => $email]);
@@ -107,11 +109,11 @@ final class Cadastro
         $codigo = bin2hex(random_bytes(32));
         $curto = $comCurto ? self::curto() : null;
         Banco::executar(
-            'INSERT INTO cadastros (tipo, conta_id, email, email_antigo, nome, idioma, app, codigo_hash, curto_hash, expira_em)
-             VALUES (:t, :c, :e, :a, :n, :i, :p, :h, :k, NOW() + INTERVAL ' . $horas . ' HOUR)',
+            'INSERT INTO cadastros (tipo, conta_id, email, email_antigo, nome, idioma, app, codigo_hash, curto_hash, mudanca, expira_em)
+             VALUES (:t, :c, :e, :a, :n, :i, :p, :h, :k, :m, NOW() + INTERVAL ' . $horas . ' HOUR)',
             [
                 't' => $tipo, 'c' => $conta, 'e' => $email, 'a' => $antigo, 'n' => $nome, 'i' => $idioma, 'p' => $app,
-                'h' => hash('sha256', $codigo), 'k' => $curto === null ? null : self::hashCurto($email, $curto),
+                'h' => hash('sha256', $codigo), 'k' => $curto === null ? null : self::hashCurto($email, $curto), 'm' => $mudanca ? 1 : 0,
             ]
         );
         return [$codigo, $curto];
@@ -124,8 +126,11 @@ final class Cadastro
 
     // ---------- passo 1 ----------
 
-    /** POST conta/criar sem as chaves, num servidor com e-mail: a resposta é sempre a mesma. */
-    public static function pedir(string $nome, string $email, string $idioma, string $app, array $tema): never
+    /**
+     * POST conta/criar sem as chaves, num servidor com e-mail: a resposta é sempre a mesma. Na mudança, o e-mail que já tem
+     * conta recebe o mesmo código: é com ele que o app, e só ele, fica sabendo que a conta existe (`tem_conta`).
+     */
+    public static function pedir(string $nome, string $email, string $idioma, string $app, array $tema, bool $mudanca = false): never
     {
         $ip = hash('sha256', 'criar|' . (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
         $feitos = (int) Banco::valor('SELECT COUNT(*) FROM tentativas_entrada WHERE chave = :c AND em > (NOW() - INTERVAL 1 HOUR)', ['c' => $ip]);
@@ -139,22 +144,23 @@ final class Cadastro
         }
         self::contarEmail($email);
         $idioma = Idiomas::existe($idioma) ? $idioma : 'pt-BR';
-        $c = Banco::linha('SELECT id, nome, email, idioma FROM contas WHERE email = :e', ['e' => $email]);
+        $c = $mudanca ? null : Banco::linha('SELECT id, nome, email, idioma FROM contas WHERE email = :e', ['e' => $email]);
         if ($c !== null) {
             self::jaTemConta($c, $tema, $idioma, $resposta);
         }
         // o app de onde a pessoa veio (a tela do fim leva de volta a ele); o link usa o tema (sem tema, a página do site)
         $app = preg_match('/^[a-z0-9-]{1,40}$/D', $app) === 1 ? $app : (string) $tema['id'];
-        [$codigo, $curto] = self::novo('conta', null, $email, null, $nome, $idioma, $app, self::HORAS, true);
-        $link = self::link($tema, $codigo);
-        Resposta::okEDepois($resposta, static function () use ($email, $nome, $tema, $idioma, $link, $curto): void {
+        [$codigo, $curto] = self::novo('conta', null, $email, null, $nome, $idioma, $app, self::HORAS, true, $mudanca);
+        $tipo = $mudanca ? 'mudanca' : 'cadastro';
+        $link = $mudanca ? null : self::link($tema, $codigo);
+        Resposta::okEDepois($resposta, static function () use ($email, $nome, $tema, $idioma, $tipo, $link, $curto): void {
             Mensagem::mandar(
                 $email,
                 (string) $tema['id'],
                 $idioma,
-                'cadastro',
-                ['nome' => $nome, 'codigo' => self::mostrar((string) $curto), 'horas' => self::HORAS],
-                ['cadastro.ola', 'cadastro.texto', 'cadastro.codigo', 'cadastro.nao_fui'],
+                $tipo,
+                ['nome' => $nome, 'codigo' => self::mostrar((string) $curto), 'horas' => self::HORAS, 'site' => (string) preg_replace('~^https?://~', '', Email::site())],
+                ["$tipo.ola", "$tipo.texto", "$tipo.codigo", "$tipo.nao_fui"],
                 $link
             );
         });
@@ -315,7 +321,8 @@ final class Cadastro
     /**
      * POST conta/cadastro {codigo} ou {email, codigo}, e {chaves} para terminar a conta nova.
      * - `conta`: sem `chaves`, `{cadastro: {tipo, nome, email, app}}` (a tela pede a senha); com elas, a conta nasce
-     *   confirmada e já entra (`{conta, csrf, chaves}`, como o `conta/criar` de antes).
+     *   confirmada e já entra (`{conta, csrf, chaves}`, como o `conta/criar` de antes). O de uma mudança diz também
+     *   `mudanca: true` e `tem_conta`, e só termina com uma pessoa trazida de outro servidor.
      * - `confirmar`, `email`, `desfazer`: terminam na hora (`{cadastro: {tipo, email}}`).
      */
     public static function terminar(): void
@@ -336,10 +343,15 @@ final class Cadastro
         if ($tipo === 'desfazer') {
             self::desfazerTroca($cad);
         }
+        $mudanca = (int) $cad['mudanca'] === 1;
         if (!is_array(Entrada::json()['chaves'] ?? null)) {
-            Resposta::ok(['cadastro' => ['tipo' => 'conta', 'nome' => (string) $cad['nome'], 'email' => $email, 'app' => (string) $cad['app']]]);
+            $mais = $mudanca ? ['mudanca' => true, 'tem_conta' => Banco::valor('SELECT 1 FROM contas WHERE email = :e', ['e' => $email]) !== null] : [];
+            Resposta::ok(['cadastro' => ['tipo' => 'conta', 'nome' => (string) $cad['nome'], 'email' => $email, 'app' => (string) $cad['app']] + $mais]);
         }
-        $k = Chaves::lerPacote(Entrada::json()['chaves']);
+        $k = Chaves::lerPacote(Entrada::json()['chaves'], null, true);
+        if ($mudanca && $k['trazida'] === null) {
+            Resposta::erro('chaves');
+        }
         $pdo = Banco::pdo();
         $pdo->beginTransaction();
         try {
@@ -363,6 +375,7 @@ final class Cadastro
             }
             throw $e;
         }
+        Membros::chegou($k);
         $aparelho = Sessao::aparelho();
         Sessao::comecarConta($id);
         Sessao::ligarAparelho((string) $aparelho);

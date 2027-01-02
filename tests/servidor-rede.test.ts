@@ -181,7 +181,7 @@ describe('entrar no servidor da rede', { timeout: 30_000 }, () => {
     expect((await c.pedir('POST', 'conta/entrar', { email, entrar: paraBase64url(new Uint8Array(32)) })).dados).toMatchObject({ ok: false });
     expect(sql(`SELECT pela_rede FROM contas WHERE email = '${email}'`)).toBe('1');
 
-    const k = await fazerChaves(c.desafio, 'uma senha comprida');
+    const k = await fazerChaves(c, 'uma senha comprida');
     expect((await c.pedir('POST', 'conta/criar', { nome: 'Bia', email: 'bia@exemplo.local', idioma: 'pt-BR', codigo: s.codigo(), chaves: k.chaves })).dados['ok']).toBe(true);
     const corpo = { codigo: s.codigo(), caixa: (k.chaves as { caixa: unknown }).caixa, aparelhos: [{ certificado: k.certificado, revogacao: null }] };
     expect(await noBalcao(k.aparelho, corpo)).toEqual({ status: 409, dados: { ok: false, erro: 'conta_daqui' } });
@@ -192,7 +192,7 @@ describe('entrar no servidor da rede', { timeout: 30_000 }, () => {
     const conta = async (email: string) => {
       const c = new Cliente(raiz);
       await c.pedir('GET', 'conta/eu');
-      const k = await fazerChaves(c.desafio, SENHA);
+      const k = await fazerChaves(c, SENHA);
       expect((await c.pedir('POST', 'conta/criar', { nome: 'Eva', email, idioma: 'pt-BR', codigo: s.codigo(), chaves: k.chaves })).dados['ok']).toBe(true);
       return { c, k, id: sql(`SELECT id FROM contas WHERE email = '${email}'`) };
     };
@@ -201,7 +201,7 @@ describe('entrar no servidor da rede', { timeout: 30_000 }, () => {
     // sem o kit, a Eva recomeçou com uma pessoa nova: o computador perdido ainda tem as chaves da de antes
     const eva = await conta('eva@exemplo.local');
     sql(`UPDATE id_cofres SET trancado = 1 WHERE conta_id = ${eva.id}`);
-    const nova = await fazerChaves(eva.c.desafio, SENHA, { kdf: eva.k.kdf });
+    const nova = await fazerChaves(eva.c, SENHA, { kdf: eva.k.kdf });
     expect((await eva.c.pedir('POST', 'chaves/pessoa', { entrar: nova.chaves.entrar, chaves: nova.chaves })).dados['ok']).toBe(true);
     const contas = sql('SELECT COUNT(*) FROM contas');
     expect(await noBalcao(eva.k.aparelho, mostrar(eva.k, eva.k.certificado))).toEqual({ status: 409, dados: { ok: false, erro: 'revogado' } });
