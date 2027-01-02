@@ -1,8 +1,12 @@
 # Ekfrase
 
-**Apps livres e gratuitos para ensinar, aprender e criar.** Cada app mora em [ekfrase.com](https://ekfrase.com), dentro de um castelo em pixel art. Este repositório tem **o código do site inteiro**: os apps, o que eles dividem (a casca comum, os idiomas, o Guia de Arte, o formato de arquivo `.ekfr`, o núcleo com as chaves e a cifra), o castelo da página inicial, o servidor (`ponte/`) e a montagem do site. Com ele, qualquer pessoa pode [conferir](#conferir-o-ekfrasecom) que o ekfrase.com no ar é este código.
+**Aplicativos livres para criar e aprender.** Servem a quem escreve, inventa mundos, estuda e ensina. Estão em [ekfrase.com](https://ekfrase.com) e no Ekfrase Desktop (Windows e Linux).
 
-*Free/libre apps for teaching, learning and creating, living at [ekfrase.com](https://ekfrase.com). This repository holds the source code of the whole site, and lets anyone check that the live site is built from it. English summary [below](#english).*
+**O projeto está em fase beta de testes.** Seus textos ficam guardados no seu aparelho, e ainda pode haver defeitos. Se achar um, conte pelo balão de feedback de qualquer app ou abra uma [issue](https://github.com/cyfilho/ekfrase/issues).
+
+Este repositório tem **o código do site inteiro**: os apps, o que eles dividem (a casca comum, os idiomas, o Guia de Arte, o formato de arquivo `.ekfr`, o núcleo com as chaves e a cifra), o castelo da página inicial, o servidor (`ponte/`) e a montagem do site. Com ele, qualquer pessoa pode [conferir](#conferir-o-ekfrasecom) que o ekfrase.com no ar é este código.
+
+*Free/libre apps for creating and learning, at [ekfrase.com](https://ekfrase.com) and on Ekfrase Desktop (Windows and Linux). The project is in beta. This repository holds the source code of the whole site, and lets anyone check that the live site is built from it. English summary [below](#english).*
 
 ## Os apps
 
@@ -13,7 +17,7 @@
 | **Writer** (`apps/writer` + `packages/writer-nucleo`) | escrita focada: histórias, capítulos e cenas, banco de ideias, folha em tela cheia. Funciona sem internet e todo pelo teclado (arquivos `.ekfr`, `.md` e `.docx`) | [ekfrase.com/writer](https://ekfrase.com/writer/) |
 | **Notas** (`apps/notas` + `packages/notas`) | notas rápidas com listas de tarefas, tabelas, pastas, lixeira e notas trancadas por senha. Funciona no navegador, no Writer e dentro do castelo | [ekfrase.com/notas](https://ekfrase.com/notas/) |
 
-*(O **Vernákula**, `apps/vernakula`, está temporariamente pausado no site enquanto a base local-first da Rede Ekfrase avança. Veja [ekfrase.com/futuro](https://ekfrase.com/futuro).)*
+O código do **Vernákula** (`apps/vernakula`), a sala de aula de escolas de idiomas, também está aqui, mas o app está parado e fora do site. Para onde o projeto vai: [ekfrase.com/futuro](https://ekfrase.com/futuro).
 
 Todos os apps têm:
 - interface em português e inglês.

@@ -6,6 +6,9 @@ Decisão **DEC-P070** (18/11/2026). Vale para o site, para todo app e para tudo 
 
 **Sem `#` = modo normal. Com `#` = modo jogo (o castelo).**
 
+> **Mudança decidida em 02/01/2027 (DEC-P110), que entra no site com a etapa RN-2:** o modo jogo fica só no Ekfrase Desktop. No site, os endereços com `#` vão levar à página normal correspondente
+> (`/#/patio` a `/`, `/#/writer` a `/writer`, `/#/writer/app` a `/writer/app`). Até lá, vale o que está abaixo.
+
 ## Os endereços
 
 ### Modo normal (endereço limpo)
