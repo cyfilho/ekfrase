@@ -683,7 +683,7 @@ export function portao(p: Pincel, o: Objeto): void {
     b.elipse(x0 + ax + 1, yArco + 16, 2.2, 2.4, rgb('#c9a24a'));
     b.px(x0 + ax + 1, yArco + 16, tonDe(C.madeira, 1.5));
   }
-  // em obras (a porta do Ekfrase Books, até o app existir): tábuas pregadas em X e o cavalete listrado
+  // fechada (a outra porta do hall da Biblioteca, só decoração): tábuas pregadas em X e o cavalete listrado
   const obras = o.estado === 'obras';
   if (obras) {
     const tabua = (xa: number, ya: number, xb: number, yb: number) => {

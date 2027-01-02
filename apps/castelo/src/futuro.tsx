@@ -6,8 +6,10 @@ type T = (chave: string, params?: Record<string, string | number>) => string;
 
 /** Quantos itens cada bloco da página "Para onde vamos" tem (o teste confere os idiomas). */
 export const FUNDACAO = 5;
-export const PILARES = 5;
-export const FASES = 6;
+export const APPS_MELHORES = 4;
+export const PILARES = 4;
+export const FASES = 5;
+export const NAO_SERA = 3;
 export const LIMITES = 6;
 
 /** Todas as chaves dos diagramas ilustrativos (o teste confere em pt-BR e en). */
@@ -36,17 +38,6 @@ export const CHAVES_DIAG = [
   'diag.caminhos.internet.sub',
   'diag.caminhos.radio',
   'diag.caminhos.radio.sub',
-  'diag.pagina.titulo',
-  'diag.pagina.legenda',
-  'diag.pagina.aria',
-  'diag.pagina.origem.t',
-  'diag.pagina.origem.sub',
-  'diag.pagina.horario',
-  'diag.pagina.ponte.t',
-  'diag.pagina.ponte.sub',
-  'diag.pagina.visita.t',
-  'diag.pagina.visita.sub',
-  'diag.pagina.controle',
 ] as const;
 
 const lista = (n: number): number[] => Array.from({ length: n }, (_, i) => i + 1);
@@ -201,64 +192,10 @@ function DiagramaCaminhos({ t }: { t: T }) {
   );
 }
 
-/** Diagrama 3: exemplo prático de site servido do próprio computador (escola / página pessoal). */
-function DiagramaPagina({ t }: { t: T }) {
-  return (
-    <figure class="futuro-diagrama" role="group" aria-label={t('castelo.futuro.diag.pagina.aria')}>
-      <h3 class="futuro-diag-titulo">{t('castelo.futuro.diag.pagina.titulo')}</h3>
-      <div class="futuro-fluxo">
-        <div class="futuro-fluxo-passo destaque">
-          <svg viewBox="0 0 28 28" class="futuro-icone" aria-hidden="true">
-            <rect x="3" y="4" width="22" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
-            <line x1="9" y1="23" x2="19" y2="23" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-            <line x1="14" y1="19" x2="14" y2="23" stroke="currentColor" stroke-width="2" />
-          </svg>
-          <strong>{t('castelo.futuro.diag.pagina.origem.t')}</strong>
-          <span>{t('castelo.futuro.diag.pagina.origem.sub')}</span>
-          <small class="futuro-etiqueta-caixa">{t('castelo.futuro.diag.pagina.horario')}</small>
-        </div>
-
-        <svg viewBox="0 0 28 28" class="futuro-seta" aria-hidden="true">
-          <line x1="4" y1="14" x2="22" y2="14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
-          <path d="M17 8l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-
-        <div class="futuro-fluxo-passo">
-          <svg viewBox="0 0 28 28" class="futuro-icone" aria-hidden="true">
-            <rect x="5" y="4" width="18" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2" />
-            <rect x="5" y="15" width="18" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2" />
-            <circle cx="9" cy="7.5" r="1.2" fill="currentColor" />
-            <circle cx="9" cy="18.5" r="1.2" fill="currentColor" />
-          </svg>
-          <strong>{t('castelo.futuro.diag.pagina.ponte.t')}</strong>
-          <span>{t('castelo.futuro.diag.pagina.ponte.sub')}</span>
-        </div>
-
-        <svg viewBox="0 0 28 28" class="futuro-seta" aria-hidden="true">
-          <line x1="4" y1="14" x2="22" y2="14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
-          <path d="M17 8l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-
-        <div class="futuro-fluxo-passo">
-          <svg viewBox="0 0 28 28" class="futuro-icone" aria-hidden="true">
-            <circle cx="10" cy="9" r="3.5" fill="none" stroke="currentColor" stroke-width="2" />
-            <path d="M4 22c0-3.5 2.7-6 6-6s6 2.5 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-            <circle cx="19" cy="11" r="2.8" fill="none" stroke="currentColor" stroke-width="2" />
-            <path d="M17 22c0-2.5 1.8-4.5 4.2-4.5 1.5 0 2.8.8 3.3 2.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-          </svg>
-          <strong>{t('castelo.futuro.diag.pagina.visita.t')}</strong>
-          <span>{t('castelo.futuro.diag.pagina.visita.sub')}</span>
-        </div>
-      </div>
-      <p class="futuro-diag-controle">{t('castelo.futuro.diag.pagina.controle')}</p>
-      <figcaption>{t('castelo.futuro.diag.pagina.legenda')}</figcaption>
-    </figure>
-  );
-}
-
 /**
- * A página pública "Para onde vamos" (`/futuro`; `docs/REDE.md` §5, §8 e §9): explica em linguagem
- * clara a visão da Rede Ekfrase, com diagramas ilustrativos, o que já está de pé hoje, as etapas e os limites honestos.
+ * A página pública "Para onde vamos" (`/futuro`; refeita na RN-1 a partir do `docs/ROTA.md` §1 e §3 a §8): o que já
+ * funciona, o que se quer melhorar nos apps de hoje, a rede que vem depois, o que o Ekfrase não vai ser e os limites.
+ * Sem data e sem nome de app que ainda não existe (DEC-P111).
  */
 export function ParaOndeVamos({ t }: { t: T }) {
   const repositorio = LINKS.codigo;
@@ -274,6 +211,19 @@ export function ParaOndeVamos({ t }: { t: T }) {
         <ul>
           {lista(FUNDACAO).map((n) => (
             <li key={n}>{t(`castelo.futuro.hoje.${n}`)}</li>
+          ))}
+        </ul>
+      </section>
+
+      <section>
+        <h2>{t('castelo.futuro.apps.t')}</h2>
+        <p>{t('castelo.futuro.apps.p')}</p>
+        <ul class="futuro-pilares">
+          {lista(APPS_MELHORES).map((n) => (
+            <li key={n}>
+              <strong>{t(`castelo.futuro.app.${n}.t`)}</strong>
+              <span>{t(`castelo.futuro.app.${n}.p`)}</span>
+            </li>
           ))}
         </ul>
       </section>
@@ -305,10 +255,15 @@ export function ParaOndeVamos({ t }: { t: T }) {
             </li>
           ))}
         </ol>
-        <DiagramaPagina t={t} />
-        <p class="futuro-paralelo">
-          <strong>{t('castelo.futuro.paralelo.t')}</strong> {t('castelo.futuro.paralelo.p')}
-        </p>
+      </section>
+
+      <section>
+        <h2>{t('castelo.futuro.nao.t')}</h2>
+        <ul>
+          {lista(NAO_SERA).map((n) => (
+            <li key={n}>{t(`castelo.futuro.nao.${n}`)}</li>
+          ))}
+        </ul>
       </section>
 
       <section>

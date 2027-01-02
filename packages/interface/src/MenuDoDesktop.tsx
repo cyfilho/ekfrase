@@ -12,6 +12,7 @@
  *   - **Servidor** (D5): o servidor de todos os apps do Desktop, em qualquer app.
  * Fora do Motor não aparece.
  */
+import { AvisoBeta } from './Beta.tsx';
 import { useEffect, useState } from 'preact/hooks';
 import type { VNode } from 'preact';
 import { IconeEngrenagem } from './icones.tsx';
@@ -148,6 +149,7 @@ function SobreODesktop({ t }: { t: T }) {
       <p>{t('nucleo.desktop.sobre.o_que')}</p>
       <p>{t('nucleo.desktop.sobre.codigo', { endereco: LINKS.codigo.replace(/^https:\/\//, '') })}</p>
       <p>{t('nucleo.desktop.sobre.quem')}</p>
+      <AvisoBeta t={t} />
     </div>
   );
 }

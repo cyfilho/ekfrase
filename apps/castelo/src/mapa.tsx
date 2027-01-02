@@ -4,7 +4,7 @@
  * OS MAPAS DO CASTELO (DEC-P073, `docs/castelo/CASTELO-CENTRAL.md` §1.2 e §1.4; pedido do Alcy em 20/11): dois
  * pergaminhos, cada um no seu lugar.
  * - `fora`, o MAPA DOS TERRENOS (a placa dos jardins): o desenho de `mapa-arte.ts` (o castelo, os jardins, a estufa, o
- *   anfiteatro, a ponte e a Aldeia); o castelo inteiro leva ao Grande Hall.
+ *   anfiteatro, a ponte e as casas além do rio); o castelo inteiro leva ao Grande Hall.
  * - `dentro`, o MAPA DO CASTELO POR DENTRO (a última fala do zelador e o mapa do patamar do Grande Hall): a planta de
  *   `mapa-dentro.ts`, montada dos dados (o Grande Hall, as alas com uma porta por app, os retratos, a torre e a ala do
  *   fundo). App ou área nova nos dados = aparece sozinha, e o papel alarga.
@@ -35,12 +35,15 @@ interface Props {
 const cenaDoApp = (app: string): string | null => (estadoDoApp(app) === 'aberta' ? (CENAS[hallDe(app)] ? hallDe(app) : CENAS[app] ? app : null) : null);
 const cenaDaAreaAberta = (a: Area): string | null => (a.estado === 'aberta' && CENAS[cenaDaArea(a.id)] ? cenaDaArea(a.id) : null);
 
+/** Os apps da área que existem (os outros lugares dela são só decoração, sem nome). */
+const abertosDa = (a: Area): readonly string[] => a.apps.filter((x) => estadoDoApp(x) === 'aberta');
+
 const COR_HALL = '#d9a441';
 const COR_RETRATOS = '#8a6aa8';
 
 type Caixa = readonly [number, number, number, number];
 
-/** Um lugar do mapa que se toca: as caixas, o rótulo (se tiver) e aonde leva (nulo = em obras). */
+/** Um lugar do mapa que se toca: as caixas, o rótulo (se tiver) e aonde leva (nulo = não abre: só decoração). */
 interface Alvo {
   id: string;
   nome: string;
@@ -91,7 +94,7 @@ function useAmpliacao(caixa: { current: HTMLDivElement | null }, largura: number
 export function MapaDoCastelo({ t, nomeApp, ir, fechar, qual }: Props) {
   const fora = qual === 'fora';
   const nomeArea = (a: Area) => t(`castelo.area.${a.id}.nome`);
-  const nomeConstrucao = (id: string) => t(id === 'aldeia' ? 'castelo.lugar.aldeia.nome' : `castelo.construcao.${id}.nome`);
+  const nomeConstrucao = (id: string) => t(`castelo.construcao.${id}.nome`);
 
   // o desenho e os lugares que se tocam (as caixas de trás primeiro: as da frente ganham onde se cobrem)
   const desenho = useMemo(() => {
@@ -112,7 +115,7 @@ export function MapaDoCastelo({ t, nomeApp, ir, fechar, qual }: Props) {
     const alvos: Alvo[] = planta.pecas.map((p): Alvo => {
       const [tipo, id] = p.id.split(':') as [string, string | undefined];
       const area = tipo === 'area' ? AREAS.find((a) => a.id === id) : undefined;
-      const nome = tipo === 'hall' ? t('castelo.cena.castelo') : tipo === 'retratos' ? t('castelo.cena.retratos') : area ? nomeArea(area) : nomeApp(id ?? '');
+      const nome = tipo === 'hall' ? t('castelo.cena.castelo') : tipo === 'retratos' ? t('castelo.cena.retratos') : area ? nomeArea(area) : estadoDoApp(id ?? '') === 'aberta' ? nomeApp(id ?? '') : t('castelo.porta_obras.nome');
       const cena = tipo === 'hall' ? 'castelo' : tipo === 'retratos' ? 'castelo-retratos' : area ? cenaDaAreaAberta(area) : cenaDoApp(id ?? '');
       return { id: p.id, nome, cena, caixas: [p.caixa], ...(p.rotulo ? { rotulo: p.rotulo } : {}) };
     });
@@ -197,9 +200,7 @@ export function MapaDoCastelo({ t, nomeApp, ir, fechar, qual }: Props) {
                   <span class="faixa" style={{ background: corDoApp(k.apps[0] ?? '') }} aria-hidden="true" />
                   <div>
                     <strong>{nomeConstrucao(k.id)}</strong>
-                    <small>
-                      {k.apps.map(nomeApp).join(' · ')} · {t(`castelo.estado.${k.estado}`)}
-                    </small>
+                    <small>{t(`castelo.estado.${k.estado}`)}</small>
                   </div>
                 </li>
               ))}
@@ -215,7 +216,7 @@ export function MapaDoCastelo({ t, nomeApp, ir, fechar, qual }: Props) {
                   <span class="faixa" style={{ background: a.estandarte }} aria-hidden="true" />
                   <div>
                     <strong>{nomeArea(a)}</strong>
-                    <small>{a.estado === 'aberta' ? a.apps.map(nomeApp).join(' · ') : t('castelo.estado.obras')}</small>
+                    <small>{a.estado === 'aberta' ? abertosDa(a).map(nomeApp).join(' · ') : t('castelo.estado.obras')}</small>
                     <div class="acoes">
                       {cenaDaAreaAberta(a) && (
                         <button type="button" class="botao pequeno" onClick={() => ir(cenaDaArea(a.id))}>

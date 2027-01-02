@@ -66,6 +66,30 @@
   letter-spacing: 0.01em;
 }
 
+/* a fase beta (RN-1): o selo discreto ao lado da marca e o aviso que a explica */
+.ekf-beta {
+  flex: none;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-family: var(--fonte-texto);
+  font-weight: 600;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+}
+
+.ekf-aviso-beta {
+  margin: 1rem 0;
+  padding: 0.8rem 1rem;
+  background: var(--papel-forte);
+  border: var(--px) dashed var(--borda);
+}
+
+.ekf-aviso-beta p {
+  margin: 0.3rem 0 0;
+}
+
 /* o menu do Ekfrase Desktop (D2): as partes uma embaixo da outra */
 .ekf-menu-desktop {
   display: flex;

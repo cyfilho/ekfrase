@@ -14,7 +14,7 @@
  * referência). Moitas floridas ao pé.
  *
  * À noite, as três lanternas de dentro acendem (`fogo.ts`, `luz`, que respira) e a porta brilha. Em obras (o app da
- * estufa ainda não abriu), o cavalete listrado fica na frente da porta (o mesmo aviso da porta do Books).
+ * estufa ainda não abriu), o cavalete listrado fica na frente da porta (o mesmo aviso da porta fechada da Biblioteca).
  */
 import { C, tonDe } from './cores';
 import { acender } from './fogo';

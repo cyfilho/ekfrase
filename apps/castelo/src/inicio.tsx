@@ -16,10 +16,8 @@ import { emOrdemDosApps } from './ordem';
 
 type T = (chave: string, vars?: Record<string, string | number>) => string;
 
-/** Os apps abertos, na ordem da página, e os que estão a caminho. */
+/** Os apps da página: só os que existem (DEC-P111). */
 const APPS = ['maker', 'writer', 'notas', 'biblioteca'] as const;
-// O Vernákula saiu do ar como app usável em 05/12/2026 (docs/REDE.md §8): volta para a lista dos que virão.
-const A_CAMINHO = ['vernakula', 'persis', 'books', 'tutti', 'aqy', 'aldeia'] as const;
 
 /** O Pix do Ekfrase (pedido do Alcy, 02/12/2026; conta PJ do Nubank). Um jeito para quem está fora do Brasil vem depois. */
 export const PIX = { chave: '19e6b966-3d2a-4aff-a6d4-425c050ddfe9', cnpj: '51.851.955/0001-93' } as const;
@@ -96,10 +94,8 @@ function CopiarChave({ t }: { t: T }) {
 }
 
 export function SecoesDoInicio({ t, escuro, nome, escolhas, idioma }: { t: T; escuro: boolean; nome: (id: string) => string; escolhas: ComponentChildren; idioma: string }) {
-  // os apps em ordem alfabética, os abertos e depois os que virão (pedido do Alcy, 20/12/2026)
-  const nomeACaminho = (id: string) => (id === 'books' ? t(`castelo.inicio.nome.${id}`) : nome(id));
+  // os apps em ordem alfabética (pedido do Alcy, 20/12/2026)
   const abertos = emOrdemDosApps(APPS, nome, undefined, idioma);
-  const aCaminho = emOrdemDosApps(A_CAMINHO, nomeACaminho, undefined, idioma);
   const raiz = useRef<HTMLDivElement>(null);
   useRevelar(raiz);
   const tema = escuro ? 'escuro' : 'claro';
@@ -155,19 +151,6 @@ export function SecoesDoInicio({ t, escuro, nome, escolhas, idioma }: { t: T; es
             </li>
           ))}
         </ul>
-        <h3 class="inicio-subtitulo revelar">{t('castelo.inicio.caminho.t')}</h3>
-        <ul class="inicio-caminho">
-          {aCaminho.map((id) => (
-            <li key={id} class="revelar">
-              <details class="retratil">
-                <summary>
-                  <strong>{nomeACaminho(id)}</strong>
-                </summary>
-                <span>{t(`castelo.inicio.caminho.${id}`)}</span>
-              </details>
-            </li>
-          ))}
-        </ul>
       </Secao>
 
       <Secao id="seguranca" titulo={t('castelo.inicio.seguranca.t')}>
@@ -179,13 +162,9 @@ export function SecoesDoInicio({ t, escuro, nome, escolhas, idioma }: { t: T; es
             </li>
           ))}
         </ul>
-        <h3 class="inicio-subtitulo revelar">{t('castelo.inicio.caminho.t')}</h3>
+        <h3 class="inicio-subtitulo revelar">{t('castelo.inicio.seguranca.falta')}</h3>
         <ul class="inicio-lista a-caminho">
-          {[1].map((n) => (
-            <li key={n} class="revelar">
-              {t(`castelo.inicio.seguranca.caminho.${n}`)}
-            </li>
-          ))}
+          <li class="revelar">{t('castelo.inicio.seguranca.caminho.1')}</li>
         </ul>
         <p class="inicio-links revelar">
           <a href={`${REPOSITORIO}/tree/main/docs/revisao`} target="_blank" rel="noopener">

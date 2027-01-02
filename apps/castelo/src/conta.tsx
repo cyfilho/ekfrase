@@ -253,11 +253,8 @@ function Inventario({ t }: { t: T }) {
   );
 }
 
-function Apps({ t, escolas }: { t: T; escolas: string[] }) {
-  const texto = (id: string) => {
-    if (id === 'vernakula') return escolas.length ? t('castelo.conta.apps.escolas', { escolas: escolas.join(', ') }) : t('castelo.conta.apps.vernakula');
-    return t(`castelo.conta.apps.${id === 'biblioteca' ? 'biblioteca' : 'livre'}`);
-  };
+function Apps({ t }: { t: T }) {
+  const texto = (id: string) => t(`castelo.conta.apps.${id === 'biblioteca' ? 'biblioteca' : 'livre'}`);
   return (
     <section class="painel conta-secao">
       <h2>{t('castelo.conta.apps')}</h2>
@@ -268,13 +265,11 @@ function Apps({ t, escolas }: { t: T; escolas: string[] }) {
             <span class="faixa" style={{ background: x.bandeira }} aria-hidden="true" />
             <div>
               <strong>{t(`castelo.lugar.${x.id}.nome`)}</strong>
-              <small>{x.estado === 'aberta' ? texto(x.id) : t('castelo.estado.obras')}</small>
+              <small>{texto(x.id)}</small>
             </div>
-            {x.estado === 'aberta' && (
-              <a class="botao pequeno" href={`/${x.id}/`}>
-                {t('castelo.lugares.entrar')}
-              </a>
-            )}
+            <a class="botao pequeno" href={`/${x.id}/`}>
+              {t('castelo.lugares.entrar')}
+            </a>
           </li>
         ))}
       </ul>
@@ -378,7 +373,7 @@ export function PaginaConta({ t, idioma, inventario }: { t: T; idioma: string; i
           <ConfirmarEmail t={t} app="ekfrase" idioma={idioma} conta={conta} classe="painel conta-secao" />
           <Personagem t={t} />
           <Inventario t={t} />
-          <Apps t={t} escolas={conta.organizacoes.map((o) => o.nome)} />
+          <Apps t={t} />
           {/* o kit de recuperação, o cofre trancado (se estiver) e "Seus aparelhos" (X2) */}
           <ChavesDaConta t={t} idioma={idioma} classe="painel conta-secao" />
           <RedeEAparelhos t={t} classe="painel conta-secao" {...exemploDaRede()} />

@@ -3,7 +3,7 @@
  * O castelo: toda torre tem nome e texto nos idiomas; torre aberta leva a uma cena ou a um app; em
  * cada cena, de onde a pessoa chega dá para alcançar todo objeto que se usa e a saída; os objetos das
  * salas têm nome e texto; o hall tem a anfitriã, o balcão e a porta das salas (o da Biblioteca, duas:
- * o acervo e o Ekfrase Books); a Biblioteca tem uma estante por classe da CDD com livros; nenhuma
+ * o acervo e uma fechada, só decoração); a Biblioteca tem uma estante por classe da CDD com livros; nenhuma
  * árvore, poste ou arbusto fica na frente do nome de um tapete.
  */
 import { readFileSync } from 'node:fs';
@@ -15,7 +15,7 @@ import { portaDoApp } from '../apps/castelo/src/central';
 import { CENAS, CLASSES_DO_ACERVO, TORRES, altura, caminho, formasDe, hallDe, ladrilho, largura, montarBiblioteca } from '../apps/castelo/src/mundo';
 import { pastasDeLivros } from '../scripts/biblioteca';
 import { PAGINAS_LEGAIS, SECOES } from '../apps/castelo/src/legal';
-import { CHAVES_DIAG, FASES, FUNDACAO, LIMITES, PILARES } from '../apps/castelo/src/futuro';
+import { APPS_MELHORES, CHAVES_DIAG, FASES, FUNDACAO, LIMITES, NAO_SERA, PILARES } from '../apps/castelo/src/futuro';
 import { ENTRADA_A, escalaDaEntrada, escalaDaEntradaDesktop } from '../apps/castelo/src/entrada';
 import { LINKS } from '../packages/interface/src/config';
 
@@ -51,11 +51,18 @@ describe('página Para onde vamos (/futuro)', () => {
       const m = JSON.parse(readFileSync(join(raiz, 'locales', idioma, 'castelo.json'), 'utf8')) as Record<string, string>;
       const n = JSON.parse(readFileSync(join(raiz, 'locales', idioma, 'nucleo.json'), 'utf8')) as Record<string, string>;
       expect(n['rodape.futuro']).toBeTruthy();
-      for (const k of ['titulo', 'intro', 'atualizado', 'hoje.t', 'hoje.p', 'pilares.t', 'pilares.p', 'fases.t', 'fases.p', 'paralelo.t', 'paralelo.p', 'limites.t', 'limites.p', 'links.t', 'links.arquitetura', 'links.servidor', 'links.conferir', 'links.forum']) {
+      for (const k of ['titulo', 'intro', 'atualizado', 'hoje.t', 'hoje.p', 'apps.t', 'apps.p', 'pilares.t', 'pilares.p', 'fases.t', 'fases.p', 'nao.t', 'limites.t', 'limites.p', 'links.t', 'links.arquitetura', 'links.servidor', 'links.conferir', 'links.forum']) {
         expect(m[`futuro.${k}`], `futuro.${k}`).toBeTruthy();
       }
       for (let i = 1; i <= FUNDACAO; i++) expect(m[`futuro.hoje.${i}`], `hoje.${i}`).toBeTruthy();
       expect(m[`futuro.hoje.${FUNDACAO + 1}`]).toBeUndefined();
+      for (let i = 1; i <= APPS_MELHORES; i++) {
+        expect(m[`futuro.app.${i}.t`], `app.${i}.t`).toBeTruthy();
+        expect(m[`futuro.app.${i}.p`], `app.${i}.p`).toBeTruthy();
+      }
+      expect(m[`futuro.app.${APPS_MELHORES + 1}.t`]).toBeUndefined();
+      for (let i = 1; i <= NAO_SERA; i++) expect(m[`futuro.nao.${i}`], `nao.${i}`).toBeTruthy();
+      expect(m[`futuro.nao.${NAO_SERA + 1}`]).toBeUndefined();
       for (let i = 1; i <= PILARES; i++) {
         expect(m[`futuro.pilar.${i}.t`], `pilar.${i}.t`).toBeTruthy();
         expect(m[`futuro.pilar.${i}.p`], `pilar.${i}.p`).toBeTruthy();
@@ -103,16 +110,16 @@ describe('castelo', () => {
     expect(pt['hall.balcao.texto_pendrive']).toBeTruthy();
   });
 
-  it('o hall da Biblioteca: a porta do acervo (livre) e a do Ekfrase Books (em obras), com nome e texto', () => {
+  it('o hall da Biblioteca: a porta do acervo (livre) e uma fechada (só decoração), com nome e texto', () => {
     const h = CENAS[hallDe('biblioteca')]!;
     const portas = h.objetos.filter((o) => o.tipo === 'portao');
-    expect(portas.map((o) => o.porta)).toEqual(['biblioteca', 'books']);
-    const [acervo, books] = portas as [(typeof portas)[0], (typeof portas)[0]];
+    expect(portas.map((o) => o.porta)).toEqual(['biblioteca', 'fechada']);
+    const [acervo, fechada] = portas as [(typeof portas)[0], (typeof portas)[0]];
     expect(acervo.cena).toBe('biblioteca');
     expect(CENAS['biblioteca']!.livre).toBe(true);
     expect(acervo.estado).not.toBe('obras');
-    expect(books.estado).toBe('obras');
-    expect(books.cena).toBeUndefined();
+    expect(fechada.estado).toBe('obras');
+    expect(fechada.cena).toBeUndefined();
     for (const o of portas) {
       expect(pt[`porta.${o.porta}.nome`], o.id).toBeTruthy();
       expect(pt[`porta.${o.porta}.texto`], o.id).toBeTruthy();

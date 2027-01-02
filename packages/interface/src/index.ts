@@ -21,6 +21,7 @@ export { aoMudarPlugins, CHAVE_DOS_PLUGINS, desinstalarPlugin, guardarPlugin, li
 export { ambienteFechado, definirAmbienteFechado } from './ambiente.ts';
 export { abertoComoApp, ehCelular, ligarAppNoCelular, type OpcoesDoAppNoCelular } from './celular.ts';
 export { BotaoInstalar, FaixaInstalar } from './InstalarNoCelular.tsx';
+export { AvisoBeta, SeloBeta } from './Beta.tsx';
 export { RodapeEkfrase } from './Rodape.tsx';
 export { PaginaApp, type PaginaAppProps } from './PaginaApp.tsx';
 export { EntradaApp, type EntradaAppProps } from './EntradaApp.tsx';

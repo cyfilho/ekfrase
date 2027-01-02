@@ -42,7 +42,8 @@ interface AppDados {
   readonly estado: string;
   readonly bandeira: string;
 }
-const APPS = dados.torres as readonly AppDados[];
+/** Os apps que existem (`torres`) e os lugares que são só decoração (`fechadas`: sempre 'obras', sem nome na tela). */
+const APPS: readonly AppDados[] = [...dados.torres, ...dados.fechadas.lugares.map((l) => ({ ...l, estado: 'obras' }))];
 
 /**
  * Apps que já têm o "passeio do app" (DEC-P040): a porta do corredor leva ao HALL (`<id>-hall`: o balcão de baixar o
@@ -59,7 +60,7 @@ export const AREAS: readonly Area[] = dados.castelo.areas.map((a) => ({
   onde: a.onde as Onde,
   estandarte: a.estandarte,
   chao: a.chao === 't' ? ('t' as const) : ('q' as const),
-  // fechada nos dados, ou sem nenhum app aberto ainda (a escada do Persis, enquanto ele está em obras)
+  // fechada nos dados, ou sem nenhum app aberto (a escada da torre)
   estado: ('estado' in a && a.estado === 'obras') || !a.apps.some((x) => estadoDoApp(x) === 'aberta') ? ('obras' as const) : ('aberta' as const),
   apps: a.apps,
 }));
@@ -219,7 +220,7 @@ function montarTerrenos(): string[] {
   };
   const ly = TERRENOS.lateral.y;
   for (let y = 0; y < A; y++) for (let x = 0; x < L; x++) if (ruido(x * 16, y * 16, 70, 5) > 0.66) por(x, y, 'b');
-  // a floresta em volta (a estrada sai pelo sul; a da Aldeia, pelo leste)
+  // a floresta em volta (a estrada sai pelo sul; a outra, pelo leste)
   for (let y = 0; y < A; y++) {
     for (let x = 0; x < L; x++) {
       const norte = y < 2 + Math.floor(ruido(x * 16, 0, 60, 11) * 2.6);
@@ -284,7 +285,7 @@ function montarTerrenos(): string[] {
   ret(10, S + 2, 14, 6, 'x');
   ret(11, S + 3, 12, 4, 'w');
   for (let y = S + 2; y < S + 12; y++) for (let x = 38; x < 53; x++) if (((x - 45) / 6.4) ** 2 + ((y - S - 6.6) / 3.4) ** 2 <= 1) por(x, y, 'l');
-  // a leste: a estrada da Aldeia, o rio de norte a sul (4 de largura) e a ponte (quebrada: o bloco por cima da água)
+  // a leste: a estrada do leste, o rio de norte a sul (4 de largura) e a ponte (quebrada: o bloco por cima da água)
   ret(58, ly - 2, 1, 7, 'g');
   ret(58, ly, 1, 3, 'c');
   ret(TERRENOS.rio.x, 0, TERRENOS.rio.w, A, 'l');
@@ -324,8 +325,8 @@ function terrenos(): Cena {
     ...([[12, 18], [16, 18]] as const).map(([x, y], k) => enfeite(`urna-estufa-${k}`, 'floreira', x, y)),
     // A2-10: o anfiteatro desenhado (`anfiteatro.ts`, lado a lado com `anfiteatro.png`); a lona saiu
     construcao('anfiteatro', TERRENOS.anfiteatro, 0, 'anfiteatro'),
-    // a ponte da Aldeia: as tábuas quebradas por cima do rio; a placa na cabeceira explica (A3 desenha)
-    bloco('ponte', TERRENOS.rio.x, ly, TERRENOS.rio.w, 3, '#7a5a3a', 0, { app: 'aldeia', estado: CONSTRUCOES.find((x) => x.id === 'aldeia')!.estado }),
+    // a ponte quebrada: as tábuas por cima do rio; a placa na cabeceira explica
+    bloco('ponte', TERRENOS.rio.x, ly, TERRENOS.rio.w, 3, '#7a5a3a', 0, { app: 'aldeia', estado: CONSTRUCOES.find((x) => x.id === 'alem-do-rio')!.estado }),
     enfeite('placa-ponte', 'placa', 58, ly - 1, 1, 1, { acesso: { x: 58, y: ly }, papel: 'ponte', app: 'aldeia' }),
     // a placa com o mapa dos terrenos, na grama entre a faixa e o jardim do oeste (A2-8: o quadro de avisos com
     // telhadinho de `jardins.png`, `quadroDoMapa` em `jardim.ts`)
@@ -659,7 +660,7 @@ export function portaDoApp(app: string): { cena: string; chegada: Ponto } | null
 
 /**
  * Onde fica um app nos terrenos (a lista de Lugares, "levar até lá"): a porta do castelo, para os apps de dentro, ou
- * a construção dele (a estufa, o anfiteatro, a placa da ponte da Aldeia).
+ * a construção dele (a estufa, o anfiteatro, a placa da ponte).
  */
 export function noPatio(app: string): Objeto | undefined {
   const p = CENAS_CENTRAIS['patio']!;

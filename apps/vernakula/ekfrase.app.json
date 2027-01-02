@@ -9,7 +9,7 @@
   "emite": [],
   "pede": [],
   "ekfr": [],
-  "castelo": "vernakula",
+  "castelo": null,
   "encaixes": [
     { "id": "temas", "tipo": "dados", "esquema": "tema" },
     { "id": "vocabulario", "tipo": "dados", "esquema": "vocabulario" }
